@@ -152,7 +152,7 @@ export default function Pricing() {
     <ol className="cards" style={{ width: '100%', margin: '24px 0 0', textAlign: 'left' }}>
     <li className="box feat"><span className="step-n" aria-hidden="true">1</span><h3>Download Gitnetix</h3><p>Free on macOS, Windows and Linux. Already have it? The account needs v0.37.0 or later, and the app offers the update on launch.</p></li>
     <li className="box feat"><span className="step-n" aria-hidden="true">2</span><h3>Sign in with GitHub</h3><p>Open Settings from your profile picture, top right, then Gitnetix account. Sign in, set up encryption and keep the recovery key it shows.</p></li>
-    <li className="box feat" style={{ borderColor: 'var(--line2)' }}><span className="step-n on" aria-hidden="true">3</span><h3>Subscribe</h3><p>For Pro, press Subscribe. For Team, create an enterprise, choose its seats and press Subscribe. Stripe's checkout opens in your browser. Both also work from your account page here.</p></li>
+    <li className="box feat" style={{ borderColor: 'var(--line2)' }}><span className="step-n on" aria-hidden="true">3</span><h3>Subscribe</h3><p>Press Subscribe next to Pro or Team. Team asks for your enterprise's name and its seats. Stripe's checkout opens in your browser.</p></li>
     </ol>
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', justifyContent: 'center', marginTop: '12px' }}>
     <a className="btn-p btn-xl" href={u('download/')}>Download Gitnetix</a>

@@ -297,7 +297,7 @@ const api = import.meta.env.GITNETIX_API_URL || 'https://api.gitnetix.app';
         el('div', { class: 'acct-head' }, el('h2', {}, 'Enterprises'), el('span', { class: 'acct-hint' }, 'Team plans')),
         ents.length
           ? el('dl', { class: 'acct-rows' }, ...ents.map(entRow))
-          : el('p', { class: 'acct-hint', style: 'margin-top:12px' }, 'None yet. An enterprise is made in the app, which holds its key: Settings, Gitnetix account, Enterprises, New. Then subscribe it to Team here or in the app.'),
+          : el('p', { class: 'acct-hint', style: 'margin-top:12px' }, 'None yet. Team starts in the app, which makes the enterprise\'s key: Settings, Gitnetix account, Team, Subscribe. An enterprise made there can also subscribe here.'),
       ),
       el('p', { class: 'acct-hint' }, 'Encryption, sync, backups, live updates and your phone are in the app, in Settings, Gitnetix account. Changes made here show there within seconds.'),
     ];

@@ -147,6 +147,7 @@ function AccountBox({ s, open }: { s: AccountStatus; open: (id: string, title?: 
   const plan = s.plan?.id ?? "free";
   const own = s.billing?.plan && s.billing.plan !== "free";
   const end = s.billing?.currentPeriodEnd && day(s.billing.currentPeriodEnd, { month: "long", day: "numeric", year: "numeric" });
+  const [team, setTeam] = useState(false);
   return (
     <SheetBox className="conn-box" title="Gitnetix account" sub={`@${s.user?.login}`} aside={<button className="btn btn-sm" disabled={signOut.isPending} onClick={() => signOut.mutate({})}>Sign out</button>}>
       <div className="sheet-col">
@@ -177,11 +178,19 @@ function AccountBox({ s, open }: { s: AccountStatus; open: (id: string, title?: 
             </SheetRow>
           )
         )}
+        {plan !== "team" && (
+          <SheetRow label="Team" tip="For a company: a shared project list, roles and policies, per seat. Members get the Pro features too">
+            <button className="btn btn-sm btn-primary" disabled={s.keys !== "unlocked"} title={s.keys === "unlocked" ? undefined : "Set up encryption first"} onClick={() => setTeam(true)}>
+              Subscribe
+            </button>
+          </SheetRow>
+        )}
         <SheetRow label="Server" tip="Where the account lives. GITNETIX_API_URL points Gitnetix at another one">
           <span className="sheet-v mono">{host(s.server)}</span>
         </SheetRow>
         <SheetLink label="Security log" tip="Sign-ins, approved installs, devices and plan changes on this account" value="Last year" onClick={() => open("accountLog")} />
       </div>
+      {team && <NewEnterprise team onClose={() => setTeam(false)} open={open} />}
     </SheetBox>
   );
 }
@@ -410,15 +419,14 @@ function EnterprisesBox({ s, open }: { s: AccountStatus; open: (id: string, titl
   const invites = useQuery({ queryKey: ["invitations"], queryFn: () => rpc<Invitation[]>("account.invitations") });
   const accept = useAction("account.acceptInvite", { invalidate: [["invitations"], ["account"]], success: "Joined" });
   const decline = useAction("account.declineInvite", { invalidate: [["invitations"]] });
-  const create = useAction<{ id: string; name: string }>("account.createEnterprise", { invalidate: [["account"]] });
-  const [name, setName] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
   const unlocked = s.keys === "unlocked";
   return (
     <SheetBox
       className="conn-box"
       title="Enterprises"
       sub="shared project lists"
-      aside={<button className="btn btn-sm" disabled={!unlocked} title={unlocked ? undefined : "Set up encryption first"} onClick={() => setName("")}>New</button>}
+      aside={<button className="btn btn-sm" disabled={!unlocked} title={unlocked ? undefined : "Set up encryption first"} onClick={() => setCreating(true)}>New</button>}
     >
       <div className="sheet-col">
         {invites.data?.map((i) => (
@@ -430,25 +438,55 @@ function EnterprisesBox({ s, open }: { s: AccountStatus; open: (id: string, titl
         {s.enterprises?.map((e) => <SheetLink key={e.id} label={e.name} value={roleName(e.role)} onClick={() => open(`enterprise:${e.id}`, e.name)} />)}
         {!s.enterprises?.length && !invites.data?.length && <p className="hint">None yet. An enterprise shares a project list with your team; it needs the Team plan.</p>}
       </div>
-      {name !== null && (
-        <Modal
-          title="New enterprise"
-          onClose={() => setName(null)}
-          footer={
-            <button type="submit" form="enterprise-form" className="btn btn-md btn-primary" disabled={!name.trim() || create.isPending}>
-              {create.isPending && <span className="spinner" />}
-              Create
-            </button>
-          }
-        >
-          <form id="enterprise-form" className="field" onSubmit={(e) => { e.preventDefault(); if (name.trim()) create.mutate({ name: name.trim() }, { onSuccess: (r) => { setName(null); open(`enterprise:${r.id}`, r.name); } }); }}>
-            <label htmlFor="enterprise-name">Name</label>
-            <input id="enterprise-name" className="input" autoFocus data-no-mic value={name} onChange={(e) => setName(e.target.value)} />
-            <p className="hint">You own it. Its own key is made on this computer, and the server can't read its project list.</p>
-          </form>
-        </Modal>
-      )}
+      {creating && <NewEnterprise onClose={() => setCreating(false)} open={open} />}
     </SheetBox>
+  );
+}
+
+/** A new enterprise, its key made on this computer. With `team`, the seats too, then Stripe's checkout for them in the browser. */
+function NewEnterprise({ team, onClose, open }: { team?: boolean; onClose: () => void; open: (id: string, title?: string) => void }) {
+  const create = useAction<{ id: string; name: string }>("account.createEnterprise", { invalidate: [["account"]] });
+  const checkout = useAction<{ url: string }>("account.checkout");
+  const [name, setName] = useState("");
+  const [seats, setSeats] = useState(5);
+  const busy = create.isPending || checkout.isPending;
+  const ok = !!name.trim() && (!team || (Number.isInteger(seats) && seats >= 1));
+  // mutateAsync: mutate's callbacks are dropped once the modal closes. A failed checkout still lands on the enterprise's page, which offers Subscribe again.
+  const submit = async () => {
+    const e = await create.mutateAsync({ name: name.trim() });
+    if (team) await checkout.mutateAsync({ plan: "team", enterpriseId: e.id, seats }).then((r) => openExternal(r.url), () => {});
+    onClose();
+    open(`enterprise:${e.id}`, e.name);
+  };
+  return (
+    <Modal
+      title={team ? "Subscribe to Team" : "New enterprise"}
+      onClose={onClose}
+      footer={
+        <button type="submit" form="enterprise-form" className="btn btn-md btn-primary" disabled={!ok || busy}>
+          {busy && <span className="spinner" />}
+          {team ? "Subscribe" : "Create"}
+        </button>
+      }
+    >
+      <form id="enterprise-form" className="col" style={{ gap: 14 }} onSubmit={(e) => { e.preventDefault(); if (ok && !busy) submit().catch(() => {}); }}>
+        <div className="field">
+          <label htmlFor="enterprise-name">{team ? "Enterprise name" : "Name"}</label>
+          <input id="enterprise-name" className="input" autoFocus data-no-mic value={name} onChange={(e) => setName(e.target.value)} />
+        </div>
+        {team && (
+          <div className="field">
+            <label htmlFor="enterprise-seats">Seats</label>
+            <input id="enterprise-seats" className="input" type="number" min={1} value={seats} onChange={(e) => setSeats(Number(e.target.value))} />
+          </div>
+        )}
+        <p className="hint">
+          {team
+            ? "Each member or pending invitation takes a seat, billed monthly. Stripe's checkout opens in your browser and starts with 7 free days. For an enterprise you already have, open it under Enterprises."
+            : "You own it. Its own key is made on this computer, and the server can't read its project list."}
+        </p>
+      </form>
+    </Modal>
   );
 }
 
