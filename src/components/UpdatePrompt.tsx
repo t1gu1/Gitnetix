@@ -3,8 +3,11 @@ import { useQuery } from "@tanstack/react-query";
 import type { Update } from "@tauri-apps/plugin-updater";
 
 import { queryClient } from "../api/hooks";
-import { isLocal } from "../api/transport";
+import { isLocal, openExternal } from "../api/transport";
+import { plural } from "../lib/format";
 import { useIdle } from "../lib/motion";
+import { notes, releasesBetween, type ReleaseNote } from "../lib/releaseNotes";
+import { Icon } from "./Icon";
 import { ErrorBox, Markdown, Modal } from "./ui";
 
 /** The version this app runs: a dev build keeps 0.1.0 in its config, so it goes by the newest release tag. */
@@ -14,6 +17,11 @@ let show: (u: Update) => void = () => {};
 
 const NEWER = ["newerRelease"];
 const EVERY = 15 * 60_000;
+// shortcut: the newest 100 releases only, enough for anyone under 100 releases behind; page through past that.
+const RELEASES = "https://api.github.com/repos/t1gu1/Gitnetix/releases?per_page=100";
+const ALL_RELEASES = "https://gitnetix.app/releases/";
+
+const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 
 /** Asks GitHub for a newer release. Null when this is the latest. */
 async function newer(): Promise<Update | null> {
@@ -63,7 +71,24 @@ export function UpdatePrompt() {
     show = setUpdate;
   }, []);
 
+  const from = devVersion ?? update?.currentVersion ?? "";
+  const between = useQuery({
+    queryKey: ["releasesBetween", from, update?.version],
+    queryFn: async () => {
+      const res = await fetch(RELEASES, { headers: { Accept: "application/vnd.github+json" } });
+      if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
+      return releasesBetween(await res.json(), from, update!.version);
+    },
+    enabled: !!update,
+    staleTime: Infinity,
+    retry: false,
+  });
+
   if (!update) return null;
+
+  // Until GitHub answers (or when it can't), and while its list lags behind the updater's feed, the feed's notes stand in for the newest.
+  const list = between.data ?? [];
+  const shown: ReleaseNote[] = list[0]?.version === update.version ? list : [{ version: update.version, body: notes(update.body) }, ...list];
 
   const install = async () => {
     setError(null);
@@ -92,9 +117,10 @@ export function UpdatePrompt() {
   return (
     <Modal
       title={`Gitnetix ${update.version} is available`}
-      sub={`You have ${devVersion ? `a dev build of ${devVersion}` : update.currentVersion}`}
+      sub={`You have ${devVersion ? `a dev build of ${devVersion}` : update.currentVersion}${between.data ? `, ${plural(shown.length, "release")} behind` : ""}`}
       onClose={close}
-      width={520}
+      width={920}
+      height={820}
       footer={
         <>
           <button className="btn btn-primary btn-md" disabled={busy} onClick={install}>
@@ -103,8 +129,31 @@ export function UpdatePrompt() {
         </>
       }
     >
-      {update.body ? <Markdown text={update.body} /> : <span className="muted">A new version is ready to install.</span>}
       <ErrorBox error={error} />
+      {/* The releases as stations on a line, as on the website's releases page: the newest lit on top, yours at the end. */}
+      <ol className="upd-line">
+        {shown.map((r, i) => (
+          <li key={r.version}>
+            <div className="upd-meta">
+              <i className="upd-stop" data-on={i === 0 || undefined} />
+              <span className="upd-ver">{r.version}</span>
+              {r.date && <time dateTime={r.date}>{day(r.date)}</time>}
+              {i === 0 && <span className="tag inv">Latest</span>}
+            </div>
+            {r.body ? <Markdown text={r.body} /> : <span className="muted">No notes for this release.</span>}
+          </li>
+        ))}
+        <li className="upd-yours">
+          <div className="upd-meta">
+            <i className="upd-stop" />
+            <span className="upd-ver">{from}</span>
+            <span className="tag">Yours</span>
+          </div>
+          <button type="button" className="btn btn-md" onClick={() => void openExternal(ALL_RELEASES)}>
+            See all releases <Icon name="external" />
+          </button>
+        </li>
+      </ol>
     </Modal>
   );
 }

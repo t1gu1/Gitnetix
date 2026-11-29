@@ -10958,6 +10958,85 @@ label.sheet-row {
 .modal-body > .check + .check {
   margin-top: -14px;
 }
+/* The update prompt's releases: version | line | notes, the website's releases timeline. Each version stays in sight
+ * (sticky) while its notes scroll by; the stop sits on the line, in the middle of the 48px gap. */
+.upd-line {
+  list-style: none;
+  margin: 0;
+  padding: 8px 8px 4px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+}
+/* Each release draws the line from its stop to the next one's, 32px gap below. */
+.upd-line > li:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  left: 136px;
+  top: 12px;
+  bottom: -44px;
+  width: 1px;
+  background: var(--line2);
+}
+.upd-line > li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  column-gap: 48px;
+  align-items: start;
+}
+.upd-meta {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  text-align: right;
+}
+.upd-stop {
+  position: absolute;
+  left: calc(100% + 19px);
+  top: 6px;
+  width: 11px;
+  height: 11px;
+  box-sizing: border-box;
+  border: 1.5px solid var(--faint);
+  border-radius: 50%;
+  background: var(--panel);
+}
+.upd-stop[data-on] {
+  border-color: var(--fg);
+  background: radial-gradient(circle, var(--fg) 0 2px, var(--panel) 2.5px);
+}
+.upd-ver {
+  font: 600 15px/22px var(--mono);
+}
+.upd-meta time {
+  font-size: 12px;
+  color: var(--faint);
+}
+/* "### Added (App)": a label over its list, as the website's release cards set it. */
+.upd-line .md h3 {
+  margin: 20px 0 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  line-height: 16px;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.upd-line .md > :first-child {
+  margin-top: 3px;
+}
+.upd-line .md li + li {
+  margin-top: 4px;
+}
+/* Yours, at the end of the line: the button's middle level with the version's (30px against 22px). */
+.upd-yours .btn {
+  justify-self: start;
+  margin-top: -4px;
+}
 /* Labelled rows: the label in its column, the controls beside it; a hairline between rows. A `.field` straight in the body
    (or its form) is one, so every dialog's form reads the same. */
 .m-row,
