@@ -1,10 +1,10 @@
+import type { ReactNode } from 'react';
 import { u } from '../lib/changelog';
 import { Icon } from '../../../src/components/Icon';
 
-type Plan = { id: string; name: string; who: string; price: string; per: string; cta: string; href: string; lead: string; items: [title: string, text: string, soon?: boolean][] };
+type Plan = { id: string; name: string; who: string; price: string; per: string; cta: string; href: string; lead: string; items: [title: string, text: ReactNode, icon?: string][] };
 
-/** The plans as the back-end opens them (gitnetix-back-end, src/plans.ts). The amounts in `per` must match the Stripe prices (STRIPE_PRICE_PRO, STRIPE_PRICE_TEAM).
- * An item's `soon`: announced, not in the apps yet. */
+/** The plans as the back-end opens them (gitnetix-back-end, src/plans.ts). The amounts in `per` must match the Stripe prices (STRIPE_PRICE_PRO, STRIPE_PRICE_TEAM). */
 const PLANS: Plan[] = [
   {
     id: 'free',
@@ -36,7 +36,7 @@ const PLANS: Plan[] = [
       ['Encrypted backups', "Your settings, templates, AI setup, agent sessions and project list, with each project's name and folder but none of its files. Never your tokens. Once a day when something changed, or when you ask. The newest 100 are kept, up to 25 MB."],
       ['Live updates', 'Pull requests, checks and pushes on the GitHub repositories you administer show up within seconds, not at the next check.'],
       ['End-to-end encrypted', "Your devices encrypt your lists, settings and backups, so the Gitnetix server can't read them."],
-      ['Your phone from anywhere', 'Code and manage agents from your phone on any network. Photograph a QR code and the app opens in its browser.'],
+      ['Your phone from anywhere', <>Code and manage agents from your phone on any network. Photograph a QR code and the app opens in its browser.<span className="plan-note">Works with the PWA <a className="u" href="https://app.gitnetix.app/">app.gitnetix.app</a></span><span className="plan-note">iOS, Android<span className="vtag">Coming soon</span></span></>, 'phone'],
     ],
   },
   {
@@ -104,7 +104,7 @@ export default function Pricing() {
     <div className="plan-adds">
     <p className="eyebrow">{p.lead}</p>
     <ul className="checks">
-    {p.items.map(([title, text, soon]) => <li key={title} className={soon ? 'soon' : undefined}><Icon name={soon ? 'phone' : 'check'} size={16} stroke={1.6} /><span><b>{title}{soon && <span className="vtag">Coming soon</span>}</b>{text}</span></li>)}
+    {p.items.map(([title, text, icon = 'check']) => <li key={title}><Icon name={icon} size={16} stroke={1.6} /><span><b>{title}</b>{text}</span></li>)}
     </ul>
     </div>
     </li>
