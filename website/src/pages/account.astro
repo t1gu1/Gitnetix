@@ -263,7 +263,7 @@ const api = import.meta.env.GITNETIX_API_URL || 'https://api.gitnetix.app';
         b.status === 'past_due' && row('Payment', el('span', { class: 'acct-err' }, 'Failed. Update your card in the billing portal.')),
         m.plan.id === 'free'
           ? row('Pro', btn('Subscribe', () => act(async () => go((await call('POST', '/v1/billing/checkout', { plan: 'pro' })).url)), true),
-              hint('Sync, encrypted backups and live updates. $5 a month, and a first subscription starts with 7 free days.'))
+              hint('Sync, encrypted backups and live updates. $6.99 a month, and a first subscription starts with 7 free days.'))
           : own && row('Billing', btn('Manage billing', () => act(async () => go((await call('POST', '/v1/billing/portal', {})).url))),
               hint("Card, invoices, plan changes and cancelling, on Stripe's billing portal.")),
       ),
@@ -281,7 +281,7 @@ const api = import.meta.env.GITNETIX_API_URL || 'https://api.gitnetix.app';
     return row(e.name,
       el('input', { type: 'number', min, max: 10000, value: seats[e.id], 'aria-label': `Seats for ${e.name}`, disabled: busy, oninput: (ev: Event) => (seats[e.id] = Number((ev.target as HTMLInputElement).value)) }),
       btn('Subscribe to Team', () => act(async () => go((await call('POST', '/v1/billing/checkout', { plan: 'team', enterpriseId: e.id, seats: Math.max(min, Math.round(seats[e.id]) || min) })).url)), true),
-      hint(`$8 a month per seat, at least one per member (${min} now). A first subscription starts with 7 free days.`),
+      hint(`$11.99 a month per seat, at least one per member (${min} now). A first subscription starts with 7 free days.`),
     );
   }
 
