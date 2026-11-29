@@ -14,6 +14,16 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Added (App)
+- Team subscription starts from the account box and the Enterprises box. The new enterprise modal asks for the enterprise name and seat count, then opens Stripe checkout in the browser.
+
+### Fixed (App)
+- Agent runs now wait for the sign-in renewal to finish before they are killed.
+
+### Changed (Website)
+- The backup documentation explains what a backup contains and how long it is kept, and lists the new prices.
+- The pricing and account pages point to the in-app Subscribe flow.
+
 ## [0.37.1] - 2026-11-29
 
 ### Changed (App)
