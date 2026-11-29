@@ -572,21 +572,19 @@ impl Default for UiPrefs {
     }
 }
 
-/// The companion API used by the mobile app and the MCP bridge.
+/// The companion API on this computer (127.0.0.1), used by the MCP bridge and a browser on this computer.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ServerConfig {
     pub enabled: bool,
     pub port: u16,
-    /// Listen on all interfaces (for a phone on the same network).
-    pub lan: bool,
     /// Bearer token required on every request.
     pub token: String,
 }
 
 impl Default for ServerConfig {
     fn default() -> Self {
-        ServerConfig { enabled: true, port: 7421, lan: false, token: new_token() }
+        ServerConfig { enabled: true, port: 7421, token: new_token() }
     }
 }
 

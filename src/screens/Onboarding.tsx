@@ -10,7 +10,7 @@ import { Loading } from "../components/ui";
 import { useKeys } from "../lib/keys";
 import { useNav } from "../lib/nav";
 import { useStored } from "../lib/stored";
-import { GitHosts, PhoneCard, TicketConnections } from "./Connections";
+import { GitHosts, TicketConnections } from "./Connections";
 import { DictationKeys, ThemeChoices } from "./Settings";
 
 /** How a step moves on; no `back` on the first one. `name`: the profile being set up, when not the first launch's. */
@@ -272,9 +272,8 @@ function GitHostStep(s: Steps) {
 }
 
 function ExtrasStep(s: Steps) {
-  const cfg = useConfig().data!;
   const keys = useKeys().dictation;
-  const [start] = useState({ keys, lan: cfg.server.lan });
+  const [start] = useState(keys);
   return (
     <>
       <Head title="A few last touches">Each one optional, and all in Settings later.</Head>
@@ -287,8 +286,7 @@ function ExtrasStep(s: Steps) {
           <DictationKeys />
         </ul>
       </section>
-      <PhoneCard server={cfg.server} />
-      <Foot {...s} entered={keys !== start.keys || cfg.server.lan !== start.lan} onNext={s.next} />
+      <Foot {...s} entered={keys !== start} onNext={s.next} />
     </>
   );
 }

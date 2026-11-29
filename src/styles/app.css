@@ -10770,6 +10770,7 @@ label.sheet-row {
 .phone-card {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
+  align-content: start;
   align-items: start;
   gap: 14px 16px;
   padding: 16px;
@@ -10780,6 +10781,36 @@ label.sheet-row {
 .phone-title {
   font-size: 14px;
   font-weight: 600;
+}
+.phone-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+/* Head, what Pro gives, then the action at the bottom, however tall the profile beside it makes the card. */
+.phone-pitch {
+  grid-template-rows: auto 1fr auto;
+}
+.phone-perks {
+  grid-column: 2;
+  align-self: start;
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12.5px;
+  color: var(--fg);
+}
+.phone-perks > li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.phone-perks svg {
+  flex: none;
+  color: var(--muted);
 }
 .phone-icon {
   display: grid;
@@ -10796,6 +10827,14 @@ label.sheet-row {
   border-radius: var(--r);
   background: #fff;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+/* Waiting for the pairing code, or it failed: a square the code's size. */
+.phone-qr-wait {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  background: var(--raised);
+  color: var(--muted);
 }
 .phone-qr > svg {
   display: block;
@@ -16001,9 +16040,6 @@ label.sheet-row {
 .conn-gh > .sheet-row {
   padding: 0 16px;
   border-bottom: 0;
-}
-.conn-warn {
-  padding: 4px 16px 16px;
 }
 /* The MCP command, copied whole. */
 .conn-code {

@@ -589,7 +589,7 @@ export interface Config {
     /** First launch: the first-run setup shows until it is finished. */
     onboarding: boolean;
   };
-  server: { enabled: boolean; port: number; lan: boolean; token: string };
+  server: { enabled: boolean; port: number; token: string };
   /** Everyone sharing Gitnetix here (work, personal…); every setting above is the active one's. */
   userProfiles: UserProfile[];
   activeProfile: string;

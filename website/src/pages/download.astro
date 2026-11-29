@@ -28,6 +28,10 @@ const jsonLd = [{
 .pf.on .sys{display:inline-flex}
 .pf.on .pbtn{border-color:var(--accent);background:var(--accent);color:var(--accent-ink)}
 .pf.on .pbtn:hover{background:color-mix(in srgb,var(--accent) 92%,var(--bg))}
+/* The two ways to connect a phone: numbered steps, button names in ink, then a fine-print line. */
+.phone-way ol{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:8px;font-size:15px;color:var(--muted)}
+.phone-way li b{color:var(--fg)}
+.phone-way .note{margin-top:auto;font-size:14px;color:var(--faint)}
 </style>
 
 <script>

@@ -81,7 +81,7 @@ Requirements: Rust 1.80+, [Bun](https://bun.com) 1.4+ (no Node needed: the scrip
 API keys in AI setup can run the quick AI tasks on top of it.
 Gitnetix also finds the copies that Claude Desktop, the ChatGPT and Ollama apps and `gh copilot` keep off PATH.
 
-Headless (no window), e.g. on a dev box you drive from your phone:
+Headless (no window), e.g. on a dev box you drive from your phone (Pro, through the Gitnetix relay):
 
 ```sh
 cargo run -p gitnetix-server
@@ -93,29 +93,26 @@ or `$GITNETIX_HOME`. API keys and tokens go to the OS keychain.
 ## Mobile (management app)
 
 The iOS/Android build ships the same React UI without the engine. It pairs with a desktop
-(or headless) Gitnetix over the companion API and manages releases, agents, worktrees,
+(or headless) Gitnetix through the Gitnetix relay and manages releases, agents, worktrees,
 PRs and tickets. The layout switches to single-pane with a bottom tab bar under 900 px.
 
-1. Desktop: Menu › Settings › Companion & MCP → enable **Allow devices on my network**, restart.
-2. Phone: enter the address and pairing token shown there.
+With Pro, a phone pairs from anywhere through the Gitnetix relay:
 
-Or scan the QR code on that page: the companion serves the UI itself, so the phone's browser opens
-Gitnetix already paired, no native build needed. In dev (`bun run app`) it serves `dist/`: `bun run app` builds it when missing, and `bun run build` refreshes it after UI changes.
-On Linux with ufw on, use **Allow through firewall** there (it opens the port to your subnet only).
+1. Desktop: Settings › **Gitnetix on your phone** → **Turn on**. The card then shows a QR code.
+2. Phone: open https://app.gitnetix.app (or the mobile build), photograph the QR code, sign in with GitHub.
+
+The companion API listens on 127.0.0.1 only. It also serves the UI to a browser on the same computer, which pairs
+with its address and token (Settings › Companion & MCP). In dev (`bun run app`) it serves `dist/`: `bun run app` builds it when missing, and `bun run build` refreshes it after UI changes.
 
 ```sh
 bun run tauri ios init && bun run ios          # needs Xcode
 bun run tauri android init && bun run android  # needs Android SDK/NDK
 ```
 
-`src-tauri/Info.ios.plist` allows local-network HTTP on iOS. On Android release builds, set
-`android:usesCleartextTraffic="true"` in the generated manifest (or put the companion behind HTTPS/Tailscale).
+A browser on this computer pairs the same way: `bun run dev` and open http://localhost:1420.
 
-The same pairing works from any browser: `bun run dev` and open http://localhost:1420.
-
-**Security:** the companion API is plain HTTP protected by a 64-hex-char token. Anyone holding
-the token on your network can run git and agents on your computer. It listens on 127.0.0.1
-unless LAN access is on.
+**Security:** the companion API is plain HTTP protected by a 64-hex-char token, and it listens on
+127.0.0.1 only. Phones go through the relay, encrypted end to end with a key from the QR code.
 
 ## MCP
 

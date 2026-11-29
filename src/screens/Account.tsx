@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { renderSVG } from "uqr";
 
@@ -10,7 +10,7 @@ import { MenuChoice } from "../components/AgentPicker";
 import { day } from "../components/Charts";
 import { SheetBox, SheetLabel, SheetLink, SheetRow, SheetSwitch } from "../components/Sheet";
 import { ago, Confirm, ErrorBox, Loading, Modal, Seg } from "../components/ui";
-import { bytes } from "../lib/format";
+import { bytes, plural } from "../lib/format";
 import { copyToClipboard, toast } from "../lib/toast";
 import { DeviceSignIn } from "./Connections";
 import { CloneModal } from "./Welcome";
@@ -745,24 +745,151 @@ interface Phones {
   phones: { id: string; name: string; platform: string; paired: boolean; connected: boolean; lastSeenAt: string | null }[];
 }
 
+/** The web page phones open to reach this computer from anywhere (release.yml `phone-page`). */
+const PHONE_PAGE = "https://app.gitnetix.app";
+
+/** The phone page as a link that opens in the browser. */
+const PhonePageLink = ({ className }: { className?: string }) => (
+  <a className={className} href={PHONE_PAGE} onClick={(e) => { e.preventDefault(); openExternal(PHONE_PAGE); }}>app.gitnetix.app</a>
+);
+
+/**
+ * Phones paired with this computer. While `watching` (a pairing code shows; unset: while From anywhere is on),
+ * the list polls and `onPaired` runs once a phone finishes pairing.
+ */
+function usePhones(watching: boolean | undefined, onPaired: () => void) {
+  const q = useQuery({ queryKey: ["phones"], queryFn: () => rpc<Phones>("phones.status"), refetchInterval: (query) => ((watching ?? query.state.data?.on) ? 2_000 : false) });
+  const on = watching ?? !!q.data?.on;
+  const paired = q.data?.phones.filter((ph) => ph.paired).length ?? 0;
+  const before = useRef<number | null>(null);
+  useEffect(() => {
+    if (!on) before.current = null;
+    else if (before.current === null) before.current = paired;
+    else if (paired > before.current) {
+      before.current = paired;
+      onPaired();
+      toast("Paired. Your phone reaches this computer from anywhere", "ok");
+    }
+  }, [on, paired]);
+  return q;
+}
+
+/** The link in the pairing QR code. The server's code in it lasts 2 minutes, so a new one comes before it runs out. */
+const usePairLink = (enabled = true) =>
+  useQuery({ queryKey: ["phonePair"], queryFn: () => rpc<{ link: string; expiresIn: number }>("phones.pair"), enabled, refetchInterval: 100_000, gcTime: 0, retry: false });
+
+const PhoneIcon = () => (
+  <span className="phone-icon">
+    <Icon name="phone" size={18} />
+  </span>
+);
+
+const PhoneHead = ({ tag, children }: { tag: string; children: ReactNode }) => (
+  <div className="col" style={{ gap: 4, minWidth: 0 }}>
+    <div className="phone-title-row">
+      <strong className="phone-title">Gitnetix on your phone</strong>
+      <span className="tag">{tag}</span>
+    </div>
+    <p className="hint" style={{ margin: 0 }}>{children}</p>
+  </div>
+);
+
+/** What Pro gives a phone, under the card's head while it isn't on. */
+const PhonePerks = () => (
+  <ul className="phone-perks">
+    <li><Icon name="check" size={12} />Any network, 5G included</li>
+    <li><Icon name="check" size={12} />Nothing to install: it opens in the phone's browser</li>
+    <li><Icon name="check" size={12} />Encrypted end to end: the server can't read it</li>
+  </ul>
+);
+
+/**
+ * Gitnetix on a phone, beside the profile in Settings. Without Pro: what Pro unlocks. With Pro: the switch,
+ * then the pairing QR code with the phone page to photograph it from.
+ */
+export function PhoneCard({ open }: { open: (id: string) => void }) {
+  const s = useAccount().data;
+  if (!isLocal || !s) return null;
+  if (s.signedIn && s.plan?.id !== "free") return <ProPhoneCard login={s.user?.login} open={open} />;
+  return (
+    <div className="phone-card phone-pitch">
+      <PhoneIcon />
+      <PhoneHead tag="Pro">Code and manage agents from your phone, wherever you are.</PhoneHead>
+      <PhonePerks />
+      <div className="phone-foot">
+        <span className="hint">Your first subscription starts with 7 free days.</span>
+        <button className="btn btn-sm btn-primary" onClick={() => open("account")}>Unlock Pro</button>
+      </div>
+    </div>
+  );
+}
+
+function ProPhoneCard({ login, open }: { login?: string; open: (id: string) => void }) {
+  const qc = useQueryClient();
+  // A paired phone used up the code, so the next one shows.
+  const q = usePhones(undefined, () => qc.invalidateQueries({ queryKey: ["phonePair"] }));
+  const set = useAction<Phones>("phones.set", { invalidate: [["phones"]] });
+  const p = q.data;
+  const link = usePairLink(!!p?.on);
+  if (q.error)
+    return (
+      <div className="phone-card">
+        <PhoneIcon />
+        <PhoneHead tag="Pro">Gitnetix can't reach your account right now.</PhoneHead>
+        <div className="phone-foot"><ErrorBox error={q.error} /></div>
+      </div>
+    );
+  if (!p) return null;
+  const paired = p.phones.filter((ph) => ph.paired).length;
+  if (!p.on)
+    return (
+      <div className="phone-card phone-pitch">
+        <PhoneIcon />
+        <PhoneHead tag="Off">Code and manage agents from your phone, wherever you are. Turn it on to pair one.</PhoneHead>
+        <PhonePerks />
+        <div className="phone-foot">
+          <span className="hint">{paired ? `${plural(paired, "phone")} paired, waiting until you turn it on.` : "No phone paired yet."}</span>
+          <button className="btn btn-sm btn-primary" disabled={set.isPending} onClick={() => set.mutate({ on: true })}>Turn on</button>
+        </div>
+      </div>
+    );
+  return (
+    <div className="phone-card">
+      {link.data ? (
+        <div className="phone-qr" role="img" aria-label="QR code to pair your phone" dangerouslySetInnerHTML={{ __html: renderSVG(link.data.link) }} />
+      ) : (
+        <div className="phone-qr phone-qr-wait">{link.error ? <Icon name="alert" size={18} /> : <Loading />}</div>
+      )}
+      <div className="col" style={{ gap: 12, minWidth: 0 }}>
+        <PhoneHead tag={p.connected ? "On" : "Connecting"}>Open the phone page on your phone, press Take a photo of the QR code and photograph this code. Then sign in with GitHub{login ? ` as @${login}` : ""}.</PhoneHead>
+        <div className="phone-kv">
+          <span>Page</span>
+          <PhonePageLink className="mono ellipsis" />
+          <button className="btn btn-ghost btn-icon btn-sm" aria-label="Copy link" data-tip="Copy link" onClick={() => copyToClipboard(PHONE_PAGE)}>
+            <Icon name="copy" size={13} />
+          </button>
+          <span>Phones</span>
+          <span className="ellipsis">{paired ? `${paired} paired` : "None yet"}</span>
+          <button className="btn btn-ghost btn-icon btn-sm" aria-label="Manage phones" data-tip="Manage phones" onClick={() => open("account")}>
+            <Icon name="chevronRight" size={13} />
+          </button>
+        </div>
+      </div>
+      <div className="phone-foot">
+        {link.error ? <ErrorBox error={link.error} /> : <p className="hint" style={{ margin: 0 }}>Each code works once and renews by itself. A paired phone can do everything this window can, so remove a phone you lose.</p>}
+      </div>
+    </div>
+  );
+}
+
 /** Phones paired here reach this computer through the Gitnetix relay, encrypted end to end (crates/core/src/phone.rs). */
 function PhoneBox({ login }: { login?: string }) {
   const [pairing, setPairing] = useState(false);
   // While the code shows, the list says when the phone finished pairing.
-  const q = useQuery({ queryKey: ["phones"], queryFn: () => rpc<Phones>("phones.status"), refetchInterval: pairing ? 2_000 : false });
+  const q = usePhones(pairing, () => setPairing(false));
   const set = useAction<Phones>("phones.set", { invalidate: [["phones"]] });
   const remove = useAction("phones.remove", { invalidate: [["phones"]], success: "Removed. That phone can't reach this computer any more" });
   const p = q.data;
-  const paired = p?.phones.filter((ph) => ph.paired).length ?? 0;
-  const before = useRef<number | null>(null);
-  useEffect(() => {
-    if (!pairing) before.current = null;
-    else if (before.current === null) before.current = paired;
-    else if (paired > before.current) {
-      setPairing(false);
-      toast("Paired. Your phone reaches this computer from anywhere", "ok");
-    }
-  }, [pairing, paired]);
   return (
     <SheetBox className="conn-box" title="Your phone from anywhere" sub={!p?.on ? "Off" : p.connected ? "On" : "Connecting…"}>
       <div className="sheet-col">
@@ -775,9 +902,17 @@ function PhoneBox({ login }: { login?: string }) {
           flip={() => set.mutate({ on: !p?.on })}
         />
         {p?.on && (
-          <SheetRow label="Pair a phone" tip="A QR code to scan from the Gitnetix app on your phone">
-            <button className="btn btn-sm btn-primary" onClick={() => setPairing(true)}>Show QR code</button>
-          </SheetRow>
+          <>
+            <SheetRow label="Phone page" tip="Open it in your phone's browser, then pair it with Show QR code. To keep it on the home screen, add it there first and pair from that copy: on iPhone, it doesn't share the browser's pairing">
+              <PhonePageLink className="sheet-v mono" />
+              <button className="btn btn-sm btn-ghost" aria-label="Copy link" data-tip="Copy link" onClick={() => copyToClipboard(PHONE_PAGE)}>
+                <Icon name="copy" size={12} />
+              </button>
+            </SheetRow>
+            <SheetRow label="Pair a phone" tip="A QR code to photograph from app.gitnetix.app on your phone">
+              <button className="btn btn-sm btn-primary" onClick={() => setPairing(true)}>Show QR code</button>
+            </SheetRow>
+          </>
         )}
         {!!p?.phones.length && <SheetLabel tip="Remove any phone you lose">Phones</SheetLabel>}
         {p?.phones.map((ph) => (
@@ -796,7 +931,7 @@ function PhoneBox({ login }: { login?: string }) {
 
 /** The QR code the phone app scans. The server's code in it lasts 2 minutes, so a new one shows before it runs out. */
 function PairPhone({ login, onClose }: { login?: string; onClose: () => void }) {
-  const q = useQuery({ queryKey: ["phonePair"], queryFn: () => rpc<{ link: string; expiresIn: number }>("phones.pair"), refetchInterval: 100_000, gcTime: 0, retry: false });
+  const q = usePairLink();
   return (
     <Modal title="Pair a phone" sub="from anywhere" onClose={onClose} footer={<button className="btn btn-md" onClick={onClose}>Close</button>}>
       <div className="col" style={{ gap: 16 }}>
@@ -809,8 +944,8 @@ function PairPhone({ login, onClose }: { login?: string; onClose: () => void }) 
             <Loading />
           )}
           <ol className="steps" style={{ flex: 1, minWidth: 200 }}>
-            <li><span>Open the Gitnetix app on your phone.</span></li>
-            <li><span>Press Connect by scanning QR code. If the app is already connected to a computer, press More, then Scan pairing QR code.</span></li>
+            <li><span>On your phone, open <PhonePageLink /> in the browser. To keep it on the home screen, add it there first and continue from that copy.</span></li>
+            <li><span>Press <b>Take a photo of the QR code</b> and photograph this code. If the page already shows a computer, press More, then Scan pairing QR code first.</span></li>
             <li><span>Sign in with GitHub{login ? ` as @${login}` : ""}, the account this computer uses.</span></li>
           </ol>
         </div>

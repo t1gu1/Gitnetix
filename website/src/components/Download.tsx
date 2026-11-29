@@ -59,19 +59,31 @@ export default function Download({ latest, notes }: Props) {
     </div>
     </section>
 
+    <section aria-labelledby="phone-h" style={{ marginTop: '72px', display: 'flex', flexWrap: 'wrap', gap: '24px 48px', alignItems: 'flex-start' }}>
+    <div style={{ flex: '1 1 320px', display: 'flex', gap: '24px', alignItems: 'flex-start' }}>
+    <img src={u('phone.jpg')} alt="Gitnetix branch map in a phone browser" width="644" height="1246" loading="lazy" style={{ width: '72px', height: 'auto', borderRadius: '10px', border: '1px solid var(--line2)', flex: 'none' }} />
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', minWidth: '0' }}>
+    <h2 id="phone-h" className="display" style={{ fontSize: '40px' }}>On your phone</h2>
+    <p style={{ margin: '0', color: 'var(--muted)' }}>Code and manage agents from your phone, on any network, 5G included. Nothing to install: the phone opens <a className="u" href="https://app.gitnetix.app">app.gitnetix.app</a> and drives Gitnetix on your computer. Your repositories stay on the computer, so Gitnetix must be open there.</p>
+    </div>
+    </div>
+    <article className="box feat phone-way" style={{ flex: '1 1 480px', padding: '28px', gap: '14px' }}>
+    <div className="feat-head"><h3 style={{ flex: '1' }}>Pair your phone</h3><span className="vtag">Pro</span></div>
+    <ol className="prose">
+    <li>On your computer, open Settings from your profile picture, top right. On the <b>Gitnetix on your phone</b> card, press <b>Turn on</b>. The card then shows a QR code.</li>
+    <li>On your phone, open <a href="https://app.gitnetix.app">app.gitnetix.app</a>, press <b>Take a photo of the QR code</b> and photograph the code on your screen.</li>
+    <li>The first time, sign in with the GitHub account your computer uses, then authorize Gitnetix.</li>
+    </ol>
+    <p className="note">Needs the <a className="u" href={u('pricing/')}>Pro plan</a>. The page reaches your computer through the Gitnetix relay, encrypted end to end with a key from the QR code. The server never gets the key, so it can't read what passes or send commands of its own. Each code works once. A paired phone can do everything the desktop window can, so remove a phone you lose in Settings, Gitnetix account.</p>
+    </article>
+    </section>
+
     <section aria-labelledby="more-h" style={{ marginTop: '72px' }}>
     <h2 id="more-h" className="display" style={{ margin: '0 0 24px', fontSize: '40px' }}>Other ways to run it</h2>
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(340px, 100%), 1fr))', gap: '16px' }}>
-    <article className="box feat" style={{ flexDirection: 'row', gap: '20px', alignItems: 'flex-start', borderColor: 'var(--line2)' }}>
-    <img src={u('phone.jpg')} alt="Gitnetix branch map in a phone browser" width="644" height="1246" loading="lazy" style={{ width: '96px', height: 'auto', borderRadius: '10px', border: '1px solid var(--line2)', flex: 'none' }} />
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-    <h3>On your phone</h3>
-    <p style={{ fontSize: '15px' }}>Nothing to install. Open Settings from your profile picture, top right, press <strong style={{ color: 'var(--fg)' }}>Allow devices on my network</strong>, then scan the QR code. Gitnetix opens in your phone's browser.</p>
-    </div>
-    </article>
     <article className="box feat">
     <h3>Headless, on a dev box</h3>
-    <p style={{ fontSize: '15px' }}>No window. Drive it from your phone or any browser, or from another agent over MCP.</p>
+    <p style={{ fontSize: '15px' }}>No window. Drive it from your phone with Pro, or from another agent over MCP.</p>
     <pre className="shell">cargo run -p gitnetix-server</pre>
     </article>
     <article className="box feat">

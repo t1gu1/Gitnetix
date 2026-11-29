@@ -20,7 +20,7 @@ const GROUPS: { title: string; rows: [string, Cell, Cell, Cell, Cell][] }[] = [
       ['Price', t('Free. Optional Pro and Team plans add sync, backups and team lists.'), t('Free for local and public repos. Private repos need a paid plan.'), t('$59.99 once. Free to evaluate.'), t('Free')],
       ['macOS, Windows, Linux', y('All three'), y('All three'), p('macOS and Windows'), p('macOS and Windows')],
       ['Use it without an account', y(), p('Sign-in asked at setup (GitKraken account)'), y(), p('Windows asks for a Bitbucket sign-in at setup. Optional on Mac.')],
-      ['Manage it from your phone', y('Any browser, paired by QR code'), n(), n(), n()],
+      ['Manage it from your phone', y('With Pro, on any network'), n(), n(), n()],
     ],
   },
   {

@@ -15,11 +15,9 @@ mod remote;
 
 #[cfg(desktop)]
 mod desktop {
-    use std::net::SocketAddr;
-    use std::sync::{Arc, OnceLock};
+    use std::sync::Arc;
 
     use gitnetix_core::{rpc, store::data_dir, ErrorBody, Event, Gitnetix};
-    use gitnetix_server::{bind_addr, lan_hosts};
     use serde_json::Value;
     use tauri::ipc::Channel;
     use tauri::{Emitter, Manager, State};
@@ -31,10 +29,6 @@ mod desktop {
     /// The microphone while dictating.
     #[derive(Default)]
     pub struct Mic(std::sync::Mutex<Option<Recording>>);
-
-    /// Where the companion listens. Bound once at launch, so settings changed since then wait for a restart.
-    #[derive(Default)]
-    pub struct Companion(OnceLock<SocketAddr>);
 
     /// Records the microphone for voice dictation; `on_level` gets its loudness meanwhile.
     /// A window command, not an RPC method: a paired phone must not turn on the desktop's microphone.
@@ -244,56 +238,6 @@ mod desktop {
         rpc::call(&k, &method, params).await.map_err(|e| ErrorBody::from(&e))
     }
 
-    #[tauri::command]
-    pub fn companion(engine: State<'_, Engine>, served: State<'_, Companion>) -> Value {
-        let s = engine.0.store.read(|c| c.server.clone());
-        let listening = s.enabled && served.0.get() == Some(&bind_addr(&s));
-        serde_json::json!({ "enabled": s.enabled, "port": bind_addr(&s).port(), "lan": s.lan, "token": s.token, "hosts": lan_hosts(), "ufw": ufw_active(), "listening": listening })
-    }
-
-    // shortcut: ufw only (CachyOS, Ubuntu, Manjaro default); add firewalld if someone needs it.
-    fn ufw_active() -> bool {
-        cfg!(target_os = "linux") && std::process::Command::new("systemctl").args(["is-active", "--quiet", "ufw"]).status().is_ok_and(|s| s.success())
-    }
-
-    /// Open the companion port to this computer's own subnet only. pkexec shows the system password prompt.
-    #[tauri::command]
-    pub async fn allow_firewall(engine: State<'_, Engine>) -> Result<String, String> {
-        let port = engine.0.store.read(|c| c.server.port).to_string();
-        let ip = lan_hosts().into_iter().next().ok_or("No network connection found")?;
-        let subnet = subnet_of(&ip).ok_or_else(|| format!("No network interface has the address {ip}"))?;
-        let out = tauri::async_runtime::spawn_blocking(move || {
-            std::process::Command::new("pkexec").args(["ufw", "allow", "from", &subnet, "to", "any", "port", &port, "proto", "tcp"]).output()
-        })
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| format!("Could not run pkexec: {e}"))?;
-        match out.status.code() {
-            Some(0) => Ok(String::from_utf8_lossy(&out.stdout).trim().to_string()),
-            Some(126) | Some(127) => Err("Not authorized: the password prompt was cancelled".into()),
-            _ => Err(String::from_utf8_lossy(&out.stderr).trim().to_string()),
-        }
-    }
-
-    fn subnet_of(ip: &str) -> Option<String> {
-        let out = std::process::Command::new("ip").args(["-4", "-o", "addr"]).output().ok()?;
-        let key = format!("{ip}/");
-        let len = String::from_utf8_lossy(&out.stdout).split_whitespace().find_map(|w| w.strip_prefix(&key)?.parse().ok())?;
-        Some(network(ip.parse().ok()?, len))
-    }
-
-    fn network(ip: std::net::Ipv4Addr, len: u32) -> String {
-        let mask = u32::MAX.checked_shl(32 - len.min(32)).unwrap_or(0);
-        format!("{}/{len}", std::net::Ipv4Addr::from(u32::from(ip) & mask))
-    }
-
-    #[test]
-    fn network_masks_host_bits() {
-        assert_eq!(network([192, 168, 68, 76].into(), 22), "192.168.68.0/22");
-        assert_eq!(network([10, 1, 2, 3].into(), 0), "0.0.0.0/0");
-        assert_eq!(network([10, 1, 2, 3].into(), 32), "10.1.2.3/32");
-    }
-
     /// The system browser fails to start with the AppImage's bundled libs, so launch it without them.
     #[tauri::command]
     pub fn open_url(url: String) -> Result<(), String> {
@@ -435,14 +379,9 @@ mod desktop {
             Some(a) => Some((a.bytes().to_vec(), a.mime_type().to_string())),
             None => dev_asset(path),
         });
-        let server_app = app.handle().clone();
         tauri::async_runtime::spawn(async move {
-            match gitnetix_server::spawn(server_k, Some(ui)).await {
-                Ok(Some(addr)) => {
-                    let _ = server_app.state::<Companion>().0.set(addr);
-                }
-                Ok(None) => {}
-                Err(e) => tracing::warn!("companion API not started: {e}"),
+            if let Err(e) = gitnetix_server::spawn(server_k, Some(ui)).await {
+                tracing::warn!("companion API not started: {e}");
             }
         });
         app.manage(Engine(k));
@@ -494,10 +433,9 @@ pub fn run() {
     let builder = builder
         .plugin(tauri_plugin_process::init())
         .manage(desktop::Mic::default())
-        .manage(desktop::Companion::default())
         .manage(desktop::Clip::default())
         .setup(desktop::setup)
-        .invoke_handler(tauri::generate_handler![desktop::rpc, desktop::companion, desktop::allow_firewall, desktop::open_url, desktop::dictation_start, desktop::dictation_stop, desktop::dictation_cancel, desktop::agent_file_copy, desktop::agent_file_download, desktop::agent_file_reveal, desktop::clipboard_set_image, desktop::clipboard_set_text, desktop::download_data_url, desktop::clipboard_files, desktop::clipboard_image, desktop::local_image, desktop::local_head, artifact::artifact_open, artifact::artifact_capture]);
+        .invoke_handler(tauri::generate_handler![desktop::rpc, desktop::open_url, desktop::dictation_start, desktop::dictation_stop, desktop::dictation_cancel, desktop::agent_file_copy, desktop::agent_file_download, desktop::agent_file_reveal, desktop::clipboard_set_image, desktop::clipboard_set_text, desktop::download_data_url, desktop::clipboard_files, desktop::clipboard_image, desktop::local_image, desktop::local_head, artifact::artifact_open, artifact::artifact_capture]);
 
     // The pairing screen scans the desktop's QR code with the phone camera.
     #[cfg(mobile)]

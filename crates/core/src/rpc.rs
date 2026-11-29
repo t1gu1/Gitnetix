@@ -29,7 +29,7 @@ pub const METHODS: &[(&str, &str, &str)] = &[
     ("userProfiles.delete", "Delete a profile with its settings and saved tokens (repositories stay on disk); deleting the active one switches to another, the last one stays", "id"),
     ("ui.set", "Save UI preferences; `onboarding: false` ends the first-run setup", "language?, theme?, lastProject?, animationsOff?, dictationPolish?, onboarding?"),
     ("ui.setView", "Remember how a screen was left (pane width, collapsed section…); no value forgets it", "key, value?"),
-    ("server.set", "Configure the companion API", "enabled?, lan?, port?, regenerateToken?"),
+    ("server.set", "Configure the companion API", "enabled?, port?, regenerateToken?"),
     ("projects.list", "List saved projects", ""),
     ("projects.recent", "Projects saved in the other profiles and not in this one, to add back", ""),
     ("projects.icon", "A saved or recent project's own icon (favicon, app or PWA icon, logo) from its tracked files: { path, data (base64) } or null", "path"),
@@ -552,7 +552,7 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
             to(json!({
                 "version": env!("CARGO_PKG_VERSION"),
                 "os": std::env::consts::OS,
-                "server": { "enabled": server.enabled, "port": server.port, "lan": server.lan },
+                "server": { "enabled": server.enabled, "port": server.port },
                 "dataDir": k.dir.to_string_lossy(),
             }))
         }
@@ -643,9 +643,6 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
             let cfg = k.store.write(|c| {
                 if let Some(x) = p.get("enabled").and_then(Value::as_bool) {
                     c.server.enabled = x;
-                }
-                if let Some(x) = p.get("lan").and_then(Value::as_bool) {
-                    c.server.lan = x;
                 }
                 if let Some(x) = p.get("port").and_then(Value::as_u64) {
                     c.server.port = x as u16;

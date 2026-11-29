@@ -1,13 +1,12 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
-import { renderSVG } from "uqr";
 
 import { useAction } from "../api/hooks";
-import { allowFirewall, companionInfo, isLocal, openExternal, rpc, type CompanionInfo } from "../api/transport";
+import { isLocal, openExternal, rpc } from "../api/transport";
 import type { Config, JiraConn } from "../api/types";
 import { MenuChoice } from "../components/AgentPicker";
 import { Icon } from "../components/Icon";
-import { SheetBox, SheetKey, SheetLabel, SheetLink, SheetRow, SheetSwitch } from "../components/Sheet";
+import { SheetBox, SheetKey, SheetLabel, SheetLink, SheetRow } from "../components/Sheet";
 import { Confirm } from "../components/ui";
 import { copyToClipboard, toast, writeClipboard } from "../lib/toast";
 
@@ -959,91 +958,7 @@ export function Integrations({ cfg, open }: { cfg: Config; open: (id: string) =>
   );
 }
 
-/**
- * Gitnetix on a phone: a QR code that opens it there already paired, with the address and token to type instead.
- * Until phones can connect: what allows them, or the restart that applies it. In the menu and in Companion & MCP.
- */
-export function PhoneCard({ server: s }: { server: Config["server"] }) {
-  const [info, setInfo] = useState<CompanionInfo | null>(null);
-  const set = useAction("server.set", { invalidate: [["config"]] });
-  useEffect(() => {
-    companionInfo().then(setInfo).catch(() => {});
-  }, [s.token, s.enabled, s.lan, s.port]);
-  if (!isLocal) return null;
-  const head = (text: ReactNode) => (
-    <div className="col" style={{ gap: 4, minWidth: 0 }}>
-      <strong className="phone-title">Gitnetix on your phone</strong>
-      <p className="hint" style={{ margin: 0 }}>{text}</p>
-    </div>
-  );
-  const icon = (
-    <span className="phone-icon">
-      <Icon name="phone" size={18} />
-    </span>
-  );
-  if (!s.enabled || !s.lan)
-    return (
-      <div className="phone-card">
-        {icon}
-        <div className="col" style={{ gap: 12, alignItems: "flex-start", minWidth: 0 }}>
-          {head("Manage releases, agents, PRs and tickets from your phone. Anyone on your network with the pairing token can then run Git commands and agents on this computer: allow it only on networks you trust, or use a VPN like Tailscale.")}
-          <button className="btn btn-sm" disabled={set.isPending} onClick={() => set.mutate({ enabled: true, lan: true })}>
-            Allow devices on my network
-          </button>
-        </div>
-      </div>
-    );
-  if (!info) return null;
-  if (!info.listening)
-    return (
-      <div className="phone-card">
-        {icon}
-        <div className="col" style={{ gap: 12, alignItems: "flex-start", minWidth: 0 }}>
-          {/* Relaunching a dev build ends `bun run app`'s Vite server, and the new window would stay blank. */}
-          {head(<>Phones can't connect yet: Gitnetix isn't listening on port <span className="mono">{s.port}</span> with these settings. {import.meta.env.DEV ? "Restart bun run app" : "Restart Gitnetix"} to apply them. If this stays after a restart, another app is using the port.</>)}
-          {!import.meta.env.DEV && (
-            <button className="btn btn-sm btn-primary" onClick={() => import("@tauri-apps/plugin-process").then((p) => p.relaunch()).catch((e) => toast(String(e), "error"))}>
-              Restart Gitnetix
-            </button>
-          )}
-        </div>
-      </div>
-    );
-  const host = info.hosts[0];
-  if (!host) return null;
-  const address = `${host}:${s.port}`;
-  const copy = (label: string, text: string) => (
-    <button className="btn btn-ghost btn-icon btn-sm" aria-label={label} data-tip={label} onClick={() => copyToClipboard(text)}>
-      <Icon name="copy" size={13} />
-    </button>
-  );
-  return (
-    <div className="phone-card">
-      <div className="phone-qr" role="img" aria-label="QR code to open Gitnetix on your phone" dangerouslySetInnerHTML={{ __html: renderSVG(`https://${address}/#token=${s.token}`) }} />
-      <div className="col" style={{ gap: 12, minWidth: 0 }}>
-        {head("Scan it with the phone camera: Gitnetix opens in its browser, already paired.")}
-        <div className="phone-kv">
-          <span>Address</span>
-          <span className="mono ellipsis">{address}</span>
-          {copy("Copy address", address)}
-          <span>Token</span>
-          <span className="mono ellipsis">{s.token.slice(0, 12)}…</span>
-          {copy("Copy token", s.token)}
-        </div>
-      </div>
-      <div className="phone-foot">
-        <p className="hint" style={{ margin: 0 }}>The first time, the browser warns that the connection isn't private: open the details and continue to the site. The code holds the token: don't share it.</p>
-        {info.ufw && (
-          <button className="btn btn-sm" title="Lets devices on this network reach the companion port (asks for your password)" onClick={() => allowFirewall().then((m) => toast(m || "Allowed through the firewall", "ok"), (e) => toast(String(e), "error"))}>
-            Allow through firewall
-          </button>
-        )}
-      </div>
-    </div>
-  );
-}
-
-/** The companion API's switches and pairing token beside the phone card, then the MCP server: read only from a phone or browser paired with this computer. */
+/** The companion API's switch and pairing token, then the MCP server: read only from a browser paired with this computer. */
 export function Companion({ cfg }: { cfg: Config }) {
   const [regenerating, setRegenerating] = useState(false);
   const set = useAction<{ restartRequired: boolean }>("server.set", { invalidate: [["config"]], success: "Saved — restart Gitnetix to apply" });
@@ -1051,29 +966,21 @@ export function Companion({ cfg }: { cfg: Config }) {
   const mcp = "claude mcp add gitnetix -- gitnetix-mcp";
   return (
     <>
-      <p className="hint conn-intro">The companion API exposes every Gitnetix action over HTTP. The mobile app uses it to manage releases, agents, PRs and tickets, and the MCP server uses it so AI agents can drive Gitnetix.</p>
+      <p className="hint conn-intro">The companion API exposes every Gitnetix action over HTTP, on this computer only. The MCP server uses it so AI agents can drive Gitnetix, and a browser on this computer can open Gitnetix with the pairing token. Phones connect from anywhere instead, with Gitnetix on your phone in Settings.</p>
       {!isLocal && <div className="note-box">You are connected remotely. Change these on the computer.</div>}
       <div className="conn-grid">
-        <SheetBox className="conn-box" title="Companion API" sub={!s.enabled ? "Off" : s.lan ? "On, your network" : "On, this computer only"}>
+        <SheetBox className="conn-box" title="Companion API" sub={s.enabled ? "On, this computer only" : "Off"}>
           <div className="sheet-col">
             <SheetLabel>Access</SheetLabel>
-            <label className="sheet-row" data-tip="The phone and the MCP server reach Gitnetix through it">
-              <SheetKey label="API" tip="The phone and the MCP server reach Gitnetix through it" />
+            <label className="sheet-row" data-tip="The MCP server and a browser on this computer reach Gitnetix through it">
+              <SheetKey label="API" tip="The MCP server and a browser on this computer reach Gitnetix through it" />
               <span className="sheet-v mono">port {s.port}</span>
               <input type="checkbox" role="switch" className="switch" aria-label={`Companion API on port ${s.port}`} checked={s.enabled} disabled={!isLocal} onChange={() => set.mutate({ enabled: !s.enabled })} />
             </label>
-            <SheetSwitch
-              label="Devices on my network"
-              tip="Allow devices on my network (needed for the phone). Phones connect over HTTPS with a certificate made on this computer, so their browser warns once and then allows voice dictation. The pairing token protects every call. Anyone with the token on the same network can run Git commands and agents on this computer: turn it on only on networks you trust, or use a VPN like Tailscale."
-              on={s.lan}
-              disabled={!isLocal}
-              flip={() => set.mutate({ lan: !s.lan })}
-            />
             {isLocal && (
               <>
                 <SheetLabel>Pairing token</SheetLabel>
-                {/* Also for scripts and browsers on this computer, which reach 127.0.0.1 without network access. */}
-                <SheetRow label="Token" tip="Pairs a phone, a script or a browser with this computer">
+                <SheetRow label="Token" tip="Pairs a script or a browser on this computer with Gitnetix">
                   <span className="sheet-v mono">{s.token.slice(0, 6)}…</span>
                   <button className="btn btn-sm" onClick={() => copyToClipboard(s.token)}>
                     <Icon name="copy" size={12} />
@@ -1086,15 +993,7 @@ export function Companion({ cfg }: { cfg: Config }) {
               </>
             )}
           </div>
-          {s.enabled && s.lan && (
-            <div className="conn-warn">
-              <div className="err-box warn" role="alert">
-                Devices on your network can also reach this computer over plain HTTP. Anyone on the network who sees one of those requests can read the pairing token and run commands here. Keep this on only on networks you trust, and turn it off on public or shared Wi-Fi.
-              </div>
-            </div>
-          )}
         </SheetBox>
-        {isLocal && <PhoneCard server={s} />}
       </div>
       <SheetBox className="conn-box" title="MCP server" sub="Needs the app running">
         <div className="sheet-col">

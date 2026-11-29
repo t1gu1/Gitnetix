@@ -98,13 +98,13 @@ export function currentRelay() {
   return relay;
 }
 
-/** The menu's QR code is the companion's own page with `#token=…`. */
+/** The companion's own page, opened with `#token=…`. */
 export function remoteFromLink(link: URL | Location): Remote | null {
   const token = new URLSearchParams(link.hash.slice(1)).get("token");
   return token ? { url: link.origin, token } : null;
 }
 
-// Opened from that QR code by the phone camera: pair with the server that served this page.
+// Opened that way: pair with the server that served this page.
 const linked = isLocal ? null : remoteFromLink(location);
 if (linked) {
   history.replaceState(null, "", location.pathname + location.search); // keep the token out of history and screenshots
@@ -203,30 +203,6 @@ export function subscribe(onEvent: (e: GitnetixEvent) => void): () => void {
     }
   };
   return () => es.close();
-}
-
-export interface CompanionInfo {
-  enabled: boolean;
-  port: number;
-  lan: boolean;
-  token: string;
-  hosts: string[];
-  /** Linux ufw firewall is on: the phone can't connect until the port is allowed. */
-  ufw: boolean;
-  /** The companion listens with these settings. False until Gitnetix restarts after they change. */
-  listening: boolean;
-}
-
-export async function companionInfo(): Promise<CompanionInfo | null> {
-  if (!isLocal) return null;
-  const { invoke } = await import("@tauri-apps/api/core");
-  return invoke<CompanionInfo>("companion");
-}
-
-/** Allow the companion port through the Linux firewall (system password prompt). Returns ufw's message. */
-export async function allowFirewall(): Promise<string> {
-  const { invoke } = await import("@tauri-apps/api/core");
-  return invoke<string>("allow_firewall");
 }
 
 /** Put a file agent `id` was sent, or shows, on this computer's clipboard as the file itself (desktop only). */

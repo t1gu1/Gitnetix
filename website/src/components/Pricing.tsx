@@ -20,7 +20,6 @@ const PLANS: Plan[] = [
       ['Releases from any branch', 'The changelog dated, the tag made, the branch and its tag pushed, in one action.'],
       ['An agent on every branch', 'Claude Code, Codex, Antigravity, Copilot or Ollama, each in its own worktree, on your own sign-in or API key.'],
       ['Pull requests and tickets', 'Review, comment and merge without leaving the app, with tickets matched to your branches.'],
-      ['Your phone on your network', "Scan a QR code and the app opens in your phone's browser."],
     ],
   },
   {
@@ -37,7 +36,7 @@ const PLANS: Plan[] = [
       ['Encrypted backups', "Your settings, templates, AI setup, agent sessions and project list, with each project's name and folder but none of its files. Never your tokens. Once a day when something changed, or when you ask. The newest 100 are kept, up to 25 MB."],
       ['Live updates', 'Pull requests, checks and pushes on the GitHub repositories you administer show up within seconds, not at the next check.'],
       ['End-to-end encrypted', "Your devices encrypt your lists, settings and backups, so the Gitnetix server can't read them."],
-      ['Your phone from anywhere', 'Reach your computer from your phone on any network, not only your own.', true],
+      ['Your phone from anywhere', 'Code and manage agents from your phone on any network. Photograph a QR code and the app opens in its browser.'],
     ],
   },
   {

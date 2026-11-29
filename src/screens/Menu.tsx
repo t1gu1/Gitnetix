@@ -16,11 +16,11 @@ import { animates, useAnimations } from "../lib/motion";
 import { useNav } from "../lib/nav";
 import { THEMES } from "../lib/themes";
 import { toast } from "../lib/toast";
-import { AccountPage, AuditPage, EnterprisePage, useAccount } from "./Account";
+import { AccountPage, AuditPage, EnterprisePage, PhoneCard, useAccount } from "./Account";
 import { AISetupPanes } from "./AISetup";
 import { HooksPage } from "./Hooks";
 import { LogsPane } from "./Logs";
-import { Companion, GitProviders, Integrations, PhoneCard } from "./Connections";
+import { Companion, GitProviders, Integrations } from "./Connections";
 import { Animations, Appearance, DictationSection, GROUPS, Keys, ShortcutsSection } from "./Settings";
 import { TemplatesPanes } from "./Templates";
 import { ProjectFilesPage, WorktreesSection } from "./WorktreePaths";
@@ -137,7 +137,7 @@ export function Menu({ onUnpair }: { onUnpair: () => void }) {
               <div className="menu-sheet">
                 <div className="menu-duo">
                   {cfg && <ProfileCard cfg={cfg} />}
-                  <PhoneSlot cfg={cfg} onUnpair={onUnpair} />
+                  <PhoneSlot open={open} onUnpair={onUnpair} />
                 </div>
                 <div className={`sheet${project ? "" : " solo"}`}>
                   {project && <ProjectSettings key={project.id} project={project} open={open} />}
@@ -248,9 +248,9 @@ function ProfileCard({ cfg }: { cfg: Config }) {
   );
 }
 
-/** Gitnetix on a phone beside the profile: its QR code on the computer, the desktop it is paired with on the phone. */
-function PhoneSlot({ cfg, onUnpair }: { cfg?: Config; onUnpair: () => void }) {
-  if (isLocal) return cfg ? <PhoneCard server={cfg.server} /> : null;
+/** Gitnetix on a phone beside the profile: Pro's pairing QR code on the computer, the desktop it is paired with on the phone. */
+function PhoneSlot({ open, onUnpair }: { open: (id: string) => void; onUnpair: () => void }) {
+  if (isLocal) return <PhoneCard open={open} />;
   const relay = currentRelay();
   return (
     <div className="phone-card">
@@ -408,7 +408,7 @@ function AppSettings({ cfg, open }: { cfg?: Config; open: (id: string) => void }
   const files = cfg ? [cfg.worktreeFiles.length && `${cfg.worktreeFiles.length} copied`, cfg.worktreeLinks.length && `${cfg.worktreeLinks.length} linked`].filter(Boolean).join(", ") : "";
   const git = i ? [i.githubConnected && "GitHub", i.azureConnected && "Azure DevOps", i.gitlab.connected && "GitLab", i.bitbucket.connected && "Bitbucket", i.gitea.connected && "Gitea"].filter(Boolean).join(", ") : "";
   const trackers = i ? [i.jira.length && "Jira", i.trello.length && "Trello", i.asana.length && "Asana", i.linear.length && "Linear"].filter(Boolean).join(", ") : "";
-  const companion = !isLocal ? "Set on the computer" : s ? (s.enabled ? (s.lan ? "On, your network" : "On, this computer") : "Off") : "";
+  const companion = !isLocal ? "Set on the computer" : s ? (s.enabled ? "On, this computer" : "Off") : "";
   const account = useAccount().data;
   return (
     <div className="sheet-stack">

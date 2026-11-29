@@ -176,7 +176,7 @@ export default function Home({ version, demo, agents, phone }: { version: string
     <section className="sec" aria-labelledby="mo-h">
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '48px', alignItems: 'center' }}>
     <Head id="mo-h" eyebrow="Remote" title="Your desktop, in your pocket." style={{ flex: '1 1 380px', maxWidth: '640px' }}>
-    Scan the QR code from your desktop and the same app opens in your phone's browser. Approve agents, ship hotfixes, review PRs.
+    With Pro, photograph the QR code on your desktop and the same app opens in your phone's browser, on any network. Approve agents, ship hotfixes, review PRs.
     </Head>
     <div style={{ flex: '1 1 344px', display: 'flex', justifyContent: 'center' }}>
     <figure style={{ margin: '0', display: 'flex', flexDirection: 'column', gap: '14px', alignItems: 'center' }}>
@@ -222,7 +222,7 @@ export default function Home({ version, demo, agents, phone }: { version: string
     <div className="box feat" style={{ gap: '14px' }}>
     <h3 className="eyebrow" style={{ margin: '0' }}>Platforms</h3>
     <div className="chips"><span className="chip">macOS</span><span className="chip">Windows</span><span className="chip">Linux</span><span className="chip ghost">Headless server</span></div>
-    <p style={{ fontSize: '15px' }}>A phone or any browser pairs with your desktop to manage it remotely.</p>
+    <p style={{ fontSize: '15px' }}>With Pro, your phone pairs with your desktop to manage it from anywhere.</p>
     </div>
     </div>
     </section>
