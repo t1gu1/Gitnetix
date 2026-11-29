@@ -210,9 +210,18 @@ function asked(reply: string): Question[] {
   return out.length ? out : bulleted(rows);
 }
 
-/** The MCP servers of `signIns` (a session's) that `reply` names, as whole words: the agent stopped for want of them. */
-export const signInsNamed = (reply: string, signIns: string[] = []) =>
-  signIns.filter((x) => new RegExp(`(?<![\\w-])${serverLabel(x).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`, "i").test(reply));
+// "needs you to sign in", "log in", "isn't connected", "authorize it", "needs authentication". Not "connectors".
+const SIGN_IN_WORD = /\b((sign|log)(ged)?[\s-]*in|login|connect(ed|ing|ion)?|authori[sz]\w*|authenticat\w*|auth)\b/i;
+
+/** The MCP servers of `signIns` (a session's) that `reply` names, as whole words, on a line that asks you to sign in: the
+ *  agent stopped for want of them. A server the run could not use but the reply only mentions asks nothing. */
+export const signInsNamed = (reply: string, signIns: string[] = []) => {
+  const lines = reply.split("\n").filter((l) => SIGN_IN_WORD.test(l));
+  return signIns.filter((x) => {
+    const name = new RegExp(`(?<![\\w-])${serverLabel(x).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`, "i");
+    return lines.some((l) => name.test(l));
+  });
+};
 
 /** The agent's turn ended asking you to pick something or to sign in somewhere. */
 function asksYou(s: AgentSession) {

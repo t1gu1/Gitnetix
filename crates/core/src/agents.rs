@@ -624,6 +624,10 @@ impl AgentManager {
             // Only our runs: a session `sync` took in carries the pid of another Gitnetix's run.
             g.sessions.values().filter(|s| g.kills.contains_key(&s.id)).filter_map(|s| s.pid).collect()
         };
+        let t = std::time::Instant::now();
+        while !pids.is_empty() && !sign_in_saved(t) {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
         #[cfg(unix)]
         for pid in pids {
             signal_group(pid, libc::SIGKILL);
@@ -1464,6 +1468,10 @@ sign_ins: Vec::new(),
             let exit = tokio::select! {
                 s = child.wait() => Some(s),
                 _ = &mut kill_rx => {
+                    let t = std::time::Instant::now();
+                    while !sign_in_saved(t) {
+                        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                    }
                     // A .cmd shim runs the CLI as a child of cmd.exe, which killing cmd.exe alone leaves working.
                     if let (true, Some(pid)) = (cfg!(windows), child.id()) {
                         let mut kill = Command::new("taskkill");
@@ -2254,6 +2262,25 @@ sign_ins: Vec::new(),
     }
 }
 
+/// Whether a run can be killed now, `since` the kill was asked for. Claude Code renews its own sign-in and each MCP
+/// server's under a lock in its config dir: killed meanwhile, even by SIGTERM, it loses the new tokens (the old ones are
+/// spent) and the next run asks you to sign in again. So a kill waits while a lock is held, 10 s at most.
+fn sign_in_saved(since: std::time::Instant) -> bool {
+    let dir = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|v| !v.is_empty()).map(PathBuf::from).or_else(|| dirs::home_dir().map(|h| h.join(".claude")));
+    since.elapsed() > std::time::Duration::from_secs(10) || !dir.is_some_and(|d| renewing_in(&d))
+}
+
+/// Whether Claude Code renews a sign-in in `dir`: a `.oauth_refresh.lock` or `mcp-refresh-<server>.lock.lock` it touched in
+/// the last 10 s (it does every 5 s while it holds one; one a killed CLI left goes still).
+fn renewing_in(dir: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else { return false };
+    entries.flatten().any(|e| {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let touched = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+        name.contains("refresh") && name.ends_with(".lock") && touched.is_some_and(|a| a < std::time::Duration::from_secs(10))
+    })
+}
+
 /// Sends `sig` to a run's process group. The CLI runs each tool call as a child, which signalling the CLI alone
 /// leaves going. `spawn` makes every run a group leader, so `-pid` reaches the CLI and all it started, nothing else.
 #[cfg(unix)]
@@ -2302,6 +2329,24 @@ mod tests {
         }
         unsafe { libc::kill(sleeper as i32, libc::SIGKILL) };
         panic!("the process the shell started kept running");
+    }
+
+    #[test]
+    fn a_kill_waits_only_for_a_live_sign_in_renewal() {
+        let dir = tempfile::tempdir().unwrap();
+        let touch = |name: &str, age: u64| {
+            let f = std::fs::File::create(dir.path().join(name)).unwrap();
+            f.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(age)).unwrap();
+        };
+        // Files Claude Code keeps that are no lock being held.
+        touch(".oauth_refresh.lock.owner", 0);
+        touch("history.lock", 0);
+        assert!(!renewing_in(dir.path()));
+        // Left by a CLI killed a minute ago.
+        touch("mcp-refresh-plugin_stripe_stripe_b6f5a41b.lock.lock", 60);
+        assert!(!renewing_in(dir.path()));
+        touch(".oauth_refresh.lock", 1);
+        assert!(renewing_in(dir.path()));
     }
 
     fn cli(provider: &str) -> Resolved {
