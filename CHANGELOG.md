@@ -21,16 +21,17 @@ the in-app update prompt.
 - Gitnetix on your phone, beside your profile in Settings, is now a Pro feature that works from anywhere. Without Pro, the card shows what Pro unlocks. With Pro, it turns the feature on, then shows the pairing QR code with a link to app.gitnetix.app.
 - The Gitnetix on your phone card shows a Pro tag and what Pro gives a phone, with its button at the bottom of the card.
 
-### Removed (App)
-- Local network access. The companion API listens on this computer only, over plain HTTP, so the Devices on my network switch, the network QR code, the self-signed HTTPS certificate and Allow through firewall are gone. Phones connect from anywhere through the Gitnetix relay, with Pro.
-
-### Fixed (App)
-- The Pair a phone window now sends you to app.gitnetix.app and names the button that page shows. It used to point to a phone app that isn't in the stores.
-
 ### Changed (Website)
 - The download page explains how to connect a phone from anywhere through app.gitnetix.app, with Pro.
 - The home, pricing and compare pages list the phone as a Pro feature. The Free plan no longer lists the phone on your network.
 - The pricing page no longer marks Your phone from anywhere as coming soon.
+- The pricing page shows Your phone from anywhere with a phone icon and two notes. One says the web app is available at app.gitnetix.app. The other says the iOS and Android apps are coming soon.
+
+### Fixed (App)
+- The Pair a phone window now sends you to app.gitnetix.app and names the button that page shows. It used to point to a phone app that isn't in the stores.
+
+### Removed (App)
+- Local network access. The companion API listens on this computer only, over plain HTTP, so the Devices on my network switch, the network QR code, the self-signed HTTPS certificate and Allow through firewall are gone. Phones connect from anywhere through the Gitnetix relay, with Pro.
 
 ## [0.37.2] - 2026-11-29
 
