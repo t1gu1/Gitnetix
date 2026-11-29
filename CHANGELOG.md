@@ -14,6 +14,8 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+## [0.37.3] - 2026-11-29
+
 ### Added (App)
 - The Your phone from anywhere box links to the phone page, app.gitnetix.app, with a button that copies the link. Its tip explains how to keep the page on the home screen.
 
