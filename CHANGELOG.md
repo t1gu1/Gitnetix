@@ -14,6 +14,8 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+## [0.37.1] - 2026-11-29
+
 ### Changed (App)
 - The update prompt is larger and lists the notes of every release since the version you have, newest first, each with its date. It ends with your version and a See all releases button that opens the releases page on gitnetix.app. If GitHub doesn't answer, it shows the new version's notes as before.
 
