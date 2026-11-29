@@ -115,6 +115,25 @@ async fn ai_resolves_conflicts_and_the_operation_goes_through() {
     assert_eq!(readme(), "resolved 5\n");
     sh(&repo, &["commit", "-qm", "resolved stash"]);
 
+    // Rebase whose autostash comes back with conflicts: AI resolves them too, the "autostash" entry kept.
+    sh(&repo, &["switch", "-qc", "feat/s", "main~1"]);
+    commit_file(&repo, "S.md", "s\n");
+    std::fs::write(repo.join("README.md"), "# mine\n").unwrap();
+    let r = call(&k, "workspace.rebase", json!({ "projectId": pid, "branch": "feat/s" })).await;
+    assert_eq!(r["stashConflicts"], json!([]), "{r}");
+    assert_eq!(rev(&repo, "feat/s~1"), rev(&repo, "main"));
+    assert_eq!(readme(), "resolved 6\n");
+    assert!(git_out(&repo, &["diff", "--name-only", "--diff-filter=U"]).is_empty());
+    assert!(git_out(&repo, &["stash", "list"]).contains("autostash"));
+
+    // Markers already staged (a stash conflict `git add -A` took): the commit has AI resolve them, then goes through.
+    std::fs::write(repo.join("README.md"), "<<<<<<< Updated upstream\nresolved 6\n=======\n# again\n>>>>>>> Stashed changes\n").unwrap();
+    sh(&repo, &["add", "README.md"]);
+    call(&k, "workspace.commit", json!({ "projectId": pid, "branch": "feat/s", "message": "x", "all": true })).await;
+    assert_eq!(git_out(&repo, &["show", "feat/s:README.md"]), "resolved 7\n");
+    assert!(git_out(&repo, &["status", "--porcelain"]).is_empty());
+    sh(&repo, &["switch", "-q", "main"]);
+
     // AI failing: the merge is aborted, nothing changed, and the error says why.
     std::fs::write(&script, "#!/bin/sh\necho 'model not found' >&2\nexit 1\n").unwrap();
     sh(&repo, &["switch", "-qc", "feat/x", "main~1"]);

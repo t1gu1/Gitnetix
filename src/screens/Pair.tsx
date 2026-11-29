@@ -1,14 +1,33 @@
 import { useEffect, useRef, useState } from "react";
 
-import { isTauri, remoteFromLink, saveRemote, testRemote, type Remote } from "../api/transport";
+import { command, isPhoneApp, isTauri, remoteFromLink, saveRelay, saveRemote, testRemote, type Remote } from "../api/transport";
 import { queryClient } from "../api/hooks";
 import { Icon } from "../components/Icon";
 import { Logo } from "../components/Logo";
 import { Busy, ErrorBox } from "../components/ui";
+import { copyToClipboard, writeClipboard } from "../lib/toast";
 import zxingWasm from "zxing-wasm/reader/zxing_reader.wasm?url";
 
 // Serve the decoder from this app, not the library's default CDN: the companion may have no internet.
 const zxingFiles = { locateFile: () => zxingWasm };
+
+/** A computer's QR code for anywhere (gitnetix-relay's `Link`), not its network address. */
+const ANYWHERE = "gitnetix://pair#";
+
+interface SignIn { userCode: string; verificationUri: string; deviceCode: string; interval: number }
+
+/** This phone as the computer lists it. */
+const phoneName = () => (/iPad/.test(navigator.userAgent) ? "iPad" : /iPhone|iPod/.test(navigator.userAgent) ? "iPhone" : /Android/.test(navigator.userAgent) ? "Android phone" : "Phone");
+
+/** GitHub's page in the phone's browser, where the person is signed in to GitHub. */
+const openGitHub = (url: string) => import("@tauri-apps/plugin-opener").then((o) => o.openUrl(url)).catch(() => window.open(url, "_blank", "noopener"));
+
+/** The relay's commands (the app's Rust side, or relay.ts at the phone address), their refusals as errors. */
+async function relay<T>(cmd: string, args: Record<string, unknown>): Promise<T> {
+  return command<T>(cmd, args).catch((e: { message?: string }) => {
+    throw new Error(e?.message ?? String(e));
+  });
+}
 
 /**
  * Mobile / browser: connect to a desktop running Gitnetix.
@@ -20,6 +39,11 @@ export function Pair({ onPaired, error, scan, onBack }: { onPaired: () => void; 
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | undefined>(error);
   const [scanning, setScanning] = useState(false);
+  // From anywhere, GitHub's code while the phone signs in, and the computer's code it signs in for.
+  const [signIn, setSignIn] = useState<SignIn | null>(null);
+  // The code reached the clipboard: by itself (iOS refuses that), or by a click on it.
+  const [copied, setCopied] = useState(false);
+  const scanned = useRef("");
   const cancelled = useRef(false);
   const photo = useRef<HTMLInputElement>(null);
 
@@ -44,7 +68,60 @@ export function Pair({ onPaired, error, scan, onBack }: { onPaired: () => void; 
     }
   };
 
+  /** Pairs through the relay. The first time, the phone signs in with GitHub to the computer's account, then pairs. */
+  const pairAnywhere = async (link: string) => {
+    // This page comes from the computer, at an address only its own network reaches.
+    if (!isTauri && !isPhoneApp) throw new Error("This page lives on your computer, so it can't open away from your network. Open app.gitnetix.app on this phone, or the Gitnetix app, and scan this code there.");
+    setBusy(true);
+    try {
+      const r = await relay<{ name?: string; signIn?: SignIn }>("relay_pair", { link, name: phoneName() });
+      if (r.signIn) {
+        scanned.current = link;
+        setSignIn(r.signIn);
+        setCopied(false);
+        writeClipboard(r.signIn.userCode).then(() => setCopied(true), () => {});
+        openGitHub(r.signIn.verificationUri);
+        return;
+      }
+      saveRelay(r.name ?? "");
+      queryClient.clear();
+      onPaired();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!signIn) return;
+    let interval = signIn.interval;
+    let timer: ReturnType<typeof setTimeout>;
+    let stopped = false;
+    const tick = async () => {
+      try {
+        const r = await relay<{ status: string; interval?: number }>("relay_sign_in_poll", { deviceCode: signIn.deviceCode });
+        if (stopped) return;
+        if (r.status === "done") {
+          setSignIn(null);
+          return await pairAnywhere(scanned.current);
+        }
+        if (r.interval) interval = r.interval;
+        timer = setTimeout(tick, interval * 1000);
+      } catch (e) {
+        if (stopped) return;
+        setSignIn(null);
+        setErr((e as Error).message);
+      }
+    };
+    timer = setTimeout(tick, interval * 1000);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [signIn]);
+
   const pairFromQr = async (content: string) => {
+    if (content.startsWith(ANYWHERE)) return pairAnywhere(content);
+    if (isPhoneApp) throw new Error("This code is for your network. On your computer, open Settings, then Gitnetix account, and scan the code under Your phone from anywhere.");
     let r: Remote | null = null;
     try {
       r = remoteFromLink(new URL(content));
@@ -105,6 +182,33 @@ export function Pair({ onPaired, error, scan, onBack }: { onPaired: () => void; 
     import("@tauri-apps/plugin-barcode-scanner").then((qr) => qr.cancel());
   };
 
+  if (signIn)
+    return (
+      <div className="ag app">
+        <main className="scroll" style={{ flex: 1, display: "flex", justifyContent: "center", padding: "48px 16px" }}>
+          <div className="col" style={{ width: "100%", maxWidth: 460, gap: 24 }}>
+            <div className="welcome-hero">
+              <Logo size={56} />
+              <div className="col" style={{ gap: 8 }}>
+                <h1>Sign in with GitHub</h1>
+                <p className="muted">Use the GitHub account your computer is signed in to Gitnetix with. This phone pairs once you authorize it.</p>
+              </div>
+            </div>
+            <div className="col conn-wait" style={{ gap: 8 }}>
+              <span className="hint">Enter this code on GitHub ({copied ? "copied to your clipboard" : "tap it to copy it"}), then authorize Gitnetix. Waiting…</span>
+              <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                <button type="button" className="btn mono" style={{ fontSize: 18, letterSpacing: 2 }} title="Copy code" onClick={() => copyToClipboard(signIn.userCode).then(setCopied)}>
+                  {signIn.userCode}
+                </button>
+                <button type="button" className="btn" onClick={() => openGitHub(signIn.verificationUri)}>Open GitHub</button>
+                <button type="button" className="btn" onClick={() => setSignIn(null)}>Cancel</button>
+              </div>
+            </div>
+          </div>
+        </main>
+      </div>
+    );
+
   if (scanning)
     return (
       <div className="scan-view">
@@ -143,27 +247,40 @@ export function Pair({ onPaired, error, scan, onBack }: { onPaired: () => void; 
               <p className="muted">Your repositories stay on the computer; from here you manage releases, agents, PRs and tickets remotely.</p>
             </div>
           </div>
-          <ol className="steps">
-            <li><span>On your computer, open the Gitnetix menu.</span></li>
-            <li><span>Under App, press <b>Allow devices on my network</b>.</span></li>
-            <li><span>Scan the QR code shown there, or copy its address and pairing token below.</span></li>
-          </ol>
-          <div className="field">
-            <label htmlFor="pair-url">Address</label>
-            <input id="pair-url" className="input mono" inputMode="url" autoCapitalize="off" autoCorrect="off" placeholder="192.168.1.20:7421" value={url} onChange={(e) => setUrl(e.target.value)} />
-          </div>
-          <div className="field">
-            <label htmlFor="pair-token">Pairing token</label>
-            <input id="pair-token" className="input mono" autoCapitalize="off" autoCorrect="off" value={token} onChange={(e) => setToken(e.target.value)} />
-          </div>
+          {isPhoneApp ? (
+            <ol className="steps">
+              <li><span>On your computer, open Settings, then <b>Gitnetix account</b>.</span></li>
+              <li><span>Under Your phone from anywhere, press <b>Show QR code</b>.</span></li>
+              <li><span>Take a photo of that QR code from here, then sign in with the GitHub account your computer uses. It needs the Pro plan.</span></li>
+            </ol>
+          ) : (
+            <>
+              <ol className="steps">
+                <li><span>On your computer, open the Gitnetix menu.</span></li>
+                <li><span>Under App, press <b>Allow devices on my network</b>.</span></li>
+                <li><span>Scan the QR code shown there, or copy its address and pairing token below.</span></li>
+              </ol>
+              <p className="hint">Away from your network, open Settings on your computer, then Gitnetix account, and press Show QR code under Your phone from anywhere. Scan that code from the Gitnetix app, or from app.gitnetix.app. It needs the Pro plan.</p>
+              <div className="field">
+                <label htmlFor="pair-url">Address</label>
+                <input id="pair-url" className="input mono" inputMode="url" autoCapitalize="off" autoCorrect="off" placeholder="192.168.1.20:7421" value={url} onChange={(e) => setUrl(e.target.value)} />
+              </div>
+              <div className="field">
+                <label htmlFor="pair-token">Pairing token</label>
+                <input id="pair-token" className="input mono" autoCapitalize="off" autoCorrect="off" value={token} onChange={(e) => setToken(e.target.value)} />
+              </div>
+            </>
+          )}
           {err && <ErrorBox error={err} />}
-          <button type="submit" className="btn btn-primary btn-lg" disabled={busy || !url || !token}>
-            <Busy on={busy}><Icon name="phone" /></Busy>
-            <span>Connect</span>
-          </button>
-          <button type="button" className="btn btn-lg" disabled={busy} onClick={isTauri ? scanQr : () => photo.current?.click()}>
-            <Icon name="qr" />
-            <span>Connect by scanning QR code</span>
+          {!isPhoneApp && (
+            <button type="submit" className="btn btn-primary btn-lg" disabled={busy || !url || !token}>
+              <Busy on={busy}><Icon name="phone" /></Busy>
+              <span>Connect</span>
+            </button>
+          )}
+          <button type="button" className={isPhoneApp ? "btn btn-primary btn-lg" : "btn btn-lg"} disabled={busy} onClick={isTauri ? scanQr : () => photo.current?.click()}>
+            {isPhoneApp ? <Busy on={busy}><Icon name="qr" /></Busy> : <Icon name="qr" />}
+            <span>{isPhoneApp ? "Take a photo of the QR code" : "Connect by scanning QR code"}</span>
           </button>
           <input
             ref={photo}
@@ -177,7 +294,7 @@ export function Pair({ onPaired, error, scan, onBack }: { onPaired: () => void; 
               if (file) scanPhoto(file);
             }}
           />
-          <p className="hint">Traffic is plain HTTP on your local network, protected by the token. Use it on networks you trust, or through a VPN such as Tailscale.</p>
+          <p className="hint">{isPhoneApp ? "" : "On your network, traffic is plain HTTP protected by the token, so use it on networks you trust. "}From anywhere, it goes through the Gitnetix relay, encrypted end to end with a key only this phone and your computer hold.</p>
         </form>
       </main>
     </div>

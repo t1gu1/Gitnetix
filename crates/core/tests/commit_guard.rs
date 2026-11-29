@@ -24,6 +24,8 @@ async fn commit_with_conflict_markers_is_refused() {
     let k = Gitnetix::open(&tmp.path().join("home")).unwrap();
     let added = rpc::call(&k, "projects.add", json!({ "paths": [repo.to_string_lossy()] })).await.unwrap();
     let pid = added[0]["id"].as_str().unwrap().to_string();
+    // With AI resolving on, the commit would have AI resolve the markers first (`conflict_resolution.rs`).
+    rpc::call(&k, "projects.setPrefs", json!({ "projectId": pid, "merge": { "resolveConflicts": false } })).await.unwrap();
 
     std::fs::write(repo.join("a.rs"), "<<<<<<< HEAD\nfn a() {}\n=======\nfn b() {}\n>>>>>>> b\n").unwrap();
     let err = rpc::call(&k, "workspace.commit", json!({ "projectId": pid, "branch": "main", "message": "x", "all": true })).await.unwrap_err();

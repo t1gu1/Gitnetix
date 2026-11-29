@@ -1,4 +1,4 @@
-import type { AgentLimit, AgentSession, AgentStatus, AgentTask, LogLine } from "../api/types";
+import type { AgentAsk, AgentLimit, AgentSession, AgentStatus, AgentTask, LogLine } from "../api/types";
 import { clock, plural } from "./format";
 
 /** A file a turn changed and its added and removed lines, null for a binary file. */
@@ -125,6 +125,14 @@ export function lastOwn(list: Block[]) {
 /** Whether the agent's turn is over: it waits for you, or for you or its background work while that goes on. */
 export const yourTurn = (lines: LogLine[]) => lastOwn(blocks(lines))?.kind === "wait";
 
+/** The file shell `command` sends its output to (`cmd > /tmp/run.log 2>&1` → "/tmp/run.log"), so a command view with nothing printed can say where it went. Skips quoted text, stderr-only and /dev/null. */
+export function outputFile(command: string) {
+  for (const m of command.matchAll(/"(?:[^"\\]|\\.)*"|'[^']*'|(?<![\d>&])([1&]?)>>?\s*("(?:[^"\\]|\\.)*"|'[^']*'|[^\s;&|<>()]+)/g)) {
+    const to = m[2]?.replace(/^(["'])(.*)\1$/, "$2");
+    if (to && to !== "/dev/null") return to;
+  }
+}
+
 /** Your message `text` for subagent `id` ("Fix card padding"), as the agent gets it: it passes it on with Claude Code's SendMessage. */
 export const toSub = (id: string, name: string, text: string) => `For the subagent "${name}" (SendMessage to: ${id}):\n\n${text}`;
 const TO_SUB = /^(› )For the subagent "[^\n]*" \(SendMessage to: ([^)\s]+)\):\n\n/;
@@ -144,6 +152,38 @@ export function subState(b: SubBlock, working: boolean, tasks: AgentTask[]): "ru
   return working && (!b.info.background || tasks.some((t) => t.id === b.id)) ? "running" : "stopped";
 }
 
+/** The subagent task id a worktree's folder names: Claude Code makes a subagent's own worktree (isolation "worktree") in the main
+ *  checkout's `.claude/worktrees/agent-<its task id>`, on branch `worktree-agent-<its task id>`, whichever checkout its agent is in. */
+export const worktreeTask = (path?: string | null) => (path ? /[\\/]\.claude[\\/]worktrees[\\/]agent-([^\\/]+)[\\/]?$/.exec(path)?.[1] : undefined);
+
+/** Whether `path` is one of Claude Code's own worktrees (`.claude/worktrees/<name>`): a subagent's, or one a session of it entered. */
+export const claudeWorktree = (path?: string | null) => !!path && /[\\/]\.claude[\\/]worktrees[\\/][^\\/]+[\\/]?$/.test(path);
+
+const counted = new WeakMap<LogLine[], Map<string, { b: SubBlock; n: number }>>();
+
+/** The subagents of a log by task id, each with its number: 1 for the first one started, as the agent counts them (templates.rs
+ *  SUBAGENT_WORKTREES). Read it, don't change it. */
+export function subagents(lines: LogLine[]) {
+  let out = counted.get(lines);
+  if (out) return out;
+  out = new Map();
+  counted.set(lines, out);
+  const subs = new Map(blocks(lines).flatMap((b) => (b.kind === "agent" ? [[b.id, b] as const] : [])));
+  for (const l of lines) {
+    const b = l.kind === "agent" && l.agent ? subs.get(l.agent) : undefined;
+    if (b && !out.has(b.id)) out.set(b.id, { b, n: out.size + 1 });
+  }
+  return out;
+}
+
+/** A subagent's name without the "Test:" its description starts with when its work is only a test (templates.rs
+ *  SUBAGENT_WORKTREES), and whether it is one: so is a branch the agent renamed `subagent-<number>-test/…`. */
+export function subName(description: string, branch?: string | null) {
+  const m = /^\s*test\s*[:\-–—]\s*/i.exec(description);
+  const name = (m ? description.slice(m[0].length) : description).trim();
+  return { test: !!m || /^subagent-\d+-test\//i.test(branch ?? ""), name: name.charAt(0).toUpperCase() + name.slice(1) };
+}
+
 export type Opt = { n: string; label: string };
 /** A question the agent waits on: its letter ("A") when it has one, its text, and its numbered options. */
 export type Question = { id: string; text: string; opts: Opt[] };
@@ -152,15 +192,32 @@ export type Question = { id: string; text: string; opts: Opt[] };
 // Not after a hyphen: "cherry-pick" is not asking you to pick. A hyphen after is fine: "Préfères-tu".
 const PICK = /(?<![\w-])(which|prefer|choose|pick|quel(le)?s?|lequel|laquelle|choisi\w*|choix|préf[éè]r\w*)\b/i;
 
-/** Numbered options ("1. **Foo:** bar") in the agent's last reply, when it now waits for you to pick: one entry per question. */
-export function questions(lines: LogLine[]): Question[] {
+/** The agent's last reply once its turn is over, with nothing of yours after it; "" otherwise. */
+export function lastReply(lines: LogLine[]) {
   const b = blocks(lines);
-  if (lastOwn(b)?.kind !== "wait") return [];
+  if (lastOwn(b)?.kind !== "wait") return "";
   const reply = [...b].reverse().find((x) => x.kind === "ai" || x.kind === "you");
-  if (reply?.kind !== "ai") return [];
-  const rows = reply.text.split("\n");
+  return reply?.kind === "ai" ? reply.text : "";
+}
+
+/** Numbered options ("1. **Foo:** bar") in the agent's last reply, when it now waits for you to pick: one entry per question. */
+export const questions = (lines: LogLine[]) => asked(lastReply(lines));
+
+function asked(reply: string): Question[] {
+  if (!reply) return [];
+  const rows = reply.split("\n");
   const out = numbered(rows);
   return out.length ? out : bulleted(rows);
+}
+
+/** The MCP servers of `signIns` (a session's) that `reply` names, as whole words: the agent stopped for want of them. */
+export const signInsNamed = (reply: string, signIns: string[] = []) =>
+  signIns.filter((x) => new RegExp(`(?<![\\w-])${serverLabel(x).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`, "i").test(reply));
+
+/** The agent's turn ended asking you to pick something or to sign in somewhere. */
+function asksYou(s: AgentSession) {
+  const reply = lastReply(s.lines);
+  return !!reply && (asked(reply).length > 0 || signInLinks(reply).length > 0 || signInsNamed(reply, s.signIns).length > 0);
 }
 
 /** No numbered question: the reply's last bullet list ("- Rename it"), right under a line ending with "?" and followed by no other list, is its options. */
@@ -229,6 +286,104 @@ function numbered(rows: string[]): Question[] {
   return out;
 }
 
+/** One thing a question card asks (`askFields`): its options, each with what it means, and, unless `text` is "", a box to type in. */
+export type Field = {
+  key: string;
+  title: string;
+  /** AskUserQuestion's short tag ("Auth method"). */
+  chip?: string;
+  hint?: string;
+  opts: { value: unknown; label: string; hint?: string }[];
+  multi: boolean;
+  text: "" | "string" | "number" | "integer";
+  required: boolean;
+};
+/** What was picked (option places) and typed for each field, by its key. */
+export type Got = Record<string, { picked: number[]; text: string }>;
+
+type Schema = { type?: string; title?: string; description?: string; enum?: unknown[]; enumNames?: string[]; oneOf?: { const: unknown; title?: string }[]; items?: Schema };
+type AskQuestion = { question: string; header?: string; multiSelect?: boolean; options?: { label: string; description?: string }[] };
+
+/** What an ask wants answered: AskUserQuestion's questions (an "Other" answer can be typed), or the fields of an MCP server's
+ *  form (`requested_schema`). None for an action to allow or a page to open. */
+export function askFields(a: AgentAsk): Field[] {
+  if (Array.isArray(a.form))
+    return (a.form as AskQuestion[]).map((q) => ({
+      key: q.question,
+      title: q.question,
+      chip: q.header,
+      opts: (q.options ?? []).map((o) => ({ value: o.label, label: o.label, hint: o.description })),
+      multi: !!q.multiSelect,
+      text: "string",
+      required: true,
+    }));
+  const f = a.form as { mode?: string; requested_schema?: { properties?: Record<string, Schema>; required?: string[] }; property_order?: string[] } | undefined;
+  if (a.tool !== "elicitation" || !f || f.mode === "url") return [];
+  const props = f.requested_schema?.properties ?? {};
+  return (f.property_order ?? Object.keys(props))
+    .filter((k) => props[k])
+    .map((k) => {
+      const p = props[k];
+      // A multi-select is an array of enum items.
+      const one = p.type === "array" ? (p.items ?? {}) : p;
+      const opts = one.enum
+        ? one.enum.map((v, i) => ({ value: v, label: (one.enumNames ?? p.enumNames)?.[i] ?? String(v) }))
+        : one.oneOf
+          ? one.oneOf.map((o) => ({ value: o.const, label: o.title ?? String(o.const) }))
+          : p.type === "boolean"
+            ? [{ value: true, label: "Yes" }, { value: false, label: "No" }]
+            : [];
+      const text = opts.length ? "" : p.type === "number" || p.type === "integer" ? p.type : "string";
+      return { key: k, title: p.title ?? k, hint: p.description, opts, multi: p.type === "array", text, required: !!f.requested_schema?.required?.includes(k) };
+    });
+}
+
+/** The answer to `a` from what `got` holds, as its CLI takes it; null while a needed field has none. AskUserQuestion takes each
+ *  answer as text (several picks comma-separated, as Claude Code sends them), an MCP server its fields' values. */
+export function askReply(a: AgentAsk, fields: Field[], got: Got): Record<string, unknown> | null {
+  const out: Record<string, unknown> = {};
+  for (const f of fields) {
+    const g = got[f.key] ?? { picked: [], text: "" };
+    const picked = g.picked.map((i) => f.opts[i].value);
+    const typed = g.text.trim();
+    if (Array.isArray(a.form)) {
+      const all = [...picked.map(String), ...(typed ? [typed] : [])];
+      if (all.length) out[f.key] = all.join(", ");
+    } else if (f.multi ? picked.length : picked.length === 1) out[f.key] = f.multi ? picked : picked[0];
+    else if (typed) {
+      const n = Number(typed);
+      if (f.text !== "string" && (!Number.isFinite(n) || (f.text === "integer" && !Number.isInteger(n)))) return null;
+      out[f.key] = f.text === "string" ? typed : n;
+    }
+    if (f.required && !(f.key in out)) return null;
+  }
+  return out;
+}
+
+/** An MCP server as people name it: "plugin:stripe:stripe" is Stripe, "claude.ai Google Drive" Google Drive. */
+export function serverLabel(name: string) {
+  const n = name.replace(/^claude\.ai\s+/i, "").split(":").at(-1) || name;
+  return n.charAt(0).toUpperCase() + n.slice(1);
+}
+
+// "Sign in to Stripe", "Log in", "Connect GitHub", "Authorize the app".
+const SIGN_IN = /^\s*((sign|log)\s*in|connect|authori[sz]e|authenticate)\b/i;
+
+/** The sign-in links of an agent's reply, as its prompt asks it to write them: Markdown links whose text starts with "Sign in"
+ *  or the like. A link to this computer is a page of the project, not a sign-in. */
+export function signInLinks(text: string): { label: string; url: string }[] {
+  const out = new Map<string, string>();
+  for (const m of text.matchAll(/\[([^\]\n]{1,80})\]\((https?:\/\/[^\s)]+)\)/g)) {
+    const label = m[1].replace(/\*\*|`/g, "").trim();
+    try {
+      if (SIGN_IN.test(label) && !/^(localhost|127\.[\d.]+|0\.0\.0\.0|\[::1\])$/.test(new URL(m[2]).hostname)) out.set(m[2], label);
+    } catch {
+      // Not a link.
+    }
+  }
+  return [...out].slice(0, 3).map(([url, label]) => ({ url, label }));
+}
+
 /** What a session's status shows as: "limited" while a usage limit holds it. */
 export type ShownStatus = AgentStatus | "limited";
 
@@ -245,14 +400,14 @@ export const STATUS_SHOWN: Record<ShownStatus | "idle", [string, string]> = {
   idle: ["No agent", "faint"],
 };
 
-/** A session a usage limit holds is "limited". A worktree run that ended with its close options showing (no question, its branch `b` known) is done, even with nothing to merge.
- * A run whose turn ended on questions while its background work goes on waits for you. */
+/** A session a usage limit holds is "limited". A worktree run that ended with its close options showing (nothing asked of you, its branch `b` known) is done, even with nothing to merge.
+ * A run whose turn ended asking you something (a pick, a sign-in) while its background work goes on waits for you. */
 export const shownStatus = (s: AgentSession, b?: unknown): ShownStatus =>
-  s.status === "running" && questions(s.lines).length
+  s.status === "running" && asksYou(s)
     ? "waiting"
     : s.status === "waiting" && s.limit
       ? "limited"
-      : s.status === "waiting" && s.worktree && !!b && !questions(s.lines).length
+      : s.status === "waiting" && s.worktree && !!b && !asksYou(s)
         ? "done"
         : s.status;
 

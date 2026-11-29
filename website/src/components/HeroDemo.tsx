@@ -1268,7 +1268,7 @@ export default function HeroDemo({ phone }: { phone?: boolean }) {
               </span>
             );
           })}
-          <span className="btn btn-ghost btn-icon" aria-hidden="true" style={{ height: 'auto', width: 42, flex: 'none', border: 0, borderRadius: 0 }}><Icon name="plus" /></span>
+          <span className="btn btn-ghost btn-icon" aria-hidden="true" style={{ height: 'auto', width: 42, flex: 'none', border: 0, borderRight: '1px solid var(--line)', borderRadius: 0 }}><Icon name="plus" /></span>
         </span>
         {/* The app's ProfileButton (src/components/Profiles.tsx); its Light / Dark mode is read off the page as src/components/ShellPane.tsx does, and Base.astro's script saves and shows the pick. */}
         <span className="hdr-tools">

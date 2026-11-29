@@ -95,6 +95,46 @@ pub struct AgentSession {
     /// A ticket study: where its ticket goes, and the throwaway checkouts it reads.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub study: Option<TicketStudy>,
+/// The MCP servers its last run could not use until you sign in to them (Claude Code's `needs-auth`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sign_ins: Vec<String>,
+    /// Its conversation in the API's prompt cache, from the last request its CLI made (Claude Code).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache: Option<PromptCache>,
+}
+
+/// What the API keeps of a conversation in its prompt cache: a message sent before `at` + `ttl` reads `tokens` back
+/// cheaply; after, or on another model, the next request writes them all again.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PromptCache {
+    /// When the last request's answer came, in ms since the Unix epoch; 0 once the model changed. The API counts from
+    /// the request's start, a few seconds earlier.
+    pub at: i64,
+    /// What the last request sent.
+    pub tokens: u64,
+    /// How long the API keeps it, in ms: 1 h or 5 min, as the CLI's last cache write said.
+    pub ttl: i64,
+}
+
+impl PromptCache {
+    const HOUR: i64 = 3_600_000;
+
+    /// The cache after a request whose `usage` the CLI reported, None without one. A request that only read keeps the
+    /// lifetime of the write before it.
+    fn after(usage: &Value, before: Option<PromptCache>, at: i64) -> Option<PromptCache> {
+        let n = |k: &str| usage[k].as_u64().unwrap_or(0);
+        let input = usage["input_tokens"].as_u64()?;
+        let written = |k: &str| usage["cache_creation"][k].as_u64().unwrap_or(0) > 0;
+        let ttl = if written("ephemeral_1h_input_tokens") {
+            Self::HOUR
+        } else if written("ephemeral_5m_input_tokens") {
+            300_000
+        } else {
+            before.map_or(Self::HOUR, |b| b.ttl)
+        };
+        Some(PromptCache { at, tokens: input + n("cache_creation_input_tokens") + n("cache_read_input_tokens"), ttl })
+    }
 }
 
 /// An agent writing a ticket after reading, and running when it helps, the code of throwaway checkouts of each
@@ -160,20 +200,24 @@ fn task_kind(task_type: &str) -> &'static str {
     }
 }
 
-/// A tool call Claude Code asked Gitnetix to allow (`can_use_tool`).
+/// A tool call Claude Code asked Gitnetix to allow (`can_use_tool`), or an MCP server's question to you (`elicitation`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Ask {
     /// The CLI's request id, which the answer names.
     pub id: String,
+    /// The tool, or `elicitation` for an MCP server's question.
     pub tool: String,
-    /// Its command or file.
+    /// Its command or file; the MCP server asking.
     pub detail: String,
-    /// What the CLI says it does, when it says.
+    /// What the CLI says it does, when it says; the MCP server's message.
     pub description: String,
     /// The subagent asking, by its CLI task id; None when the agent itself asks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<String>,
+    /// What it asks you to answer: AskUserQuestion's `questions`, or the MCP server's request (`mode`, `url`, `requested_schema`).
+    #[serde(default, skip_serializing_if = "Value::is_null")]
+    pub form: Value,
     /// Sent back with an allow. Kept out of the UI and the file: a Write's is the whole file.
     #[serde(skip)]
     input: Value,
@@ -288,6 +332,9 @@ const LIMIT_TASK_NOTE: &str = "(A usage limit stopped the agent working on this 
 
 /// What Claude Code reads when you refuse an action, and Copilot as its next message. Its first line shows in the log.
 const REFUSED: &str = "Not allowed: the user refused this action.\nLook for another way to do the task without it, and carry on if you can. If you can't go on without it, stop and say which part of the task is blocked for lack of permission.";
+
+/// What a skipped AskUserQuestion tells the agent.
+const SKIPPED: &str = "The user skipped these questions. Go on without the answers if you can; otherwise ask them in your reply.";
 
 /// The log line for an action Copilot refused by itself: a deny rule, its organization's policy or its safety judge.
 const COPILOT_DENIED: &str = "Not allowed by Copilot's permission rules.";
@@ -782,6 +829,8 @@ impl AgentManager {
             asks: Vec::new(),
             tasks: Vec::new(),
             study: args.study,
+sign_ins: Vec::new(),
+            cache: None,
         };
         self.inner.lock().unwrap().sessions.insert(id.clone(), session.clone());
         self.spawn_or_fail(&id, &args.cwd, &args.ai, &args.prompt, None)?;
@@ -806,6 +855,13 @@ impl AgentManager {
             }
             if switched {
                 s.resume_id = None;
+                s.cache = None;
+            }
+            // The API caches per model: the next message writes the conversation again, however soon it goes.
+            if s.ai.as_ref().is_some_and(|old| old.model != r.model) {
+                if let Some(c) = &mut s.cache {
+                    c.at = 0;
+                }
             }
             s.agent_label = label;
             s.ai = Some(r);
@@ -1198,7 +1254,12 @@ impl AgentManager {
         match r.provider.as_str() {
             "claude" => {
                 cmd.args(["-p", "--output-format", "stream-json", "--verbose"]);
-                cmd.args(["--append-system-prompt", crate::templates::CHOICE_FORMAT]);
+                cmd.arg("--append-system-prompt").arg(format!("{}\n\n{}", crate::templates::CHOICE_FORMAT, crate::templates::SUBAGENT_WORKTREES));
+                // It stays in the checkout it was started in, the one the app diffs, shows and merges: another branch is a
+                // subagent's own worktree, which the app shows under it.
+                cmd.args(["--disallowedTools", "EnterWorktree,ExitWorktree"]);
+                // Its subagents never read its prompt: they get the rule against AI credit here (with `-p` only).
+                cmd.arg("--append-subagent-system-prompt").arg(crate::templates::NO_AI_CREDIT);
                 let mode = claude_permission(&r.permission)?;
                 if let Some(m) = mode {
                     cmd.args(["--permission-mode", m]);
@@ -1215,8 +1276,12 @@ impl AgentManager {
                 if !effort.is_empty() {
                     cmd.args(["--effort", &effort]);
                 }
-                // Off too: an `ultracode` left on in the user's Claude settings would otherwise turn it on.
-                cmd.args(["--settings", if r.ultracode { r#"{"ultracode":true}"# } else { r#"{"ultracode":false}"# }]);
+                // Off too: an `ultracode` left on in the user's Claude settings would otherwise turn it on. A subagent's own
+                // worktree starts from the agent's branch (`head`), not from origin's default branch, so its work merges back.
+                // No `attribution` lines: Claude Code asks for its Co-Authored-By and PR footer otherwise, which a subagent
+                // follows over the rule against them.
+                let ultracode = if r.ultracode { "true" } else { "false" };
+                cmd.arg("--settings").arg(format!(r#"{{"ultracode":{ultracode},"worktree":{{"baseRef":"head"}},"attribution":{{"commit":"","pr":""}}}}"#));
                 // `-p` stops the sub agents, workflows and commands still going 10 min after its last turn, then exits as if
                 // done: the run would wait for your review with that work lost. 0 waits for them; Stop still ends the run.
                 cmd.env("CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS", "0");
@@ -1443,6 +1508,11 @@ impl AgentManager {
         match v["type"].as_str() {
             Some("system") if v["subtype"] == "init" => {
                 self.inner.lock().unwrap().seen.entry(id.into()).or_default().started = true;
+                let servers = v["mcp_servers"].as_array().into_iter().flatten();
+                let sign_ins = servers.filter(|m| m["status"] == "needs-auth").filter_map(|m| m["name"].as_str().map(Into::into)).collect();
+                if let Some(s) = self.inner.lock().unwrap().sessions.get_mut(id) {
+                    s.sign_ins = sign_ins;
+                }
                 if let Some(sid) = v["session_id"].as_str() {
                     if let Some(s) = self.inner.lock().unwrap().sessions.get_mut(id) {
                         s.resume_id = Some(sid.to_string());
@@ -1501,7 +1571,11 @@ impl AgentManager {
                 };
                 // The agent's own words: a turn runs again.
                 if !sub {
-                    self.inner.lock().unwrap().idle.remove(id);
+                    let mut g = self.inner.lock().unwrap();
+                    g.idle.remove(id);
+                    if let Some(s) = g.sessions.get_mut(id) {
+                        s.cache = PromptCache::after(&v["message"]["usage"], s.cache, chrono::Utc::now().timestamp_millis()).or(s.cache);
+                    }
                 }
                 for block in v["message"]["content"].as_array().into_iter().flatten() {
                     match block["type"].as_str() {
@@ -1587,7 +1661,27 @@ impl AgentManager {
                     detail: tool_detail(&q["input"]).into(),
                     description: q["description"].as_str().unwrap_or_default().into(),
                     agent: q["agent_id"].as_str().map(Into::into),
+                    // Outside Bypass, skills can ask with AskUserQuestion: its questions come here, answered in `answer`.
+                    form: if q["tool_name"] == "AskUserQuestion" { q["input"]["questions"].clone() } else { Value::Null },
                     input: q["input"].clone(),
+                };
+                if let Some(s) = self.inner.lock().unwrap().sessions.get_mut(id) {
+                    s.asks.push(ask);
+                }
+                self.asks_changed(id);
+                None
+            }
+            // An MCP server asks you to pick or fill something in, or to open a page; its tool call waits for the answer.
+            Some("control_request") if v["request"]["subtype"] == "elicitation" => {
+                let q = &v["request"];
+                let ask = Ask {
+                    id: v["request_id"].as_str().unwrap_or_default().into(),
+                    tool: "elicitation".into(),
+                    detail: q["mcp_server_name"].as_str().unwrap_or_default().into(),
+                    description: q["message"].as_str().unwrap_or_default().into(),
+                    agent: None,
+                    form: q.clone(),
+                    input: Value::Null,
                 };
                 if let Some(s) = self.inner.lock().unwrap().sessions.get_mut(id) {
                     s.asks.push(ask);
@@ -1721,7 +1815,7 @@ impl AgentManager {
                 };
                 let detail = Some(tool_detail(&call["rawInput"])).filter(|d| !d.is_empty()).unwrap_or(title);
                 // The request's id and options: `answer` picks one.
-                let ask = Ask { id: v["id"].to_string(), tool: tool.into(), detail: detail.into(), description: String::new(), agent: None, input: json!({ "id": v["id"], "options": p["options"] }) };
+                let ask = Ask { id: v["id"].to_string(), tool: tool.into(), detail: detail.into(), description: String::new(), agent: None, form: Value::Null, input: json!({ "id": v["id"], "options": p["options"] }) };
                 if let Some(s) = self.inner.lock().unwrap().sessions.get_mut(id) {
                     s.asks.push(ask);
                 }
@@ -1777,8 +1871,9 @@ impl AgentManager {
         }
     }
 
-    /// Allow or refuse `ask`, an action the run of `id` waits on.
-    pub fn answer(&self, id: &str, ask: &str, allow: bool) -> Result<()> {
+    /// Allow or refuse `ask`, an action the run of `id` waits on. A question (AskUserQuestion, an MCP server's) is
+    /// answered with `reply`: the answer to each question by its text, or the MCP server's fields by name.
+    pub fn answer(&self, id: &str, ask: &str, allow: bool, reply: &Value) -> Result<()> {
         {
             let mut g = self.inner.lock().unwrap();
             let tx = g.answers.get(id).map(|(_, tx)| tx.clone());
@@ -1786,6 +1881,14 @@ impl AgentManager {
             let i = s.asks.iter().position(|a| a.id == ask).ok_or_else(|| Error::Invalid("Already answered.".into()))?;
             // Another Gitnetix on this folder runs it: the answer goes in from there.
             let tx = tx.ok_or_else(|| Error::Invalid("This agent runs in another Gitnetix window: answer there.".into()))?;
+            let question = s.asks[i].form.is_array();
+            let elicitation = s.asks[i].tool == "elicitation";
+            if allow && question && !reply.as_object().is_some_and(|o| !o.is_empty() && o.values().all(Value::is_string)) {
+                return Err(Error::Invalid("Pick or type an answer first.".into()));
+            }
+            if allow && elicitation && !reply.is_null() && !reply.is_object() {
+                return Err(Error::Invalid("The answer must be the fields the server asked for.".into()));
+            }
             let a = s.asks.remove(i);
             // Copilot asks only in its ACP runs, whatever level was picked since.
             let line = if s.ai.as_ref().is_some_and(|r| r.provider == "copilot") {
@@ -1794,13 +1897,76 @@ impl AgentManager {
                 let option = a.input["options"].as_array().and_then(|o| o.iter().find(|o| o["kind"] == kind)).and_then(|o| o["optionId"].as_str()).unwrap_or(kind);
                 json!({ "jsonrpc": "2.0", "id": a.input["id"], "result": { "outcome": { "outcome": "selected", "optionId": option } } })
             } else {
-                let response = if allow { json!({ "behavior": "allow", "updatedInput": a.input }) } else { json!({ "behavior": "deny", "message": REFUSED }) };
+                let response = match (allow, elicitation, question) {
+                    // A link (`url` mode) has nothing to send back: accept says you opened it.
+                    (true, true, _) if reply.is_object() => json!({ "action": "accept", "content": reply }),
+                    (true, true, _) => json!({ "action": "accept" }),
+                    (false, true, _) => json!({ "action": "decline" }),
+                    (true, _, true) => {
+                        let mut input = a.input;
+                        input["answers"] = reply.clone();
+                        json!({ "behavior": "allow", "updatedInput": input })
+                    }
+                    (false, _, true) => json!({ "behavior": "deny", "message": SKIPPED }),
+                    (true, ..) => json!({ "behavior": "allow", "updatedInput": a.input }),
+                    (false, ..) => json!({ "behavior": "deny", "message": REFUSED }),
+                };
                 json!({ "type": "control_response", "response": { "subtype": "success", "request_id": a.id, "response": response } })
             };
             tx.send(format!("{line}\n")).map_err(|_| Error::Invalid("The agent's run has ended.".into()))?;
         }
         self.asks_changed(id);
         Ok(())
+    }
+
+    /// Sign the CLI of agent `id` in to `server`, an MCP server its last run could not use: the page to open in a browser,
+    /// and whether Gitnetix waits for it. Once the CLI says the server is connected, the agent is told and goes on.
+    pub async fn sign_in(&self, id: &str, server: &str) -> Result<Value> {
+        let s = self.get(id)?;
+        if !s.sign_ins.iter().any(|x| x == server) {
+            return Err(Error::Invalid(format!("{server} needs no sign-in.")));
+        }
+        let flow = ai::mcp_sign_in(Path::new(&s.cwd), server).await?;
+        let waits = flow.wait.is_some();
+        match flow.wait {
+            Some(wait) => {
+                let (me, id, server) = (self.clone(), id.to_string(), server.to_string());
+                tokio::spawn(async move {
+                    match wait.await {
+                        Ok(Ok(())) => me.signed_in(&id, &server),
+                        Ok(Err(e)) => me.push(&id, LogLine::new("err", format!("✕ Sign-in to {server} failed: {e}"))),
+                        Err(_) => {}
+                    }
+                });
+            }
+            // Signed in already.
+            None if flow.url.is_empty() => self.signed_in(id, server),
+            None => {}
+        }
+        Ok(json!({ "url": flow.url, "waits": waits }))
+    }
+
+    /// `server` is connected now: the agent goes on with what needed it, as if you said so.
+    fn signed_in(&self, id: &str, server: &str) {
+        {
+            let mut g = self.inner.lock().unwrap();
+            if let Some(s) = g.sessions.get_mut(id) {
+                s.sign_ins.retain(|x| x != server);
+            }
+            // A run still going connected without it: it connects again with the new sign-in.
+            if let Some((_, tx)) = g.answers.get(id) {
+                let _ = tx.send(format!("{}\n", json!({ "type": "control_request", "request_id": format!("reconnect-{server}"), "request": { "subtype": "mcp_reconnect", "serverName": server } })));
+            }
+        }
+        // "plugin:stripe:stripe" is stripe to you; the agent gets its full name.
+        let name = server.strip_prefix("claude.ai ").unwrap_or(server).rsplit(':').next().unwrap_or(server);
+        self.push(id, LogLine::new("ok", format!("Signed in to {name}")));
+        self.asks_changed(id);
+        if let Some(r) = self.get(id).ok().and_then(|s| s.ai) {
+            if let Err(e) = self.message(id, &format!("I signed in to the MCP server {server}. Go on with what needed it."), &r) {
+                self.push(id, LogLine::new("err", format!("✕ {e}")));
+            }
+        }
     }
 
     /// Stop `task`, one thing the run of `id` has going in the background (Claude Code's `stop_task`). The agent is not
@@ -2165,7 +2331,7 @@ mod tests {
         let s = AgentSession {
             id: "a".into(), project_id: "p".into(), branch: "b".into(), cwd: ".".into(), worktree: false,
             status: AgentStatus::Waiting, request: "r".into(), agent_label: String::new(), lines: vec![],
-            started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cli("claude")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None,
+started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cli("claude")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None,
         };
         m.inner.lock().unwrap().sessions.insert("a".into(), s);
 
@@ -2189,7 +2355,7 @@ mod tests {
         let s = |id: &str, status, rid: Option<&str>, provider| AgentSession {
             id: id.into(), project_id: "p".into(), branch: "b".into(), cwd: "/gone".into(), worktree: false,
             status, request: "r".into(), agent_label: String::new(), lines: vec![],
-            started_at: now(), updated_at: now(), resume_id: rid.map(Into::into), ai: Some(cli(provider)), queued: vec!["q".into()], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None,
+started_at: now(), updated_at: now(), resume_id: rid.map(Into::into), ai: Some(cli(provider)), queued: vec!["q".into()], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None,
         };
         let saved = vec![
             s("run", AgentStatus::Running, Some("rid"), "claude"),
@@ -2221,7 +2387,7 @@ mod tests {
         let s = |id: &str, pid| AgentSession {
             id: id.into(), project_id: "p".into(), branch: "b".into(), cwd: cwd.clone(), worktree: false,
             status: AgentStatus::Running, request: "r".into(), agent_label: String::new(), lines: vec![],
-            started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cli("claude")), queued: vec!["q".into()], pid: Some(pid), last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None,
+started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cli("claude")), queued: vec!["q".into()], pid: Some(pid), last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None,
         };
         let saved = vec![s("live", std::process::id()), s("killed", u32::MAX)];
         std::fs::write(dir.path().join("agents.json"), serde_json::to_string(&saved).unwrap()).unwrap();
@@ -2242,7 +2408,7 @@ mod tests {
         let s = AgentSession {
             id: "a".into(), project_id: "p".into(), branch: "b".into(), cwd: ".".into(), worktree: false,
             status: AgentStatus::Running, request: "r".into(), agent_label: String::new(), lines: vec![],
-            started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(r.clone()), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None,
+started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(r.clone()), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None,
         };
         m.inner.lock().unwrap().sessions.insert("a".into(), s);
         let running = || m.inner.lock().unwrap().sessions.get_mut("a").unwrap().status = AgentStatus::Running;
@@ -2279,7 +2445,7 @@ mod tests {
         let s = AgentSession {
             id: "a".into(), project_id: "p".into(), branch: "b".into(), cwd: ".".into(), worktree: false,
             status: AgentStatus::Running, request: "r".into(), agent_label: String::new(), lines: vec![],
-            started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cli("claude")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None,
+started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cli("claude")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None,
         };
         // No such CLI for "q": a follow-up started by mistake fails instead of running anything.
         let q = AgentSession { id: "q".into(), ai: Some(cli("none")), queued: vec!["later".into()], ..s.clone() };
@@ -2302,9 +2468,35 @@ mod tests {
         let s = AgentSession {
             id: id.into(), project_id: "p".into(), branch: "b".into(), cwd: ".".into(), worktree: false,
             status: AgentStatus::Running, request: "r".into(), agent_label: String::new(), lines: vec![],
-            started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cli("claude")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None,
+started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cli("claude")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None,
         };
         m.inner.lock().unwrap().sessions.insert(id.into(), s);
+    }
+
+    // Usage shapes from Claude Code 2.1.332's stream-json.
+    #[test]
+    fn the_prompt_cache_follows_the_agents_own_requests() {
+        let dir = tempfile::tempdir().unwrap();
+        let (tx, _rx) = broadcast::channel(64);
+        let m = AgentManager::new(tx, dir.path());
+        running(&m, "a");
+        let cache = |m: &AgentManager| m.get("a").unwrap().cache.unwrap();
+        m.handle_stream_json("a", r#"{"type":"assistant","message":{"content":[],"usage":{"input_tokens":2,"cache_creation_input_tokens":34066,"cache_read_input_tokens":13921,"cache_creation":{"ephemeral_1h_input_tokens":34066,"ephemeral_5m_input_tokens":0}}}}"#);
+        let first = cache(&m);
+        assert_eq!((first.tokens, first.ttl), (47989, 3_600_000));
+        assert!(first.at > 0);
+        // A read alone keeps the lifetime; a subagent's request and an event without usage leave it.
+        m.handle_stream_json("a", r#"{"type":"assistant","message":{"content":[],"usage":{"input_tokens":3,"cache_creation_input_tokens":0,"cache_read_input_tokens":50000,"cache_creation":{"ephemeral_1h_input_tokens":0,"ephemeral_5m_input_tokens":0}}}}"#);
+        assert_eq!((cache(&m).tokens, cache(&m).ttl), (50003, 3_600_000));
+        m.handle_stream_json("a", r#"{"type":"assistant","parent_tool_use_id":"t1","message":{"content":[],"usage":{"input_tokens":9,"cache_creation_input_tokens":900,"cache_read_input_tokens":0}}}"#);
+        m.handle_stream_json("a", r#"{"type":"assistant","message":{"content":[]}}"#);
+        assert_eq!(cache(&m).tokens, 50003);
+        m.handle_stream_json("a", r#"{"type":"assistant","message":{"content":[],"usage":{"input_tokens":1,"cache_creation_input_tokens":10,"cache_read_input_tokens":50003,"cache_creation":{"ephemeral_5m_input_tokens":10}}}}"#);
+        assert_eq!(cache(&m).ttl, 300_000);
+        // Another model starts cold.
+        m.inner.lock().unwrap().sessions.get_mut("a").unwrap().status = AgentStatus::Done;
+        let r = Resolved { model: "haiku".into(), ..cli("claude") };
+        assert_eq!(m.set_ai("a", r).unwrap().cache.unwrap().at, 0);
     }
 
     // Event shapes from Claude Code 2.1.325's stream-json (`-p --verbose`).
@@ -2617,7 +2809,7 @@ mod tests {
         let s = |id: &str, status| AgentSession {
             id: id.into(), project_id: "p".into(), branch: "b".into(), cwd: "/gone".into(), worktree: false,
             status, request: "r".into(), agent_label: String::new(), lines: vec![],
-            started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cli("claude")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![task("w", "workflow", "Review")], study: None,
+started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cli("claude")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![task("w", "workflow", "Review")], study: None, sign_ins: vec![], cache: None,
         };
         std::fs::write(dir.path().join("agents.json"), serde_json::to_string(&[s("run", AgentStatus::Running), s("done", AgentStatus::Waiting)]).unwrap()).unwrap();
         let m = AgentManager::new(broadcast::channel(8).0, dir.path());
@@ -2634,7 +2826,7 @@ mod tests {
         let s = AgentSession {
             id: "a".into(), project_id: "p".into(), branch: "b".into(), cwd: ".".into(), worktree: false,
             status: AgentStatus::Running, request: "r".into(), agent_label: String::new(), lines: vec![],
-            started_at: now(), updated_at: now(), resume_id: None, ai: Some(cli("claude")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None,
+started_at: now(), updated_at: now(), resume_id: None, ai: Some(cli("claude")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None,
         };
         m.inner.lock().unwrap().sessions.insert("a".into(), s);
         let saved = || std::fs::read_to_string(dir.path().join("agents.json")).unwrap_or_default();
@@ -2656,7 +2848,7 @@ mod tests {
         let s = |id: &str| AgentSession {
             id: id.into(), project_id: "p".into(), branch: "b".into(), cwd: ".".into(), worktree: false,
             status: AgentStatus::Waiting, request: "r".into(), agent_label: String::new(), lines: vec![],
-            started_at: now(), updated_at: "2000-01-01T00:00:00+00:00".into(), resume_id: None, ai: None, queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None,
+started_at: now(), updated_at: "2000-01-01T00:00:00+00:00".into(), resume_id: None, ai: None, queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None,
         };
         std::fs::write(dir.path().join("agents.json"), serde_json::to_string(&[s("shared")]).unwrap()).unwrap();
         // The installed app and a dev build, both opened before either started a session.
@@ -2767,7 +2959,7 @@ mod tests {
         let s = AgentSession {
             id: "a".into(), project_id: "p".into(), branch: "b".into(), cwd: ".".into(), worktree: false,
             status: AgentStatus::Running, request: "r".into(), agent_label: String::new(), lines: vec![],
-            started_at: now(), updated_at: now(), resume_id: None, ai: Some(cli("claude")), queued: vec!["one".into(), "two".into()], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None,
+started_at: now(), updated_at: now(), resume_id: None, ai: Some(cli("claude")), queued: vec!["one".into(), "two".into()], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None,
         };
         m.inner.lock().unwrap().sessions.insert("a".into(), s);
         // Another Gitnetix runs it (no run here): its queue is that one's to change.
@@ -2787,7 +2979,7 @@ mod tests {
         let s = AgentSession {
             id: "a".into(), project_id: "p".into(), branch: "b".into(), cwd: ".".into(), worktree: false,
             status: AgentStatus::Running, request: "r".into(), agent_label: String::new(), lines: vec![],
-            started_at: now(), updated_at: now(), resume_id: None, ai: Some(cli("claude")), queued: vec!["now".into()], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None,
+started_at: now(), updated_at: now(), resume_id: None, ai: Some(cli("claude")), queued: vec!["now".into()], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None,
         };
         m.inner.lock().unwrap().sessions.insert("a".into(), s);
         let (kill, mut killed) = oneshot::channel();
@@ -2829,7 +3021,7 @@ mod tests {
         let s = AgentSession {
             id: "a".into(), project_id: "p".into(), branch: "b".into(), cwd: ".".into(), worktree: false,
             status: AgentStatus::Running, request: "r".into(), agent_label: String::new(), lines: vec![],
-            started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cli("claude")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None,
+started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cli("claude")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None,
         };
         m.inner.lock().unwrap().sessions.insert("a".into(), s);
         m.inner.lock().unwrap().kills.insert("a".into(), (7, oneshot::channel().0));
@@ -2891,11 +3083,11 @@ mod tests {
         }
         let asks = m.get("a").unwrap().asks;
         assert_eq!((asks[0].id.as_str(), asks[0].tool.as_str(), asks[0].detail.as_str()), ("0", "Bash", "touch a.txt"));
-        m.answer("a", "0", true).unwrap();
+        m.answer("a", "0", true, &Value::Null).unwrap();
         assert_eq!(sent(&mut rx), json!({ "jsonrpc": "2.0", "id": 0, "result": { "outcome": { "outcome": "selected", "optionId": "allow_once" } } }));
         let mut feed = |l: &str| m.handle_copilot_acp("a", 1, l, &mut st);
         assert_eq!(feed(&ask(1, "touch b.txt")), None);
-        m.answer("a", "1", false).unwrap();
+        m.answer("a", "1", false, &Value::Null).unwrap();
         assert_eq!(sent(&mut rx)["result"]["outcome"]["optionId"], "reject_once");
         let mut feed = |l: &str| m.handle_copilot_acp("a", 1, l, &mut st);
         assert_eq!(feed(r#"{"jsonrpc":"2.0","method":"github.com/copilot/sessionEvent","params":{"sessionId":"s1","type":"tool.execution_complete","data":{"toolCallId":"t1","success":false,"error":{"message":"The user rejected this tool call.","code":"rejected"}}}}"#), None);
@@ -2977,12 +3169,12 @@ mod tests {
         m.handle_stream_json("a", &ask("r2"));
         let asks = m.get("a").unwrap().asks;
         assert_eq!((asks.len(), asks[0].tool.as_str(), asks[0].detail.as_str()), (2, "Bash", "rm -rf build"));
-        m.answer("a", "r1", true).unwrap();
+        m.answer("a", "r1", true, &Value::Null).unwrap();
         let sent: Value = serde_json::from_str(&arx.try_recv().unwrap()).unwrap();
         assert_eq!(sent["response"]["request_id"], "r1");
         assert_eq!(sent["response"]["response"], json!({ "behavior": "allow", "updatedInput": { "command": "rm -rf build" } }));
-        assert!(m.answer("a", "r1", true).is_err(), "answered once");
-        m.answer("a", "r2", false).unwrap();
+        assert!(m.answer("a", "r1", true, &Value::Null).is_err(), "answered once");
+        m.answer("a", "r2", false, &Value::Null).unwrap();
         let sent: Value = serde_json::from_str(&arx.try_recv().unwrap()).unwrap();
         assert_eq!(sent["response"]["response"]["behavior"], "deny");
         // The run ends: what it still asked is moot, and its stdin closes.
@@ -2992,6 +3184,71 @@ mod tests {
         assert!(m.inner.lock().unwrap().answers.is_empty());
     }
 
+    // Shapes from Claude Code 2.1.332 (`-p --verbose`): AskUserQuestion outside Bypass, and an MCP server's `elicitation`, which
+    // comes in Bypass too and leaves its tool call waiting until answered.
+    #[test]
+    fn questions_from_skills_and_mcp_servers_get_your_answers() {
+        let dir = tempfile::tempdir().unwrap();
+        let m = AgentManager::new(broadcast::channel(16).0, dir.path());
+        m.inner.lock().unwrap().sessions.insert("a".into(), working("a", &cli("claude")));
+        let (atx, mut arx) = mpsc::unbounded_channel();
+        m.inner.lock().unwrap().answers.insert("a".into(), (1, atx));
+        let mut sent = || serde_json::from_str::<Value>(&arx.try_recv().unwrap()).unwrap()["response"]["response"].clone();
+        let question = |rid: &str| format!(r#"{{"type":"control_request","request_id":"{rid}","request":{{"subtype":"can_use_tool","tool_name":"AskUserQuestion","display_name":"AskUserQuestion","input":{{"questions":[{{"question":"Which mode?","header":"Mode","options":[{{"label":"Test","description":"sk_test keys"}},{{"label":"Live","description":"Real charges"}}],"multiSelect":false}}]}},"tool_use_id":"t1","requires_user_interaction":true}}}}"#);
+        m.handle_stream_json("a", &question("q1"));
+        m.handle_stream_json("a", &question("q2"));
+        let ask = &m.get("a").unwrap().asks[0];
+        assert_eq!((ask.tool.as_str(), ask.form[0]["options"][1]["label"].as_str()), ("AskUserQuestion", Some("Live")));
+        // No answer picked: refused, and it still waits.
+        assert!(m.answer("a", "q1", true, &json!({})).is_err());
+        assert!(m.answer("a", "q1", true, &json!({ "Which mode?": 2 })).is_err());
+        m.answer("a", "q1", true, &json!({ "Which mode?": "Test" })).unwrap();
+        assert_eq!(sent()["updatedInput"]["answers"], json!({ "Which mode?": "Test" }));
+        m.answer("a", "q2", false, &Value::Null).unwrap();
+        assert_eq!(sent(), json!({ "behavior": "deny", "message": SKIPPED }));
+
+        let form = r#"{"type":"control_request","request_id":"e1","request":{"subtype":"elicitation","mcp_server_name":"shop","message":"Which plan?","mode":"form","requested_schema":{"type":"object","properties":{"plan":{"type":"string","enum":["free","pro"]}},"required":["plan"]},"property_order":["plan"]}}"#;
+        let link = r#"{"type":"control_request","request_id":"e2","request":{"subtype":"elicitation","mcp_server_name":"shop","message":"Connect your account","mode":"url","url":"https://example.com/connect","elicitation_id":"el-1"}}"#;
+        for l in [form, link, &form.replace("e1", "e3")] {
+            assert_eq!(m.handle_stream_json("a", l), None);
+        }
+        let asks = m.get("a").unwrap().asks;
+        assert_eq!((asks[0].tool.as_str(), asks[0].detail.as_str(), asks[0].description.as_str()), ("elicitation", "shop", "Which plan?"));
+        assert_eq!(asks[1].form["url"], "https://example.com/connect");
+        assert!(m.answer("a", "e1", true, &json!("pro")).is_err());
+        m.answer("a", "e1", true, &json!({ "plan": "pro" })).unwrap();
+        assert_eq!(sent(), json!({ "action": "accept", "content": { "plan": "pro" } }));
+        m.answer("a", "e2", true, &Value::Null).unwrap();
+        assert_eq!(sent(), json!({ "action": "accept" }));
+        m.answer("a", "e3", false, &Value::Null).unwrap();
+        assert_eq!(sent(), json!({ "action": "decline" }));
+        assert!(m.get("a").unwrap().asks.is_empty());
+    }
+
+    #[test]
+    fn mcp_servers_that_need_a_sign_in_are_listed_until_signed_in() {
+        let dir = tempfile::tempdir().unwrap();
+        let m = AgentManager::new(broadcast::channel(16).0, dir.path());
+        running(&m, "a");
+        m.handle_stream_json("a", r#"{"type":"system","subtype":"init","session_id":"rid","mcp_servers":[{"name":"plugin:stripe:stripe","status":"needs-auth","source":"plugin"},{"name":"gitwand","status":"connected","source":"user"},{"name":"claude.ai Google Drive","status":"needs-auth","source":"claudeai"}]}"#);
+        assert_eq!(m.get("a").unwrap().sign_ins, ["plugin:stripe:stripe", "claude.ai Google Drive"]);
+        let (atx, mut arx) = mpsc::unbounded_channel();
+        m.inner.lock().unwrap().answers.insert("a".into(), (1, atx));
+        // Signed in while the run still goes: it connects again, and the agent is told once its turn is over.
+        m.signed_in("a", "plugin:stripe:stripe");
+        let s = m.get("a").unwrap();
+        assert_eq!(s.sign_ins, ["claude.ai Google Drive"]);
+        assert_eq!(serde_json::from_str::<Value>(&arx.try_recv().unwrap()).unwrap()["request"], json!({ "subtype": "mcp_reconnect", "serverName": "plugin:stripe:stripe" }));
+        assert_eq!((s.lines.last().unwrap().kind.as_str(), s.lines.last().unwrap().text.as_str()), ("ok", "Signed in to stripe"));
+        assert_eq!(s.queued, ["I signed in to the MCP server plugin:stripe:stripe. Go on with what needed it."]);
+        // A server it did not list starts no sign-in.
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        assert!(rt.block_on(m.sign_in("a", "plugin:stripe:stripe")).is_err());
+        // The next run's list replaces it.
+        m.handle_stream_json("a", r#"{"type":"system","subtype":"init","session_id":"rid","mcp_servers":[]}"#);
+        assert!(m.get("a").unwrap().sign_ins.is_empty());
+    }
+
     #[test]
     fn retry_asks_the_last_prompt_again() {
         let dir = tempfile::tempdir().unwrap();
@@ -2999,7 +3256,7 @@ mod tests {
         let s = AgentSession {
             id: "a".into(), project_id: "p".into(), branch: "b".into(), cwd: ".".into(), worktree: false,
             status: AgentStatus::Failed, request: "r".into(), agent_label: String::new(), lines: vec![],
-            started_at: now(), updated_at: now(), resume_id: None, ai: Some(cli("none")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None,
+started_at: now(), updated_at: now(), resume_id: None, ai: Some(cli("none")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None,
         };
         m.inner.lock().unwrap().sessions.insert("a".into(), s);
         // A session from before saved prompts: nothing to ask again.
@@ -3032,7 +3289,7 @@ mod tests {
             id: id.into(), project_id: "p".into(), branch: "b".into(), cwd: ".".into(), worktree: false,
             status: AgentStatus::Running, request: "the task".into(), agent_label: String::new(), lines: vec![],
             started_at: now(), updated_at: now(), resume_id: None, ai: Some(r.clone()), queued: vec![], pid: None,
-            last_prompt: Some("the full task".into()), limit: None, asks: vec![], tasks: vec![], study: None,
+last_prompt: Some("the full task".into()), limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None,
         }
     }
 

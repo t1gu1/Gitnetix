@@ -649,6 +649,18 @@ export interface AgentSession {
   tasks?: AgentTask[];
   /** A ticket study: where its ticket goes, and the throwaway checkouts it reads. */
   study?: TicketStudy | null;
+  /** The MCP servers its last run could not use until you sign in to them (Claude Code). */
+  signIns?: string[];
+  /** Its conversation in the API's prompt cache, from the last request its CLI made (Claude Code). */
+  cache?: PromptCache | null;
+}
+
+/** What the API keeps of a conversation in its prompt cache: a message sent before `at` + `ttl` reads `tokens` back
+ * cheaply; after, or on another model (`at` 0), the next request writes them all again. Times in ms. */
+export interface PromptCache {
+  at: number;
+  tokens: number;
+  ttl: number;
 }
 
 /** An agent writing a ticket after reading, and running when it helps, throwaway checkouts of each project's default branch. */
@@ -703,7 +715,8 @@ export interface TaskOutput {
   summary: string | null;
 }
 
-/** An action Claude Code asks to run: its tool, its command or file, and what it says it does. */
+/** An action Claude Code asks to run: its tool, its command or file, and what it says it does. Or a question: AskUserQuestion's,
+ *  or an MCP server's (tool "elicitation", the server in `detail`, its message in `description`). */
 export interface AgentAsk {
   id: string;
   tool: string;
@@ -711,6 +724,8 @@ export interface AgentAsk {
   description: string;
   /** The subagent asking, by its task id; none when the agent itself asks. */
   agent?: string;
+  /** What it asks you to answer: AskUserQuestion's `questions`, or the MCP server's request (`mode`, `url`, `requested_schema`). */
+  form?: unknown;
 }
 
 /** A usage limit an agent's run stopped at (`limits.rs`). Times are ms since the epoch. */
@@ -1241,4 +1256,6 @@ export type GitnetixEvent =
   | { type: "overviewProgress"; projectId: string; done: number; total: number }
   | { type: "filesProgress"; projectId: string; done: number; total: number }
   | { type: "aiSignedOut"; provider: string }
-  | { type: "githubSignedOut" };
+  | { type: "githubSignedOut" }
+  | { type: "remoteChanged"; projectId: string; event: string }
+  | { type: "liveChanged" };

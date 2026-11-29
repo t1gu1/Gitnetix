@@ -30,6 +30,8 @@ use crate::templates::{self, Template};
 use crate::tickets::{self, Ticket};
 
 pub struct Gitnetix {
+    /// This engine, for tasks that outlive the call that starts them: the relay's (live.rs).
+    pub(crate) me: std::sync::Weak<Gitnetix>,
     pub store: Store,
     pub agents: AgentManager,
     pub shells: crate::shell::Shells,
@@ -952,6 +954,10 @@ pub struct LinkedLines {
 /// Folder in a checkout's git dir holding files sent to its agent, out of the working tree.
 // shortcut: never pruned on the main checkout (a worktree's git dir goes with it), prune per session if it grows.
 pub(crate) const ATTACH_DIR: &str = "gitnetix-attachments";
+
+/// Where Claude Code puts a subagent's own worktree (`isolation: "worktree"`): `agent-<its task id>` in there, on branch
+/// `worktree-agent-<its task id>`, in the main checkout whatever checkout the agent works in.
+const CLAUDE_WORKTREES: &str = ".claude/worktrees";
 
 /// A file sent with an agent message: its contents in base64, or a path on this machine (dropped on the desktop app).
 #[derive(Debug, Clone, Deserialize)]
@@ -2805,7 +2811,7 @@ impl Gitnetix {
         let shells = crate::shell::Shells::new(events.clone());
         crate::log::attach(events.clone(), dir);
         crate::log::started();
-        let k = Arc::new(Gitnetix { store, agents, shells, events, dir: dir.to_path_buf(), dictation: Default::default(), protected: Default::default(), watcher: Default::default(), commits: CommitCache::open(dir), views: ViewCache::open(dir.join("overview-cache")), history: Default::default(), building: Default::default(), cleaning: Default::default(), shipped: Default::default(), hosted: Default::default(), auto_fetch: Default::default(), worktrees: LastCache::open(dir.join("worktrees-cache.json")), drafts: Default::default(), sprint_fetches: Default::default(), runs: Default::default(), publishing: Default::default() });
+        let k = Arc::new_cyclic(|me| Gitnetix { me: me.clone(), store, agents, shells, events, dir: dir.to_path_buf(), dictation: Default::default(), protected: Default::default(), watcher: Default::default(), commits: CommitCache::open(dir), views: ViewCache::open(dir.join("overview-cache")), history: Default::default(), building: Default::default(), cleaning: Default::default(), shipped: Default::default(), hosted: Default::default(), auto_fetch: Default::default(), worktrees: LastCache::open(dir.join("worktrees-cache.json")), drafts: Default::default(), sprint_fetches: Default::default(), runs: Default::default(), publishing: Default::default() });
         k.rewatch();
         Ok(k)
     }
@@ -2866,10 +2872,36 @@ impl Gitnetix {
         if self.store.read(|c| c.integrations.github_connected && c.integrations.github_api.is_none()) {
             g = g.with_github();
         }
-        match self.identity() {
+        let mut g = match self.identity() {
             Some(id) => g.with_identity(&id),
             None => g,
+        };
+        if let Some(rules) = self.policies_at(cwd) {
+            if rules.protected_branches {
+                g = g.protected_by(&rules.by);
+            }
+            if rules.signed_commits {
+                g = g.signing();
+            }
         }
+        g
+    }
+
+    /// The enterprise policies on a project, from the account's last sync; none when it is on no enterprise's list.
+    fn policies(&self, project_id: &str) -> Option<crate::account::Policies> {
+        self.store.read(|c| c.account.policies.get(project_id).cloned())
+    }
+
+    /// The policies on the project checked out at `cwd`: its main checkout, or one of its worktrees.
+    fn policies_at(&self, cwd: &Path) -> Option<crate::account::Policies> {
+        self.store.read(|c| {
+            if c.account.policies.is_empty() {
+                return None;
+            }
+            let main = crate::account::main_checkout(cwd);
+            let p = c.projects.iter().find(|p| Path::new(&p.path) == main)?;
+            c.account.policies.get(&p.id).cloned()
+        })
     }
 
     fn git(&self, p: &Project) -> Git {
@@ -3532,6 +3564,7 @@ impl Gitnetix {
             })?;
         }
         let agents = self.agents.list();
+        let (p, _) = self.adopt_subagent_branches(p, &wts, &agents);
         let conflicts = if rebasing { git.conflicted_files().await.unwrap_or_default() } else { Vec::new() };
 
         let refs = Refs::new(branches, remote_branches);
@@ -4546,7 +4579,13 @@ impl Gitnetix {
     pub async fn commit(&self, project_id: &str, branch: &str, message: Option<String>, all: bool) -> Result<CommitResult> {
         let p = self.store.project(project_id)?;
         let git = self.staged_checkout(&p, branch, all).await?;
-        let marked = git.staged_with_conflict_markers().await?;
+        let mut marked = git.staged_with_conflict_markers().await?;
+        // Uncommitted changes put back with conflicts (a stash, a rebase's autostash): AI resolves them first when on.
+        if !marked.is_empty() && self.resolves_conflicts(&p) {
+            let fixes = self.ask_fixes(&p, &git, &marked, "the uncommitted changes", branch, None).await;
+            self.apply_fixes(&p, &git, fixes).await;
+            marked = git.staged_with_conflict_markers().await?;
+        }
         if !marked.is_empty() {
             return Err(Error::Invalid(format!("Conflict markers are still in {}: resolve them before committing.", marked.join(", "))));
         }
@@ -4751,6 +4790,13 @@ impl Gitnetix {
     /// Ends `ctl`'s run with how `out` went. Asked to stop, the rebase is aborted, unless it was already done.
     async fn finish_rebase(&self, p: &Project, git: &Git, branch: &str, ctl: RunCtl, out: Result<Resolution>) -> Result<RebaseResult> {
         let aborted = ctl.stopped() && git.is_rebasing().await.unwrap_or(false) && git.abort_op("rebase").await.is_ok();
+        // A finished rebase exits 0 even when `--autostash` could not put the uncommitted changes back: AI resolves
+        // them as a stash's (the "autostash" entry stays). What it can't is left in `stash_conflicts`.
+        if matches!(&out, Ok(r) if r.done) {
+            if let Err(e) = self.resolve_and_continue(p, git, None, "the stashed changes", branch, Some(&ctl)).await {
+                crate::log::error(format!("Could not resolve the uncommitted changes the rebase of {branch} put back: {e}"));
+            }
+        }
         let resolved = ctl.resolved_total();
         let (state, error) = match &out {
             _ if aborted => (RunState::Aborted, None),
@@ -5695,6 +5741,9 @@ impl Gitnetix {
 
     pub async fn create_item(&self, project_id: &str, req: NewItem) -> Result<NewItemResult> {
         let p = self.store.project(project_id)?;
+        if let Some(rules) = self.policies(&p.id) {
+            crate::account::check_branch_type(&rules, &req.kind)?;
+        }
         let git = self.git(&p);
         let release = match req.release.trim() {
             "" => None,
@@ -7030,9 +7079,14 @@ impl Gitnetix {
         let agents = self.agents.list();
         // What every worktree of a project needs, read once for all of them: its refs, and the key of its saved views.
         let mut each = Vec::new();
-        for p in &projects {
-            let git = self.git(p);
+        for p in projects {
+            let git = self.git(&p);
             let Ok(list) = git.worktrees().await else { continue };
+            let (p, adopted) = self.adopt_subagent_branches(p, &list, &agents);
+            // The map files them under their agent's branch.
+            if adopted {
+                self.changed(&p.id);
+            }
             let default = git.default_branch().await.unwrap_or_else(|_| "main".into());
             let refs = Refs::load(&git, git.branches().await.unwrap_or_default()).await;
             let fingerprint = git.ref_fingerprint().await.ok();
@@ -7046,7 +7100,7 @@ impl Gitnetix {
         let out: Vec<WorktreeView> = stream::iter(jobs)
             .map(|(i, j)| {
                 let (p, git, default, refs, fingerprint, list) = &each[i];
-                let (p, w) = (*p, &list[j]);
+                let w = &list[j];
                 async move {
                     let (mut add, mut del) = (0, 0);
                     let changes = Git::new(&w.path).wip_changes().await.unwrap_or_default();
@@ -7131,6 +7185,37 @@ impl Gitnetix {
         hooks::spawn(&p, "worktreeCreated", &path, vec![vars]);
         self.changed(project_id);
         Ok(path.to_string_lossy().to_string())
+    }
+
+    /// Gives the branch of each subagent's own worktree in `wts` its agent's branch for parent, the first time it shows: it
+    /// merges back there, and with no commit of its own yet it would read as a branch off the default one. The agent is the
+    /// session whose log has that subagent (`subagent_task`). `p` as it is then, and whether it gave any.
+    fn adopt_subagent_branches(&self, p: Project, wts: &[WorktreeInfo], agents: &[AgentSession]) -> (Project, bool) {
+        let found: Vec<(String, String)> = wts
+            .iter()
+            .filter_map(|w| {
+                let (branch, task) = (w.branch.as_ref()?, subagent_task(&w.path)?);
+                let a = agents.iter().find(|a| a.project_id == p.id && a.lines.iter().any(|l| l.kind == "agent" && l.agent.as_deref() == Some(task)))?;
+                let known = p.branches.get(branch).is_some_and(|m| m.parent.is_some() || m.release.is_some());
+                (!known && a.branch != *branch && a.branch != "HEAD").then(|| (branch.clone(), a.branch.clone()))
+            })
+            .collect();
+        if found.is_empty() {
+            return (p, false);
+        }
+        let saved = self.store.with_project(&p.id, |sp| {
+            for (branch, parent) in &found {
+                sp.branches.entry(branch.clone()).or_insert_with(|| BranchMeta { created_at: now(), ..Default::default() }).parent = Some(parent.clone());
+            }
+            Ok(sp.clone())
+        });
+        match saved {
+            Ok(p) => (p, true),
+            Err(e) => {
+                crate::log::info(format!("Could not file the subagent branches of {} under their agents: {e}", p.name));
+                (p, false)
+            }
+        }
     }
 
     pub async fn remove_worktree(&self, project_id: &str, path: &str, force: bool) -> Result<()> {
@@ -7253,6 +7338,9 @@ impl Gitnetix {
         let p = self.store.project(project_id)?;
         let t = self.template("agent", None, Some(&p.id))?;
         let r = self.agent_ai(&t, pick)?;
+        if let Some(rules) = self.policies(project_id) {
+            crate::account::check_agent(&rules, &r.provider, &r.permission)?;
+        }
         // Its model list, so the CLI gets only an effort the model takes.
         ai::warm(&r.provider).await;
         let branch = match branch {
@@ -7275,6 +7363,11 @@ impl Gitnetix {
         let shots = attach_root(cwd).await?.join("shared");
         std::fs::create_dir_all(&shots)?;
         prompt = format!("{prompt}\n\n{}\n\n{}", templates::share_media(&shots.to_string_lossy()), templates::NO_AI_CREDIT);
+        // Claude Code makes a subagent's own worktree in the main checkout's .claude/worktrees: there it reads as new
+        // files to commit, in every checkout.
+        if let Err(e) = exclude_links(cwd, &[CLAUDE_WORKTREES.into()]).await {
+            crate::log::info(format!("Could not exclude {CLAUDE_WORKTREES} in {}: {e}", cwd.display()));
+        }
         // The created hooks of a new worktree run alongside: the agent starts once they have set it up.
         if !hooks::settle(cwd).await {
             notes.push(LogLine::new("dim", "  ⚠ The hooks were still running after 30 seconds: started without waiting for them"));
@@ -7418,6 +7511,9 @@ impl Gitnetix {
         let t = self.template("agent", None, Some(&s.project_id))?;
         let provider = pick.provider.clone().filter(|p| !p.is_empty()).or(s.ai.map(|r| r.provider));
         let r = self.agent_ai(&t, Route { provider, ..pick })?;
+        if let Some(rules) = self.policies(&s.project_id) {
+            crate::account::check_agent(&rules, &r.provider, &r.permission)?;
+        }
         self.agents.set_ai(id, r)
     }
 
@@ -8181,6 +8277,9 @@ impl Gitnetix {
         }
         let t = self.template("ticket", template.filter(|t| !t.is_empty()), Some(&p.id))?;
         let r = self.agent_ai(&t, Route::default())?;
+        if let Some(rules) = self.policies(project_id) {
+            crate::account::check_agent(&rules, &r.provider, &r.permission)?;
+        }
         ai::warm(&r.provider).await;
         let mut ids = vec![project_id.to_string()];
         for id in projects {
@@ -9421,6 +9520,7 @@ fn link(target: &Path, real: &Path, to: &Path) -> std::io::Result<()> {
 
 /// Git's `dir/` patterns don't match a link, which is no folder to it: exclude the links it doesn't ignore yet,
 /// or they show as new files to commit. `info/exclude` is shared by all checkouts, where these are ignored already.
+/// Any other path given (`.claude/worktrees`) is excluded the same way.
 async fn exclude_links(path: &Path, linked: &[String]) -> Result<()> {
     if linked.is_empty() {
         return Ok(());
@@ -9440,6 +9540,13 @@ async fn exclude_links(path: &Path, linked: &[String]) -> Result<()> {
         std::fs::create_dir_all(dir)?;
     }
     Ok(std::fs::write(&file, text)?)
+}
+
+/// The subagent task id of a worktree Claude Code made for a subagent: `…/.claude/worktrees/agent-<id>`.
+fn subagent_task(path: &str) -> Option<&str> {
+    let p = Path::new(path);
+    p.parent()?.ends_with(CLAUDE_WORKTREES).then_some(())?;
+    p.file_name()?.to_str()?.strip_prefix("agent-").filter(|id| !id.is_empty())
 }
 
 fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
@@ -9850,6 +9957,16 @@ mod tests {
         assert_eq!(fork_remote_name(&taken, "me"), "me-fork");
     }
     use super::*;
+
+    #[test]
+    fn a_subagents_own_worktree_names_its_task() {
+        assert_eq!(subagent_task("/r/app/.claude/worktrees/agent-a1b2c3"), Some("a1b2c3"));
+        assert_eq!(subagent_task("C:/r/app/.claude/worktrees/agent-a1b2c3"), Some("a1b2c3"));
+        assert_eq!(subagent_task("/r/app/.claude/worktrees/bold-oak"), None, "a session's own, not a subagent's");
+        assert_eq!(subagent_task("/r/app/.claude/worktrees/agent-"), None);
+        assert_eq!(subagent_task("/r/app.feat-x"), None);
+        assert_eq!(subagent_task("/r/app/worktrees/agent-a1"), None);
+    }
 
     #[test]
     fn an_ai_branch_name_keeps_an_offered_type_only() {

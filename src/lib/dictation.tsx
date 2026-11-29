@@ -7,7 +7,7 @@ import { Icon } from "../components/Icon";
 import { comboOf, showKeys, useKeys } from "./keys";
 import { animates } from "./motion";
 import { useNav } from "./nav";
-import { toast } from "./toast";
+import { toast, writeClipboard } from "./toast";
 
 // Voice dictation into any text box: the shortcut (or the mic on phones) records here,
 // the desktop turns the recording into text with its local speech model, the words land at the box's caret at once,
@@ -214,7 +214,7 @@ function put(el: Field, text: string) {
   if (!text) return void toast("No speech heard");
   text = flat(el, text);
   // The box closed meanwhile (its dialog, say): keep the words rather than drop them.
-  if (!el.isConnected) return void navigator.clipboard.writeText(text).then(() => toast("The text box closed, so the text was copied", "ok"), () => toast(text, "info", 15000));
+  if (!el.isConnected) return void writeClipboard(text).then(() => toast("The text box closed, so the text was copied", "ok"), () => toast(text, "info", 15000));
   el.focus();
   const at = el.selectionStart ?? el.value.length;
   const end = el.selectionEnd ?? at;

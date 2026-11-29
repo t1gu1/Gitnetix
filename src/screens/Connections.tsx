@@ -9,7 +9,7 @@ import { MenuChoice } from "../components/AgentPicker";
 import { Icon } from "../components/Icon";
 import { SheetBox, SheetKey, SheetLabel, SheetLink, SheetRow, SheetSwitch } from "../components/Sheet";
 import { Confirm } from "../components/ui";
-import { copyToClipboard, toast } from "../lib/toast";
+import { copyToClipboard, toast, writeClipboard } from "../lib/toast";
 
 const JIRA_TOKENS = "https://id.atlassian.com/manage-profile/security/api-tokens";
 
@@ -19,9 +19,11 @@ type DeviceCode = { deviceCode: string; userCode: string; verificationUri: strin
 
 /** "Sign in with GitHub / Azure DevOps / GitLab": show a code, open the provider's page to enter it, poll until it hands over a token.
  * `params`: a self-managed GitLab's server and OAuth app. `small`: a row's short Sign in, whose code then shows on a line of its own under the row. */
-export function DeviceSignIn({ method, name, site, params, onDone, small }: { method: "github" | "azure" | "gitlab"; name: string; site: string; params?: Record<string, string>; onDone?: () => void; small?: boolean }) {
+export function DeviceSignIn({ method, name, site, params, onDone, small }: { method: "github" | "azure" | "gitlab" | "account"; name: string; site: string; params?: Record<string, string>; onDone?: () => void; small?: boolean }) {
   const qc = useQueryClient();
   const [code, setCode] = useState<DeviceCode | null>(null);
+  // The code reached the clipboard: by itself (a phone browser may refuse that), or by a click on it.
+  const [copied, setCopied] = useState(false);
   const start = useAction<DeviceCode>(`${method}.signInStart`);
   // A ref: a new callback each render must not restart the polling.
   const done = useRef(onDone);
@@ -74,7 +76,8 @@ export function DeviceSignIn({ method, name, site, params, onDone, small }: { me
             start.mutate(JSON.parse(extra), {
               onSuccess: (c) => {
                 setCode(c);
-                copyToClipboard(c.userCode);
+                setCopied(false);
+                writeClipboard(c.userCode).then(() => setCopied(true), () => {});
                 openExternal(c.verificationUri);
               },
             })
@@ -87,10 +90,10 @@ export function DeviceSignIn({ method, name, site, params, onDone, small }: { me
   return (
     <div className="col conn-wait" style={{ gap: 8 }}>
       <span className="hint">
-        Enter this code on {site} (copied to your clipboard), then authorize Gitnetix.{method === "github" && " For organization repos, click Grant or Request next to each organization."} Waiting…
+        Enter this code on {site} ({copied ? "copied to your clipboard" : "click it to copy it"}), then authorize Gitnetix.{method === "github" && " For organization repos, click Grant or Request next to each organization."} Waiting…
       </span>
       <div className="row" style={{ gap: 8 }}>
-        <button type="button" className="btn mono" style={{ fontSize: 18, letterSpacing: 2 }} title="Copy code" onClick={() => copyToClipboard(code.userCode)}>
+        <button type="button" className="btn mono" style={{ fontSize: 18, letterSpacing: 2 }} title="Copy code" onClick={() => copyToClipboard(code.userCode).then(setCopied)}>
           {code.userCode}
         </button>
         <button type="button" className="btn" onClick={() => openExternal(code.verificationUri)}>Open {site}</button>

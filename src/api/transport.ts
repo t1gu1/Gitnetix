@@ -1,7 +1,11 @@
-// Two ways to reach the engine, same RPC surface:
+// Three ways to reach the engine, same RPC surface:
 //  - local: inside the desktop Tauri app (invoke → Rust)
 //  - remote: the mobile app or a plain browser talking to a desktop's
 //    companion API over HTTP + Server-Sent Events.
+//  - relay: the phone from anywhere, through the Gitnetix relay. The mobile
+//    app's Rust side holds the encrypted channel (src-tauri/src/remote.rs), the
+//    browser at the phone address its stand-in (relay.ts), behind the same
+//    commands (`command`).
 
 import { agentConsent } from "../lib/agentConsent";
 import type { GitnetixEvent } from "./types";
@@ -29,12 +33,23 @@ export interface Remote {
 }
 
 const REMOTE_KEY = "gitnetix.remote";
+/** Paired through the relay, with the computer's name. */
+const RELAY_KEY = "gitnetix.relay";
 
 export const isTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 const isMobileUA = typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
 /** Desktop Tauri window: the engine is in-process. */
 export const isLocal = isTauri && !isMobileUA;
+
+/** The page built for the phone address (app.gitnetix.app), which reaches computers through the relay only. */
+export const isPhoneApp = import.meta.env.VITE_PHONE_APP === "1";
+
+/** A command of the app's Rust side; in a browser, the relay's own (relay.ts answers the same ones). */
+export async function command<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
+  if (isTauri) return (await import("@tauri-apps/api/core")).invoke<T>(cmd, args);
+  return (await (await import("./relay")).invoke(cmd, args)) as T;
+}
 
 function loadRemote(): Remote | null {
   try {
@@ -49,13 +64,39 @@ export function saveRemote(r: Remote | null) {
   try {
     if (r) localStorage.setItem(REMOTE_KEY, JSON.stringify(r));
     else localStorage.removeItem(REMOTE_KEY);
+    if (r) localStorage.removeItem(RELAY_KEY);
   } catch {
     /* storage unavailable: pairing lasts for this session only */
   }
   remote = r;
+  if (r) relay = null;
 }
 
 let remote: Remote | null = isLocal ? null : loadRemote();
+let relay: string | null = isLocal ? null : (() => {
+  try {
+    return localStorage.getItem(RELAY_KEY);
+  } catch {
+    return null;
+  }
+})();
+
+/** Paired through the relay with the computer called `name`, or not any more (null). It replaces the network pairing, since there is one at a time. */
+export function saveRelay(name: string | null) {
+  try {
+    if (name !== null) localStorage.setItem(RELAY_KEY, name);
+    else localStorage.removeItem(RELAY_KEY);
+    if (name !== null) localStorage.removeItem(REMOTE_KEY);
+  } catch {
+    /* storage unavailable: pairing lasts for this session only */
+  }
+  relay = name;
+  if (name !== null) remote = null;
+}
+
+export function currentRelay() {
+  return relay;
+}
 
 /** The menu's QR code is the companion's own page with `#token=…`. */
 export function remoteFromLink(link: URL | Location): Remote | null {
@@ -100,10 +141,9 @@ export async function rpc<T = unknown>(method: string, params: Record<string, un
   if ((method === "agents.start" || (method === "items.create" && params.startAgent === true)) && !(await agentConsent())) {
     throw new RpcError("cancelled", "Agent not started");
   }
-  if (isLocal) {
-    const { invoke } = await import("@tauri-apps/api/core");
+  if (isLocal || relay !== null) {
     try {
-      return await invoke<T>("rpc", { method, params });
+      return await command<T>(isLocal ? "rpc" : "relay_rpc", { method, params });
     } catch (e) {
       const err = e as { code?: string; message?: string; host?: string; repo?: string; path?: string } | string;
       if (typeof err === "string") throw new RpcError("other", err);
@@ -128,7 +168,18 @@ export async function rpc<T = unknown>(method: string, params: Record<string, un
 
 /** Subscribe to engine events. Returns an unsubscribe function. */
 export function subscribe(onEvent: (e: GitnetixEvent) => void): () => void {
-  if (isLocal) {
+  if (relay !== null && !isTauri) {
+    let stop: (() => void) | null = null;
+    let cancelled = false;
+    import("./relay").then((r) => {
+      if (!cancelled) stop = r.onEvent((e) => onEvent(e as GitnetixEvent));
+    });
+    return () => {
+      cancelled = true;
+      stop?.();
+    };
+  }
+  if (isLocal || relay !== null) {
     let unlisten: (() => void) | null = null;
     let cancelled = false;
     import("@tauri-apps/api/event").then(({ listen }) =>
@@ -188,6 +239,24 @@ export async function copyAgentFile(id: string, path: string) {
 export async function downloadAgentFile(id: string, path: string) {
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke<string>("agent_file_download", { id, path });
+}
+
+/** Show that file in the system file manager (desktop only). */
+export async function revealAgentFile(id: string, path: string) {
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<void>("agent_file_reveal", { id, path });
+}
+
+/** Put a PNG the page holds as a data: URL on this computer's clipboard as an image (desktop only). */
+export async function copyImage(data: string) {
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<void>("clipboard_set_image", { data });
+}
+
+/** Put `text` on this computer's clipboard (desktop only). */
+export async function copyText(text: string) {
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<void>("clipboard_set_text", { text });
 }
 
 /** Save a file the page holds as a data: URL in the Downloads folder as `name` (desktop only). Returns where it landed. */

@@ -1,0 +1,326 @@
+---
+// The account in a browser, and where Stripe sends buyers back (the back-end's BILLING_RETURN_URL: ?checkout=success or
+// ?checkout=cancel after Checkout, nothing after the billing portal). Sign in with GitHub (the back-end's device flow), the plan,
+// Stripe's checkout and billing portal, and Team for each enterprise. Encryption, sync, backups and phones stay in the app:
+// they need keys only the account's computers hold.
+import Base from '../layouts/Base.astro';
+import { u } from '../lib/changelog';
+
+// `bun run dev [dev|prod]` sets it (scripts/dev.mjs); the GitHub Pages build has none and gets production.
+const api = import.meta.env.GITNETIX_API_URL || 'https://api.gitnetix.app';
+---
+<Base title="Your Gitnetix account" description="Sign in with GitHub to see your Gitnetix plan, subscribe to Pro or Team, and manage billing." noindex>
+<section id="acct" class="acct" aria-labelledby="acct-h" data-api={api} data-pricing={u('pricing/')}>
+<div>
+<p class="eyebrow">Gitnetix account</p>
+<h1 id="acct-h" class="display">Your account.</h1>
+</div>
+<p id="acct-note" class="box acct-note" role="status" hidden></p>
+<div id="acct-body"><p class="acct-hint">Loading…</p></div>
+<noscript><p class="acct-err">This page needs JavaScript. You can also manage your account in Gitnetix, in Settings, Gitnetix account.</p></noscript>
+</section>
+</Base>
+
+<style is:global>
+.acct{max-width:800px;margin:0 auto;padding:96px 24px 120px;display:flex;flex-direction:column;gap:28px}
+.acct .eyebrow{margin-bottom:14px}
+.acct h1{font-size:clamp(48px,6.4vw,84px)}
+#acct-body{display:flex;flex-direction:column;gap:20px}
+.acct .box{padding:24px 28px}
+.acct h2{margin:0;font:600 24px/1 var(--display);letter-spacing:.02em;text-transform:uppercase}
+.acct p{margin:0}
+.acct-lead{font-size:18px;line-height:1.55;color:var(--muted);text-wrap:pretty}
+.acct-hint{font-size:14px;line-height:1.5;color:var(--faint);text-wrap:pretty}
+.acct-err{color:var(--del)}
+.acct-note{border-color:var(--line2);font-size:16px;line-height:1.5}
+.acct-note b{display:block;margin-bottom:4px;font-size:18px}
+.acct-acts{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.acct-code{font:600 clamp(34px,6vw,46px)/1 var(--mono);letter-spacing:.08em}
+.acct-sign{display:flex;flex-direction:column;align-items:flex-start;gap:18px}
+.acct-me{display:flex;flex-wrap:wrap;align-items:center;gap:16px}
+.acct-me img{width:56px;height:56px;border-radius:50%;background:var(--chip)}
+.acct-me div{flex:1 1 200px;display:flex;flex-direction:column;gap:4px}
+.acct-me b{font-size:20px}
+.acct-me span{color:var(--muted);font-family:var(--mono);font-size:14px}
+.acct-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px 16px}
+.acct-rows{margin:16px 0 0;border-top:1px solid var(--line)}
+.acct-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;min-height:56px;padding:8px 0;box-sizing:border-box;border-bottom:1px solid var(--line)}
+.acct-row dt{flex:1 1 160px;font-size:15px;color:var(--muted)}
+.acct-row dd{margin:0 0 0 auto;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:10px;font-size:15px}
+.acct-row>.acct-hint{flex-basis:100%;margin-top:-4px}
+.acct input{width:84px;height:44px;padding:0 10px;box-sizing:border-box;border:1px solid var(--line2);border-radius:3px;background:transparent;color:var(--fg);font:500 15px/1 var(--mono)}
+.acct [disabled]{opacity:.5;cursor:default;pointer-events:none}
+/* Phones: buttons that wrap under their label start on the left, under it, not across the screen. */
+@media (max-width:560px){.acct .box{padding:20px}.acct-row dd{margin-left:0;justify-content:flex-start}}
+</style>
+
+<script>
+  type Tokens = { accessToken: string; refreshToken: string; expiresAt: number };
+  type Billing = { plan: 'free' | 'pro' | 'team'; status: string | null; seats: number | null; currentPeriodEnd: string | null };
+  type Role = 'owner' | 'admin' | 'member' | 'viewer';
+  type Me = { login: string; name: string | null; avatarUrl: string | null; plan: { id: Billing['plan'] }; billing: Billing; enterprises: { id: string; name: string; role: Role }[] };
+  type Ent = { id: string; name: string; role: Role; members?: number; seats?: number; billing?: Billing; error?: string };
+  type Device = { deviceCode: string; userCode: string; verificationUri: string; interval: number; expiresIn: number };
+
+  const root = document.getElementById('acct')!;
+  const body = document.getElementById('acct-body')!;
+  const API = root.dataset.api!.replace(/\/+$/, '');
+  // Per tab: a closed tab signs the page out, and the session never sits in the browser for weeks.
+  const KEY = 'gnx-account';
+
+  class Failed extends Error {
+    constructor(public status: number, message: string) { super(message); }
+  }
+
+  let tokens: Tokens | null = null;
+  try { tokens = JSON.parse(sessionStorage.getItem(KEY) ?? 'null'); } catch {}
+  const save = (t: Tokens | null) => {
+    tokens = t;
+    try { t ? sessionStorage.setItem(KEY, JSON.stringify(t)) : sessionStorage.removeItem(KEY); } catch {}
+  };
+  const keep = (t: { accessToken: string; refreshToken: string; expiresIn: number }) => save({ accessToken: t.accessToken, refreshToken: t.refreshToken, expiresAt: Date.now() + t.expiresIn * 1000 });
+
+  async function send(method: string, path: string, data?: unknown, token?: string) {
+    let r: Response;
+    try {
+      r = await fetch(API + path, {
+        method,
+        headers: { ...(token && { authorization: `Bearer ${token}` }), ...(data !== undefined && { 'content-type': 'application/json' }) },
+        body: data === undefined ? undefined : JSON.stringify(data),
+      });
+    } catch {
+      throw new Failed(0, "Can't reach the Gitnetix server. Check your connection and try again.");
+    }
+    const out = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Failed(r.status, out.message ?? `The Gitnetix server answered ${r.status}`);
+    return out;
+  }
+
+  // The server ends the session when a refresh token is used twice, so two refreshes never run at once.
+  let refreshing: Promise<void> | null = null;
+  const refresh = () =>
+    (refreshing ??= send('POST', '/v1/auth/refresh', { refreshToken: tokens?.refreshToken })
+      .then(keep, (e) => { save(null); throw e; })
+      .finally(() => (refreshing = null)));
+
+  async function call(method: string, path: string, data?: unknown) {
+    if (!tokens) throw new Failed(401, 'Signed out');
+    if (Date.now() > tokens.expiresAt - 30_000) await refresh();
+    try {
+      return await send(method, path, data, tokens!.accessToken);
+    } catch (e) {
+      if (!(e instanceof Failed) || e.status !== 401) throw e;
+      await refresh();
+      return send(method, path, data, tokens!.accessToken);
+    }
+  }
+
+  // What the page shows.
+  let me: Me | null = null;
+  let ents: Ent[] = [];
+  let device: Device | null = null;
+  let error: string | null = null;
+  let busy = false;
+  const seats: Record<string, number> = {};
+
+  type Kid = Node | string | false | null | undefined;
+  /** An element from text only: names come from other people (enterprises, logins), so nothing here is parsed as HTML. */
+  function el(tag: string, props: Record<string, unknown> = {}, ...kids: Kid[]) {
+    const n = document.createElement(tag);
+    for (const [k, v] of Object.entries(props)) {
+      if (v === undefined || v === null || v === false) continue;
+      if (k.startsWith('on')) n.addEventListener(k.slice(2), v as EventListener);
+      else n.setAttribute(k, v === true ? '' : String(v));
+    }
+    n.append(...kids.filter((k): k is Node | string => !!k));
+    return n;
+  }
+  const btn = (label: string, onclick: () => unknown, primary = false) => el('button', { type: 'button', class: primary ? 'btn-p' : 'btn-s', disabled: busy, onclick }, label);
+  const hint = (text: string) => el('p', { class: 'acct-hint' }, text);
+  /** A label, its value or buttons on the right, and any hint() on a line of its own under them. */
+  const row = (label: string, ...kids: Kid[]) => {
+    const under = (k: Kid) => k instanceof HTMLElement && k.classList.contains('acct-hint');
+    return el('div', { class: 'acct-row' }, el('dt', {}, label), el('dd', {}, ...kids.filter((k) => !under(k))), ...kids.filter(under));
+  };
+  const day = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+  const admin = (r: Role) => r === 'owner' || r === 'admin';
+
+  /** A Stripe page, or GitHub's: only https, whatever the server sends. */
+  const go = (url: string) => {
+    if (!/^https:\/\//.test(url)) throw new Failed(0, 'The Gitnetix server sent a link that is not https');
+    location.assign(url);
+  };
+
+  async function act(fn: () => Promise<unknown>) {
+    busy = true;
+    error = null;
+    render();
+    try {
+      await fn();
+    } catch (e) {
+      error = (e as Error).message;
+    } finally {
+      busy = false;
+      render();
+    }
+  }
+
+  async function load() {
+    if (!tokens) {
+      me = null;
+      return render();
+    }
+    try {
+      const m: Me = await call('GET', '/v1/me');
+      ents = await Promise.all(m.enterprises.map((e) => call('GET', `/v1/enterprises/${e.id}`).catch((x: Error) => ({ ...e, error: x.message }))));
+      me = m;
+    } catch (e) {
+      if (!tokens) me = null;
+      error = (e as Error).message;
+    }
+    render();
+  }
+
+  // Sign in with GitHub, as the app does: a code typed on github.com, then polls until GitHub says yes.
+  // Not through act(): the page stays usable (Copy code, Cancel) for the minutes it waits.
+  let flow = 0;
+  async function signIn() {
+    const id = ++flow;
+    error = null;
+    try {
+      const d: Device = await send('POST', '/v1/auth/github/device');
+      if (id !== flow) return;
+      device = d;
+      render();
+      let wait = d.interval;
+      const until = Date.now() + d.expiresIn * 1000;
+      while (Date.now() < until) {
+        await new Promise((r) => setTimeout(r, wait * 1000));
+        if (id !== flow) return;
+        const r = await send('POST', '/v1/auth/github/token', { deviceCode: d.deviceCode });
+        if (id !== flow) return;
+        if (r.status === 'slow_down') wait = r.interval ?? wait + 5;
+        else if (r.status === 'ok') {
+          keep(r);
+          device = null;
+          return load();
+        }
+      }
+      throw new Failed(0, 'The code ran out before GitHub was approved. Sign in again.');
+    } catch (e) {
+      if (id !== flow) return;
+      device = null;
+      error = (e as Error).message;
+      render();
+    }
+  }
+  const cancel = () => {
+    flow++;
+    device = null;
+    render();
+  };
+
+  async function signOut() {
+    flow++;
+    await call('POST', '/v1/auth/logout').catch(() => {});
+    save(null);
+    me = null;
+    ents = [];
+  }
+
+  function signedOut() {
+    if (device) {
+      const d = device;
+      return el('div', { class: 'box acct-sign' },
+        el('p', { class: 'acct-lead' }, 'Enter this code on GitHub:'),
+        el('p', { class: 'acct-code', 'aria-label': `Code ${d.userCode.split('').join(' ')}` }, d.userCode),
+        el('div', { class: 'acct-acts' },
+          /^https:\/\//.test(d.verificationUri) && el('a', { class: 'btn-p', href: d.verificationUri, target: '_blank', rel: 'noopener' }, 'Open GitHub'),
+          btn('Copy code', () => navigator.clipboard?.writeText(d.userCode)),
+          btn('Cancel', cancel),
+        ),
+        el('p', { class: 'acct-hint' }, 'Waiting for GitHub. This page signs in by itself once you approve Gitnetix there.'),
+      );
+    }
+    return el('div', { class: 'acct-sign' },
+      el('p', { class: 'acct-lead' }, 'Sign in with the GitHub account you use in Gitnetix to see your plan, subscribe and manage billing. Encryption, sync, backups and your phone are in the app, in Settings, Gitnetix account.'),
+      el('div', { class: 'acct-acts' },
+        btn('Sign in with GitHub', signIn, true),
+        el('a', { class: 'btn-s', href: root.dataset.pricing }, 'See the plans'),
+      ),
+    );
+  }
+
+  function planBox(m: Me) {
+    const b = m.billing;
+    const own = b.plan !== 'free';
+    const name = m.plan.id === 'free' ? 'Free' : m.plan.id === 'pro' ? 'Pro' : own ? 'Team' : 'Team, through your enterprise';
+    return el('div', { class: 'box' },
+      el('h2', {}, 'Plan'),
+      el('dl', { class: 'acct-rows' },
+        row('Plan', `${name}${b.status === 'trialing' ? ', free trial' : ''}`),
+        own && b.currentPeriodEnd && row(b.status === 'trialing' ? 'Trial ends' : 'Renews', day(b.currentPeriodEnd)),
+        b.status === 'past_due' && row('Payment', el('span', { class: 'acct-err' }, 'Failed. Update your card in the billing portal.')),
+        m.plan.id === 'free'
+          ? row('Pro', btn('Subscribe', () => act(async () => go((await call('POST', '/v1/billing/checkout', { plan: 'pro' })).url)), true),
+              hint('Sync, encrypted backups and live updates. $5 a month, and a first subscription starts with 7 free days.'))
+          : own && row('Billing', btn('Manage billing', () => act(async () => go((await call('POST', '/v1/billing/portal', {})).url))),
+              hint("Card, invoices, plan changes and cancelling, on Stripe's billing portal.")),
+      ),
+    );
+  }
+
+  function entRow(e: Ent) {
+    if (e.error) return row(e.name, el('span', { class: 'acct-err' }, e.error));
+    const team = e.billing?.plan === 'team';
+    const label = team ? `Team, ${e.seats} seats${e.billing?.status === 'trialing' ? ', free trial' : ''}` : 'No plan';
+    if (!admin(e.role)) return row(e.name, el('span', {}, label), hint(team ? 'Paid by the enterprise.' : 'An admin subscribes the enterprise to Team.'));
+    if (team) return row(e.name, el('span', {}, label), btn('Manage billing', () => act(async () => go((await call('POST', '/v1/billing/portal', { enterpriseId: e.id })).url))));
+    const min = Math.max(1, e.members ?? 1);
+    seats[e.id] ??= Math.max(5, min);
+    return row(e.name,
+      el('input', { type: 'number', min, max: 10000, value: seats[e.id], 'aria-label': `Seats for ${e.name}`, disabled: busy, oninput: (ev: Event) => (seats[e.id] = Number((ev.target as HTMLInputElement).value)) }),
+      btn('Subscribe to Team', () => act(async () => go((await call('POST', '/v1/billing/checkout', { plan: 'team', enterpriseId: e.id, seats: Math.max(min, Math.round(seats[e.id]) || min) })).url)), true),
+      hint(`$8 a month per seat, at least one per member (${min} now). A first subscription starts with 7 free days.`),
+    );
+  }
+
+  function signedIn(m: Me) {
+    return [
+      el('div', { class: 'acct-me' },
+        m.avatarUrl && el('img', { src: m.avatarUrl, alt: '', width: 56, height: 56 }),
+        el('div', {}, el('b', {}, m.name || m.login), el('span', {}, `@${m.login}`)),
+        btn('Sign out', () => act(signOut)),
+      ),
+      planBox(m),
+      el('div', { class: 'box' },
+        el('div', { class: 'acct-head' }, el('h2', {}, 'Enterprises'), el('span', { class: 'acct-hint' }, 'Team plans')),
+        ents.length
+          ? el('dl', { class: 'acct-rows' }, ...ents.map(entRow))
+          : el('p', { class: 'acct-hint', style: 'margin-top:12px' }, 'None yet. An enterprise is made in the app, which holds its key: Settings, Gitnetix account, Enterprises, New. Then subscribe it to Team here or in the app.'),
+      ),
+      el('p', { class: 'acct-hint' }, 'Encryption, sync, backups, live updates and your phone are in the app, in Settings, Gitnetix account. Changes made here show there within seconds.'),
+    ];
+  }
+
+  function render() {
+    // Signed in, but the account didn't load (offline, server down): retry, or sign out.
+    const stuck = () => (error ? [el('div', { class: 'acct-acts' }, btn('Try again', () => act(load), true), btn('Sign out', () => act(signOut)))] : [el('p', { class: 'acct-hint' }, 'Loading…')]);
+    body.replaceChildren(...[...(me ? signedIn(me) : tokens ? stuck() : [signedOut()]), error && el('p', { class: 'acct-err', role: 'alert' }, error)].filter((n): n is HTMLElement => !!n));
+  }
+
+  // Back from Stripe's checkout: say what happened, then watch for the webhook's plan for half a minute.
+  const back = new URLSearchParams(location.search).get('checkout');
+  const said = { success: ['Thanks for subscribing.', 'Your plan shows here and in Gitnetix, in Settings, Gitnetix account, once Stripe confirms it, within seconds.'], cancel: ['Checkout canceled.', 'Nothing was charged.'] }[back ?? ''];
+  if (said) {
+    const note = document.getElementById('acct-note')!;
+    note.replaceChildren(el('b', {}, said[0]), said[1]);
+    note.hidden = false;
+    history.replaceState(null, '', location.pathname);
+  }
+  void load().then(() => {
+    if (back !== 'success') return;
+    let left = 10;
+    const t = setInterval(() => (--left <= 0 || !tokens ? clearInterval(t) : !busy && void load()), 3000);
+  });
+</script>

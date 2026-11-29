@@ -324,8 +324,13 @@ async fn ask_cli(provider: &str, args: &[&str], msgs: &[Value]) -> Result<Value>
     let reply = tokio::time::timeout(Duration::from_secs(20), ask)
         .await
         .map_err(|_| Error::Ai(format!("{bin} took over 20 s to list its models")))?;
-    // Killed while it renews an expired sign-in, Claude Code loses the new tokens and asks to sign in again:
-    // close its input and let it exit on its own, killing it only if it hangs.
+    let_exit(child, stdin, out);
+    reply
+}
+
+/// Killed while it renews an expired sign-in, Claude Code loses the new tokens and asks to sign in again:
+/// close its input and let it exit on its own, killing it only if it hangs.
+fn let_exit(mut child: tokio::process::Child, stdin: tokio::process::ChildStdin, mut out: BufReader<tokio::process::ChildStdout>) {
     drop(stdin);
     tokio::spawn(async move {
         let _ = tokio::time::timeout(Duration::from_secs(30), async {
@@ -334,7 +339,87 @@ async fn ask_cli(provider: &str, args: &[&str], msgs: &[Value]) -> Result<Value>
         })
         .await;
     });
-    reply
+}
+
+/// An MCP server sign-in Claude Code started (`mcp_sign_in`).
+pub struct McpSignIn {
+    /// The page to open in a browser; empty when the CLI was signed in already.
+    pub url: String,
+    /// The CLI waits for the browser to come back to it on localhost: this ends once the server is connected. None for a
+    /// claude.ai connector, which you connect on claude.ai.
+    pub wait: Option<tokio::task::JoinHandle<Result<()>>>,
+}
+
+/// How long a sign-in waits for you in the browser.
+const SIGN_IN_WAIT: Duration = Duration::from_secs(600);
+
+/// Sign Claude Code in to MCP server `server`, as `cwd` sets it up, the way its `/mcp` does. In a CLI process of its
+/// own, so it works between an agent's runs: the CLI keeps the sign-in for the runs after.
+pub async fn mcp_sign_in(cwd: &Path, server: &str) -> Result<McpSignIn> {
+    let (bin, path) = cli_path("claude")?;
+    let mut cmd = Command::new(path);
+    // As an agent's run has it: the PATH its MCP servers start with.
+    crate::shell::with_login_path(crate::shell::without_appimage(cmd.as_std_mut()));
+    cmd.args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"])
+        .current_dir(cwd)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    let mut child = cmd.spawn()?;
+    let mut stdin = child.stdin.take().expect("piped stdin");
+    let mut out = BufReader::new(child.stdout.take().expect("piped stdout"));
+    let started = async {
+        control(&mut stdin, &mut out, "1", json!({ "subtype": "initialize" })).await?;
+        control(&mut stdin, &mut out, "2", json!({ "subtype": "mcp_authenticate", "serverName": server })).await
+    };
+    let reply = tokio::time::timeout(Duration::from_secs(60), started).await.unwrap_or_else(|_| Err(Error::Ai(format!("{bin} took over a minute to start signing in"))));
+    let url = match &reply {
+        Ok(r) => r["authUrl"].as_str().unwrap_or_default().to_string(),
+        Err(_) => String::new(),
+    };
+    if !reply.as_ref().is_ok_and(|r| r["callbackExpected"] == true && !url.is_empty()) {
+        let_exit(child, stdin, out);
+        return reply.map(|_| McpSignIn { url, wait: None });
+    }
+    let server = server.to_string();
+    let wait = tokio::spawn(async move {
+        let connected = async {
+            let mut n = 0;
+            loop {
+                tokio::time::sleep(Duration::from_secs(2)).await;
+                n += 1;
+                let status = control(&mut stdin, &mut out, &format!("s{n}"), json!({ "subtype": "mcp_status" })).await?;
+                let listed = status["mcpServers"].as_array().into_iter().flatten().find(|s| s["name"] == server.as_str());
+                match listed.and_then(|s| s["status"].as_str()) {
+                    Some("connected") => return Ok(()),
+                    Some("failed") => return Err(Error::Ai(listed.and_then(|s| s["error"].as_str()).unwrap_or("it could not connect").into())),
+                    _ => {}
+                }
+            }
+        };
+        let done = tokio::time::timeout(SIGN_IN_WAIT, connected).await.unwrap_or_else(|_| Err(Error::Ai("nobody signed in within 10 minutes".into())));
+        let_exit(child, stdin, out);
+        done
+    });
+    Ok(McpSignIn { url, wait: Some(wait) })
+}
+
+/// Send Claude Code the control request `request` as `id`, and return its answer.
+async fn control(stdin: &mut tokio::process::ChildStdin, out: &mut BufReader<tokio::process::ChildStdout>, id: &str, request: Value) -> Result<Value> {
+    let line = json!({ "type": "control_request", "request_id": id, "request": request });
+    stdin.write_all(format!("{line}\n").as_bytes()).await?;
+    stdin.flush().await?;
+    loop {
+        let msg = read_message(out, false).await.map_err(|e| Error::Ai(format!("claude stopped: {e}")))?;
+        let r = &msg["response"];
+        if msg["type"] == "control_response" && r["request_id"] == id {
+            return match r["subtype"].as_str() {
+                Some("error") => Err(Error::Ai(r["error"].as_str().unwrap_or("claude refused").into())),
+                _ => Ok(r["response"].clone()),
+            };
+        }
+    }
 }
 
 /// One JSON-RPC message: after `Content-Length` headers when `framed`, else one line.

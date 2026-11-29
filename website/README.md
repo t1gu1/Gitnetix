@@ -5,7 +5,8 @@ It is rebuilt after every release (called from `release.yml`) and on pushes to `
 
 ```sh
 bun install
-bun run dev
+bun run dev        # dev back-end (.env.dev.example copied to .env)
+bun run dev prod   # production back-end (.env.prod.example)
 ```
 
 - Release notes come from the repo's `CHANGELOG.md` (dated sections only), one page per version.

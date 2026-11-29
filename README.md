@@ -68,7 +68,9 @@ Updates installed from inside the app don't need this again.
 
 ```sh
 bun install
-bun run app           # desktop app in dev (tauri dev)
+bun run app           # desktop app in dev (tauri dev), on the dev back-end (.env.dev.example)
+bun run app prod      # the same, on the production back-end (.env.prod.example)
+bun run app local     # the same, on gitnetix-back-end's docker compose, with a test settings folder (.env.local.example)
 GITNETIX_DEV_PORT=1430 bun run app   # when another app already uses port 1420 (or put GITNETIX_DEV_PORT=1430 in .env.local)
 bun run app:build     # bundle (.app / .dmg / .msi / .deb)
 cargo test --workspace

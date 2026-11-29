@@ -10,7 +10,7 @@ import { Avatar } from "../components/Avatar";
 import { ContextMenu, type MenuItem } from "../components/ContextMenu";
 import { Icon } from "../components/Icon";
 import { FindBar, Modal, releaseTagLabel, Seg, useFindKey } from "../components/ui";
-import { shownStatus, type ShownStatus } from "../lib/agentLog";
+import { shownStatus, subagents, subState, worktreeTask, type ShownStatus } from "../lib/agentLog";
 import { ago, plural, stashCount } from "../lib/format";
 import { showKeys, useKeys } from "../lib/keys";
 import { useNav } from "../lib/nav";
@@ -476,12 +476,27 @@ export const lookItem = (b?: BranchView): FocusItem => (b?.wip ? "wip" : b && b.
 
 export type AgentInfo = { label: string; state?: "working" | "waiting" | "done" | "limit"; row?: string };
 
-/** The agent working on each branch of the project, by branch (and by worktree path). Only what the map shows is selected, so a new log line redraws nothing. */
+/** The agent working on each branch of the project, by branch (and by worktree path), or the subagent whose own worktree it is in.
+ *  Only what the map shows is selected, so a new log line redraws nothing. */
 export function useAgentOf(pid: string) {
   const list = useAgents((l) =>
-    l.filter((a) => a.projectId === pid).map((a) => ({ id: a.id, branch: a.branch, cwd: a.cwd, label: a.agentLabel, shown: shownStatus(a, true) as ShownStatus })),
+    l
+      .filter((a) => a.projectId === pid)
+      .map((a) => {
+        const busy = a.status === "running" || a.status === "paused";
+        const subs = [...subagents(a.lines)].map(([id, { b, n }]) => ({ id, n, state: (a.asks ?? []).some((q) => q.agent === id) ? "asking" : subState(b, busy, a.tasks ?? []) }));
+        return { id: a.id, branch: a.branch, cwd: a.cwd, label: a.agentLabel, shown: shownStatus(a, true) as ShownStatus, busy, subs };
+      }),
   ).data;
   return (b: BranchView): AgentInfo | undefined => {
+    // A subagent's own worktree: done once its agent is done too, which may still use, rename or delete it until then.
+    const task = worktreeTask(b.worktree);
+    const parent = task ? list?.find((x) => x.subs.some((y) => y.id === task)) : undefined;
+    const sub = parent?.subs.find((y) => y.id === task);
+    if (parent && sub) {
+      const state = sub.state === "running" ? "working" : sub.state === "asking" ? "waiting" : parent.busy ? undefined : "done";
+      return { label: `Subagent ${sub.n}`, state, row: `${parent.id}:${task}` };
+    }
     // Off a worktree, the agent works in the main checkout.
     const a = list?.find((x) => (b.worktree ? x.cwd === b.worktree : x.branch === b.name));
     // Running, it may still wait for you: its turn ended on questions while its background work goes on.

@@ -333,6 +333,50 @@ jobs:
           cat latest.json
           gh release upload "$TAG" latest.json --clobber --repo "$GITHUB_REPOSITORY"
 
+  # The phone page at app.gitnetix.app: this release's app, built to reach computers through the relay only. It lives on
+  # its own origin, so no other page shares the storage that holds its pairing keys. A deploy key that writes to that
+  # one repository pushes it there, and GitHub Pages serves the repository's main branch.
+  phone-page:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      SITE: git@github.com:t1gu1/gitnetix-app.git
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - run: bun install --frozen-lockfile
+
+      - name: Build the phone page
+        env:
+          VITE_PHONE_APP: "1"
+        run: bun x --bun vite build --outDir phone-page
+
+      - name: Push it to app.gitnetix.app
+        env:
+          DEPLOY_KEY: ${{ secrets.PHONE_PAGE_DEPLOY_KEY }}
+        run: |
+          echo app.gitnetix.app > phone-page/CNAME
+          touch phone-page/.nojekyll
+          (umask 077 && printf '%s\n' "$DEPLOY_KEY" > "$RUNNER_TEMP/deploy-key")
+          # GitHub's own host key (gh api meta), so the page can only go to GitHub.
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$RUNNER_TEMP/known_hosts"
+          export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/deploy-key -o IdentitiesOnly=yes -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts -o StrictHostKeyChecking=yes"
+          git clone -q --depth 1 "$SITE" "$RUNNER_TEMP/site"
+          cd "$RUNNER_TEMP/site"
+          git symbolic-ref HEAD refs/heads/main
+          git rm -rq --ignore-unmatch .
+          cp -R "$GITHUB_WORKSPACE/phone-page/." .
+          git add -A
+          if git diff --cached --quiet; then echo "::notice::The phone page is unchanged."; exit 0; fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "Gitnetix ${GITHUB_REF_NAME}"
+          git push -q origin main
+
   # Rebuild the website with this release's changelog and download links. A website-only tag skips
   # publish but still deploys, its download links staying on the latest published release.
   website:

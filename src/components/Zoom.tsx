@@ -45,7 +45,8 @@ export function Zoom({ name, onClose, onStep, onDownload, children }: { name: st
     const mid = { x: 0, y: 0 };
     // Before the gallery's own: Escape closes this alone, ←/→ step here.
     const k = (e: globalThis.KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      // A menu over it (a right-click) takes its own keys: Escape closes the menu alone.
+      if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector("[role=menu]")) return;
       if (e.key === "Escape") {
         e.stopPropagation();
         latest.current.onClose();

@@ -4,8 +4,8 @@ import { createPortal } from "react-dom";
 import { useAction, useAgents, useFiles, useOverview, usePendingBranches, useProjectPrefs, useProjects, useWorktrees } from "../api/hooks";
 import { rpc } from "../api/transport";
 import type { AgentSession, RebaseResult, WorktreeView } from "../api/types";
-import { AgentInput, AgentLog, RequestField, uploads, type Choice, type Upload } from "../components/AgentLog";
-import { limitLabel, shownStatus, STATUS_SHOWN, tasksLabel, yourTurn, type ShownStatus } from "../lib/agentLog";
+import { AgentInput, AgentLog, RequestField, SubagentView, uploads, type Choice, type Upload } from "../components/AgentLog";
+import { claudeWorktree, limitLabel, shownStatus, STATUS_SHOWN, subagents, subName, subState, tasksLabel, worktreeTask, yourTurn, type ShownStatus } from "../lib/agentLog";
 import { draftOf, useDraft } from "../lib/drafts";
 import { AgentPicker, MenuChoice, useAgentPick } from "../components/AgentPicker";
 import { firstType, TypePicker, typeOfName, withType } from "../components/BranchTypes";
@@ -38,6 +38,24 @@ interface Row {
   branch: string;
   path: string;
   status: ShownStatus | "idle";
+  /** A subagent of `child.session`, listed under its row (`parent`, its key): one at work, or one whose own worktree (`wt`) is still there. */
+  child?: Child;
+}
+
+/** A subagent's row: its agent session, its task id and number, its name without the "Test:" that marks a test, and where it is. */
+type Child = { session: AgentSession; parent?: string; id: string; n: number; test: boolean; name: string; state: "running" | "asking" | "done" | "failed" | "stopped"; at?: number; doing?: string };
+
+/** What a subagent's row says, its colour, and the status it is filtered by: whether it works, waits for you, or what is left of
+ *  it once its agent is done too. */
+function childWord(c: Child, wt: WorktreeView | undefined): [string, string, Row["status"]] {
+  if (c.state === "running") return ["Working", "c-acc", "running"];
+  if (c.state === "asking") return ["Waiting for you", "c-warn", "waiting"];
+  if (c.state === "failed") return ["Failed", "c-del", "failed"];
+  const ended = c.state === "stopped" ? "Stopped" : "Done";
+  // Its agent may still use, rename or delete its worktree.
+  if (c.session.status === "running" || c.session.status === "paused") return [ended, "faint", "stopped"];
+  if (c.test) return ["Test kept", "faint", "done"];
+  return wt && (wt.ahead > 0 || wt.wip > 0) ? ["Ready to merge", "c-add", "done"] : [ended, "faint", "stopped"];
 }
 
 // Statuses left out only show under "All".
@@ -96,21 +114,54 @@ export function Worktrees({ route }: { route: { key?: string } }) {
   };
 
   const gone = useHidden();
-  // One row per linked worktree; agents elsewhere (main checkout, removed directory) still show up.
-  // Worktrees and sessions a background action is taking away are gone from the click on.
+  // One row per linked worktree; agents elsewhere (main checkout, removed directory) still show up. Under an agent's row, its
+  // subagents at work and those whose own worktree is still there. Worktrees and sessions a background action is taking away
+  // are gone from the click on.
   const all: Row[] = useMemo(() => {
-    const list: Row[] = (wts.data ?? []).filter((w) => !w.main).map((w) => {
-      const a = (agents.data ?? []).find((x) => x.cwd === w.path) ?? w.agent ?? undefined;
-      return { key: w.path, wt: w, agent: a, projectId: w.projectId, projectName: w.projectName, branch: a?.study ? "ticket study" : (w.branch ?? "(detached)"), path: w.path, status: a ? shownStatus(a, w) : "idle" };
-    });
-    for (const a of agents.data ?? []) {
+    const sessions = agents.data ?? [];
+    // The session behind each subagent, by its task id: its own worktree's folder names it (agentLog.ts worktreeTask).
+    const ownerOf = new Map(sessions.flatMap((a) => [...subagents(a.lines).keys()].map((id) => [id, a] as const)));
+    const kids: Row[] = [];
+    const kid = (a: AgentSession, id: string, w?: WorktreeView) => {
+      const { b, n } = subagents(a.lines).get(id)!;
+      const state = (a.asks ?? []).some((q) => q.agent === id) ? "asking" : subState(b, a.status === "running" || a.status === "paused", a.tasks ?? []);
+      const step = b.lines.filter((l) => l.kind === "run" || l.kind === "dim").at(-1)?.text.trim();
+      const c: Child = { session: a, id, n, ...subName(b.info.description, w?.branch), state, at: b.lines.at(-1)?.at, doing: (a.tasks ?? []).find((t) => t.id === id)?.doing || step };
+      const [, , status] = childWord(c, w);
+      const projectName = w?.projectName ?? projects.find((p) => p.id === a.projectId)?.name ?? "?";
+      // Keyed by the subagent, not its folder: its row stays put when its worktree shows up, and the map and the finish card link to it.
+      kids.push({ key: `${a.id}:${id}`, wt: w, projectId: a.projectId, projectName, branch: w?.branch ?? c.name, path: w?.path ?? a.cwd, status, child: c });
+    };
+    const list: Row[] = [];
+    for (const w of (wts.data ?? []).filter((w) => !w.main)) {
+      const task = worktreeTask(w.path);
+      const owner = task ? ownerOf.get(task) : undefined;
+      if (owner && task) {
+        kid(owner, task, w);
+        continue;
+      }
+      const a = sessions.find((x) => x.cwd === w.path) ?? w.agent ?? undefined;
+      list.push({ key: w.path, wt: w, agent: a, projectId: w.projectId, projectName: w.projectName, branch: a?.study ? "ticket study" : (w.branch ?? "(detached)"), path: w.path, status: a ? shownStatus(a, w) : "idle" });
+    }
+    for (const a of sessions) {
       if (!list.some((r) => r.agent?.id === a.id)) {
         const p = projects.find((x) => x.id === a.projectId);
         const w = wts.data?.find((x) => x.path === a.cwd);
         list.push({ key: a.id, wt: w, agent: a, projectId: a.projectId, projectName: p?.name ?? "?", branch: a.study ? "ticket study" : a.branch, path: a.cwd, status: shownStatus(a, w) });
       }
+      // Those at work in the agent's own folder.
+      if (a.status !== "running" && a.status !== "paused") continue;
+      for (const [id, { b }] of subagents(a.lines)) {
+        const asking = (a.asks ?? []).some((q) => q.agent === id);
+        if ((asking || subState(b, true, a.tasks ?? []) === "running") && !kids.some((k) => k.child?.id === id)) kid(a, id);
+      }
     }
-    return list.filter((r) => !gone.has(wtKey(r.path)) && !(r.agent && gone.has(agentKey(r.agent.id))));
+    const shown = list.flatMap((r) => {
+      const mine = kids.filter((k) => k.child!.session.id === r.agent?.id).sort((x, y) => x.child!.n - y.child!.n);
+      for (const k of mine) k.child!.parent = r.key;
+      return [r, ...mine];
+    });
+    return shown.filter((r) => !gone.has(wtKey(r.path)) && !(r.agent && gone.has(agentKey(r.agent.id))));
   }, [wts.data, agents.data, projects, gone]);
   // A hidden project's rows are gone, from the counts too. The one opened from elsewhere stays, its project with it.
   const rows = all.filter((r) => !hiddenProjects.includes(r.projectId) || r.key === initial);
@@ -118,7 +169,8 @@ export function Worktrees({ route }: { route: { key?: string } }) {
   const cur = rows.find((r) => r.key === sel) ?? rows[0];
   // Projects with matching rows first; the rest sink to the bottom as bare headers.
   const groups = [...new Set([...shown.map((p) => p.name), ...rows.map((r) => r.projectName)])]
-    .map((name) => ({ name, id: shown.find((p) => p.name === name)?.id, items: rows.filter((r) => r.projectName === name && match(r.status, filter)) }))
+    // An agent's row stays above its subagents that match.
+    .map((name) => ({ name, id: shown.find((p) => p.name === name)?.id, items: rows.filter((r) => r.projectName === name && (match(r.status, filter) || rows.some((k) => k.child?.parent === r.key && match(k.status, filter)))) }))
     .filter((g) => g.items.length || filter === "all")
     .sort((a, b) => +!a.items.length - +!b.items.length);
   const loading = wts.isLoading || agents.isLoading;
@@ -166,11 +218,13 @@ export function Worktrees({ route }: { route: { key?: string } }) {
                   )}
                 </div>
                 {g.items.map((r) => {
+                  if (r.child) return <ChildRow key={r.key} r={r} c={r.child} last={g.items[g.items.indexOf(r) + 1]?.child?.parent !== r.child.parent} selected={r.key === cur?.key} onSelect={() => { setSel(r.key); setPane("detail"); }} onMenu={(e) => openMenu(r, e)} onShow={() => openInWorkspace(nav, r)} />;
                   const [shown, cls] = STATUS_SHOWN[r.status];
                   const label = r.status === "limited" && r.agent?.limit ? limitLabel(r.agent.limit) : shown;
                   // Waiting for you too, while its background work goes on.
                   const bg = r.agent?.status === "running" && r.agent.tasks?.length ? `${tasksLabel(r.agent.tasks)} in the background` : "";
-                  const sub = !r.wt ? "Directory removed" : bg || r.agent?.request.split("\n")[0];
+                  // A worktree Claude Code made whose session is not here (gone, or the CLI run outside the app).
+                  const sub = !r.wt ? "Directory removed" : bg || r.agent?.request.split("\n")[0] || (claudeWorktree(r.path) ? "made by a Claude Code subagent" : "");
                   const more = `More actions for ${r.branch}`;
                   const show = `Show ${r.branch} in the workspace`;
                   return (
@@ -240,10 +294,67 @@ export function Worktrees({ route }: { route: { key?: string } }) {
         </section>
         <Resizer pane={listW} label="Resize worktree list" />
         <main className="detail wt-pane" data-pane data-active={pane === "detail"} {...swipeProps((dir) => dir < 0 && setPane("list"))}>
-          {cur ? <Detail key={cur.key} r={cur} menu={menu?.key === cur.key ? menu : undefined} onMenuClose={() => setMenu(null)} /> : <EmptyState icon="layers" title="No worktree selected">Pick one from the list, or start a new agent session to give a branch its own folder and agent.</EmptyState>}
+          {cur ? <Detail key={cur.key} r={cur} menu={menu?.key === cur.key ? menu : undefined} onMenuClose={() => setMenu(null)} onSelect={(key) => { setSel(key); setPane("detail"); }} /> : <EmptyState icon="layers" title="No worktree selected">Pick one from the list, or start a new agent session to give a branch its own folder and agent.</EmptyState>}
         </main>
       </div>
     </>
+  );
+}
+
+/** A subagent's row, under its agent's: its number and name, its branch when it has a worktree of its own, where it is. `last`: the
+ *  agent's last one, where the line down from the agent's row ends. */
+function ChildRow({ r, c, last, selected, onSelect, onMenu, onShow }: { r: Row; c: Child; last: boolean; selected: boolean; onSelect: () => void; onMenu: (e: MouseEvent<HTMLElement>) => void; onShow: () => void }) {
+  const [word, cls] = childWord(c, r.wt);
+  const running = c.state === "running";
+  const w = r.wt;
+  const more = `More actions for subagent ${c.n}`;
+  const show = `Show ${r.branch} in the workspace`;
+  const dot = <span className="faint">·</span>;
+  return (
+    <div className="wt-item wt-child" data-last={last || undefined} onContextMenu={onMenu}>
+      <button className="item-btn wt-row" aria-pressed={selected} title={c.name} onClick={onSelect}>
+        <span className="row" style={{ gap: 6 }}>
+          <span className="wt-sub-n">Subagent {c.n}</span>
+          {c.test && <span className="tag">test</span>}
+          <span className="ellipsis grow">{c.name || "Subagent"}</span>
+          {w && (w.additions > 0 || w.deletions > 0) && (
+            <span className="mono wt-stat"><span className="c-add">+{w.additions}</span> <span className="c-del">−{w.deletions}</span></span>
+          )}
+        </span>
+        <span className="row wt-base">
+          {w ? <span className="mono faint ellipsis" title={w.path}>{w.branch ?? "(detached)"}</span> : <span className="faint ellipsis">Works in the agent's checkout</span>}
+        </span>
+        <span className="row wt-meta">
+          <span className={running ? "pulse glow-dot" : `wt-dot ${cls}`} />
+          <span className={running ? "glow-working" : cls} style={{ flex: "none" }}><span>{word}</span></span>
+          {running && c.doing ? (
+            <>
+              {dot}
+              <span className="faint ellipsis grow">{c.doing}</span>
+            </>
+          ) : (
+            <>
+              {w && w.ahead > 0 && <>{dot}<span className="faint" style={{ flex: "none" }}>{plural(w.ahead, "commit")}</span></>}
+              {w && w.wip > 0 && <>{dot}<span className="faint ellipsis">{plural(w.wip, "file")} uncommitted</span></>}
+              <span className="grow" />
+              {c.at && <span className="faint" style={{ flex: "none" }}>{ago(new Date(c.at).toISOString())}</span>}
+            </>
+          )}
+        </span>
+      </button>
+      <span className="tree-acts">
+        <span className="acts act-stack">
+          {w && (
+            <button className="act act-main" aria-label={show} data-tip={show} onClick={onShow}>
+              <Icon name="eye" size={14} />
+            </button>
+          )}
+          <button className="act act-main" aria-label={more} data-tip={more} aria-haspopup="menu" onClick={onMenu}>
+            <Icon name="more" size={14} />
+          </button>
+        </span>
+      </span>
+    </div>
   );
 }
 
@@ -293,9 +404,12 @@ function ProjectFilter({ projects, hidden, onChange }: { projects: { id: string;
   );
 }
 
-function Detail({ r, menu, onMenuClose }: { r: Row; menu?: { x: number; y: number; alignRight?: boolean }; onMenuClose: () => void }) {
+function Detail({ r, menu, onMenuClose, onSelect }: { r: Row; menu?: { x: number; y: number; alignRight?: boolean }; onMenuClose: () => void; onSelect: (key: string) => void }) {
   const nav = useNav();
   const a = r.agent;
+  // A subagent's row: its own work shows here, its agent's a click away.
+  const child = r.child;
+  const stopTask = useAction("agents.stopTask", { invalidate: [["agents"]] });
   const inv = [["agents"], ["worktrees"]];
   const pause = useAction("agents.pause", { invalidate: inv });
   const resume = useAction("agents.resume", { invalidate: inv });
@@ -351,7 +465,7 @@ function Detail({ r, menu, onMenuClose }: { r: Row; menu?: { x: number; y: numbe
     afterRebase(await startRebase(r.projectId, r.branch));
   };
   const [pick, setPick] = useAgentPick(r.projectId);
-  const [termView, setTermView] = useTermView(r.projectId, r.branch, !!a, isWorktree);
+  const [termView, setTermView] = useTermView(r.projectId, r.branch, !!a || !!child, isWorktree);
   const busy = a?.status === "running" || a?.status === "paused";
   // Stopping drops what was queued for the run's end: it comes back to the prompt box.
   const halt = (s: AgentSession) => stop.mutate({ id: s.id }, { onSuccess: () => setText((t) => [...s.queued, t].filter(Boolean).join("\n\n")) });
@@ -372,13 +486,15 @@ function Detail({ r, menu, onMenuClose }: { r: Row; menu?: { x: number; y: numbe
   const retry = (id: string) => msg.mutate({ id, text: "The last run failed. Read the errors above, fix them and try again." });
   // The row's "…" / right-click menu: the terminal fills the pane, so these are the worktree's only action buttons.
   const items = ([
+    child && (child.session.tasks ?? []).some((t) => t.id === child.id) && { id: "stopSub", label: "Stop subagent", icon: "stop", run: () => stopTask.mutate({ id: child.session.id, task: child.id }) },
+    child?.parent && { id: "agent", label: "Open its agent", icon: "sparkle", run: () => onSelect(child.parent!) },
     a?.status === "waiting" && r.wt && !study && { id: "commit", label: "Commit & Push changes", icon: "sparkle", hint: String(staged || changed), disabled: !changed || commit.isPending || push.isPending, run: commitPush },
     a?.status === "failed" && { id: "retry", label: "Fix and retry with AI", icon: "sparkle", run: () => retry(a.id) },
     a?.status === "running" && { id: "pause", label: "Pause", icon: "pause", run: () => pause.mutate({ id: a.id }) },
     a?.status === "paused" && { id: "resume", label: "Resume", icon: "play", run: () => resume.mutate({ id: a.id }) },
     busy && a && { id: "stop", label: "Stop agent", icon: "stop", run: () => halt(a) },
     r.wt && !study && { id: "open", label: "Open in workspace", icon: "external", run: () => openInWorkspace(nav, r) },
-    { id: "copyName", label: "Copy workspace name", icon: "copy", run: () => copyToClipboard(r.path.split(/[\\/]/).pop() ?? r.path) },
+    (!child || r.wt) && { id: "copyName", label: "Copy workspace name", icon: "copy", run: () => copyToClipboard(r.path.split(/[\\/]/).pop() ?? r.path) },
     a && !busy && !isWorktree && { id: "clear", label: study ? "Discard study…" : "Clear session…", icon: "close", danger: true, run: () => setClearing(true) },
     isWorktree && "sep",
     wtOps && { id: "continue", label: "Continue on branch", icon: "swap", run: () => finish.continue(session, true) },
@@ -409,9 +525,27 @@ function Detail({ r, menu, onMenuClose }: { r: Row; menu?: { x: number; y: numbe
         </div>
         {termView === "shell" ? (
           <ShellPane projectId={r.projectId} path={r.wt ? r.path : undefined} />
+        ) : child ? (
+          <SubagentView
+            s={child.session}
+            id={child.id}
+            n={child.n}
+            parent={child.session.branch}
+            onParent={child.parent ? () => onSelect(child.parent!) : undefined}
+            actions={
+              isWorktree &&
+              child.state !== "running" &&
+              child.state !== "asking" &&
+              (child.session.status === "running" || child.session.status === "paused" ? (
+                <p className="hint">The agent on <span className="mono">{child.session.branch}</span> is still working: it may still use, rename or delete this worktree. Its merge options show once the agent is done.</p>
+              ) : (
+                <FinishWorktreeCard session={session} finish={finish} sub />
+              ))
+            }
+          />
         ) : (
           <>
-            <AgentLog lines={a?.lines ?? []} session={a?.id} cwd={a?.cwd} onOpenFile={openFile} projectId={r.projectId} provider={a ? a.ai?.provider : pick.provider} thinking={a?.status === "running" || msg.isPending || start.isPending || reserved.pending} working={busy} queued={a?.queued} onEditQueued={(q) => setText((t) => [q, t].filter(Boolean).join("\n\n"))} canSendNow={a?.ai?.provider === "claude" && !!a.resumeId} limit={a?.limit} asks={a?.asks} tasks={a?.tasks} onCancelLimit={a ? () => halt(a) : undefined} actions={a?.study ? <TicketStudyCard session={a} /> : isWorktree && <FinishWorktreeCard session={session} finish={finish} />} picks={picks} onPicks={setPicks} empty={r.wt ? "No agent session on this checkout." : "Directory removed."} />
+            <AgentLog lines={a?.lines ?? []} session={a?.id} cwd={a?.cwd} onOpenFile={openFile} projectId={r.projectId} provider={a ? a.ai?.provider : pick.provider} thinking={a?.status === "running" || msg.isPending || start.isPending || reserved.pending} working={busy} queued={a?.queued} onEditQueued={(q) => setText((t) => [q, t].filter(Boolean).join("\n\n"))} canSendNow={a?.ai?.provider === "claude" && !!a.resumeId} limit={a?.limit} cache={a?.cache} asks={a?.asks} tasks={a?.tasks} signIns={a?.signIns} onCancelLimit={a ? () => halt(a) : undefined} actions={a?.study ? <TicketStudyCard session={a} /> : isWorktree && <FinishWorktreeCard session={session} finish={finish} />} picks={picks} onPicks={setPicks} empty={r.wt ? "No agent session on this checkout." : "Directory removed."} />
             <AgentInput
               id="wt-ask"
               label="Message the agent"

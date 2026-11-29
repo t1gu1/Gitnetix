@@ -10,6 +10,7 @@ import "@xterm/xterm/css/xterm.css";
 import { isLocal, openExternal, rpc, subscribe } from "../api/transport";
 import type { GitnetixEvent, Scripts, ShellSnapshot } from "../api/types";
 import { useStored } from "../lib/stored";
+import { writeClipboard } from "../lib/toast";
 import { ansi, resolveTheme } from "../lib/themes";
 import { ContextMenu } from "./ContextMenu";
 import { Icon } from "./Icon";
@@ -99,7 +100,7 @@ export default function ShellPane({ projectId, path, tab }: { projectId: string;
       const k = e.key.toLowerCase();
       if (k === "c" && term.hasSelection()) {
         e.preventDefault();
-        navigator.clipboard?.writeText(term.getSelection()).catch(() => {});
+        writeClipboard(term.getSelection()).catch(() => {});
         return false;
       }
       // Left to the browser, whose paste event xterm turns into input (bracketed paste included).

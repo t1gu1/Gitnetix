@@ -3,19 +3,19 @@ import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useAction, useAgentBlobs, useAgentDiff, useAgentFile, useAiCatalog, useConfig, useSkills } from "../api/hooks";
-import { captureArtifact, clipboardFiles, copyAgentFile, downloadAgentFile, isLocal, localHead, localImage, onPathDrop, openArtifact, revealPath, rpc } from "../api/transport";
-import type { AgentAsk, AgentLimit, AgentTask, Blobs, LogLine, Skill, TaskOutput } from "../api/types";
-import { blocks, errText, folds, lastOwn, questions, said, stepsLabel, subBlocks, subState, tasksLabel, toSub, took, withYours, type Block, type Fold, type Opt, type Question, type SubBlock } from "../lib/agentLog";
+import { captureArtifact, clipboardFiles, copyAgentFile, downloadAgentFile, isLocal, localHead, localImage, onPathDrop, openArtifact, openExternal, revealPath, rpc } from "../api/transport";
+import type { AgentAsk, AgentLimit, AgentSession, AgentTask, Blobs, Hunk, LogLine, PromptCache, Skill, TaskOutput } from "../api/types";
+import { askFields, askReply, blocks, errText, folds, lastOwn, lastReply, outputFile, questions, said, serverLabel, signInLinks, signInsNamed, stepsLabel, subagents, subBlocks, subName, subState, tasksLabel, toSub, took, withYours, type Block, type Field, type Fold, type Got, type Opt, type Question, type SubBlock } from "../lib/agentLog";
 import { OwnMic } from "../lib/dictation";
 import { bytes, clock, plural } from "../lib/format";
 import { copyToClipboard, toast } from "../lib/toast";
 import { FileRoot } from "./Adf";
 import { AudioPlayer, isAudio } from "./AudioPlayer";
 import { ProfileAvatar } from "./Profiles";
-import { DiffView } from "./DiffView";
+import { DiffView, FileModes, type DiffMode } from "./DiffView";
 import { Icon } from "./Icon";
-import { IMAGE_MODES, ImageDiff, MARKDOWN, comparable, dataUrl, decodeText, isImage, useImageMode, type ImageMode } from "./ImageDiff";
-import { Markdown, MarkdownDoc, Modal, repoPath, Seg } from "./ui";
+import { ImageDiff, MARKDOWN, comparable, dataUrl, decodeText, isImage, useImageMode } from "./ImageDiff";
+import { Markdown, MarkdownDoc, Modal, repoPath } from "./ui";
 import { Zoom } from "./Zoom";
 
 // A new line regroups the whole log: every block gets fresh arrays of the same line objects, so compare items.
@@ -249,34 +249,20 @@ function TurnDiff({ session, pid, b, at, onStep, onClose }: { session: string; p
   const [svgCode, setSvgCode] = useState(false);
   const image = isImage(path) && (added === null || (svg && !svgCode));
   const markdown = !!pid && MARKDOWN.test(path);
-  // Kept while stepping, so the next Markdown file opens on Preview too.
+  // Kept while stepping, so the next Markdown file opens on Preview too, and the next file in the same diff mode.
   const [preview, setPreview] = useState(false);
-  const diff = useAgentDiff(session, b.from, b.to, path, !image);
+  const [diffMode, setDiffMode] = useState<DiffMode>("unified");
+  const diff = useAgentDiff(session, b.from, b.to, path, !image, diffMode === "full");
   const blobs = useAgentBlobs(session, b.from, b.to, path, image || svg || (markdown && preview));
   const text = markdown && preview && blobs.data ? decodeText(blobs.data.new ?? blobs.data.old) : undefined;
   const [imageMode, setImageMode] = useImageMode();
   const [anyway, setAnyway] = useState(false);
   const step = (d: number) => onStep((at + d + n) % n);
   useArrows(n, step);
-  const compare = comparable(blobs.data);
-  const modes = ((svg || (image && compare)) && (
-    <Seg<ImageMode | "code">
-      value={svg && svgCode ? "code" : imageMode}
-      onChange={(v) => {
-        setSvgCode(v === "code");
-        if (v !== "code") setImageMode(v);
-      }}
-      label="Image comparison"
-      options={[...(compare ? IMAGE_MODES : [{ value: imageMode, label: "Image" }]), ...(svg ? [{ value: "code" as const, label: "Code" }] : [])]}
-    />
-  )) || (markdown && (
-    <Seg
-      value={preview ? "preview" : "diff"}
-      onChange={(v) => setPreview(v === "preview")}
-      label="View"
-      options={[{ value: "diff", label: "Diff" }, { value: "preview", label: "Preview" }]}
-    />
-  ));
+  // A lone picture has nothing to switch.
+  const modes = (!image || svg || comparable(blobs.data)) && (
+    <FileModes path={path} blobs={blobs.data} image={image} unchanged={false} {...{ imageMode, setImageMode, diffMode, setDiffMode, preview, setPreview, setSvgCode }} />
+  );
   // A picture the Markdown links to, from the same snapshot as the file.
   const load = async (src: string) => {
     const pic = repoPath(path, src);
@@ -322,13 +308,13 @@ function TurnDiff({ session, pid, b, at, onStep, onClose }: { session: string; p
         )
       ) : (
       /* The diff fills a sized box: as tall as its rows (21px each, app.css), up to most of the screen. */
-      <div className="diff ag-diff" style={{ height: `min(70vh, ${Math.max(120, (diff.data ?? []).reduce((n, h) => n + h.lines.length + 1, 0) * 21 + 20)}px)` }}>
+      <div className="diff ag-diff" style={{ height: `min(70vh, ${Math.max(120, diffRows(diff.data ?? [], diffMode) * 21 + 20)}px)` }}>
         {diff.isError ? (
           <span className="faint">Could not load the diff: {diff.error.message}</span>
         ) : !diff.data ? (
           <span className="spinner" />
         ) : diff.data.length ? (
-          <DiffView key={path} path={path} hunks={diff.data} mode="unified" anyway={anyway} onAnyway={() => setAnyway(true)} />
+          <DiffView key={path} path={path} hunks={diff.data} mode={diffMode} anyway={anyway} onAnyway={() => setAnyway(true)} />
         ) : (
           <span className="faint">No text changes to show</span>
         )}
@@ -336,6 +322,26 @@ function TurnDiff({ session, pid, b, at, onStep, onClose }: { session: string; p
       )}
     </Modal>
   );
+}
+
+/** The rows `hunks` take in diff mode `mode`, as DiffView draws them: a header row per hunk but in Full; in Split each run of
+ *  changed lines between unchanged ones takes as many rows as its longer side. */
+function diffRows(hunks: Hunk[], mode: DiffMode) {
+  let rows = 0;
+  for (const h of hunks) {
+    if (mode !== "full") rows++;
+    let del = 0;
+    let add = 0;
+    for (const l of h.lines) {
+      if (mode !== "split" || l.kind === " ") {
+        rows += 1 + Math.max(del, add);
+        del = add = 0;
+      } else if (l.kind === "-") del++;
+      else add++;
+    }
+    rows += Math.max(del, add);
+  }
+  return rows;
 }
 
 /** The time now, again every `every` ms; never again for 0. */
@@ -355,6 +361,27 @@ function countdown(ms: number) {
   if (s >= 86400) return `${Math.floor(s / 86400)}d ${Math.floor((s % 86400) / 3600)}h`;
   if (s >= 3600) return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+/** Below this, writing a conversation to the prompt cache again costs little: no note. */
+const BIG_CACHE = 100_000;
+
+/** Under "Your turn!": how long agent's conversation stays in the prompt cache, or that it left it. A message sent while
+ * it is warm reads it back cheaply; after, the next one writes it all again. */
+function CacheNote({ cache }: { cache: PromptCache }) {
+  const end = cache.at ? cache.at + cache.ttl : 0;
+  const now = useNow(end > Date.now() ? 30_000 : 0);
+  const left = Math.max(0, end - now);
+  const k = `${Math.round(cache.tokens / 1000)}k tokens`;
+  return left ? (
+    <span className="ag-cache" data-tip={`Sent before then, your message reads its ${k} from the cache. After, it writes them all again, which costs more.`}>
+      Cache warm for {Math.ceil(left / 60_000)} min · {k}
+    </span>
+  ) : (
+    <span className="ag-cache ag-cache-cold" data-tip="For new work, a new session starts smaller.">
+      {cache.at ? "Cache expired" : "New model, no cache"} · your next message writes all {k} again
+    </span>
+  );
 }
 
 /** A battery with nothing left: what an agent out of credits waits on. */
@@ -505,9 +532,152 @@ function SignInCard({ provider, failedAt, onContinue }: { provider: string; fail
   );
 }
 
+/** What a subagent waits on you for, in a few words. */
+const waitingOn = (a: AgentAsk) => (a.form !== undefined ? "Waiting for your answer" : `Waiting for you to allow ${a.tool}`);
+
+/** What agent `session`'s run waits on you for: a question to answer, else an action to allow. `by`: the subagent asking, when it isn't the agent. */
+function AskCard(p: { session: string; ask: AgentAsk; by?: string }) {
+  return p.ask.form !== undefined ? <QuestionCard {...p} /> : <AllowCard {...p} />;
+}
+
+/** A question agent `session`'s run waits on you for: a skill's (AskUserQuestion) or an MCP server's. Pick an option, or type an
+ *  answer, and Send; Skip lets the agent go on without. A server asking you to open a page shows where it goes, Open opens it. */
+function QuestionCard({ session, ask, by }: { session: string; ask: AgentAsk; by?: string }) {
+  const answer = useAction("agents.answer", { invalidate: [["agents"]] });
+  const fields = useMemo(() => askFields(ask), [ask]);
+  const [got, setGot] = useState<Got>({});
+  const reply = askReply(ask, fields, got);
+  const server = ask.tool === "elicitation" ? serverLabel(ask.detail) : "";
+  const form = ask.form as { mode?: string; url?: string };
+  const url = server && form.mode === "url" ? (form.url ?? "") : "";
+  const go = (allow: boolean, r: unknown = null) => answer.mutate({ id: session, ask: ask.id, allow, reply: r });
+  const set = (f: Field, next: Partial<Got[string]>) => setGot((g) => ({ ...g, [f.key]: { ...(g[f.key] ?? { picked: [], text: "" }), ...next } }));
+  // One answer per question unless it takes several: a pick clears what was typed, and typing clears the pick.
+  const pick = (f: Field, i: number) => {
+    const now = got[f.key]?.picked ?? [];
+    set(f, f.multi ? { picked: now.includes(i) ? now.filter((x) => x !== i) : [...now, i] } : { picked: now[0] === i ? [] : [i], text: "" });
+  };
+  const title = url ? `${server} asks you to open a page` : server ? `${server} asks you` : "The agent asks you";
+  return (
+    <div className="ag-limit ag-asking" role="group" aria-label={title}>
+      <Icon name={url ? "external" : "comment"} size={18} />
+      <div className="ag-limit-body grow">
+        {by !== undefined && <span className="ag-ask-by ellipsis">Subagent · {by || "Subagent"}</span>}
+        <span className="ag-limit-title">{title}</span>
+        {ask.description && <span className="ag-limit-msg">{ask.description}</span>}
+        {url && <code className="ag-ask-detail">{url}</code>}
+        {fields.map((f) => (
+          <div key={f.key} className="ag-ask-q">
+            <span className="ag-ask-q-text">
+              {f.chip && <span className="ag-ask-chip">{f.chip}</span>}
+              {f.title}
+            </span>
+            {f.hint && <span className="ag-limit-when">{f.hint}</span>}
+            {f.opts.length > 0 && (
+              <div className="ag-ask-opts">
+                {f.opts.map((o, i) => (
+                  <button key={i} type="button" className="btn btn-sm ag-ask-opt" aria-pressed={!!got[f.key]?.picked.includes(i)} onClick={() => pick(f, i)}>
+                    <span className="ag-ask-opt-label">{o.label}</span>
+                    {o.hint && <span className="ag-ask-opt-hint">{o.hint}</span>}
+                  </button>
+                ))}
+              </div>
+            )}
+            {f.text && (
+              <input
+                className="input"
+                type={f.text === "string" ? "text" : "number"}
+                aria-label={f.title}
+                placeholder={f.opts.length ? "Or type your own answer" : undefined}
+                value={got[f.key]?.text ?? ""}
+                onChange={(e) => set(f, f.multi || !f.opts.length ? { text: e.target.value } : { text: e.target.value, picked: [] })}
+              />
+            )}
+          </div>
+        ))}
+        <div className="ag-limit-actions ag-ask-actions">
+          {url ? (
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={answer.isPending}
+              onClick={() => {
+                void openExternal(url);
+                go(true);
+              }}
+            >
+              <Icon name="external" size={12} />
+              Open
+            </button>
+          ) : (
+            <button type="button" className="btn btn-primary btn-sm" disabled={!reply || answer.isPending} onClick={() => go(true, reply)}>
+              <Icon name="send" size={12} />
+              Send
+            </button>
+          )}
+          <button type="button" className="btn btn-sm" disabled={answer.isPending} onClick={() => go(false)}>
+            {server ? "Decline" : "Skip"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** MCP server `server` needs you to sign in before agent `session` can use it. Sign in opens its sign-in page in your browser;
+ *  once its CLI says the server is connected, the agent goes on by itself (`agents.signIn`). A claude.ai connector is connected
+ *  on claude.ai, which can't tell Gitnetix: Continue tells the agent then. */
+function McpSignInCard({ session, server }: { session: string; server: string }) {
+  const name = serverLabel(server);
+  const start = useAction<{ url: string; waits: boolean }>("agents.signIn");
+  const tell = useAction("agents.message", { invalidate: [["agents"]] });
+  const opened = start.data?.url ? start.data : undefined;
+  const signIn = () => start.mutate({ id: session, server }, { onSuccess: (r) => void (r.url && openExternal(r.url)) });
+  const title = !opened ? `Sign in to ${name}` : opened.waits ? `Finish signing in to ${name}` : `Connect ${name}, then continue`;
+  return (
+    <div className="ag-limit" role="group" aria-label={title}>
+      <Icon name="lock" size={18} />
+      <div className="ag-limit-body grow">
+        <span className="ag-limit-title">{title}</span>
+        <span className="ag-limit-when">
+          {!opened
+            ? `The agent needs ${name}, which asks you to sign in first. Sign in opens its sign-in page in your browser.`
+            : opened.waits
+              ? "Sign in on the page your browser opened. The agent goes on by itself once you're signed in."
+              : "Connect it on the claude.ai page your browser opened, then Continue."}
+        </span>
+        {/* shortcut: the sign-in page sends the browser back to localhost, so from a phone it can't finish; take the address it ends on (mcp_oauth_callback_url) if phones need it. */}
+        {!isLocal && !server.startsWith("claude.ai ") && <span className="ag-limit-hint">Sign in from the computer running Gitnetix: the page comes back to it.</span>}
+        <div className="ag-limit-actions">
+          {!opened ? (
+            <button type="button" className="btn btn-primary btn-sm" disabled={start.isPending} onClick={signIn}>
+              {start.isPending ? <span className="spinner" /> : <Icon name="external" size={12} />}
+              Sign in
+            </button>
+          ) : (
+            <>
+              {opened.waits ? (
+                <span className="spinner" aria-label="Waiting for the sign-in" />
+              ) : (
+                <button type="button" className="btn btn-primary btn-sm" disabled={tell.isPending} onClick={() => tell.mutate({ id: session, text: `I connected ${server}. Go on with what needed it.` })}>
+                  <Icon name="play" size={12} />
+                  Continue
+                </button>
+              )}
+              <button type="button" className="btn btn-sm" onClick={() => void openExternal(opened.url)}>
+                Open again
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** An action agent `session`'s run waits on you for. Allow runs it; Refuse has the agent look for another way, or say what is blocked.
  *  `by`: the subagent asking, when it isn't the agent. */
-function AskCard({ session, ask, by }: { session: string; ask: AgentAsk; by?: string }) {
+function AllowCard({ session, ask, by }: { session: string; ask: AgentAsk; by?: string }) {
   const answer = useAction("agents.answer", { invalidate: [["agents"]] });
   const go = (allow: boolean) => answer.mutate({ id: session, ask: ask.id, allow });
   return (
@@ -597,10 +767,14 @@ function problem(b: SubBlock, state: SubShown): { failed: boolean; title: string
   if (errs.length) return { failed: false, title: `${plural(errs.length, "error")} on the way`, text: `Last: ${errText(last("err") ?? "")}` };
 }
 
+/** Where a subagent's view sits in a page instead of a modal (Worktrees & agents, `SubagentView`): its number, the agent's branch
+ *  `parent` that `onParent` selects, and `actions` under its work (its worktree's close options). */
+type Inline = { n?: number; parent?: string; onParent?: () => void; actions?: ReactNode };
+
 /** Subagent or command `v` of agent `v.session`'s run, in a view of its own like an agent's. A subagent: what it was asked, its work as
  *  it goes, the actions it waits on you to allow, what went wrong, and a box to message it, which the agent passes on. A command: what
  *  it runs and what it prints, as it prints it, and how it ended. `task`: it, while it works in the background. */
-function TaskView({ v, lines, sub, task, working, tasks, asks, over, onClose }: { v: Viewed; lines: LogLine[]; sub?: SubBlock; task?: AgentTask; working: boolean; tasks: AgentTask[]; asks: AgentAsk[]; over: boolean; onClose: () => void }) {
+function TaskView({ v, lines, sub, task, working, tasks, asks, over, onClose, inline }: { v: Viewed; lines: LogLine[]; sub?: SubBlock; task?: AgentTask; working: boolean; tasks: AgentTask[]; asks: AgentAsk[]; over: boolean; onClose?: () => void; inline?: Inline }) {
   const now = useNow(task ? 1000 : 0);
   const stop = useAction<unknown, { id: string; task: string }>("agents.stopTask");
   const send = useAction<unknown, { id: string; text: string }>("agents.message", { invalidate: [["agents"]] });
@@ -634,53 +808,46 @@ function TaskView({ v, lines, sub, task, working, tasks, asks, over, onClose }: 
     send.mutate({ id: v.session, text: toSub(v.id, sub.info.description || v.description, t) }, { onSuccess: () => setText("") });
   };
   const meta = [shell ? "Command" : "Subagent", sub?.info.type, sub?.info.worktree && "own worktree", task && took(Math.max(0, now - task.at))].filter(Boolean).join(" · ");
-  return (
-    <Modal
-      title={v.description || (shell ? "Background command" : "Subagent")}
-      sub={
-        <span className="ag-view-sub">
-          <span className={`ag-sub-state ${cls}`}>{label}</span>
-          {meta}
-        </span>
-      }
-      width={760}
-      height={720}
-      onClose={onClose}
-      actions={
-        task && (
-          <button type="button" className="btn btn-sm ag-view-stop" disabled={stop.isPending} onClick={() => stop.mutate({ id: v.session, task: v.id })}>
-            <Icon name="stop" size={12} />
-            Stop
-          </button>
-        )
-      }
-      footer={
-        sub && (
-          <div className="ag-view-reply">
-            <textarea
-              className="textarea"
-              rows={2}
-              value={text}
-              placeholder={asksYou ? "Answer the subagent…" : "Message the subagent…"}
-              aria-label="Message the subagent"
-              onChange={(e) => setText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
-                e.preventDefault();
-                go();
-              }}
-            />
-            <div className="ag-view-send">
-              <span className="faint">{over || !working ? "The agent passes it on now." : "The agent passes it on once its turn ends."}</span>
-              <button type="button" className="btn btn-primary btn-sm" disabled={!text.trim() || send.isPending} onClick={go}>
-                <Icon name="send" size={12} />
-                Send
-              </button>
-            </div>
-          </div>
-        )
-      }
-    >
+  const title = v.description || (shell ? "Background command" : "Subagent");
+  const to = out.data?.command && outputFile(out.data.command);
+  const head = (
+    <span className="ag-view-sub">
+      <span className={`ag-sub-state ${cls}`}>{label}</span>
+      {meta}
+    </span>
+  );
+  const stopIt = task && (
+    <button type="button" className="btn btn-sm ag-view-stop" disabled={stop.isPending} onClick={() => stop.mutate({ id: v.session, task: v.id })}>
+      <Icon name="stop" size={12} />
+      Stop
+    </button>
+  );
+  const reply = sub && (
+    <div className="ag-view-reply">
+      <textarea
+        className="textarea"
+        rows={2}
+        value={text}
+        placeholder={asksYou ? "Answer the subagent…" : "Message the subagent…"}
+        aria-label="Message the subagent"
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+          e.preventDefault();
+          go();
+        }}
+      />
+      <div className="ag-view-send">
+        <span className="faint">{over || !working ? "The agent passes it on now." : "The agent passes it on once its turn ends."}</span>
+        <button type="button" className="btn btn-primary btn-sm" disabled={!text.trim() || send.isPending} onClick={go}>
+          <Icon name="send" size={12} />
+          Send
+        </button>
+      </div>
+    </div>
+  );
+  const body = (
+    <>
       {trouble && (
         <div className="ag-view-problem" role="alert" data-failed={trouble.failed || undefined}>
           <Icon name="alert" size={16} />
@@ -707,7 +874,7 @@ function TaskView({ v, lines, sub, task, working, tasks, asks, over, onClose }: 
               }}
             >
               {out.data.cut && <span className="faint">… its start is cut{"\n"}</span>}
-              {plain(out.data.output) || <span className="faint">Nothing printed yet.</span>}
+              {plain(out.data.output) || <span className="faint">{to ? <>Output goes to {to}</> : "Nothing printed yet."}</span>}
             </pre>
           ) : (
             <span className="ag-sub-none">{out.isPending ? "Loading…" : out.data ? "Its output file is gone." : out.error ? errText(out.error.message) : "No output to show."}</span>
@@ -716,12 +883,59 @@ function TaskView({ v, lines, sub, task, working, tasks, asks, over, onClose }: 
         </>
       )}
       {!sub && !shell && <span className="ag-sub-none">{task?.doing || "This task shows no work of its own."}</span>}
+    </>
+  );
+  if (inline) {
+    const { test, name } = subName(v.description);
+    return (
+      <div className="ag-view" role="region" aria-label={inline.n ? `Subagent ${inline.n}` : title}>
+        <div className="ag-view-head">
+          <div className="col grow" style={{ gap: 3, minWidth: 0 }}>
+            <h2 className="ag-view-title">
+              {inline.n && <span className="ag-view-n">Subagent {inline.n}</span>}
+              {test && <span className="tag">test</span>}
+              <span className="ellipsis">{name || title}</span>
+            </h2>
+            <span className="muted ag-view-meta">
+              {head}
+              {inline.parent && (
+                <span className="ag-view-by">
+                  for the agent on{" "}
+                  <button type="button" className="link-btn mono" data-tip="Open the agent" onClick={inline.onParent}>
+                    {inline.parent}
+                  </button>
+                </span>
+              )}
+            </span>
+          </div>
+          {stopIt}
+        </div>
+        <div className="ag-view-body">
+          {body}
+          {inline.actions}
+        </div>
+        {reply && <div className="ag-view-foot">{reply}</div>}
+      </div>
+    );
+  }
+  return (
+    <Modal title={title} sub={head} width={760} height={720} onClose={onClose} actions={stopIt} footer={reply}>
+      {body}
     </Modal>
   );
 }
 
+/** Subagent `id` of agent session `s` in a page of its own (Worktrees & agents): its view, inline. */
+export function SubagentView({ s, id, ...inline }: { s: AgentSession; id: string } & Inline) {
+  const list = blocks(s.lines);
+  const sub = list.find((b): b is SubBlock => b.kind === "agent" && b.id === id);
+  const tasks = s.tasks ?? [];
+  const v: Viewed = { id, kind: "agent", description: sub?.info.description ?? "", session: s.id };
+  return <TaskView v={v} lines={s.lines} sub={sub} task={tasks.find((t) => t.id === id)} working={s.status === "running" || s.status === "paused"} tasks={tasks} asks={s.asks ?? []} over={lastOwn(list)?.kind === "wait"} inline={inline} />;
+}
+
 /** A subagent the agent started, as one row where it started: what it does and how far it got; opened, its work. `onView` opens its own view. */
-function Subagent({ b, state, session, onView }: { b: SubBlock; state: SubShown; session?: string; onView?: () => void }) {
+function Subagent({ b, n, state, session, onView }: { b: SubBlock; n?: number; state: SubShown; session?: string; onView?: () => void }) {
   const [open, setOpen] = useState(false);
   const steps = subSteps(b);
   const [label, cls] = SUB_STATE[state];
@@ -744,7 +958,7 @@ function Subagent({ b, state, session, onView }: { b: SubBlock; state: SubShown;
             </button>
           )}
         </div>
-        <span className="ag-sub-meta ellipsis">Subagent · {meta}</span>
+        <span className="ag-sub-meta ellipsis">Subagent{n ? ` ${n}` : ""} · {meta}</span>
         {live && !open && steps.length > 0 && <span className="ag-sub-now ellipsis">{steps[steps.length - 1].text.trim()}</span>}
         {open && <SubagentWork b={b} live={live} session={session} />}
       </div>
@@ -798,7 +1012,7 @@ function TasksCard({ tasks, session, subs, over, asks, onView }: { tasks: AgentT
               </span>
             )}
             {asks.some((a) => a.agent === t.id) ? (
-              <span className="ag-bg-doing ag-bg-asks">Waiting for you to allow {asks.find((a) => a.agent === t.id)?.tool}</span>
+              <span className="ag-bg-doing ag-bg-asks">{waitingOn(asks.find((a) => a.agent === t.id)!)}</span>
             ) : (
               t.doing && <span className="ag-bg-doing ellipsis" title={t.doing}>{t.doing}</span>
             )}
@@ -825,7 +1039,7 @@ const TAIL = 60;
  * the background, shown while it works. `cwd`: the folder it works in, which the files its replies name are in; `onOpenFile` opens one of them (its path from `cwd`), false when no file list has it.
  * Another image or Markdown file they name shows here, as project `projectId`'s (desktop only).
  */
-export function AgentLog({ lines, empty, picks, onPicks, actions, thinking, working, provider, session, queued = [], onEditQueued, canSendNow, limit, onCancelLimit, asks = [], tasks = [], cwd, onOpenFile, projectId }: { lines: LogLine[]; empty?: string; picks: Choice[]; onPicks: (c: Choice[]) => void; actions?: ReactNode; thinking?: boolean; working?: boolean; provider?: string; session?: string; queued?: string[]; onEditQueued?: (text: string) => void; canSendNow?: boolean; limit?: AgentLimit | null; onCancelLimit?: () => void; asks?: AgentAsk[]; tasks?: AgentTask[]; cwd?: string; onOpenFile?: (path: string) => Promise<boolean>; projectId?: string }) {
+export function AgentLog({ lines, empty, picks, onPicks, actions, thinking, working, provider, session, queued = [], onEditQueued, canSendNow, limit, onCancelLimit, asks = [], tasks = [], signIns, cwd, onOpenFile, projectId, cache }: { lines: LogLine[]; empty?: string; picks: Choice[]; onPicks: (c: Choice[]) => void; actions?: ReactNode; thinking?: boolean; working?: boolean; provider?: string; session?: string; queued?: string[]; onEditQueued?: (text: string) => void; canSendNow?: boolean; limit?: AgentLimit | null; onCancelLimit?: () => void; asks?: AgentAsk[]; tasks?: AgentTask[]; signIns?: string[]; cwd?: string; onOpenFile?: (path: string) => Promise<boolean>; projectId?: string; cache?: PromptCache | null }) {
   const me = useMe();
   const ref = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
@@ -858,6 +1072,10 @@ export function AgentLog({ lines, empty, picks, onPicks, actions, thinking, work
   const qs = questions(lines);
   // Its turn is over: what is left is work in the background, and you can reply meanwhile.
   const over = lastOwn(list)?.kind === "wait";
+  // What its last reply asks you to sign in to: a page of its own (`stripe login`'s link), an MCP server it could not use.
+  const reply = lastReply(lines);
+  const links = useMemo(() => signInLinks(reply), [reply]);
+  const servers = signInsNamed(reply, signIns);
   const subs = useMemo(() => new Map(list.flatMap((b) => (b.kind === "agent" ? [[b.id, b] as const] : []))), [list]);
   // What a subagent's row shows changes with these, not with each second of progress.
   const going = tasks.map((t) => t.id).join();
@@ -1000,7 +1218,7 @@ export function AgentLog({ lines, empty, picks, onPicks, actions, thinking, work
           return held && i === list.length - 1 ? null : <div key={i} className="ag-note ag-limited">{errText(b.text)}</div>;
         case "agent": {
           const state = asks.some((a) => a.agent === b.id) ? "asking" : subState(b, !!working, tasks);
-          return <Subagent key={i} b={b} state={state} session={session} onView={session ? () => setViewed({ id: b.id, kind: "agent", description: b.info.description, session }) : undefined} />;
+          return <Subagent key={i} b={b} n={subagents(lines).get(b.id)?.n} state={state} session={session} onView={session ? () => setViewed({ id: b.id, kind: "agent", description: b.info.description, session }) : undefined} />;
         }
         default:
           return <div key={i} className="ag-note">{b.text}</div>;
@@ -1052,6 +1270,7 @@ export function AgentLog({ lines, empty, picks, onPicks, actions, thinking, work
       {over && (
         <div className="ag-wait">
           <span className="ag-wait-chip">Your turn!</span>
+          {cache && cache.tokens >= BIG_CACHE && <CacheNote cache={cache} />}
           {qs.length > 0 && (
             <div className="ag-sugg" role="group" aria-labelledby="ag-sugg-label">
               {mark}
@@ -1059,11 +1278,22 @@ export function AgentLog({ lines, empty, picks, onPicks, actions, thinking, work
               <Choices qs={qs} picks={picks} onPicks={onPicks} />
             </div>
           )}
-          {/* Closing the work waits for the work in the background. */}
-          {qs.length === 0 && actions && !working && <div className="ag-choices">{actions}</div>}
+          {links.length > 0 && (
+            <div className="ag-choices">
+              {links.map((l) => (
+                <button key={l.url} type="button" className="btn btn-primary btn-sm" data-tip={l.url} onClick={() => void openExternal(l.url)}>
+                  <Icon name="external" size={12} />
+                  <span className="ellipsis">{l.label}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          {/* Closing the work waits for the work in the background, and for a sign-in it asked for. */}
+          {qs.length === 0 && !links.length && !servers.length && actions && !working && <div className="ag-choices">{actions}</div>}
         </div>
       )}
       {session && asks.map((a) => <AskCard key={a.id} session={session} ask={a} by={a.agent ? (subs.get(a.agent)?.info.description ?? "") : undefined} />)}
+      {session && servers.map((x) => <McpSignInCard key={x} session={session} server={x} />)}
       {working && tasks.length > 0 && <TasksCard tasks={tasks} session={session} subs={subs} over={over} asks={asks} onView={(t) => session && setViewed({ id: t.id, kind: t.kind, description: t.description, session })} />}
       {viewed && viewed.session === session && <TaskView v={viewed} lines={lines} sub={subs.get(viewed.id)} task={tasks.find((t) => t.id === viewed.id)} working={!!working} tasks={tasks} asks={asks} over={over} onClose={() => setViewed(undefined)} />}
       {thinking && !asks.length && !over && (
@@ -1154,7 +1384,7 @@ export function Preview({ at, children }: { at: HTMLElement; children: ReactNode
 /** Image `path` agent `session` was sent or shows, loaded when it first appears. */
 function Shot({ session, path }: { session: string; path: string }) {
   const shot = useAgentFile(session, path);
-  return shot.data ? <img src={dataUrl(path, shot.data)} alt={nameOf(path)} /> : shot.isError ? <span className="faint">Could not load {nameOf(path)}</span> : <span className="spinner" />;
+  return shot.data ? <img src={dataUrl(path, shot.data)} alt={nameOf(path)} data-agent={session} data-src={path} /> : shot.isError ? <span className="faint">Could not load {nameOf(path)}</span> : <span className="spinner" />;
 }
 
 /** ←/→ `step` back and forth through `n` things shown full size, when there are several. */
@@ -1325,7 +1555,7 @@ function LocalFile({ pid, path, onClose }: { pid: string; path: string; onClose:
       ) : src ? (
         <div className="ag-shot">
           <button type="button" className="ag-shot-open" aria-label={`Zoom into ${name}`} onClick={() => setFull(true)}>
-            <img src={src} alt={name} />
+            <img src={src} alt={name} data-src={path} data-path={path} />
           </button>
         </div>
       ) : "text" in p && MARKDOWN.test(path) ? (
@@ -1335,7 +1565,7 @@ function LocalFile({ pid, path, onClose }: { pid: string; path: string; onClose:
       )}
       {full && src && (
         <Zoom name={name} onClose={() => setFull(false)}>
-          <img src={src} alt={name} />
+          <img src={src} alt={name} data-src={path} data-path={path} />
         </Zoom>
       )}
     </Modal>

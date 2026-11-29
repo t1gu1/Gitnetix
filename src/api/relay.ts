@@ -1,0 +1,422 @@
+// The phone's end of the relay in a browser, at the phone address (app.gitnetix.app): what crates/relay/src/phone.rs
+// does in the native app, answering the same commands (src-tauri/src/remote.rs) so the page treats both alike.
+// Pairing signs in to the account once, swaps the computer's single-use code for this phone's own device token, and
+// signs out. From then on each call reaches the computer through the relay, encrypted end to end (noise.ts).
+
+import { ACK, b64, BYE, Channel, DATA, Flow, frame, Handshake, HELLO1, HELLO2, HELLO3, hex, key, keys, Pace, parseLink, RESET, split, unhex } from "./noise";
+
+/** This phone's device on the account, and the computer it reaches, with that computer's key from the QR code. The
+ * same fields as the native app's relay.json. */
+interface Pairing {
+  api: string;
+  device: string;
+  /** Opens the relay and nothing else. */
+  token: string;
+  host: string;
+  name: string;
+  key: string;
+  psk: string;
+  /** This phone's own Noise key. */
+  secret: string;
+}
+
+interface RelayError {
+  code: string;
+  message: string;
+  [k: string]: unknown;
+}
+
+/** This origin is the phone address alone, so no other page shares this storage. */
+const STORE = "gitnetix.relayPairing";
+/** How long the relay and the computer have for each step of a connection. */
+const STEP = 15_000;
+/** A text ping this often; a socket silent past `SILENT` counts as dead (a network that went away). */
+const PING = 10_000;
+const SILENT = 25_000;
+
+const error = (code: string, message: string): RelayError => ({ code, message });
+const lost = () => error("unreachable", "The connection to your computer was lost. Try again");
+const unpaired = () => error("not_paired", "Your computer no longer knows this phone. Pair it again");
+/** Not "unreachable", so this phone doesn't connect back by itself and push the other device off, again and again. */
+const replaced = () => error("replaced", "Another device connected with this phone's pairing, so this one stepped back. Pair this phone again to use both");
+const offline = (name: string) => error("unreachable", `${name || "Your computer"} is offline. Open Gitnetix on it`);
+
+const listeners = new Set<(ev: unknown) => void>();
+
+/** The computer's events, as its own window gets them. Returns the way to stop. */
+export function onEvent(f: (ev: unknown) => void) {
+  listeners.add(f);
+  return () => void listeners.delete(f);
+}
+
+const emit = (ev: unknown) => listeners.forEach((f) => f(ev));
+
+/** A route of the Gitnetix server, its refusals as the app's errors. */
+async function call(method: string, api: string, path: string, token?: string, body?: unknown) {
+  let res: Response;
+  try {
+    res = await fetch(`${api}${path}`, {
+      method,
+      headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { "content-type": "application/json" } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+      // On a network that just went away, a request waits for minutes, and the connection behind it.
+      signal: AbortSignal.timeout(30_000),
+    });
+  } catch {
+    throw error("unreachable", `Can't reach ${api}. Check this phone's connection`);
+  }
+  const v = await res.json().catch(() => null);
+  if (res.ok) return v;
+  const code = res.status === 401 ? "unauthorized" : res.status === 402 ? "upgrade" : (v?.code ?? "http");
+  throw error(code, v?.message ?? "The Gitnetix server refused");
+}
+
+/** While pairing: the server the scanned code is for, and the account session there once signed in. */
+let signing: { api: string; access?: string } | null = null;
+let client: Client | null = null;
+
+function load(): Pairing | null {
+  try {
+    return JSON.parse(localStorage.getItem(STORE) ?? "null");
+  } catch {
+    return null;
+  }
+}
+
+/** The native app's commands (src-tauri/src/remote.rs), with the same arguments and answers. */
+export async function invoke(cmd: string, args: Record<string, unknown> = {}): Promise<unknown> {
+  const text = (k: string) => String(args[k] ?? "");
+  switch (cmd) {
+    case "relay_pair":
+      return pair(text("link"), text("name"));
+    case "relay_sign_in_poll":
+      return signInPoll(text("deviceCode"));
+    case "relay_rpc": {
+      const p = client ? null : load();
+      if (p) client = new Client(p);
+      if (!client) throw error("not_paired", "Not connected to a Gitnetix desktop");
+      return client.call(text("method"), args.params ?? {});
+    }
+    case "relay_forget":
+      signing = null;
+      localStorage.removeItem(STORE);
+      client?.close();
+      client = null;
+      return null;
+  }
+  throw error("invalid", `Unknown command ${cmd}`);
+}
+
+async function signIn(api: string) {
+  const v = await call("POST", api, "/v1/auth/github/device");
+  signing = { api };
+  return { signIn: v };
+}
+
+/** Asks the server whether the person entered the code on GitHub. Signs in without an install key, so the phone never
+ * waits for approval among the account's installs. */
+async function signInPoll(deviceCode: string) {
+  if (!signing) throw error("invalid", "Scan the pairing code first");
+  const v = await call("POST", signing.api, "/v1/auth/github/token", undefined, { deviceCode });
+  if (v?.status === "ok") {
+    if (!v.accessToken) throw error("http", "The Gitnetix server sent no session");
+    signing.access = v.accessToken;
+    return { status: "done" };
+  }
+  return v?.status === "slow_down" ? { status: "slowDown", interval: v.interval } : { status: "pending" };
+}
+
+/** Pairs with the computer whose QR code is `link`: `{signIn}` first without an account session, then `{name}`. */
+async function pair(link: string, name: string) {
+  const l = parseLink(link);
+  if (!l) throw error("invalid", "This QR code is not a Gitnetix pairing code");
+  const access = signing?.api === l.api ? signing.access : undefined;
+  if (!access) return signIn(l.api);
+  const mine = keys();
+  let v;
+  try {
+    v = await call("POST", l.api, "/v1/pairing/redeem", access, { code: l.code, name, platform: "web", publicKey: b64(mine.public) });
+  } catch (e) {
+    // The session ran out after 15 minutes, so sign in again.
+    if ((e as RelayError).code === "unauthorized") return signIn(l.api);
+    // The server doesn't say which, so the next scan signs in again in case it was the wrong account.
+    if ((e as RelayError).code === "invalid_code") {
+      signing = null;
+      throw error("invalid_code", "This code expired, or your computer uses another GitHub account. Scan the code again, and sign in with the account your computer uses");
+    }
+    throw e;
+  }
+  const pairing: Pairing = { api: l.api, device: v.device.id, token: v.token, host: l.host, name: l.name, key: b64(l.key), psk: b64(l.psk), secret: b64(mine.secret) };
+  const fresh = new Client(pairing);
+  // The server names the computer that made the code, and it must be the QR code's. Then connect now, so a refused
+  // handshake shows on the pairing screen. A phone that couldn't pair leaves the account again.
+  try {
+    if (v.host?.id !== l.host) throw error("invalid", "This code was made by another computer");
+    await fresh.call("app.info", {});
+  } catch (e) {
+    fresh.close();
+    await call("DELETE", l.api, `/v1/devices/${pairing.device}`, access).catch(() => {});
+    throw e;
+  }
+  await call("POST", l.api, "/v1/auth/logout", access).catch(() => {});
+  signing = null;
+  localStorage.setItem(STORE, JSON.stringify(pairing));
+  client?.close();
+  client = fresh;
+  return { name: pairing.name };
+}
+
+interface Pending {
+  ok: (v: unknown) => void;
+  no: (e: RelayError) => void;
+}
+
+/** The connection to the paired computer, made on the first call and again after a drop. */
+class Client {
+  private conn: Conn | null = null;
+  private connecting: Promise<Conn> | null = null;
+  private closed = false;
+  /** Set once connected, so the next connection tells the page it may have missed changes meanwhile. */
+  private was = false;
+  private reviving = false;
+
+  constructor(readonly p: Pairing) {}
+
+  close() {
+    this.closed = true;
+    this.conn?.end(lost());
+  }
+
+  async call(method: string, params: unknown) {
+    const c = await this.ready();
+    return new Promise((ok, no) => {
+      const id = c.next++;
+      c.calls.set(id, { ok, no });
+      c.send({ id, method, params });
+    });
+  }
+
+  private ready(): Promise<Conn> {
+    if (this.closed) return Promise.reject(unpaired());
+    if (this.conn && !this.conn.dead) return Promise.resolve(this.conn);
+    this.connecting ??= connect(this)
+      .then((c) => {
+        // The pairing was forgotten while this connected, so the connection ends here.
+        if (this.closed) {
+          c.end(unpaired());
+          throw unpaired();
+        }
+        this.conn = c;
+        if (this.was) emit({ type: "missed" });
+        this.was = true;
+        return c;
+      })
+      .finally(() => (this.connecting = null));
+    return this.connecting;
+  }
+
+  /** After a drop, connects again in the background so the computer's events come back, waiting longer each time it
+   * stays offline. */
+  revive() {
+    if (this.reviving) return;
+    this.reviving = true;
+    void (async () => {
+      for (let wait = 2; !this.closed; wait = Math.min(wait * 2, 60)) {
+        await new Promise((r) => setTimeout(r, wait * 1000));
+        try {
+          await this.ready();
+          break;
+        } catch (e) {
+          if ((e as RelayError).code !== "unreachable") break;
+        }
+      }
+      this.reviving = false;
+    })();
+  }
+}
+
+/** One socket with its channel open. */
+class Conn {
+  calls = new Map<number, Pending>();
+  next = 1;
+  dead = false;
+  private flow = new Flow();
+  private pace = new Pace();
+  private queue = Promise.resolve();
+  private heard = Date.now();
+  private timer: ReturnType<typeof setInterval>;
+
+  constructor(
+    private ws: WebSocket,
+    private host: Uint8Array,
+    private channel: Channel,
+    private client: Client,
+  ) {
+    ws.onmessage = (e) => this.message(e.data);
+    ws.onclose = (e) => this.end(e.code === 4003 ? unpaired() : e.code === 4000 ? replaced() : lost());
+    this.timer = setInterval(() => {
+      if (Date.now() - this.heard > SILENT) this.end(lost());
+      else ws.send("ping");
+    }, PING);
+  }
+
+  /** Seals one message and queues its pieces, in order, each once the computer has room for it. */
+  send(v: unknown) {
+    for (const piece of this.channel.seal(new TextEncoder().encode(JSON.stringify(v)))) {
+      const f = frame(this.host, DATA, piece);
+      this.queue = this.queue.then(async () => {
+        if (this.dead || !(await this.flow.room(piece.length))) return;
+        await this.pace.wait(f.length);
+        if (!this.dead) this.ws.send(f);
+      });
+    }
+  }
+
+  message(data: unknown) {
+    this.heard = Date.now();
+    if (typeof data === "string") {
+      if (gone(data, this.host)) this.end(offline(this.client.p.name));
+      return;
+    }
+    const f = split(new Uint8Array(data as ArrayBuffer));
+    if (!f || hex(f.from) !== hex(this.host)) return;
+    if (f.kind === DATA) {
+      let msg: Uint8Array | null;
+      try {
+        msg = this.channel.open(f.data);
+      } catch {
+        return this.end(error("relay", "The encrypted channel failed. Try again"));
+      }
+      if (msg) this.deliver(msg);
+      // Straight out, not behind the queue, since the computer may be waiting for it to send more.
+      const ack = this.flow.opened(f.data.length);
+      if (ack) this.ws.send(frame(this.host, ACK, ack));
+    } else if (f.kind === ACK) this.flow.ackedBy(f.data);
+    else if (f.kind === BYE) this.end(unpaired());
+    else if (f.kind === RESET) this.end(lost());
+  }
+
+  private deliver(msg: Uint8Array) {
+    let v;
+    try {
+      v = JSON.parse(new TextDecoder().decode(msg));
+    } catch {
+      return;
+    }
+    if (typeof v.id === "number") {
+      const p = this.calls.get(v.id);
+      this.calls.delete(v.id);
+      if (v.error) p?.no(v.error);
+      else p?.ok(v.result);
+    } else if (v.event) emit(v.event);
+  }
+
+  /** Every call still waiting gets `why`. */
+  end(why: RelayError) {
+    if (this.dead) return;
+    this.dead = true;
+    clearInterval(this.timer);
+    this.flow.end();
+    this.ws.onclose = this.ws.onmessage = null;
+    this.ws.close();
+    for (const p of this.calls.values()) p.no(why);
+    this.calls.clear();
+    if (why.code === "unreachable") this.client.revive();
+  }
+}
+
+/** A notice that the computer left the relay. */
+function gone(text: string, host: Uint8Array) {
+  try {
+    const v = JSON.parse(text);
+    return (v.type === "offline" || v.code === "peer_offline") && v.peer === hex(host);
+  } catch {
+    return false;
+  }
+}
+
+/** The socket, the handshake, and the computer's welcome. */
+async function connect(client: Client): Promise<Conn> {
+  const p = client.p;
+  const [host, secret, psk, pinned] = [unhex(p.host), key(p.secret), key(p.psk), key(p.key)];
+  if (!host || !secret || !psk || !pinned) throw unpaired();
+  const ws = new WebSocket(`${p.api.replace(/^http/, "ws")}/v1/relay`, ["gitnetix", p.token]);
+  ws.binaryType = "arraybuffer";
+  const inbox: unknown[] = [];
+  let wake: (() => void) | null = null;
+  let closed = false;
+  ws.onmessage = (e) => {
+    inbox.push(e.data);
+    wake?.();
+  };
+  ws.onclose = () => {
+    closed = true;
+    wake?.();
+  };
+  /** The next message, or why none comes within a step. */
+  const next = async (why: () => RelayError) => {
+    const until = Date.now() + STEP;
+    while (!inbox.length) {
+      if (closed) throw lost();
+      if (Date.now() > until) throw why();
+      await new Promise<void>((r) => {
+        wake = r;
+        setTimeout(r, until - Date.now() + 1);
+      });
+    }
+    return inbox.shift()!;
+  };
+  try {
+    const opened = await new Promise<boolean>((r) => {
+      ws.onopen = () => r(true);
+      ws.onerror = () => r(false);
+      setTimeout(() => r(false), STEP);
+    });
+    if (!opened) {
+      // A browser can't read why the relay refused the socket, so the server says it here.
+      const why = await call("GET", p.api, "/v1/relay/me", p.token).then(() => null, (e: RelayError) => e);
+      if (why?.code === "unauthorized") throw error("not_paired", "This phone was removed from your account. Pair it again");
+      if (why?.code === "upgrade") throw error("upgrade", "Reaching your computer from anywhere needs the Pro plan");
+      throw error("unreachable", "Can't reach the Gitnetix relay. Check this phone's connection");
+    }
+    const relayed = () => error("unreachable", "Can't reach the Gitnetix relay. Check this phone's connection");
+    let ready: { type?: string; peers?: { id: string }[] } = {};
+    while (ready.type !== "ready") {
+      const m = await next(relayed);
+      if (typeof m === "string") ready = JSON.parse(m);
+    }
+    if (!ready.peers?.some((d) => d.id === p.host)) throw offline(p.name);
+    const quiet = () => error("unreachable", "Your computer didn't answer");
+    /** The computer's next handshake step of kind `want`, or why none comes. */
+    const fromHost = async (want: number) => {
+      for (;;) {
+        const m = await next(quiet);
+        if (typeof m === "string") {
+          if (gone(m, host)) throw offline(p.name);
+          continue;
+        }
+        const f = split(new Uint8Array(m as ArrayBuffer));
+        if (!f || hex(f.from) !== p.host) continue;
+        if (f.kind === want) return f.data;
+        if (f.kind === BYE) throw unpaired();
+        if (f.kind === RESET) throw lost();
+      }
+    };
+    const hs = new Handshake(true, keys(secret), psk);
+    ws.send(frame(host, HELLO1, hs.write()));
+    hs.read(await fromHost(HELLO2));
+    // The computer must hold the key its QR code showed, or the relay put itself in the middle.
+    if (hex(hs.remote!) !== hex(pinned)) throw error("not_paired", `${p.name} answered with another key than its QR code showed. Pair it again`);
+    ws.send(frame(host, HELLO3, hs.write()));
+    const channel = new Channel(hs);
+    if (!channel.open(await fromHost(DATA))) throw lost();
+    const conn = new Conn(ws, host, channel, client);
+    // What came in after the welcome, before the connection took over the socket.
+    for (const m of inbox) conn.message(m);
+    return conn;
+  } catch (e) {
+    ws.onclose = ws.onmessage = null;
+    ws.close();
+    throw (e as RelayError).code ? e : error("relay", `The encrypted channel failed: ${e}`);
+  }
+}

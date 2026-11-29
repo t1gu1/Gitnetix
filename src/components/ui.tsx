@@ -178,7 +178,8 @@ export function swipeProps(onSwipe: (dir: 1 | -1) => void) {
 /** `height`: a fixed one (the screen's caps it), for content that streams in: the footer stays put. */
 export function Modal({ title, sub, route, hint, onClose, onDismiss, children, footer, width, height, actions, minimize, ref }: { title: ReactNode; sub?: ReactNode; route?: ReactNode; hint?: ReactNode; onClose?: () => void; onDismiss?: () => void; children: ReactNode; footer?: ReactNode; width?: number; height?: number; actions?: ReactNode; minimize?: boolean; ref?: Ref<HTMLDivElement> }) {
   useEffect(() => {
-    const k = (e: KeyboardEvent) => e.key === "Escape" && (onDismiss ?? onClose)?.();
+    // A menu open over it closes alone.
+    const k = (e: KeyboardEvent) => e.key === "Escape" && !document.querySelector("[role=menu]") && (onDismiss ?? onClose)?.();
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, [onClose, onDismiss]);

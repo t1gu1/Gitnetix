@@ -322,7 +322,7 @@ export function TopBar() {
           )}
           <button
             className="btn btn-ghost btn-icon"
-            style={{ height: "auto", width: 42, flex: "none", border: 0, borderRadius: 0 }}
+            style={{ height: "auto", width: 42, flex: "none", border: 0, borderRight: "1px solid var(--line)", borderRadius: 0 }}
             aria-label="Add project"
             onClick={() => nav.go({ name: "home" })}
           >

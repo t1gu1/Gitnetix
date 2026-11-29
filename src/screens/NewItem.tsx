@@ -77,7 +77,8 @@ export function NewItem({ draft, min, onMinimize, onClose }: { draft: NewItemDra
 
   // Ask AI for a branch name once the description settles. One call at a time, each a CLI run of seconds: what is typed meanwhile
   // is asked once it returns, so answers land in order. Spaces alone ask nothing; a name typed by hand meanwhile stays,
-  // and so does a type clicked meanwhile.
+  // and so does a type clicked meanwhile. Once there is a name, a longer pause asks again: each short pause while typing
+  // a long request was a run of its own.
   const about = desc.trim().replace(/\s+/g, " ");
   const asked = useRef("");
   const typed = useRef(false);
@@ -98,7 +99,7 @@ export function NewItem({ draft, min, onMinimize, onClose }: { draft: NewItemDra
       } finally {
         setNaming(false);
       }
-    }, 1500);
+    }, asked.current ? 4000 : 1500);
     return () => clearTimeout(t);
   }, [agent, about, ticket, pid, naming]); // eslint-disable-line react-hooks/exhaustive-deps
 

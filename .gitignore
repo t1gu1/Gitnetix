@@ -8,6 +8,8 @@ graphify-out/
 
 # Local OAuth app keys for dev builds (scripts/dev.mjs)
 .env.local
+# Copied from .env.dev.example or .env.prod.example at each start (scripts/env.mjs)
+.env
 
 # impeccable-ignore-start
 # Ephemeral output, runtime state, and per-dev overrides.

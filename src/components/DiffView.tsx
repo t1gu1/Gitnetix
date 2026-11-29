@@ -1,12 +1,17 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type CSSProperties, type HTMLAttributes, type MouseEvent, type PointerEvent, type ReactElement, type ReactNode, type RefObject } from "react";
 
-import type { Blame, DiffLine, Hunk, LinePick } from "../api/types";
+import { isLocal, revealPath } from "../api/transport";
+import type { Blame, Blobs, DiffLine, Hunk, LinePick } from "../api/types";
 import { ago, plural } from "../lib/format";
 import { code, useTokens } from "../lib/highlight";
 import type { Token, Tokens } from "../lib/highlight.worker";
+import { showKeys, useKeys } from "../lib/keys";
+import { copyToClipboard, toast } from "../lib/toast";
 import { Avatar } from "./Avatar";
+import { ContextMenu, type MenuItem } from "./ContextMenu";
 import { Icon } from "./Icon";
-import { ErrorBox, FindBar, Modal, useFindKey } from "./ui";
+import { comparable, IMAGE_MODES, MARKDOWN, type ImageMode } from "./ImageDiff";
+import { ErrorBox, FindBar, Modal, Seg, useFindKey } from "./ui";
 
 const MARKER = /^(<<<<<<<|=======|>>>>>>>)/;
 
@@ -74,8 +79,63 @@ export interface Blamed {
   onPick: (sha: string) => void;
 }
 
-/** `anyway` draws it whatever its size; until then a large diff shows `LargeDiff`, whose button calls `onAnyway`. */
-export function DiffView({ path, hunks, mode, staging, blame, review, anyway, onAnyway }: { path: string; hunks: Hunk[]; mode: DiffMode; staging?: Staging; blame?: Blamed; review?: Review; anyway: boolean; onAnyway: () => void }) {
+/** How a file shows, for both the code view and the map's floating file: image comparison (with Code for an SVG), else
+ *  the diff modes (Raw for an untouched file), with Preview for Markdown and Image for an SVG shown as code. */
+export function FileModes(p: {
+  path: string;
+  blobs: Blobs | undefined;
+  image: boolean;
+  unchanged: boolean;
+  imageMode: ImageMode;
+  setImageMode: (m: ImageMode) => void;
+  diffMode: DiffMode;
+  setDiffMode: (m: DiffMode) => void;
+  preview: boolean;
+  setPreview: (on: boolean) => void;
+  setSvgCode: (on: boolean) => void;
+}) {
+  const svg = /\.svg$/i.test(p.path);
+  const markdown = MARKDOWN.test(p.path);
+  if (p.image) {
+    const compare = comparable(p.blobs);
+    if (!compare && !svg) return null;
+    return (
+      <Seg<ImageMode | "code">
+        value={p.imageMode}
+        onChange={(v) => (v === "code" ? p.setSvgCode(true) : p.setImageMode(v))}
+        label="Image comparison"
+        options={[...(compare ? IMAGE_MODES : [{ value: p.imageMode, label: "Image" }]), ...(svg ? [{ value: "code" as const, label: "Code" }] : [])]}
+      />
+    );
+  }
+  if (p.unchanged && !markdown && !svg) return null;
+  return (
+    <Seg<DiffMode | "raw" | "preview" | "image">
+      value={markdown && p.preview ? "preview" : p.unchanged ? "raw" : p.diffMode}
+      onChange={(v) => {
+        p.setPreview(v === "preview");
+        if (v === "image") p.setSvgCode(false);
+        else if (v !== "preview" && v !== "raw") p.setDiffMode(v);
+      }}
+      label="Diff mode"
+      options={[
+        ...(p.unchanged
+          ? [{ value: "raw" as const, label: "Raw" }]
+          : [
+              { value: "split" as const, label: "Split" },
+              { value: "unified" as const, label: "Unified" },
+              { value: "full" as const, label: "Full" },
+            ]),
+        ...(markdown ? [{ value: "preview" as const, label: "Preview" }] : []),
+        ...(svg ? [{ value: "image" as const, label: "Image" }] : []),
+      ]}
+    />
+  );
+}
+
+/** `anyway` draws it whatever its size; until then a large diff shows `LargeDiff`, whose button calls `onAnyway`.
+ * `root`: the checkout the file is in, when it is on disk, for the right-click menu's "Open in file explorer". */
+export function DiffView({ path, root, hunks, mode, staging, blame, review, anyway, onAnyway }: { path: string; root?: string; hunks: Hunk[]; mode: DiffMode; staging?: Staging; blame?: Blamed; review?: Review; anyway: boolean; onAnyway: () => void }) {
   const size = useMemo(() => {
     let lines = 0;
     let chars = 0;
@@ -86,18 +146,38 @@ export function DiffView({ path, hunks, mode, staging, blame, review, anyway, on
     return { lines, chars };
   }, [hunks]);
   if (!anyway && (size.lines > LARGE_LINES || size.chars > LARGE_CHARS)) return <LargeDiff lines={size.lines} onShow={onAnyway} />;
-  return <Diff path={path} hunks={hunks} mode={mode} staging={staging} blame={blame} review={review} />;
+  return <Diff path={path} root={root} hunks={hunks} mode={mode} staging={staging} blame={blame} review={review} />;
 }
 
-function Diff({ path, hunks, mode, staging, blame, review }: { path: string; hunks: Hunk[]; mode: DiffMode; staging?: Staging; blame?: Blamed; review?: Review }) {
+function Diff({ path, root, hunks, mode, staging, blame, review }: { path: string; root?: string; hunks: Hunk[]; mode: DiffMode; staging?: Staging; blame?: Blamed; review?: Review }) {
   const shown = useTokens(path, hunks);
   const picking = usePicking(path, shown.hunks, staging);
   const reviewing = useReviewing(shown.hunks, review);
   const scroller = useRef<HTMLDivElement>(null);
-  const find = useFind(scroller, [shown.hunks, shown.tokens, mode]);
+  const [find, openFind] = useFind(scroller, [shown.hunks, shown.tokens, mode]);
+  const keys = useKeys();
+  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  const openMenu = (e: MouseEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const sel = window.getSelection();
+    const picked = sel && !sel.isCollapsed && sel.rangeCount && e.currentTarget.contains(sel.anchorNode) ? codeIn(e.currentTarget, sel.getRangeAt(0)) : "";
+    const row = (e.target as Element).closest<HTMLElement>(".diff-row:not(.hunk), .diff-half:not(.hunk, .blank)");
+    const line = row?.querySelector(".tx")?.textContent;
+    // The line's number in the new version, the last one its row shows (a split row's right half); a removed line has none.
+    const half = row?.classList.contains("diff-half") ? row.parentElement!.lastElementChild! : row;
+    const num = row && !row.classList.contains("del") && [...half!.querySelectorAll(".ln")].at(-1)?.textContent;
+    const items: MenuItem[] = [];
+    if (picked) items.push({ id: "copy", label: "Copy", icon: "copy", run: () => copyToClipboard(picked) });
+    if (line != null) items.push({ id: "line", label: "Copy line", icon: "copy", run: () => copyToClipboard(line) });
+    items.push({ id: "path", label: "Copy file path", icon: "file", run: () => copyToClipboard(path) });
+    if (num) items.push({ id: "ref", label: "Copy path and line", icon: "link", hint: <span className="mono">:{num}</span>, run: () => copyToClipboard(`${path}:${num}`) });
+    items.push("sep", { id: "find", label: "Find in file", icon: "search", hint: showKeys(keys.find), run: openFind });
+    if (isLocal && root) items.push({ id: "reveal", label: "Open in file explorer", icon: "folder", run: () => revealPath(`${root}/${path}`).catch((e) => toast(String(e), "error")) });
+    setMenu({ x: e.clientX, y: e.clientY, items });
+  };
   return (
     <>
-      <Heatmapped scroller={scroller} hunks={shown.hunks} split={mode === "split"}>
+      <Heatmapped scroller={scroller} hunks={shown.hunks} split={mode === "split"} onContextMenu={openMenu}>
         <Margined margin={review?.margin}>
           {mode === "split" ? (
             <Split hunks={shown.hunks} tokens={shown.tokens} picking={picking} reviewing={reviewing} />
@@ -110,6 +190,7 @@ function Diff({ path, hunks, mode, staging, blame, review }: { path: string; hun
       {picking && picking.picked.size > 0 && <PickBar picking={picking} />}
       {picking?.discarding && <DiscardLines path={path} picking={picking} />}
       {find}
+      {menu && <ContextMenu {...menu} label="Code" onClose={() => setMenu(null)} />}
     </>
   );
 }
@@ -154,7 +235,7 @@ function Margined({ margin, children }: { margin?: ReactNode; children: ReactEle
 
 /** Ctrl+F (Cmd+F) over the drawn lines: every match marked, the current one stronger, and the arrows scroll from one to
  * the next. Matches are found again when `drawn` changes (the syntax colors redraw the lines' text). */
-function useFind(scroller: RefObject<HTMLDivElement | null>, drawn: unknown[]): ReactNode {
+function useFind(scroller: RefObject<HTMLDivElement | null>, drawn: unknown[]): [ReactNode, () => void] {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [at, setAt] = useState(0);
@@ -162,11 +243,15 @@ function useFind(scroller: RefObject<HTMLDivElement | null>, drawn: unknown[]): 
   const input = useRef<HTMLInputElement>(null);
   // Typing and the arrows bring the current match into view; lines redrawn under it don't.
   const jump = useRef(false);
-  useFindKey(() => {
+  const show = () => {
     setOpen(true);
-    input.current?.focus();
-    input.current?.select();
-  }, true);
+    // The bar is drawn once open: its field takes the focus after.
+    requestAnimationFrame(() => {
+      input.current?.focus();
+      input.current?.select();
+    });
+  };
+  useFindKey(show, true);
   useEffect(() => {
     const q = query.toLowerCase();
     setRanges(open && q && scroller.current ? findRanges(scroller.current, q) : []);
@@ -193,9 +278,10 @@ function useFind(scroller: RefObject<HTMLDivElement | null>, drawn: unknown[]): 
       CSS.highlights.delete("diff-find-at");
     };
   }, [ranges, i, scroller]);
-  if (!open) return null;
-  return (
+  if (!open) return [null, show];
+  return [
     <FindBar
+      key="find"
       className="diff-find"
       label="Find in file"
       query={query}
@@ -213,8 +299,9 @@ function useFind(scroller: RefObject<HTMLDivElement | null>, drawn: unknown[]): 
       onClose={() => setOpen(false)}
       inputRef={input}
       escapeAnywhere
-    />
-  );
+    />,
+    show,
+  ];
 }
 
 interface Picking {
@@ -848,17 +935,24 @@ function Split({ hunks, tokens, picking, reviewing }: { hunks: Hunk[]; tokens: T
   );
 }
 
-/** Copying a selection of diff rows puts only their code on the clipboard: no line numbers, signs or hunk headers.
- * In split mode only the column the selection started in, so old and new lines don't interleave. */
+/** Copying a selection of diff rows puts only their code on the clipboard: see `codeIn`. */
 function copyCode(e: ClipboardEvent<HTMLDivElement>) {
   const sel = window.getSelection();
   if (!sel || sel.isCollapsed || !sel.rangeCount) return;
-  const range = sel.getRangeAt(0);
+  const text = codeIn(e.currentTarget, sel.getRangeAt(0));
+  if (!text) return;
+  e.clipboardData.setData("text/plain", text);
+  e.preventDefault();
+}
+
+/** The code of the diff rows under `root` that `range` selects: no line numbers, signs or hunk headers. In split mode
+ * only the column the selection started in, so old and new lines don't interleave. Empty when it holds no code. */
+function codeIn(root: Element, range: Range) {
   const half = (n: Node | null) => (n instanceof Element ? n : n?.parentElement)?.closest(".diff-half");
   const start = half(range.startContainer);
   const side = start?.parentElement ? [...start.parentElement.children].indexOf(start) : -1;
   const lines: string[] = [];
-  e.currentTarget.querySelectorAll<HTMLElement>(".diff-row:not(.hunk) > .tx, .diff-half:not(.hunk, .blank) > .tx").forEach((tx) => {
+  root.querySelectorAll<HTMLElement>(".diff-row:not(.hunk) > .tx, .diff-half:not(.hunk, .blank) > .tx").forEach((tx) => {
     if (!range.intersectsNode(tx)) return;
     const h = tx.parentElement!;
     if (side >= 0 && h.classList.contains("diff-half") && [...h.parentElement!.children].indexOf(h) !== side) return;
@@ -868,9 +962,7 @@ function copyCode(e: ClipboardEvent<HTMLDivElement>) {
     if (tx.contains(range.endContainer)) part.setEnd(range.endContainer, range.endOffset);
     lines.push(part.toString());
   });
-  if (!lines.length) return;
-  e.clipboardData.setData("text/plain", lines.join("\n"));
-  e.preventDefault();
+  return lines.join("\n");
 }
 
 interface Mark {
@@ -881,7 +973,7 @@ interface Mark {
 
 /** A diff view beside a heatmap of its changes that also scrolls it. In split mode removals
  * sit on the bar's left half and additions on its right, like the columns. */
-function Heatmapped({ scroller, hunks, split, children }: { scroller: RefObject<HTMLDivElement | null>; hunks: Hunk[]; split: boolean; children: ReactNode }) {
+function Heatmapped({ scroller, hunks, split, onContextMenu, children }: { scroller: RefObject<HTMLDivElement | null>; hunks: Hunk[]; split: boolean; onContextMenu: (e: MouseEvent<HTMLDivElement>) => void; children: ReactNode }) {
   const id = useId();
   const [marks, setMarks] = useState<Mark[]>([]);
   const [view, setView] = useState({ top: 0, height: 1 });
@@ -935,7 +1027,7 @@ function Heatmapped({ scroller, hunks, split, children }: { scroller: RefObject<
 
   return (
     <div className="diff-pane">
-      <div ref={scroller} id={id} className="diff-pane-scroll" onScroll={onScroll} onCopy={copyCode}>
+      <div ref={scroller} id={id} className="diff-pane-scroll" onScroll={onScroll} onCopy={copyCode} onContextMenu={onContextMenu}>
         {children}
       </div>
       <div

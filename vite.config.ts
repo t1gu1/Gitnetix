@@ -48,6 +48,17 @@ const inlineTouchIcon: Plugin = {
     ),
 };
 
+/** The phone address (app.gitnetix.app) keeps its pairing keys in its own storage, so no script but its own may run
+ * there: a script slipped into a pull request or ticket it shows could take over the computer. Loopback is for tests. */
+const phoneCsp: Plugin = {
+  name: "gitnetix-phone-csp",
+  transformIndexHtml: (html) =>
+    html.replace(
+      "<head>",
+      `<head>\n    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self' https: wss: http://127.0.0.1:* ws://127.0.0.1:* http://localhost:* ws://localhost:*; object-src 'none'; base-uri 'none'; form-action 'none'" />`,
+    ),
+};
+
 /** The newest release tag, shown as the dev build's version: Cargo.toml and tauri.conf.json keep 0.1.0.
  * shortcut: read when Vite starts, and `bun run app` keeps Vite across restarts; restart it to show a newer tag. */
 function lastTag() {
@@ -60,7 +71,7 @@ function lastTag() {
 
 export default defineConfig({
   define: { __DEV_TAG__: JSON.stringify(lastTag()) },
-  plugins: [react(), inlineTouchIcon, busy ? holdWhileBusy(busy) : null],
+  plugins: [react(), inlineTouchIcon, process.env.VITE_PHONE_APP === "1" ? phoneCsp : null, busy ? holdWhileBusy(busy) : null],
   clearScreen: false,
   server: {
     port,

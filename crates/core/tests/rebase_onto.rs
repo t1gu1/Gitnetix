@@ -187,6 +187,8 @@ async fn a_finished_rebase_reports_the_uncommitted_changes_it_could_not_put_back
     // An edit of the file main changed: `--autostash` cannot put it back, yet the rebase itself exits 0.
     std::fs::write(repo.join("README.md"), "# mine\n").unwrap();
     let (k, pid) = open(tmp.path(), &repo).await;
+    // With AI resolving on, AI resolves them (`conflict_resolution.rs`).
+    rpc::call(&k, "projects.setPrefs", json!({ "projectId": pid, "merge": { "resolveConflicts": false } })).await.unwrap();
     let r = rpc::call(&k, "workspace.rebase", json!({ "projectId": pid, "branch": "feat/a", "onto": "main" })).await.unwrap();
     assert_eq!(r["stashConflicts"], json!(["README.md"]), "{r}");
     assert!(r["conflicts"].as_array().unwrap().is_empty(), "{r}");

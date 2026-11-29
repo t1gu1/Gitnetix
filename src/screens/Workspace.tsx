@@ -27,21 +27,22 @@ import {
   useProjectPrefs,
   useProjects,
   useTagV,
+  useWorktrees,
 } from "../api/hooks";
 import { isLocal, revealPath, rpc } from "../api/transport";
 import type { AgentSession, Blobs, BranchView, Commit, FileChange, FileCommit, Hunk, LinePick, MergeResult, Overview, RenameResult, Stash } from "../api/types";
 import { AgentInput, AgentLog, type Choice, type Upload } from "../components/AgentLog";
 import { AgentPicker, useAgentPick, type AgentPick } from "../components/AgentPicker";
 import { Avatar } from "../components/Avatar";
-import { DiffView, LargeDiff, type Blamed, type DiffMode, type Staging } from "../components/DiffView";
-import { IMAGE_MODES, ImageDiff, MARKDOWN, comparable, dataUrl, decodeText, isImage, useImageMode, type ImageMode } from "../components/ImageDiff";
+import { DiffView, FileModes, LargeDiff, type Blamed, type DiffMode, type Staging } from "../components/DiffView";
+import { ImageDiff, MARKDOWN, dataUrl, decodeText, isImage, useImageMode } from "../components/ImageDiff";
 import { ContextMenu, type MenuItem } from "../components/ContextMenu";
 import { Icon } from "../components/Icon";
 import { Resizer, usePaneWidth } from "../components/Resizer";
 import { ShellPane, TermTabs, useTermView } from "../components/Shell";
 import { Busy, Confirm, EnterHint, ErrorBox, Loading, MarkdownDoc, Modal, repoPath, Route, Seg, Stop, swipeProps } from "../components/ui";
 import { ago, plural, timeLeft } from "../lib/format";
-import { limitLabel, shownStatus, STATUS_SHOWN, tasksLabel, yourTurn } from "../lib/agentLog";
+import { limitLabel, shownStatus, STATUS_SHOWN, subagents, subName, tasksLabel, worktreeTask, yourTurn } from "../lib/agentLog";
 import { startCleanup, useCleaning } from "../lib/cleanups";
 import { useDraft } from "../lib/drafts";
 import { useIdle } from "../lib/motion";
@@ -987,8 +988,8 @@ export function Workspace() {
                       ) : (
                         <>
                           {huge && !image && <LargeDiff lines={changedLines} onShow={showAnyway} />}
-                          {raw && shown && <DiffView path={shown.path} hunks={raw} mode="full" blame={blame} anyway={forced} onAnyway={showAnyway} />}
-                          {!image && shown && diff.data && diff.data.length > 0 && <DiffView path={shown.path} hunks={diff.data} mode={diffMode} staging={staging} blame={blame} anyway={forced} onAnyway={showAnyway} />}
+                          {raw && shown && <DiffView path={shown.path} root={checkedOut && shown.status !== "D" ? root : undefined} hunks={raw} mode="full" blame={blame} anyway={forced} onAnyway={showAnyway} />}
+                          {!image && shown && diff.data && diff.data.length > 0 && <DiffView path={shown.path} root={checkedOut && shown.status !== "D" ? root : undefined} hunks={diff.data} mode={diffMode} staging={staging} blame={blame} anyway={forced} onAnyway={showAnyway} />}
                         </>
                       )}
                       {(!shown || (diff.data && diff.data.length === 0 && !image) || (unchanged && !image && blobs.data && text === null)) && (
@@ -1846,8 +1847,8 @@ export function MapDiff({
         ) : (
           <>
             {huge && !image && <LargeDiff lines={lines} onShow={() => setAnyway(file)} />}
-            {raw && f && <DiffView path={f.path} hunks={raw} mode="full" blame={blame} anyway={forced} onAnyway={() => setAnyway(file)} />}
-            {!image && f && diff.data && diff.data.length > 0 && <DiffView path={f.path} hunks={diff.data} mode={diffMode} staging={staging} blame={blame} anyway={forced} onAnyway={() => setAnyway(file)} />}
+            {raw && f && <DiffView path={f.path} root={f.status === "D" ? undefined : root} hunks={raw} mode="full" blame={blame} anyway={forced} onAnyway={() => setAnyway(file)} />}
+            {!image && f && diff.data && diff.data.length > 0 && <DiffView path={f.path} root={f.status === "D" ? undefined : root} hunks={diff.data} mode={diffMode} staging={staging} blame={blame} anyway={forced} onAnyway={() => setAnyway(file)} />}
           </>
         )}
         {(files && !f) || (!image && diff.data?.length === 0) || (unchanged && !image && text === null) ? (
@@ -3090,8 +3091,10 @@ function Terminal({ pid, branch, cwd, worktree, open, setOpen, onCloseWorktree, 
               onEditQueued={(q) => setText((t) => [q, t].filter(Boolean).join("\n\n"))}
               canSendNow={cur?.ai?.provider === "claude" && !!cur.resumeId}
               limit={cur?.limit}
+              cache={cur?.cache}
               asks={cur?.asks}
               tasks={cur?.tasks}
+              signIns={cur?.signIns}
               onCancelLimit={cur ? () => halt(cur) : undefined}
               actions={
                 cur?.worktree && <FinishWorktreeCard session={cur} finish={finish} />
@@ -3269,11 +3272,13 @@ export function useFinishHandlers(
   };
 }
 
-/** Ends a worktree session: the agent stops and the worktree goes, its branch either kept to continue on or merged first. `inline` shows it in the agent chat instead of a modal. */
-function CloseWorktreeModal({ session: s, finish, onClose, inline }: { session: WtSession; finish: FinishHandlers; onClose: () => void; inline?: boolean }) {
+/** Ends a worktree session: the agent stops and the worktree goes, its branch either kept to continue on or merged first. `inline` shows it in the agent chat instead of a modal.
+ *  `sub`: a subagent's own worktree, which no agent of its own works in. */
+function CloseWorktreeModal({ session: s, finish, onClose, inline, sub }: { session: WtSession; finish: FinishHandlers; onClose: () => void; inline?: boolean; sub?: boolean }) {
   const { dialogs } = useProjectPrefs(s.projectId);
   const [chosen, setThen] = useState(dialogs.finish);
-  const [sw, setSw] = useState(dialogs.finishSwitch);
+  // A subagent's branch merges into its agent's, which is checked out in the agent's own worktree: nothing to switch to.
+  const [sw, setSw] = useState(!sub && dialogs.finishSwitch);
   const [discarding, setDiscarding] = useState(false);
   const branches = useOverview(s.projectId).data?.branches ?? [];
   const b = branches.find((x) => x.name === s.branch);
@@ -3288,7 +3293,7 @@ function CloseWorktreeModal({ session: s, finish, onClose, inline }: { session: 
   const body = (
     <>
       <p style={{ margin: 0, lineHeight: 1.55 }}>
-        The agent will stop and the worktree folder will be deleted.
+        {sub ? "The subagent's worktree folder will be deleted." : "The agent will stop and the worktree folder will be deleted."}
         <br />
         {then === "merge" ? (
           <>
@@ -3316,10 +3321,12 @@ function CloseWorktreeModal({ session: s, finish, onClose, inline }: { session: 
           />
         </>
       )}
-      <label className="check">
-        <input type="checkbox" checked={sw} onChange={() => setSw(!sw)} />
-        <span>Switch to {then === "merge" ? "the branch it merges into" : <span className="mono">{s.branch}</span>}</span>
-      </label>
+      {!sub && (
+        <label className="check">
+          <input type="checkbox" checked={sw} onChange={() => setSw(!sw)} />
+          <span>Switch to {then === "merge" ? "the branch it merges into" : <span className="mono">{s.branch}</span>}</span>
+        </label>
+      )}
     </>
   );
   // The inline card names the chosen option; the modal keeps the general label.
@@ -3372,8 +3379,9 @@ function CloseWorktreeModal({ session: s, finish, onClose, inline }: { session: 
   );
 }
 
-/** Under the agent's last reply: the close options for the worktree, a click away. */
-export function FinishWorktreeCard({ session: s, finish }: { session: WtSession; finish: FinishHandlers }) {
+/** Under the agent's last reply: the branches its subagents left for you to merge, then the close options for the worktree, a click away.
+ *  `sub`: the worktree is a subagent's own. */
+export function FinishWorktreeCard({ session: s, finish, sub }: { session: WtSession; finish: FinishHandlers; sub?: boolean }) {
   const branches = useOverview(s.projectId).data?.branches;
   const aiOn = useAiOn("commit");
   const wip = (branches?.find((x) => x.name === s.branch)?.wip ?? 0) > 0;
@@ -3384,7 +3392,82 @@ export function FinishWorktreeCard({ session: s, finish }: { session: WtSession;
   if (!branches) return null;
   // Not in the overview: no base to merge into.
   if (!branches.some((x) => x.name === s.branch)) return null;
-  return <CloseWorktreeModal session={s} finish={finish} onClose={() => {}} inline />;
+  return (
+    <div className="ag-finish-stack">
+      {!sub && <SubagentBranches s={s} finish={finish} />}
+      <CloseWorktreeModal session={s} finish={finish} onClose={() => {}} inline sub={sub} />
+    </div>
+  );
+}
+
+/** The worktrees the subagents of `s`'s agent made that are still there (agentLog.ts worktreeTask), each a click from its merge
+ *  into `s`'s branch, or its deletion when it was only a test, and from its own row on Worktrees & agents. */
+function SubagentBranches({ s, finish }: { s: WtSession; finish: FinishHandlers }) {
+  const nav = useNav();
+  const agent = useAgents((l) => l.find((a) => a.projectId === s.projectId && a.cwd === s.cwd)).data;
+  const wts = useWorktrees().data;
+  const branches = useOverview(s.projectId).data?.branches ?? [];
+  const [merging, setMerging] = useState<{ branch: string; path: string } | null>(null);
+  const [deleting, setDeleting] = useState<{ branch: string; path: string } | null>(null);
+  if (!agent || !wts) return null;
+  const subs = subagents(agent.lines);
+  const kept = wts
+    .flatMap((w) => {
+      const id = worktreeTask(w.path);
+      const x = id ? subs.get(id) : undefined;
+      return id && x && w.branch ? [{ id, n: x.n, w, branch: w.branch, ...subName(x.b.info.description, w.branch) }] : [];
+    })
+    .sort((a, b) => a.n - b.n);
+  if (!kept.length) return null;
+  return (
+    <div className="ag-finish ag-kept" role="group" aria-labelledby="ag-kept-title">
+      <span id="ag-kept-title" className="ag-kept-title">
+        From its subagents
+      </span>
+      <ul className="ag-kept-list">
+        {kept.map((k) => (
+          <li key={k.id} className="ag-kept-row">
+            <span className="col grow" style={{ gap: 2, minWidth: 0 }}>
+              <span className="row" style={{ gap: 6, minWidth: 0 }}>
+                <span className="wt-sub-n">Subagent {k.n}</span>
+                {k.test && <span className="tag">test</span>}
+                <span className="ellipsis">{k.name}</span>
+              </span>
+              <span className="faint ellipsis" style={{ fontSize: 11.5 }}>
+                <span className="mono">{k.branch}</span> · {k.w.ahead ? plural(k.w.ahead, "commit") : "no commit"}
+                {k.w.wip ? ` · ${plural(k.w.wip, "file")} uncommitted` : ""}
+              </span>
+            </span>
+            <button type="button" className="btn btn-sm" data-tip="See what it did and its files" onClick={() => nav.go({ name: "worktrees", key: `${agent.id}:${k.id}` })}>
+              Review
+            </button>
+            {k.test ? (
+              <button type="button" className="btn btn-sm btn-danger" onClick={() => setDeleting({ branch: k.branch, path: k.w.path })}>
+                Delete…
+              </button>
+            ) : (
+              <button type="button" className="btn btn-sm" disabled={!k.w.ahead && !k.w.wip} data-tip={!k.w.ahead && !k.w.wip ? "Nothing in it to merge" : undefined} onClick={() => setMerging({ branch: k.branch, path: k.w.path })}>
+                <span className="ellipsis">Merge into {s.branch}…</span>
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      <span className="muted ag-kept-hint">Merge them into {s.branch} before you finish it: finishing leaves their worktrees as they are.</span>
+      {merging && <MergeModal pid={s.projectId} branch={merging.branch} base={s.branch} others={mergeTargets(branches, merging.branch)} worktree={merging.path} stay onClose={() => setMerging(null)} />}
+      {deleting && (
+        <DiscardWorktreeModal
+          branch={deleting.branch}
+          path={deleting.path}
+          onClose={() => setDeleting(null)}
+          onConfirm={() => {
+            finish.discard({ projectId: s.projectId, branch: deleting.branch, cwd: deleting.path });
+            setDeleting(null);
+          }}
+        />
+      )}
+    </div>
+  );
 }
 
 /** Picked lines of a WIP file's diff staged, unstaged or (unstaged ones) discarded, for both the code view and the map's
@@ -3421,60 +3504,6 @@ function useDiffBlame(pid: string, branch: string | undefined, mode: Mode, f: Fi
   const blame = newOk ? blamedNew.data : undefined;
   const old = oldOk ? blamedOld.data : undefined;
   return blame || old ? { blame, old, onPick } : undefined;
-}
-
-/** How a file shows, for both the code view and the map's floating file: image comparison (with Code for an SVG), else
- *  the diff modes (Raw for an untouched file), with Preview for Markdown and Image for an SVG shown as code. */
-function FileModes(p: {
-  path: string;
-  blobs: Blobs | undefined;
-  image: boolean;
-  unchanged: boolean;
-  imageMode: ImageMode;
-  setImageMode: (m: ImageMode) => void;
-  diffMode: DiffMode;
-  setDiffMode: (m: DiffMode) => void;
-  preview: boolean;
-  setPreview: (on: boolean) => void;
-  setSvgCode: (on: boolean) => void;
-}) {
-  const svg = /\.svg$/i.test(p.path);
-  const markdown = MARKDOWN.test(p.path);
-  if (p.image) {
-    const compare = comparable(p.blobs);
-    if (!compare && !svg) return null;
-    return (
-      <Seg<ImageMode | "code">
-        value={p.imageMode}
-        onChange={(v) => (v === "code" ? p.setSvgCode(true) : p.setImageMode(v))}
-        label="Image comparison"
-        options={[...(compare ? IMAGE_MODES : [{ value: p.imageMode, label: "Image" }]), ...(svg ? [{ value: "code" as const, label: "Code" }] : [])]}
-      />
-    );
-  }
-  if (p.unchanged && !markdown && !svg) return null;
-  return (
-    <Seg<DiffMode | "raw" | "preview" | "image">
-      value={markdown && p.preview ? "preview" : p.unchanged ? "raw" : p.diffMode}
-      onChange={(v) => {
-        p.setPreview(v === "preview");
-        if (v === "image") p.setSvgCode(false);
-        else if (v !== "preview" && v !== "raw") p.setDiffMode(v);
-      }}
-      label="Diff mode"
-      options={[
-        ...(p.unchanged
-          ? [{ value: "raw" as const, label: "Raw" }]
-          : [
-              { value: "split" as const, label: "Split" },
-              { value: "unified" as const, label: "Unified" },
-              { value: "full" as const, label: "Full" },
-            ]),
-        ...(markdown ? [{ value: "preview" as const, label: "Preview" }] : []),
-        ...(svg ? [{ value: "image" as const, label: "Image" }] : []),
-      ]}
-    />
-  );
 }
 
 /** A Markdown file of the repository rendered, its own pictures loaded from the repository at the same version, what

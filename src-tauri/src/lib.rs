@@ -1,6 +1,7 @@
 //! Tauri shell. On desktop it hosts the engine and exposes one `rpc`
 //! command plus an event stream. On iOS/Android it ships the same UI in
-//! remote mode: the web layer talks to a desktop over the companion API.
+//! remote mode: the web layer talks to a desktop over the companion API,
+//! or from anywhere through the Gitnetix relay (remote.rs).
 
 use tauri::webview::{PermissionKind, PermissionResponse};
 
@@ -8,6 +9,9 @@ use tauri::webview::{PermissionKind, PermissionResponse};
 mod artifact;
 #[cfg(desktop)]
 mod mic;
+// Built by desktop tests too, so a desktop build checks it compiles.
+#[cfg(any(mobile, test))]
+mod remote;
 
 #[cfg(desktop)]
 mod desktop {
@@ -84,6 +88,64 @@ mod desktop {
     pub async fn agent_file_copy(engine: State<'_, Engine>, clip: State<'_, Clip>, id: String, path: String) -> Result<(), String> {
         let file = engine.0.agent_file_path(&id, &path).await.map_err(|e| e.to_string())?;
         clip.with(|c| c.set().file_list(&[file]))
+    }
+
+    /// Puts a picture the page shows on the clipboard as an image, from the PNG data: URL the page draws of it (WebKitGTK writes no images).
+    #[tauri::command]
+    pub async fn clipboard_set_image(clip: State<'_, Clip>, data: String) -> Result<(), String> {
+        let img = rgba(&data)?;
+        clip.with(|c| c.set_image(img))
+    }
+
+    /// Puts text on the clipboard. WebKitGTK's own write works only while a click is handled, so a copy made after the
+    /// page waited (a sign-in code, dictated words) did nothing.
+    #[tauri::command]
+    pub async fn clipboard_set_text(clip: State<'_, Clip>, text: String) -> Result<(), String> {
+        clip.with(|c| c.set_text(text))
+    }
+
+    /// The pixels of a PNG data: URL, as the clipboard takes them: RGBA, 8 bits each.
+    fn rgba(data: &str) -> Result<arboard::ImageData<'static>, String> {
+        use base64::Engine as _;
+        let b64 = data.split_once(";base64,").ok_or("Not a data: URL")?.1;
+        let bytes = base64::engine::general_purpose::STANDARD.decode(b64).map_err(|e| e.to_string())?;
+        let mut dec = png::Decoder::new(std::io::Cursor::new(bytes));
+        dec.set_transformations(png::Transformations::normalize_to_color8() | png::Transformations::ALPHA);
+        let mut r = dec.read_info().map_err(|e| e.to_string())?;
+        let mut px = vec![0; r.output_buffer_size().ok_or("Picture too big")?];
+        let info = r.next_frame(&mut px).map_err(|e| e.to_string())?;
+        px.truncate(info.buffer_size());
+        // With the alpha added, a grey picture comes as grey and alpha pairs.
+        if info.color_type == png::ColorType::GrayscaleAlpha {
+            px = px.chunks(2).flat_map(|p| [p[0], p[0], p[0], p[1]]).collect();
+        }
+        Ok(arboard::ImageData { width: info.width as usize, height: info.height as usize, bytes: px.into() })
+    }
+
+    #[test]
+    fn png_data_urls_come_out_rgba() {
+        use base64::Engine as _;
+        // A 2×1 picture: grey without alpha (a canvas never writes one, a hand-made PNG can), then RGB.
+        let png = |color: png::ColorType, px: &[u8]| {
+            let mut out = Vec::new();
+            let mut enc = png::Encoder::new(&mut out, 2, 1);
+            enc.set_color(color);
+            enc.set_depth(png::BitDepth::Eight);
+            enc.write_header().unwrap().write_image_data(px).unwrap();
+            format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(out))
+        };
+        let grey = rgba(&png(png::ColorType::Grayscale, &[10, 200])).unwrap();
+        assert_eq!((grey.width, grey.height, &grey.bytes[..]), (2, 1, &[10, 10, 10, 255, 200, 200, 200, 255][..]));
+        let rgb = rgba(&png(png::ColorType::Rgb, &[1, 2, 3, 4, 5, 6])).unwrap();
+        assert_eq!(&rgb.bytes[..], &[1, 2, 3, 255, 4, 5, 6, 255]);
+        assert!(rgba("not a picture").is_err());
+    }
+
+    /// Shows a file an agent was sent, or shows, in the system file manager.
+    #[tauri::command]
+    pub async fn agent_file_reveal(engine: State<'_, Engine>, id: String, path: String) -> Result<(), String> {
+        let file = engine.0.agent_file_path(&id, &path).await.map_err(|e| e.to_string())?;
+        tauri_plugin_opener::reveal_item_in_dir(file).map_err(|e| e.to_string())
     }
 
     /// The files on the clipboard (copied in a file manager, or with a chat image's Copy), none when it holds something else.
@@ -363,7 +425,9 @@ mod desktop {
         // The login shell's PATH first, which may hold the CLI the resumed runs use.
         tauri::async_runtime::spawn(async move {
             gitnetix_core::project_commands::login_dirs().await;
-            resume_k.agents.resume_interrupted()
+            resume_k.agents.resume_interrupted();
+            // Live updates and phones from anywhere go back on the relay when on.
+            gitnetix_core::live::wake(&resume_k);
         });
         let server_k = k.clone();
         let assets = app.asset_resolver();
@@ -403,8 +467,10 @@ mod desktop {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // Before anything async: Tauri runs its tasks there, kept until the app quits.
+    // Before anything async: Tauri runs its tasks there, kept until the app quits. The phone app keeps Tauri's own.
+    #[cfg(desktop)]
     let rt = gitnetix_core::runtime().expect("async runtime");
+    #[cfg(desktop)]
     tauri::async_runtime::set(rt.handle().clone());
     // Before the window opens: the compositor reads the desktop file when the window first shows.
     #[cfg(target_os = "linux")]
@@ -431,11 +497,14 @@ pub fn run() {
         .manage(desktop::Companion::default())
         .manage(desktop::Clip::default())
         .setup(desktop::setup)
-        .invoke_handler(tauri::generate_handler![desktop::rpc, desktop::companion, desktop::allow_firewall, desktop::open_url, desktop::dictation_start, desktop::dictation_stop, desktop::dictation_cancel, desktop::agent_file_copy, desktop::agent_file_download, desktop::download_data_url, desktop::clipboard_files, desktop::clipboard_image, desktop::local_image, desktop::local_head, artifact::artifact_open, artifact::artifact_capture]);
+        .invoke_handler(tauri::generate_handler![desktop::rpc, desktop::companion, desktop::allow_firewall, desktop::open_url, desktop::dictation_start, desktop::dictation_stop, desktop::dictation_cancel, desktop::agent_file_copy, desktop::agent_file_download, desktop::agent_file_reveal, desktop::clipboard_set_image, desktop::clipboard_set_text, desktop::download_data_url, desktop::clipboard_files, desktop::clipboard_image, desktop::local_image, desktop::local_head, artifact::artifact_open, artifact::artifact_capture]);
 
     // The pairing screen scans the desktop's QR code with the phone camera.
     #[cfg(mobile)]
-    let builder = builder.plugin(tauri_plugin_barcode_scanner::init());
+    let builder = builder
+        .plugin(tauri_plugin_barcode_scanner::init())
+        .setup(remote::setup)
+        .invoke_handler(tauri::generate_handler![remote::relay_pair, remote::relay_sign_in_poll, remote::relay_rpc, remote::relay_forget]);
 
     let app = builder.build(tauri::generate_context!()).expect("error while running Gitnetix");
     #[cfg(desktop)]

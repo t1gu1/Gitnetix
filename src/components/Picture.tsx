@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { type KeyboardEvent, type MouseEvent, createContext, useContext, useState } from "react";
-import { downloadDataUrl, isLocal } from "../api/transport";
-import { toast } from "../lib/toast";
+import { copyAgentFile, copyImage, downloadAgentFile, downloadDataUrl, isLocal, revealAgentFile, revealPath } from "../api/transport";
+import { copyToClipboard, toast } from "../lib/toast";
+import type { MenuItem } from "./ContextMenu";
 import { Zoom } from "./Zoom";
 
 /** Where pictures that need a sign-in load from: the screen's Git host or tracker, through the app. `key` tells apart
@@ -49,9 +50,13 @@ export function Picture({ src, alt, ...rest }: { src: string; alt?: string; [att
     onKeyDown: (e: KeyboardEvent<HTMLImageElement>) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), open(e)),
   };
   const shown = zoom && zoom.pics[zoom.at];
+  // Its right-click menu loads it as Download does.
+  const loader = (el: HTMLImageElement | null) => {
+    if (el && source) loaders.set(el, source.load);
+  };
   return (
     <>
-      {viaApp ? <img {...rest} {...zoomable} data-src={src} alt={alt} src={q.data} /> : <img {...rest} {...zoomable} data-src={src} alt={alt} src={src} referrerPolicy="no-referrer" onError={() => setFailed(true)} />}
+      {viaApp ? <img {...rest} {...zoomable} ref={loader} data-src={src} alt={alt} src={q.data} /> : <img {...rest} {...zoomable} ref={loader} data-src={src} alt={alt} src={src} referrerPolicy="no-referrer" onError={() => setFailed(true)} />}
       {shown && (
         <Zoom
           name={shown.alt || "Picture"}
@@ -62,7 +67,7 @@ export function Picture({ src, alt, ...rest }: { src: string; alt?: string; [att
             shown.focus();
           }}
         >
-          <img src={shown.currentSrc || shown.src} alt={shown.alt} referrerPolicy="no-referrer" />
+          <img ref={loader} src={shown.currentSrc || shown.src} data-src={shown.dataset.src} alt={shown.alt} referrerPolicy="no-referrer" />
         </Zoom>
       )}
     </>
@@ -119,4 +124,49 @@ async function save(img: HTMLImageElement, load?: (src: string) => Promise<strin
   } catch (e) {
     toast(`Could not download ${img.alt || "the picture"}: ${e instanceof Error ? e.message : e}`, "error");
   }
+}
+
+/** The sign-in loaders of the pictures `Picture` shows, for their right-click menu. */
+const loaders = new WeakMap<HTMLImageElement, (src: string) => Promise<string>>();
+
+/** Picture `img` on the clipboard as an image: a PNG drawn from its contents (a canvas can't read a picture shown
+ * straight from another site). */
+async function copyPicture(img: HTMLImageElement) {
+  const png = contents(img.currentSrc || img.src, loaders.get(img)).then(async (data) => {
+    const pic = new Image();
+    pic.src = data;
+    await pic.decode();
+    const c = document.createElement("canvas");
+    c.width = pic.naturalWidth || img.width;
+    c.height = pic.naturalHeight || img.height;
+    c.getContext("2d")!.drawImage(pic, 0, 0, c.width, c.height);
+    return c.toDataURL("image/png");
+  });
+  if (isLocal) return copyImage(await png);
+  // Safari takes a write only while the click is handled: the picture comes after.
+  return navigator.clipboard.write([new ClipboardItem({ "image/png": png.then((d) => fetch(d)).then((r) => r.blob()) })]);
+}
+
+/** The right-click menu of picture `img`, wherever it shows. `data-src` is where it comes from: a link, or the file of
+ * agent session `data-agent`, which Copy file, Download and Open in file explorer take as is. `data-path`: it is that
+ * file on this computer. */
+export function pictureMenu(img: HTMLImageElement): MenuItem[] {
+  const { src, agent, path } = img.dataset;
+  const name = img.alt || "the picture";
+  const fail = (what: string) => (e: unknown) => toast(`Could not ${what} ${name}: ${e instanceof Error ? e.message : e}`, "error");
+  const file = isLocal && agent ? src : undefined;
+  // A click opens it full screen: itself, or the button it sits in.
+  const opener = img.closest<HTMLElement>(".zoomable, .ag-shot-open");
+  const items: MenuItem[] = [{ id: "copy", label: "Copy image", icon: "copy", run: () => copyPicture(img).then(() => toast("Copied", "ok"), fail("copy")) }];
+  if (file) items.push({ id: "file", label: "Copy file", icon: "file", run: () => copyAgentFile(agent!, file).then(() => toast("Copied", "ok"), fail("copy")) });
+  if (src && /^https?:\/\//i.test(src)) items.push({ id: "link", label: "Copy image link", icon: "link", run: () => copyToClipboard(src) });
+  items.push({
+    id: "download",
+    label: "Download",
+    icon: "download",
+    run: () => (file ? downloadAgentFile(agent!, file).then((to) => toast(`Saved to ${to}`, "ok"), fail("save")) : save(img, loaders.get(img))),
+  });
+  if (file || (isLocal && path)) items.push({ id: "reveal", label: "Open in file explorer", icon: "folder", run: () => (file ? revealAgentFile(agent!, file) : revealPath(path!)).catch(fail("show")) });
+  if (opener) items.push("sep", { id: "zoom", label: "Open full screen", icon: "maximize", run: () => opener.click() });
+  return items;
 }

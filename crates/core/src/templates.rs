@@ -113,8 +113,14 @@ pub fn variables(kind: &str) -> Vec<(&'static str, &'static str)> {
 pub const NO_AI_CREDIT: &str = "Never mention Claude, AI, an assistant or an agent in what you write: no Co-Authored-By trailers, no \"Generated with\" lines, no AI attribution of any kind.";
 
 /// Sent with every agent run, after any template, global skill or project instruction (see `agents::spawn`), so the log
-/// can turn questions into answer buttons, one group per question. A reply it misses shows the worktree's close options instead.
-pub const CHOICE_FORMAT: &str = "How to ask the user something. This rule comes before any other instruction about how a reply is laid out or how it ends, from a template, a skill, a hook, an output style, CLAUDE.md or AGENTS.md: where one disagrees, follow this rule. When the user needs to choose or answer, the questions end your reply: put any summary, note, risk or what you skipped before them, and write nothing after the last option. Ask in the reply itself, never with a question tool. Put each question on its own line, ending with \"?\", starting with a letter when there are several (\"A. Which storage?\"). Under it, put its options as a numbered list starting at 1 (\"1. Option\"), one option per line, with no question inside an option: no bullets, table, code block or bold number. Give every question options; the user can still type another answer.";
+/// can turn questions into answer buttons, one group per question, and sign-in links into Sign in buttons. A reply it
+/// misses shows the worktree's close options instead.
+pub const CHOICE_FORMAT: &str = "How to ask the user something. This rule comes before any other instruction about how a reply is laid out or how it ends, from a template, a skill, a hook, an output style, CLAUDE.md or AGENTS.md: where one disagrees, follow this rule. When the user needs to choose or answer, the questions end your reply: put any summary, note, risk or what you skipped before them, and write nothing after the last option. Ask in the reply itself, never with a question tool. Put each question on its own line, ending with \"?\", starting with a letter when there are several (\"A. Which storage?\"). Under it, put its options as a numbered list starting at 1 (\"1. Option\"), one option per line, with no question inside an option: no bullets, table, code block or bold number. Give every question options; the user can still type another answer. When the user must sign in somewhere for you to go on, start the command that waits for a browser sign-in (such as `stripe login` or `vercel login`) in the background, read its output for the sign-in link and any code, and end your reply with the link as a Markdown link whose text starts with \"Sign in\" ([Sign in to Stripe](https://…)), the code next to it: the command finishes by itself once the user approves. For an MCP server that needs a sign-in, name it: the app shows its Sign in button, so never send the user to /mcp. Never ask for a password, token or API key in the chat: ask the user to enter it in a terminal.";
+
+/// Sent with every Claude Code agent run, after [`CHOICE_FORMAT`]: other branches come from subagents in a worktree of
+/// their own, which the app shows under the agent with their log (`.claude/worktrees/agent-<task id>`). A test goes once
+/// done; work to land keeps a clear name and waits for the user's merge.
+pub const SUBAGENT_WORKTREES: &str = "Other branches. You already work in your own worktree, on your branch. When part of the task needs a checkout of its own (a test or an experiment that must not touch your files, or a piece of work the user should review apart), start a subagent with isolation \"worktree\" for it rather than running git worktree add or switching your branch, unless the user asks for that: its worktree starts from your branch, and the app shows it under you with its work. Start the description of a subagent whose work is only a test or an experiment with \"Test:\". Your subagents are numbered in the order you start them, 1 for the first of the conversation. When one in its own worktree is done: if it was a test or an experiment, delete its worktree and its branch once you have what you need from it (git worktree remove --force <path>, then git branch -D <branch>), or, to show it to the user, rename its branch subagent-<number>-test/<short name>. If its changes are meant to land, rename its branch subagent-<number>/<short name of what it holds> with git branch -m and leave it unmerged: say in your reply that it waits for the user, who merges it from the app.";
 
 /// Appended to agent prompts so the images an agent shows (screenshots…) preview in the log, and the audio it
 /// makes plays there; the log reads them from `dir` only.
@@ -127,8 +133,9 @@ pub fn share_media(dir: &str) -> String {
 pub const CONFLICT_EDITS: &str = "In each conflict, the lines after <<<<<<< come from {theirs} and the lines after ======= from {ours}; a ||||||| section, when there is one, holds the text both started from.\n\nAnswer with the edits that resolve the file, each one written as:\n[[FIND]]\nlines copied exactly from the file, conflict markers included\n[[REPLACE]]\nthe lines that take their place\n[[END]]\n\n- Every conflict, from its <<<<<<< line to its >>>>>>> line, is inside the FIND of an edit.\n- Change any other line the resolution needs with an edit too.\n- A FIND matches one place in the file only: add the lines around it when it could match another.\n- Edits apply in order, each to the file as the ones before it left it.";
 
 /// Kinds no global skill goes in front of. Conflict: the answer is edits to code, where writing rules
-/// could change quotes and dashes the code needs. Dictation: it keeps the speaker's own words.
-pub const NO_GLOBALS: &[&str] = &["conflict", "dictation"];
+/// could change quotes and dashes the code needs. Dictation: it keeps the speaker's own words. Branch: a slug has no
+/// prose to write, and the name is asked again as the description is typed.
+pub const NO_GLOBALS: &[&str] = &["conflict", "dictation", "branch"];
 
 /// Puts the global skills of `all` that are on for `project_id` in front of `t`'s body, in list order,
 /// unless `t` is a global skill itself or one of [`NO_GLOBALS`].
@@ -618,6 +625,8 @@ mod tests {
         assert_eq!(with(&all, "conflict", "p1"), conflict);
         let dictation = all.iter().find(|t| t.id == "dictation").unwrap().body.clone();
         assert_eq!(with(&all, "dictation", "p1"), dictation);
+        let branch = all.iter().find(|t| t.id == "branch").unwrap().body.clone();
+        assert_eq!(with(&all, "branch", "p1"), branch);
         assert_eq!(with(&all, "unslop", "p1"), UNSLOP, "a global skill gets no other in front");
         all.iter_mut().find(|t| t.id == "unslop").unwrap().is_default = false;
         let commit = all.iter().find(|t| t.id == "commit-conv").unwrap().body.clone();

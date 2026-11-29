@@ -1,7 +1,7 @@
 import { Activity, type ReactNode, useRef, useState } from "react";
 
 import { useConfig, useEngineEvents, useProjects } from "./api/hooks";
-import { currentRemote, isLocal } from "./api/transport";
+import { currentRelay, currentRemote, isLocal } from "./api/transport";
 import { ContextMenu, type MenuItem } from "./components/ContextMenu";
 import { AgentConsent } from "./components/AgentConsent";
 import { ForkPush } from "./components/ForkPush";
@@ -10,6 +10,7 @@ import { GitLogin } from "./components/GitLogin";
 import { Icon } from "./components/Icon";
 import { ProfileSplash } from "./components/Profiles";
 import { GitHubSignInPrompt, SignInPrompt } from "./components/SignInPrompt";
+import { PageMenu } from "./components/PageMenu";
 import { TooltipLayer } from "./components/Tooltip";
 import { isPageRoute, TopBar } from "./components/TopBar";
 import { UpdatePrompt } from "./components/UpdatePrompt";
@@ -33,9 +34,10 @@ import { Tickets } from "./screens/Tickets";
 import { Welcome } from "./screens/Welcome";
 import { Workspace } from "./screens/Workspace";
 import { StartSession, Worktrees } from "./screens/Worktrees";
+import { useAccountSync } from "./screens/Account";
 
 export function App() {
-  const [paired, setPaired] = useState(isLocal || !!currentRemote());
+  const [paired, setPaired] = useState(isLocal || !!currentRemote() || currentRelay() !== null);
   if (!paired) return <Pair onPaired={() => setPaired(true)} />;
   return <Engine onUnpair={() => setPaired(false)} />;
 }
@@ -46,6 +48,7 @@ function Engine({ onUnpair }: { onUnpair: () => void }) {
   useApplyAnimations(cfg.data?.ui.animationsOff);
   usePauseWhenIdle();
   useZoomKeys();
+  useAccountSync();
   if (cfg.isLoading) return <Loading />;
   // Reload, not refetch: the event stream above is still open to the address that failed.
   if (cfg.error && !isLocal) return <Pair onPaired={() => location.reload()} error={cfg.error.message} />;
@@ -126,6 +129,7 @@ function Shell({ onUnpair }: { onUnpair: () => void }) {
           <Toasts />
           <Dictation />
           <TooltipLayer />
+          <PageMenu />
         </div>
       </Activity>
       {/* Another desktop, or the same one at a new address: reload so events and projects start over against it. */}

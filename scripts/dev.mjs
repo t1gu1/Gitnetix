@@ -5,12 +5,16 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, rmSync, watch } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { useEnv } from "./env.mjs";
 
 // OAuth app keys the release build gets from GitHub secrets (GITNETIX_*_CLIENT_ID/_SECRET), for local builds.
 // Read from the main checkout's .env.local, so every worktree shares one file; variables already set win.
 const common = spawnSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8" }).stdout.trim();
 const localEnv = join(dirname(common || ".git"), ".env.local");
 if (existsSync(localEnv)) process.loadEnvFile(localEnv);
+// `bun app` or `bun app dev`: the dev back-end; `bun app prod`: the production one; `bun app local`: the back-end's
+// docker compose on this computer (.env.dev.example, .env.prod.example, .env.local.example).
+useEnv(process.argv[2]);
 
 // GITNETIX_DEV_PORT (env or .env.local) picks another dev server port when another app holds 1420; vite.config.ts reads it too.
 const port = Number(process.env.GITNETIX_DEV_PORT) || 1420;
@@ -20,6 +24,10 @@ const win = process.platform === "win32";
 // Bun (process.execPath) runs the CLIs' own scripts, so Windows needs no node_modules/.bin shim and no shell.
 const vitePath = join("node_modules", "vite", "bin", "vite.js");
 const tauriPath = join("node_modules", "@tauri-apps", "cli", "tauri.js");
+// A new worktree has no node_modules (git ignores it): install them before its first start.
+if (!existsSync(vitePath) || !existsSync(tauriPath)) {
+  if (spawnSync(process.execPath, ["install", "--frozen-lockfile"], { stdio: "inherit" }).status !== 0) process.exit(1);
+}
 // The companion serves phones the built UI from dist/ (`dev_asset` in src-tauri/src/lib.rs); without it they get a blank page.
 // shortcut: built only when missing; `bun run build` again to show UI changes on the phone.
 if (!existsSync("dist/index.html")) spawnSync(process.execPath, [vitePath, "build"], { stdio: "inherit" });

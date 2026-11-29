@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "bun x --bun astro dev --force",
+    "dev": "bun scripts/dev.mjs",
     "build": "bun x --bun astro build",
     "preview": "bun x --bun astro preview"
   },
