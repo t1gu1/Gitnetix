@@ -14,6 +14,8 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+## [0.37.2] - 2026-11-29
+
 ### Added (App)
 - Team subscription starts from the account box and the Enterprises box. The new enterprise modal asks for the enterprise name and seat count, then opens Stripe checkout in the browser.
 
