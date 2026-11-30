@@ -8,7 +8,7 @@ import type { Project } from "../api/types";
 import { Icon } from "../components/Icon";
 import { MenuChoice } from "../components/AgentPicker";
 import { day } from "../components/Charts";
-import { SheetBox, SheetLabel, SheetLink, SheetRow, SheetSwitch } from "../components/Sheet";
+import { SheetBox, SheetGrid, SheetLabel, SheetLink, SheetRow, SheetSwitch } from "../components/Sheet";
 import { ago, Confirm, ErrorBox, Loading, Modal, Seg } from "../components/ui";
 import { bytes, plural } from "../lib/format";
 import { useIdle } from "../lib/motion";
@@ -131,7 +131,7 @@ export function AccountPage({ open }: { open: (id: string, title?: string) => vo
       </>
     );
   return (
-    <div className="conn-grid">
+    <SheetGrid>
       <AccountBox s={s} open={open} />
       {paid(s) && isLocal && <PhoneBox login={s.user?.login} />}
       <KeysBox s={s} />
@@ -139,7 +139,7 @@ export function AccountPage({ open }: { open: (id: string, title?: string) => vo
       {paid(s) && <LiveBox />}
       {s.keys === "unlocked" && <BackupsBox paid={paid(s)} />}
       <EnterprisesBox s={s} open={open} />
-    </div>
+    </SheetGrid>
   );
 }
 
@@ -548,109 +548,110 @@ export function EnterprisePage({ id, project, back, open }: { id: string; projec
     if (v) invite.mutate({ enterpriseId: id, ...(v.includes("@") ? { email: v } : { login: v }), role }, { onSuccess: () => setWho("") });
   };
   return (
-    <div className="conn-grid">
-      <SheetBox
-        className="conn-box"
-        title="Team projects"
-        sub={e.hasKey ? `${e.projects.length}` : "Locked"}
-        aside={project && !e.onList.includes(project.id) && e.hasKey && rank(e.role) >= 1 && team && <button className="btn btn-sm" disabled={add.isPending} onClick={() => add.mutate({ enterpriseId: id, projectId: project.id })}>Add {project.name}</button>}
-      >
-        <div className="sheet-col">
-          {!e.hasKey && <p className="hint">An admin gives you this enterprise's key once they checked your account key's code. Until then its list stays locked.</p>}
-          {admin && e.rotateKey && (
-            <SheetRow label="Someone left" tip="Make a new key so they can't open what is added from now on; the list is encrypted again with it">
-              <button className="btn btn-sm btn-primary" disabled={rotate.isPending} onClick={() => rotate.mutate({ enterpriseId: id })}>New key</button>
-            </SheetRow>
-          )}
-          {e.projects.map((p) =>
-            p.locked ? (
-              <SheetRow key={p.id} label="Locked project" tip="Encrypted with a key you don't have" />
-            ) : (
-              <SheetRow key={p.id} label={p.name ?? ""} tip={p.remote}>
-                {p.here ? <span className="sheet-v">On this computer</span> : <button className="btn btn-sm" onClick={() => setCloning(p.remote ?? "")}>Clone</button>}
-                {rank(e.role) >= 1 && <button className="btn btn-sm btn-ghost" aria-label={`Remove ${p.name} from the team list`} onClick={() => drop.mutate({ enterpriseId: id, id: p.id })}><Icon name="trash" size={12} /></button>}
-              </SheetRow>
-            ),
-          )}
-          {e.hasKey && !e.projects.length && <p className="hint">No projects yet.{project && " Add the open project from here."}</p>}
-        </div>
-      </SheetBox>
-
-      <SheetBox className="conn-box" title="Members" sub={`${e.members.length} of ${e.seats}`}>
-        <div className="sheet-col">
-          {e.members.map((m) =>
-            admin && m.role !== "owner" && m.userId !== me && rank(e.role) > rank(m.role) ? (
-              <SheetRow key={m.userId} label={`@${m.login}`}>
-                <MenuChoice className="sheet-val" alignRight label={`Role of @${m.login}`} value={m.role} options={ROLES.filter((r) => rank(r.value as Role) <= rank(e.role))} onChange={(v) => setRole.mutate({ enterpriseId: id, userId: m.userId, role: v })} />
-                <button className="btn btn-sm btn-ghost" aria-label={`Remove @${m.login}`} onClick={() => remove.mutate({ enterpriseId: id, userId: m.userId })}><Icon name="trash" size={12} /></button>
-              </SheetRow>
-            ) : (
-              <SheetRow key={m.userId} label={`@${m.login}`}>
-                <span className="sheet-v">{roleName(m.role)}</span>
-                {m.userId === me && m.role !== "owner" && <button className="btn btn-sm btn-ghost" onClick={() => remove.mutate({ enterpriseId: id, userId: m.userId }, { onSuccess: back })}>Leave</button>}
-              </SheetRow>
-            ),
-          )}
-          {admin && (
-            <>
-              <SheetLabel tip="By GitHub login or email; they accept it from their own Gitnetix account">Invite</SheetLabel>
-              <form className="row" style={{ gap: 8 }} onSubmit={(ev) => { ev.preventDefault(); sendInvite(); }}>
-                <input className="input" placeholder="GitHub login or email" aria-label="GitHub login or email" data-no-mic value={who} onChange={(ev) => setWho(ev.target.value)} />
-                <button type="submit" className="btn btn-sm" disabled={!who.trim() || invite.isPending}>Invite</button>
-              </form>
-              <Seg label="Invited as" value={role} options={ROLES.filter((r) => rank(r.value as Role) <= rank(e.role)) as { value: Role; label: string }[]} onChange={setNewRole} />
-              {e.invitations.map((i) => (
-                <SheetRow key={i.id} label={i.login ? `@${i.login}` : (i.email ?? "")} tip="Invited, not joined yet">
-                  <span className="sheet-v">{roleName(i.role)}</span>
-                  <button className="btn btn-sm btn-ghost" onClick={() => revoke.mutate({ enterpriseId: id, id: i.id })}>Cancel</button>
-                </SheetRow>
-              ))}
-            </>
-          )}
-        </div>
-      </SheetBox>
-
-      {e.hasKey && <PoliciesBox id={id} policies={e.policies} admin={admin} project={project} />}
-
-      {admin && !!e.waiting.length && (
-        <SheetBox className="conn-box" title="Waiting for the key" sub={`${e.waiting.length}`}>
+    <>
+      <SheetGrid>
+        <SheetBox
+          className="conn-box"
+          title="Team projects"
+          sub={e.hasKey ? `${e.projects.length}` : "Locked"}
+          aside={project && !e.onList.includes(project.id) && e.hasKey && rank(e.role) >= 1 && team && <button className="btn btn-sm" disabled={add.isPending} onClick={() => add.mutate({ enterpriseId: id, projectId: project.id })}>Add {project.name}</button>}
+        >
           <div className="sheet-col">
-            {e.waiting.map((w) => (
-              <SheetRow key={w.userId} label={`@${w.login}`} tip="Give the key once they read you the same code from their Gitnetix account">
-                <span className="sheet-v mono">{w.fingerprint}</span>
-                <button className="btn btn-sm btn-primary" onClick={() => setGiving(w)}>Give key</button>
+            {!e.hasKey && <p className="hint">An admin gives you this enterprise's key once they checked your account key's code. Until then its list stays locked.</p>}
+            {admin && e.rotateKey && (
+              <SheetRow label="Someone left" tip="Make a new key so they can't open what is added from now on; the list is encrypted again with it">
+                <button className="btn btn-sm btn-primary" disabled={rotate.isPending} onClick={() => rotate.mutate({ enterpriseId: id })}>New key</button>
               </SheetRow>
-            ))}
+            )}
+            {e.projects.map((p) =>
+              p.locked ? (
+                <SheetRow key={p.id} label="Locked project" tip="Encrypted with a key you don't have" />
+              ) : (
+                <SheetRow key={p.id} label={p.name ?? ""} tip={p.remote}>
+                  {p.here ? <span className="sheet-v">On this computer</span> : <button className="btn btn-sm" onClick={() => setCloning(p.remote ?? "")}>Clone</button>}
+                  {rank(e.role) >= 1 && <button className="btn btn-sm btn-ghost" aria-label={`Remove ${p.name} from the team list`} onClick={() => drop.mutate({ enterpriseId: id, id: p.id })}><Icon name="trash" size={12} /></button>}
+                </SheetRow>
+              ),
+            )}
+            {e.hasKey && !e.projects.length && <p className="hint">No projects yet.{project && " Add the open project from here."}</p>}
           </div>
         </SheetBox>
-      )}
 
-      <SheetBox className="conn-box" title="Plan" sub={team ? `Team, ${e.seats} seats` : "No plan"}>
-        <div className="sheet-col">
-          {!team && admin && (
-            <SheetRow label="Team" tip="Per seat and month. Members get the Pro features too. Your first subscription starts with 7 free days">
-              <input className="input" type="number" min={Math.max(1, e.members.length)} aria-label="Seats" style={{ width: 70 }} value={seats} onChange={(ev) => setSeats(Number(ev.target.value))} />
-              <button className="btn btn-sm btn-primary" disabled={checkout.isPending} onClick={() => checkout.mutate({ plan: "team", enterpriseId: id, seats }, { onSuccess: (r) => openExternal(r.url) })}>Subscribe</button>
-            </SheetRow>
-          )}
-          {team && admin && (
-            <SheetRow label="Billing" tip="Seats, card, invoices and cancelling, on Stripe">
-              <button className="btn btn-sm" onClick={() => portal.mutate({ enterpriseId: id }, { onSuccess: (r) => openExternal(r.url) })}>
-                Manage
-                <Icon name="external" size={12} />
-              </button>
-            </SheetRow>
-          )}
-          {!admin && <p className="hint">{team ? "Paid by the enterprise." : "An admin subscribes the enterprise to Team."}</p>}
-          {admin && team && <SheetLink label="Log" tip="Who did what in the enterprise: members, roles, keys, policies, projects" value="Last year" onClick={() => open(`enterpriseLog:${id}`, `${e.name} log`)} />}
-          {e.role === "owner" && (
-            <SheetRow label="Delete" tip="Deletes the enterprise, its list and its key for everyone, and ends its subscription">
-              <button className="btn btn-sm btn-danger" onClick={() => setDeleting(true)}>Delete enterprise</button>
-            </SheetRow>
-          )}
-        </div>
-      </SheetBox>
+        <SheetBox className="conn-box" title="Members" sub={`${e.members.length} of ${e.seats}`}>
+          <div className="sheet-col">
+            {e.members.map((m) =>
+              admin && m.role !== "owner" && m.userId !== me && rank(e.role) > rank(m.role) ? (
+                <SheetRow key={m.userId} label={`@${m.login}`}>
+                  <MenuChoice className="sheet-val" alignRight label={`Role of @${m.login}`} value={m.role} options={ROLES.filter((r) => rank(r.value as Role) <= rank(e.role))} onChange={(v) => setRole.mutate({ enterpriseId: id, userId: m.userId, role: v })} />
+                  <button className="btn btn-sm btn-ghost" aria-label={`Remove @${m.login}`} onClick={() => remove.mutate({ enterpriseId: id, userId: m.userId })}><Icon name="trash" size={12} /></button>
+                </SheetRow>
+              ) : (
+                <SheetRow key={m.userId} label={`@${m.login}`}>
+                  <span className="sheet-v">{roleName(m.role)}</span>
+                  {m.userId === me && m.role !== "owner" && <button className="btn btn-sm btn-ghost" onClick={() => remove.mutate({ enterpriseId: id, userId: m.userId }, { onSuccess: back })}>Leave</button>}
+                </SheetRow>
+              ),
+            )}
+            {admin && (
+              <>
+                <SheetLabel tip="By GitHub login or email; they accept it from their own Gitnetix account">Invite</SheetLabel>
+                <form className="row" style={{ gap: 8 }} onSubmit={(ev) => { ev.preventDefault(); sendInvite(); }}>
+                  <input className="input" placeholder="GitHub login or email" aria-label="GitHub login or email" data-no-mic value={who} onChange={(ev) => setWho(ev.target.value)} />
+                  <button type="submit" className="btn btn-sm" disabled={!who.trim() || invite.isPending}>Invite</button>
+                </form>
+                <Seg label="Invited as" value={role} options={ROLES.filter((r) => rank(r.value as Role) <= rank(e.role)) as { value: Role; label: string }[]} onChange={setNewRole} />
+                {e.invitations.map((i) => (
+                  <SheetRow key={i.id} label={i.login ? `@${i.login}` : (i.email ?? "")} tip="Invited, not joined yet">
+                    <span className="sheet-v">{roleName(i.role)}</span>
+                    <button className="btn btn-sm btn-ghost" onClick={() => revoke.mutate({ enterpriseId: id, id: i.id })}>Cancel</button>
+                  </SheetRow>
+                ))}
+              </>
+            )}
+          </div>
+        </SheetBox>
 
+        {e.hasKey && <PoliciesBox id={id} policies={e.policies} admin={admin} project={project} />}
+
+        {admin && !!e.waiting.length && (
+          <SheetBox className="conn-box" title="Waiting for the key" sub={`${e.waiting.length}`}>
+            <div className="sheet-col">
+              {e.waiting.map((w) => (
+                <SheetRow key={w.userId} label={`@${w.login}`} tip="Give the key once they read you the same code from their Gitnetix account">
+                  <span className="sheet-v mono">{w.fingerprint}</span>
+                  <button className="btn btn-sm btn-primary" onClick={() => setGiving(w)}>Give key</button>
+                </SheetRow>
+              ))}
+            </div>
+          </SheetBox>
+        )}
+
+        <SheetBox className="conn-box" title="Plan" sub={team ? `Team, ${e.seats} seats` : "No plan"}>
+          <div className="sheet-col">
+            {!team && admin && (
+              <SheetRow label="Team" tip="Per seat and month. Members get the Pro features too. Your first subscription starts with 7 free days">
+                <input className="input" type="number" min={Math.max(1, e.members.length)} aria-label="Seats" style={{ width: 70 }} value={seats} onChange={(ev) => setSeats(Number(ev.target.value))} />
+                <button className="btn btn-sm btn-primary" disabled={checkout.isPending} onClick={() => checkout.mutate({ plan: "team", enterpriseId: id, seats }, { onSuccess: (r) => openExternal(r.url) })}>Subscribe</button>
+              </SheetRow>
+            )}
+            {team && admin && (
+              <SheetRow label="Billing" tip="Seats, card, invoices and cancelling, on Stripe">
+                <button className="btn btn-sm" onClick={() => portal.mutate({ enterpriseId: id }, { onSuccess: (r) => openExternal(r.url) })}>
+                  Manage
+                  <Icon name="external" size={12} />
+                </button>
+              </SheetRow>
+            )}
+            {!admin && <p className="hint">{team ? "Paid by the enterprise." : "An admin subscribes the enterprise to Team."}</p>}
+            {admin && team && <SheetLink label="Log" tip="Who did what in the enterprise: members, roles, keys, policies, projects" value="Last year" onClick={() => open(`enterpriseLog:${id}`, `${e.name} log`)} />}
+            {e.role === "owner" && (
+              <SheetRow label="Delete" tip="Deletes the enterprise, its list and its key for everyone, and ends its subscription">
+                <button className="btn btn-sm btn-danger" onClick={() => setDeleting(true)}>Delete enterprise</button>
+              </SheetRow>
+            )}
+          </div>
+        </SheetBox>
+      </SheetGrid>
       {giving && (
         <Modal
           title={`Give @${giving.login} the key?`}
@@ -675,7 +676,7 @@ export function EnterprisePage({ id, project, back, open }: { id: string; projec
           Its project list, its key and every membership go, for everyone, and its subscription ends. The repositories themselves stay where they are.
         </Confirm>
       )}
-    </div>
+    </>
   );
 }
 

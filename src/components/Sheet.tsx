@@ -1,4 +1,4 @@
-import { createContext, useContext, type ReactNode } from "react";
+import { Children, createContext, useCallback, useContext, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { MenuChoice } from "./AgentPicker";
@@ -40,6 +40,33 @@ export function SheetBox({ title, sub, path, aside, className = "", children }: 
       </header>
       {children}
     </section>
+  );
+}
+
+/**
+ * Boxes in two columns, each stacked from the top, so a short box leaves no gap beside a tall one: the left column takes the 1st, 3rd… box, the right one the 2nd, 4th….
+ * One column below two 300px columns and their 16px gap, the sizes `.conn-grid` gives them.
+ */
+export function SheetGrid({ children }: { children: ReactNode }) {
+  const [two, setTwo] = useState(true);
+  const measure = useCallback((el: HTMLDivElement | null) => {
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setTwo(e.contentRect.width >= 616));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const boxes = Children.toArray(children);
+  const cols = two ? [boxes.filter((_, i) => i % 2 === 0), boxes.filter((_, i) => i % 2 === 1)] : [boxes];
+  return (
+    <div ref={measure} className="conn-grid">
+      {cols
+        .filter((c) => c.length)
+        .map((c, i) => (
+          <div key={i} className="conn-stack">
+            {c}
+          </div>
+        ))}
+    </div>
   );
 }
 

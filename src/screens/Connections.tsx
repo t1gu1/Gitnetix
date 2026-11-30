@@ -6,7 +6,7 @@ import { isLocal, openExternal, rpc } from "../api/transport";
 import type { Config, JiraConn } from "../api/types";
 import { MenuChoice } from "../components/AgentPicker";
 import { Icon } from "../components/Icon";
-import { SheetBox, SheetKey, SheetLabel, SheetLink, SheetRow } from "../components/Sheet";
+import { SheetBox, SheetGrid, SheetKey, SheetLabel, SheetLink, SheetRow } from "../components/Sheet";
 import { Confirm } from "../components/ui";
 import { copyToClipboard, toast, writeClipboard } from "../lib/toast";
 
@@ -913,23 +913,20 @@ const ANOTHER = { jira: "Another Jira site", trello: "Another Trello connection"
 export function TicketConnections({ cfg }: { cfg: Config }) {
   const i = cfg.integrations;
   const [adding, setAdding] = useState<string | null>(null);
-  const list = <T extends { id: string }>(kind: keyof typeof ANOTHER, items: T[], box: (c?: T, onDone?: () => void) => ReactNode) => (
-    <>
-      {items.map((c) => (
-        <Fragment key={c.id}>{box(c)}</Fragment>
-      ))}
-      {(adding === kind || items.length === 0) && box(undefined, items.length ? () => setAdding(null) : undefined)}
-    </>
-  );
+  // An array, not a fragment: SheetGrid puts each box in a column.
+  const list = <T extends { id: string }>(kind: keyof typeof ANOTHER, items: T[], box: (c?: T, onDone?: () => void) => ReactNode) => [
+    ...items.map((c) => <Fragment key={c.id}>{box(c)}</Fragment>),
+    (adding === kind || items.length === 0) && <Fragment key="new">{box(undefined, items.length ? () => setAdding(null) : undefined)}</Fragment>,
+  ];
   const more = (Object.keys(ANOTHER) as (keyof typeof ANOTHER)[]).filter((kind) => i[kind].length > 0 && adding !== kind);
   return (
     <>
-      <div className="conn-grid">
+      <SheetGrid>
         {list("jira", i.jira, (c, onDone) => <JiraConnection cfg={cfg} conn={c} onDone={onDone} />)}
         {list("trello", i.trello, (c, onDone) => <TrackerConnection cfg={cfg} k={TRELLO} conn={c} onDone={onDone} />)}
         {list("asana", i.asana, (c, onDone) => <TrackerConnection cfg={cfg} k={ASANA} conn={c} onDone={onDone} />)}
         {list("linear", i.linear, (c, onDone) => <TrackerConnection cfg={cfg} k={LINEAR} conn={c} onDone={onDone} />)}
-      </div>
+      </SheetGrid>
       {more.length > 0 && (
         <div className="conn-adds">
           {more.map((kind) => (

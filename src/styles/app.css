@@ -16076,6 +16076,13 @@ label.sheet-row {
   align-items: start;
   gap: 16px;
 }
+/* A column of SheetGrid: its boxes stack from the top, whatever the other column holds. */
+.conn-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
 .conn-grid .sheet-h > .hint {
   flex: 0 1 auto;
   min-width: 0;
