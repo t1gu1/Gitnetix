@@ -551,6 +551,11 @@ impl GitHub {
         self.req(reqwest::Method::PATCH, &format!("{}/issues/{number}", self.rp()), Some(json!({ "assignees": assignees }))).await.map(|_| ())
     }
 
+    /// Sets issue `number`'s title and body.
+    pub async fn set_issue_text(&self, number: u64, title: &str, body: &str) -> Result<()> {
+        self.req(reqwest::Method::PATCH, &format!("{}/issues/{number}", self.rp()), Some(json!({ "title": title.trim(), "body": body }))).await.map(|_| ())
+    }
+
     /// Moves card `item` of `project` to `option` of its single-select `field` (a board column).
     pub async fn set_card_field(&self, project: &str, item: &str, field: &str, option: &str) -> Result<()> {
         let m = "mutation($p:ID!,$i:ID!,$f:ID!,$o:String!){updateProjectV2ItemFieldValue(input:{projectId:$p,itemId:$i,fieldId:$f,value:{singleSelectOptionId:$o}}){projectV2Item{id}}}";

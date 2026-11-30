@@ -977,6 +977,21 @@ export interface Suggestion {
   reason: string;
 }
 
+/** A ticket's title and description as AI rewrote them from its branch's work (Markdown; Jira's pictures and files as
+ *  [[Picture]] and [[Files]] lines), and as AI read them, which saving checks the tracker still has. */
+export interface TicketRewrite {
+  title: string;
+  body: string;
+  oldTitle: string;
+  oldBody: string;
+}
+
+/** AI's quick read of whether a branch meets its ticket's acceptance criteria, in the ticket's order. */
+export interface CriteriaCheck {
+  summary: string;
+  criteria: { criterion: string; status: "met" | "partial" | "missing" | "unclear"; note: string }[];
+}
+
 export interface Analytics {
   rangeDays: number;
   kpis: { label: string; value: string; delta: string }[];

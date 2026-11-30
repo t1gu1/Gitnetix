@@ -26,6 +26,7 @@ const TASKS: [string, [string, string][]][] = [
     [
       ["conflict", "Conflict resolution"],
       ["triage", "Ticket triage"],
+      ["criteria", "Acceptance criteria check"],
       ["analytics", "Sprint questions"],
     ],
   ],

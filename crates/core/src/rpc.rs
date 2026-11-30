@@ -181,6 +181,9 @@ pub const METHODS: &[(&str, &str, &str)] = &[
     ("tickets.create", "Create a ticket in a place from tickets.places, filed as one of its kinds: Jira gets the description as rich text with its checks as acceptance criteria, Trello as checklists. With branch, it becomes the branch's ticket; with study (a ticket study's session id), that session and its checkouts are deleted after. With affectsVersion (a Jira version id), the Jira ticket gets that Affects version. Returns key, id, url", "projectId, source, conn, place, kind?, title, body, affectsVersion?, branch?, study?"),
     ("tickets.study", "Start an agent that studies the code of the projects (projectId first, then projects) in throwaway checkouts of their default branch, running them when it helps, asks what is unclear, then ends its reply with a ticket about request between [[TICKET]] and [[END]] lines; the session's study holds where it goes (source, conn, place, kind) for tickets.create", "projectId, request, template?, projects?, source, conn, place, kind?, language?"),
     ("tickets.triage", "AI suggestions for unplanned tickets", "projectId"),
+    ("tickets.refine", "AI's update of a ticket from the work on its branch (branchProject: the project holding it, when another): title and description (Markdown; Jira's converted, its pictures and files as [[Picture]] and [[Files]] lines), what the ticket leaves for the developer filled in and what the branch does otherwise said, the rest kept; oldTitle and oldBody: the text it started from, for tickets.setText", "projectId, key, branch, branchProject?"),
+    ("tickets.check", "AI's quick read of whether a branch meets its ticket's acceptance criteria, from the ticket and the branch's diff (nothing runs): summary, and criteria [{criterion, status: met | partial | missing | unclear, note}] in the ticket's order", "projectId, key, branch, branchProject?"),
+    ("tickets.setText", "Set a ticket's title and description (Markdown; Jira keeps the blocks whose Markdown is unchanged as they were, pictures included), unless it changed since oldTitle and oldBody were read (tickets.refine gives them)", "projectId, key, title, body, oldTitle, oldBody"),
     ("tickets.statuses", "Statuses a ticket can move to (Jira transitions, Trello lists, Asana sections, Linear workflow states, GitHub project board columns and closed/open)", "source, conn, id"),
     ("tickets.setStatus", "Move a ticket to one of tickets.statuses", "source, conn, id, to"),
     ("tickets.assignees", "People a ticket can be assigned to (id, name): Jira assignable users, Trello board members, Asana workspace users, Linear team members, GitHub assignable users", "source, conn, id"),
@@ -1351,6 +1354,13 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
             ok()
         }
         "tickets.triage" => to(k.triage(&s(&p, "projectId")?).await?),
+        "tickets.refine" => to(k.refine_ticket(&s(&p, "projectId")?, &s(&p, "key")?, os(&p, "branchProject").as_deref(), &s(&p, "branch")?).await?),
+        "tickets.check" => to(k.check_ticket(&s(&p, "projectId")?, &s(&p, "key")?, os(&p, "branchProject").as_deref(), &s(&p, "branch")?).await?),
+        "tickets.setText" => {
+            let (title, body) = (s(&p, "title")?, os(&p, "body").unwrap_or_default());
+            k.set_ticket_text(&s(&p, "projectId")?, &s(&p, "key")?, &title, &body, &os(&p, "oldTitle").unwrap_or_default(), &os(&p, "oldBody").unwrap_or_default()).await?;
+            ok()
+        }
         "tickets.statuses" => to(k.ticket_status(&s(&p, "source")?, &os(&p, "conn").unwrap_or_default(), &s(&p, "id")?, None).await?),
         "tickets.fields" => to(k.ticket_fields(&s(&p, "source")?, &os(&p, "conn").unwrap_or_default(), &s(&p, "id")?, None).await?),
         "tickets.comments" => to(k.ticket_comments(&s(&p, "source")?, &os(&p, "conn").unwrap_or_default(), &s(&p, "id")?).await?),

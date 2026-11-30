@@ -6018,6 +6018,11 @@ button.picker-act {
 .nt-preview :is(h1, h2, h3, h4, p, ul, ol):first-child {
   margin-top: 0;
 }
+/* The ticket update's Changes view: room on the left for the marks of text taken out. */
+.nt-preview[data-changes] {
+  position: relative;
+  padding-left: 24px;
+}
 /* A usage limit holds the agent: the ring fills toward when it continues by itself. Out of credits, it waits for you, in red. */
 .ag-limit {
   --limit: var(--warn-fg);
@@ -7453,8 +7458,9 @@ button.picker-act {
   border-color: var(--add-fg);
   background: var(--add-fg);
 }
+/* Its box centered across, set high: a check's weight sits at its bottom corner. */
 .tk-ring[data-status="done"]::after {
-  inset: 1.5px auto auto 3.25px;
+  inset: 0 auto auto 2.5px;
   width: 2.5px;
   height: 5px;
   border: solid var(--bg);
@@ -7646,6 +7652,39 @@ main.detail.tk-detail {
 }
 .tk-criteria > li:first-child {
   border-top: 1px solid var(--line);
+}
+/* The criteria check: a criterion the branch misses has a red ring, one the diff can't tell about a dashed one; AI's
+   note sits under each, its verdict at the end of the row. */
+.tk-ring[data-status="missing"] {
+  border-color: var(--del-fg);
+}
+.tk-ring[data-status="unclear"] {
+  border-style: dashed;
+}
+.tk-verdict {
+  gap: 10px;
+}
+.tk-check > li {
+  align-items: flex-start;
+  padding: 9px 0;
+}
+.tk-check > li > .tk-ring {
+  margin-top: 4px;
+}
+.tk-check-note {
+  font-size: 12px;
+  line-height: 17px;
+}
+.tk-check-word {
+  flex: none;
+  font: 500 11px/19px var(--mono);
+  color: var(--muted);
+}
+.tk-check-word[data-status="met"] {
+  color: var(--add-fg);
+}
+.tk-check-word[data-status="missing"] {
+  color: var(--del-fg);
 }
 /* Comment threads, each in its own box on the panel ground: the first comment, its replies on a hairline from its
    avatar, then Reply as the box's last row. The box turns ink while its reply is written, dashed while files hover it. */

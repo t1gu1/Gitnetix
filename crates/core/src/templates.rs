@@ -202,6 +202,53 @@ pub const TICKET_FORMAT: &str = "Lay the ticket out like this: its title alone o
 /// Appended to a ticket prompt written from a branch: the work is done, the ticket asks for it.
 pub const TICKET_FROM_BRANCH: &str = "The work on {branch} is done already. Write the ticket that asks for it, as if written before the work: what it brings, why, and how to check it. Never list the commits.";
 
+/// Prompt for an existing ticket brought up to date with the work on its branch. `{description}` is Markdown, Jira's
+/// pictures and files as `[[Picture]]` and `[[Files]]` lines that Gitnetix puts back while they stay. The answer is laid
+/// out as [`split_ticket`] reads it.
+pub const TICKET_UPDATE: &str = "Update ticket {key} to match the work on branch {branch}. The team, QA and reviewers read the ticket to know what the branch does and how to check it: bring it up to date, and change nothing else.
+
+- Keep the ticket's layout, headings, order and wording. Copy every part the branch does not change word for word, punctuation included: any writing rules apply only to the lines you write.
+- Fill in what the ticket leaves for the developer to complete (an empty list, a \"…\" or \"TBD\" item, a section to fill in before QA) from the changes below.
+- Where the branch does something other than what the ticket says, does more or does less, change those lines so they say what it does. Add an acceptance criterion for behavior it adds that the ticket does not mention, in the ticket's own style.
+- Leave each check box as it is: ticking one is for whoever checks the work.
+- Keep each line between [[ and ]] as it is, alone on its line, where it belongs: it stands for a picture or files the ticket keeps.
+- Write only what the changes support: never make up screens, queries, numbers or people.
+- Never list the commits, and never mention the branch, the diff or this update.
+
+Lay the answer out like this: the title alone on the first line, unchanged unless it no longer fits the work, with no type prefix, key or Markdown heading; then a blank line; then the whole description in Markdown.
+
+Current title:
+{title}
+
+Current description:
+{description}
+
+Commits on {branch} that {base} does not have yet, oldest first:
+{commits}
+
+Changes on {branch} against {base}:
+{diff}";
+
+/// Prompt for a quick read of whether a branch meets its ticket's acceptance criteria; the answer is the JSON object
+/// `app::criteria_check` reads.
+pub const CRITERIA_CHECK: &str = "Check whether branch {branch} does what ticket {key} asks. This is a quick read of the changes below, not a test run: judge from what they show.
+
+- Take the ticket's acceptance criteria: its check box items, else the items of its acceptance criteria section, else each requirement its description states. Keep the ticket's order and words.
+- For each one, say whether the changes meet it: \"met\"; \"partial\" when they do part of it; \"missing\" when nothing in them does it; \"unclear\" when the changes can't tell, like a setting outside the code or a part of the diff that was cut.
+- In its note, say why in one short sentence: the file, function or behavior that does it, or what is missing.
+- Then sum it up in one or two sentences: what is left to do or to check before the ticket goes to QA.
+
+Answer with one JSON object, its keys and status words in English: {\"summary\": \"…\", \"criteria\": [{\"criterion\": \"…\", \"status\": \"met\" | \"partial\" | \"missing\" | \"unclear\", \"note\": \"…\"}]}
+
+Ticket:
+{ticket}
+
+Commits on {branch} that {base} does not have yet, oldest first:
+{commits}
+
+Changes on {branch} against {base}:
+{diff}";
+
 /// The lines around the ticket at the end of a ticket study's reply, see [`ticket_study`] and [`split_ticket`].
 pub const TICKET_START: &str = "[[TICKET]]";
 pub const TICKET_END: &str = "[[END]]";
@@ -579,6 +626,19 @@ pub fn default_templates() -> Vec<Template> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ticket_update_and_criteria_check_fill_every_placeholder() {
+        let names = ["key", "title", "description", "ticket", "branch", "base", "commits", "diff"];
+        let vars: BTreeMap<String, String> = names.iter().map(|k| (k.to_string(), format!("<{k}>"))).collect();
+        for body in [TICKET_UPDATE, CRITERIA_CHECK] {
+            let out = render(&Template { body: body.into(), ..Default::default() }, &vars, "the language the ticket is written in");
+            assert!(!names.iter().any(|k| out.contains(&format!("{{{k}}}"))), "{out}");
+            assert!(out.contains("<diff>") && out.ends_with("no preamble, no code fences, no explanation."), "{out}");
+            assert!(out.contains("Write the result in the language the ticket is written in."));
+        }
+        assert!(render(&Template { body: CRITERIA_CHECK.into(), ..Default::default() }, &vars, "fr").contains("{\"summary\": \"…\""), "the JSON shape stays as written");
+    }
 
     #[test]
     fn renders_vars_and_rules() {

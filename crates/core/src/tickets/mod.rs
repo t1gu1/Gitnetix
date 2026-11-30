@@ -615,6 +615,13 @@ pub async fn jira_set_fields(conf: &JiraConf, token: &str, key: &str, edit: &Fie
     jira_write(jira_req(conf, token, reqwest::Method::PUT, &format!("/rest/api/3/issue/{key}")).json(&json!({ "fields": fields }))).await
 }
 
+/// Sets issue `key`'s summary to `title` and its description to Markdown `body`, over `old`, the description it was
+/// written from: the blocks it leaves unchanged stay as they were (see [`adf_update`]).
+pub async fn jira_set_text(conf: &JiraConf, token: &str, key: &str, title: &str, body: &str, old: &Value) -> Result<()> {
+    let fields = json!({ "summary": title.trim(), "description": adf_update(body, old) });
+    jira_write(jira_req(conf, token, reqwest::Method::PUT, &format!("/rest/api/3/issue/{}", path_id(key)?)).json(&json!({ "fields": fields }))).await
+}
+
 /// The open sprints of ticket `key`'s project, active ones first, then those to come: the ones its tickets are in, and
 /// the empty ones to come of the same boards when the token reaches the boards API ("Sign in with Atlassian"'s doesn't).
 pub async fn jira_sprint_choices(conf: &JiraConf, token: &str, key: &str) -> Result<Vec<Choice>> {
@@ -1195,6 +1202,12 @@ pub async fn trello_set_status(conf: &TrelloConf, token: &str, card: &str, list:
     Ok(())
 }
 
+/// Sets card `card`'s name and description; its checklists stay as they are.
+pub async fn trello_set_text(conf: &TrelloConf, token: &str, card: &str, title: &str, body: &str) -> Result<()> {
+    check(trello_req(conf, token, reqwest::Method::PUT, &format!("/cards/{}", path_id(card)?)).json(&json!({ "name": title.trim(), "desc": body })).send().await?, "Trello").await?;
+    Ok(())
+}
+
 /// Trello cards moved into a done list since `since`: on the picked boards, else the user's own moves.
 pub async fn trello_done(conf: &TrelloConf, token: &str, since: DateTime<Utc>) -> Result<Vec<DoneTicket>> {
     let get = |path: String| trello_req(conf, token, reqwest::Method::GET, &path).send();
@@ -1448,6 +1461,12 @@ pub async fn asana_set_status(token: &str, task: &str, to: &str) -> Result<()> {
     Ok(())
 }
 
+pub async fn asana_set_text(token: &str, task: &str, title: &str, body: &str) -> Result<()> {
+    let data = json!({ "data": { "name": title.trim(), "notes": body } });
+    check(http().put(format!("https://app.asana.com/api/1.0/tasks/{}", path_id(task)?)).bearer_auth(token).json(&data).send().await?, "Asana").await?;
+    Ok(())
+}
+
 // ---------- Linear ----------
 
 /// The Authorization header of a Linear connection: `Bearer` and the token of "Sign in with Linear", renewed first,
@@ -1668,6 +1687,15 @@ pub async fn linear_set_fields(token: &str, issue: &str, edit: &FieldEdit) -> Re
     if input.is_empty() {
         return Ok(());
     }
+    let v = linear_gql(token, "mutation($id: String!, $input: IssueUpdateInput!) { issueUpdate(id: $id, input: $input) { success } }", json!({ "id": issue, "input": input })).await?;
+    if v["issueUpdate"]["success"] != true {
+        return Err(Error::Http("Linear did not change the issue".into()));
+    }
+    Ok(())
+}
+
+pub async fn linear_set_text(token: &str, issue: &str, title: &str, body: &str) -> Result<()> {
+    let input = json!({ "title": title.trim(), "description": body });
     let v = linear_gql(token, "mutation($id: String!, $input: IssueUpdateInput!) { issueUpdate(id: $id, input: $input) { success } }", json!({ "id": issue, "input": input })).await?;
     if v["issueUpdate"]["success"] != true {
         return Err(Error::Http("Linear did not change the issue".into()));
@@ -2990,58 +3018,304 @@ fn adf_paragraph(lines: &[&str]) -> Value {
 }
 
 /// Markdown as Atlassian Document Format: headings, bullet, numbered and task lists (Jira and the Tickets screen show
-/// task items as acceptance criteria), code blocks, rules and paragraphs, with links, bold and inline code. Nested
-/// lists come out flat.
+/// task items as acceptance criteria) with the ones nested in them, tables, quotes, code blocks, rules and paragraphs,
+/// with links, bold and inline code.
 fn adf_markdown(md: &str) -> Value {
+    json!({ "type": "doc", "version": 1, "content": adf_blocks(md).into_iter().map(|(b, _)| b).collect::<Vec<_>>() })
+}
+
+/// [`adf_markdown`]'s blocks, each with the Markdown lines it was read from.
+fn adf_blocks(md: &str) -> Vec<(Value, String)> {
     let text = md.replace('\r', "");
     let lines: Vec<&str> = text.lines().collect();
-    let starts_block = |t: &str| t.starts_with("```") || matches!(t, "---" | "***" | "___") || heading_item(t).is_some() || bullet_item(t).is_some() || numbered_item(t).is_some();
-    let mut content = Vec::new();
+    // A "|" row starts a table only with a "|---|" row under it, as the Markdown preview reads it.
+    let table_at = |i: usize| lines[i].trim().starts_with('|') && lines.get(i + 1).is_some_and(|l| table_rule(l));
+    let starts_block = |i: usize| {
+        let t = lines[i].trim();
+        t.starts_with("```") || t.starts_with('>') || table_at(i) || matches!(t, "---" | "***" | "___") || heading_item(t).is_some() || list_kind(t).is_some()
+    };
+    let mut out = Vec::new();
     let mut i = 0;
     while i < lines.len() {
         let t = lines[i].trim();
-        if t.is_empty() {
+        let start = i;
+        let block = if t.is_empty() {
             i += 1;
+            continue;
         } else if let Some(language) = t.strip_prefix("```") {
             let end = lines[i + 1..].iter().position(|l| l.trim_start().starts_with("```")).map_or(lines.len(), |j| i + 1 + j);
             let code = lines[i + 1..end].join("\n");
+            i = (end + 1).min(lines.len());
             let mut block = json!({ "type": "codeBlock", "attrs": { "language": language.trim() }, "content": [] });
             if !code.is_empty() {
                 block["content"] = json!([{ "type": "text", "text": code }]);
             }
-            content.push(block);
-            i = end + 1;
+            block
+        } else if t.starts_with('>') {
+            let mut inner = Vec::new();
+            while let Some(q) = lines.get(i).and_then(|l| l.trim_start().strip_prefix('>')) {
+                inner.push(q.strip_prefix(' ').unwrap_or(q));
+                i += 1;
+            }
+            let content: Vec<Value> = adf_blocks(&inner.join("\n")).into_iter().map(quotable).collect();
+            if content.is_empty() {
+                continue;
+            }
+            json!({ "type": "blockquote", "content": content })
+        } else if table_at(i) {
+            let mut rows = Vec::new();
+            while let Some(l) = lines.get(i).filter(|l| l.trim().starts_with('|')) {
+                if !table_rule(l) {
+                    rows.push(table_cells(l));
+                }
+                i += 1;
+            }
+            // Every row as wide as the widest: Jira draws a table cell by cell.
+            let width = rows.iter().map(Vec::len).max().unwrap_or(0);
+            let rows: Vec<Value> = rows
+                .iter()
+                .enumerate()
+                .map(|(r, cells)| {
+                    let kind = if r == 0 { "tableHeader" } else { "tableCell" };
+                    let cells: Vec<Value> = (0..width).map(|c| json!({ "type": kind, "content": [adf_paragraph(&[cells.get(c).map_or("", String::as_str)])] })).collect();
+                    json!({ "type": "tableRow", "content": cells })
+                })
+                .collect();
+            json!({ "type": "table", "content": rows })
         } else if matches!(t, "---" | "***" | "___") {
-            content.push(json!({ "type": "rule" }));
             i += 1;
+            json!({ "type": "rule" })
         } else if let Some((level, h)) = heading_item(t) {
-            if !h.is_empty() {
-                content.push(json!({ "type": "heading", "attrs": { "level": level }, "content": adf_inline(h) }));
-            }
             i += 1;
-        } else if task_item(t).is_some() {
-            let mut items = Vec::new();
-            while let Some((done, text)) = lines.get(i).and_then(|l| task_item(l)) {
-                items.push(json!({ "type": "taskItem", "attrs": { "localId": crate::store::new_id(), "state": if done { "DONE" } else { "TODO" } }, "content": adf_inline(text) }));
-                i += 1;
+            if h.is_empty() {
+                continue;
             }
-            content.push(json!({ "type": "taskList", "attrs": { "localId": crate::store::new_id() }, "content": items }));
-        } else if bullet_item(t).is_some() || numbered_item(t).is_some() {
-            let (kind, item): (&str, fn(&str) -> Option<&str>) = if bullet_item(t).is_some() { ("bulletList", bullet_item) } else { ("orderedList", numbered_item) };
-            let mut items = Vec::new();
-            while let Some(text) = lines.get(i).filter(|l| task_item(l).is_none()).and_then(|l| item(l)) {
-                items.push(json!({ "type": "listItem", "content": [adf_paragraph(&[text])] }));
-                i += 1;
-            }
-            content.push(json!({ "type": kind, "content": items }));
+            json!({ "type": "heading", "attrs": { "level": level }, "content": adf_inline(h) })
+        } else if list_kind(t).is_some() {
+            adf_list(&lines, &mut i)
         } else {
-            let start = i;
-            while i < lines.len() && !lines[i].trim().is_empty() && (i == start || !starts_block(lines[i].trim())) {
+            while i < lines.len() && !lines[i].trim().is_empty() && (i == start || !starts_block(i)) {
                 i += 1;
             }
-            content.push(adf_paragraph(&lines[start..i]));
+            adf_paragraph(&lines[start..i])
+        };
+        out.push((block, lines[start..i].join("\n")));
+    }
+    out
+}
+
+/// A block as a Jira quote may hold it: a heading as a paragraph; a task list, table, rule or quote as its Markdown text.
+fn quotable((block, md): (Value, String)) -> Value {
+    match block["type"].as_str() {
+        Some("paragraph" | "bulletList" | "orderedList" | "codeBlock") => block,
+        Some("heading") => json!({ "type": "paragraph", "content": block["content"] }),
+        _ => adf_paragraph(&md.lines().collect::<Vec<_>>()),
+    }
+}
+
+/// A Markdown table's "|---|---|" row, under its header.
+fn table_rule(line: &str) -> bool {
+    let t = line.trim();
+    t.starts_with('|') && t.contains('-') && t.chars().all(|c| matches!(c, '|' | '-' | ':' | ' '))
+}
+
+/// A Markdown table row's cells, "\|" as "|".
+fn table_cells(line: &str) -> Vec<String> {
+    let row = line.trim().replace("\\|", "\u{0}");
+    let inner = row.strip_prefix('|').unwrap_or(&row);
+    let inner = inner.strip_suffix('|').unwrap_or(inner);
+    inner.split('|').map(|c| c.trim().replace('\u{0}', "|")).collect()
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum ListKind {
+    Bullet,
+    Ordered,
+    Task,
+}
+
+/// The kind of list a Markdown line is an item of.
+fn list_kind(line: &str) -> Option<ListKind> {
+    if task_item(line).is_some() {
+        Some(ListKind::Task)
+    } else if bullet_item(line).is_some() {
+        Some(ListKind::Bullet)
+    } else {
+        numbered_item(line).map(|_| ListKind::Ordered)
+    }
+}
+
+/// How far a Markdown line is indented, a tab as 4 spaces.
+fn indent_of(line: &str) -> usize {
+    line.chars().take_while(|c| c.is_whitespace()).map(|c| if c == '\t' { 4 } else { 1 }).sum()
+}
+
+/// The list whose first item is `lines[*i]`, with the items indented under its items as lists nested in them; `*i` ends
+/// past it. ADF lets a task list hold only task lists, after the item they fall under, and the other lists hold no task
+/// list: an indented item that can't nest, an item of another kind, one further left or any other line ends the list.
+fn adf_list(lines: &[&str], i: &mut usize) -> Value {
+    let kind = list_kind(lines[*i]).expect("a list item");
+    let base = indent_of(lines[*i]);
+    let mut items: Vec<Value> = Vec::new();
+    while let Some(&l) = lines.get(*i) {
+        let Some(k) = list_kind(l) else { break };
+        let depth = indent_of(l);
+        if depth > base && !items.is_empty() && (k == ListKind::Task) == (kind == ListKind::Task) {
+            let nested = adf_list(lines, i);
+            match items.last_mut() {
+                Some(item) if kind != ListKind::Task => item["content"].as_array_mut().expect("a list item's content").push(nested),
+                _ => items.push(nested),
+            }
+            continue;
+        }
+        if depth != base || k != kind {
+            break;
+        }
+        items.push(match kind {
+            ListKind::Task => {
+                let (done, text) = task_item(l).expect("a task item");
+                json!({ "type": "taskItem", "attrs": { "localId": crate::store::new_id(), "state": if done { "DONE" } else { "TODO" } }, "content": adf_inline(text) })
+            }
+            ListKind::Bullet => json!({ "type": "listItem", "content": [adf_paragraph(&[bullet_item(l).expect("a bullet item")])] }),
+            ListKind::Ordered => json!({ "type": "listItem", "content": [adf_paragraph(&[numbered_item(l).expect("a numbered item")])] }),
+        });
+        *i += 1;
+    }
+    match kind {
+        ListKind::Task => json!({ "type": "taskList", "attrs": { "localId": crate::store::new_id() }, "content": items }),
+        ListKind::Bullet => json!({ "type": "bulletList", "content": items }),
+        ListKind::Ordered => json!({ "type": "orderedList", "content": items }),
+    }
+}
+
+/// Jira's description as Markdown, in the shape [`adf_markdown`] reads back: headings, paragraphs, lists (nested ones
+/// indented), task items as "- [ ]", tables, code blocks, rules, and quotes, panels and expands as "> " lines, with bold,
+/// inline code and links. A picture is a `[[Picture]]` line and attached files a `[[Files]]` one; italic, underline and
+/// colors drop. [`adf_update`] keeps each block whose Markdown is unchanged as Jira had it, with all of that.
+pub fn adf_md(doc: &Value) -> String {
+    let blocks: Vec<String> = doc["content"].as_array().into_iter().flatten().map(adf_block_md).filter(|b| !b.trim().is_empty()).collect();
+    blocks.join("\n\n")
+}
+
+/// One block of a Jira description as Markdown, see [`adf_md`].
+fn adf_block_md(n: &Value) -> String {
+    let kids = || n["content"].as_array().into_iter().flatten();
+    match n["type"].as_str().unwrap_or("") {
+        "paragraph" => adf_inline_md(n),
+        "heading" => format!("{} {}", "#".repeat(n["attrs"]["level"].as_u64().unwrap_or(1).clamp(1, 6) as usize), adf_inline_md(n).replace('\n', " ")),
+        "bulletList" | "orderedList" | "taskList" => adf_list_md(n, 0),
+        "codeBlock" => format!("```{}\n{}\n```", n["attrs"]["language"].as_str().unwrap_or(""), adf_inline_md(n)),
+        "rule" => "---".into(),
+        "mediaSingle" => "[[Picture]]".into(),
+        "mediaGroup" => "[[Files]]".into(),
+        "table" => adf_table_md(n),
+        "blockCard" | "embedCard" => n["attrs"]["url"].as_str().unwrap_or("").into(),
+        // A block of text, like a decision.
+        _ if kids().any(|c| c["type"] == "text") => adf_inline_md(n),
+        // A quote, panel or expand: its title and blocks, each line behind "> ".
+        _ => {
+            let title = n["attrs"]["title"].as_str().filter(|t| !t.trim().is_empty()).map(|t| format!("**{}**", t.trim()));
+            let inner: Vec<String> = title.into_iter().chain(kids().map(adf_block_md)).filter(|b| !b.trim().is_empty()).collect();
+            inner.join("\n\n").lines().map(|l| if l.is_empty() { ">".to_string() } else { format!("> {l}") }).collect::<Vec<_>>().join("\n")
         }
     }
+}
+
+/// A list as Markdown lines indented by `indent`, the lists nested in it further in.
+fn adf_list_md(n: &Value, indent: usize) -> String {
+    let pad = " ".repeat(indent);
+    let first = n["attrs"]["order"].as_u64().unwrap_or(1);
+    let mut lines: Vec<String> = Vec::new();
+    for (k, item) in n["content"].as_array().into_iter().flatten().enumerate() {
+        match item["type"].as_str().unwrap_or("") {
+            // Jira puts a nested task list in its parent's list, after the item it falls under.
+            "taskList" => lines.push(adf_list_md(item, indent + 2)),
+            "taskItem" => lines.push(format!("{pad}- [{}] {}", if item["attrs"]["state"] == "DONE" { "x" } else { " " }, adf_inline_md(item).replace('\n', " "))),
+            _ => {
+                let marker = if n["type"] == "orderedList" { format!("{}. ", first + k as u64) } else { "- ".into() };
+                let (mut text, mut nested) = (Vec::new(), Vec::new());
+                for c in item["content"].as_array().into_iter().flatten() {
+                    match c["type"].as_str() {
+                        Some("bulletList" | "orderedList" | "taskList") => nested.push(adf_list_md(c, indent + marker.len())),
+                        _ => text.push(adf_block_md(c).replace('\n', " ")),
+                    }
+                }
+                lines.push(format!("{pad}{marker}{}", text.join(" ")));
+                lines.extend(nested);
+            }
+        }
+    }
+    lines.join("\n")
+}
+
+/// A table as Markdown rows, the first one its header; a cell's blocks on one line.
+fn adf_table_md(n: &Value) -> String {
+    let mut rows: Vec<String> = Vec::new();
+    for (r, row) in n["content"].as_array().into_iter().flatten().enumerate() {
+        let cells: Vec<String> = row["content"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|c| c["content"].as_array().into_iter().flatten().map(adf_block_md).collect::<Vec<_>>().join(" ").replace('\n', " ").replace('|', "\\|"))
+            .collect();
+        rows.push(format!("| {} |", cells.join(" | ")));
+        if r == 0 {
+            rows.push(format!("|{}", " --- |".repeat(cells.len())));
+        }
+    }
+    rows.join("\n")
+}
+
+/// The inline content of `n` as Markdown: bold, inline code and links kept, line breaks as new lines, mentions, emoji,
+/// dates and statuses as their text.
+fn adf_inline_md(n: &Value) -> String {
+    let mut out = String::new();
+    for c in n["content"].as_array().into_iter().flatten() {
+        let a = &c["attrs"];
+        match c["type"].as_str().unwrap_or("") {
+            "text" => {
+                let text = c["text"].as_str().unwrap_or("");
+                let marks: Vec<&Value> = c["marks"].as_array().into_iter().flatten().collect();
+                let has = |m: &str| marks.iter().any(|x| x["type"] == m);
+                let href = marks.iter().find(|x| x["type"] == "link").and_then(|x| x["attrs"]["href"].as_str());
+                // A link in a code span would come back as text.
+                let mut s = match href {
+                    _ if has("code") => format!("`{text}`"),
+                    Some(h) if h != text => format!("[{text}]({h})"),
+                    _ => text.to_string(),
+                };
+                // Bold code would come back as "**" around it: `adf_inline` reads code spans first.
+                if has("strong") && !has("code") && !text.trim().is_empty() {
+                    // Markdown's bold holds no space at its ends.
+                    let lead = s.len() - s.trim_start().len();
+                    let end = s.trim_end().len();
+                    s = format!("{}**{}**{}", &s[..lead], &s[lead..end], &s[end..]);
+                }
+                out.push_str(&s);
+            }
+            "hardBreak" => out.push('\n'),
+            "mention" | "status" => out.push_str(a["text"].as_str().unwrap_or("")),
+            "emoji" => out.push_str(a["text"].as_str().or(a["shortName"].as_str()).unwrap_or("")),
+            "inlineCard" => out.push_str(a["url"].as_str().unwrap_or("")),
+            "date" => out.push_str(&a["timestamp"].as_str().and_then(|t| t.parse().ok()).and_then(DateTime::from_timestamp_millis).map(|d| d.format("%Y-%m-%d").to_string()).unwrap_or_default()),
+            _ => out.push_str(&adf_inline_md(c)),
+        }
+    }
+    out
+}
+
+/// `md` as the ADF of a description that was `old`: a block whose Markdown is that of one of `old`'s ([`adf_md`]) stays
+/// as it was, with what Markdown can't hold (pictures, tables' layout, underline, colors, mentions); the others are new.
+pub fn adf_update(md: &str, old: &Value) -> Value {
+    let norm = |s: &str| s.lines().map(str::trim_end).collect::<Vec<_>>().join("\n").trim().to_string();
+    let mut was: Vec<(String, &Value)> = old["content"].as_array().into_iter().flatten().map(|n| (norm(&adf_block_md(n)), n)).collect();
+    let content: Vec<Value> = adf_blocks(md)
+        .into_iter()
+        .map(|(block, src)| match was.iter().position(|(m, _)| *m == norm(&src)) {
+            Some(k) => was.remove(k).1.clone(),
+            None => block,
+        })
+        .collect();
     json!({ "type": "doc", "version": 1, "content": content })
 }
 
@@ -3530,6 +3804,67 @@ mod tests {
         assert_eq!(s.trim(), "Hello");
         assert_eq!(c.len(), 1);
         assert!(c[0].done);
+    }
+
+    #[test]
+    fn jira_descriptions_go_to_markdown_and_back_keeping_what_did_not_change() {
+        let p = |text: &str| json!({ "type": "paragraph", "content": [{ "type": "text", "text": text }] });
+        let item = |text: &str| json!({ "type": "listItem", "content": [p(text)] });
+        let doc = json!({ "type": "doc", "version": 1, "content": [
+            { "type": "heading", "attrs": { "level": 2 }, "content": [{ "type": "text", "text": "Contexte", "marks": [{ "type": "underline" }, { "type": "strong" }] }] },
+            { "type": "paragraph", "content": [
+                { "type": "text", "text": "Show the " }, { "type": "text", "text": "L1 ", "marks": [{ "type": "strong" }] },
+                { "type": "text", "text": "only. See " }, { "type": "text", "text": "the doc", "marks": [{ "type": "link", "attrs": { "href": "https://x.test/doc" } }] },
+                { "type": "hardBreak" }, { "type": "text", "text": "Asked by " }, { "type": "mention", "attrs": { "id": "1", "text": "@Ana" } }
+            ] },
+            { "type": "bulletList", "content": [item("No two L1"), { "type": "listItem", "content": [p("Trim the migrations"), { "type": "bulletList", "content": [item("Feedback"), item("Questions")] }] }] },
+            { "type": "orderedList", "attrs": { "order": 1 }, "content": [item("Plan a demo")] },
+            { "type": "taskList", "attrs": { "localId": "t" }, "content": [
+                { "type": "taskItem", "attrs": { "localId": "a", "state": "DONE" }, "content": [{ "type": "text", "text": "Checked" }] },
+                { "type": "taskList", "attrs": { "localId": "u" }, "content": [{ "type": "taskItem", "attrs": { "localId": "b", "state": "TODO" }, "content": [{ "type": "text", "text": "Sub-task" }] }] }
+            ] },
+            { "type": "mediaSingle", "attrs": { "layout": "center" }, "content": [{ "type": "media", "attrs": { "id": "m1", "type": "file", "collection": "c" } }] },
+            { "type": "table", "attrs": { "isNumberColumnEnabled": false, "layout": "default" }, "content": [
+                { "type": "tableRow", "content": [{ "type": "tableHeader", "attrs": {}, "content": [p("Query")] }, { "type": "tableHeader", "attrs": {}, "content": [p("Expected")] }] },
+                { "type": "tableRow", "content": [{ "type": "tableCell", "attrs": {}, "content": [p("a|b")] }, { "type": "tableCell", "attrs": {}, "content": [p("ok")] }] }
+            ] },
+            { "type": "panel", "attrs": { "panelType": "info" }, "content": [p("Note"), p("More")] },
+            { "type": "codeBlock", "attrs": { "language": "graphql" }, "content": [{ "type": "text", "text": "query {\n  a\n}" }] },
+            { "type": "rule" },
+            { "type": "paragraph", "content": [] }
+        ] });
+        let md = adf_md(&doc);
+        assert_eq!(
+            md,
+            "## **Contexte**\n\nShow the **L1** only. See [the doc](https://x.test/doc)\nAsked by @Ana\n\n- No two L1\n- Trim the migrations\n  - Feedback\n  - Questions\n\n1. Plan a demo\n\n- [x] Checked\n  - [ ] Sub-task\n\n[[Picture]]\n\n| Query | Expected |\n| --- | --- |\n| a\\|b | ok |\n\n> Note\n>\n> More\n\n```graphql\nquery {\n  a\n}\n```\n\n---"
+        );
+        // Unchanged, every block comes back as Jira had it; the empty paragraph goes.
+        let blocks = doc["content"].as_array().unwrap();
+        assert_eq!(adf_update(&md, &doc)["content"].as_array().unwrap(), &blocks[..blocks.len() - 1]);
+
+        // A changed block is read anew, nested items in their item; the others stay, the picture where the text moved it.
+        let edited = md.replace("  - Questions", "  - Questions\n  - Answers").replace("1. Plan a demo", "1. Demo given on Dec 2").replace("[[Picture]]\n\n", "") + "\n\n[[Picture]]";
+        let got = adf_update(&edited, &doc);
+        let c = got["content"].as_array().unwrap();
+        assert_eq!((c[0].clone(), c[1].clone(), c[4].clone(), c[5].clone(), c[9].clone()), (blocks[0].clone(), blocks[1].clone(), blocks[4].clone(), blocks[6].clone(), blocks[5].clone()));
+        let nested = &c[2]["content"][1]["content"][1];
+        assert_eq!(nested["type"], "bulletList", "{}", c[2]);
+        assert_eq!(nested["content"][2]["content"][0]["content"][0]["text"], "Answers");
+        assert_eq!(c[3]["content"][0]["content"][0]["content"][0]["text"], "Demo given on Dec 2");
+    }
+
+    #[test]
+    fn markdown_nests_lists_only_where_jira_allows_and_reads_tables_and_quotes() {
+        let doc = adf_markdown("- a\n  1. a1\n  - [ ] not under a bullet\n- [ ] t\n  - [x] t1\n\n| A | B |\n|---|:-:|\n| c |\n\n> ## Heads up\n> - one");
+        let types: Vec<&str> = doc["content"].as_array().unwrap().iter().map(|n| n["type"].as_str().unwrap()).collect();
+        assert_eq!(types, ["bulletList", "taskList", "taskList", "table", "blockquote"]);
+        assert_eq!(doc["content"][0]["content"][0]["content"][1]["type"], "orderedList");
+        assert_eq!(doc["content"][2]["content"][1]["type"], "taskList", "a task list nests in its parent list");
+        let rows = &doc["content"][3]["content"];
+        assert_eq!((rows[0]["content"][1]["type"].as_str(), rows[1]["content"].as_array().unwrap().len()), (Some("tableHeader"), 2), "{rows}");
+        assert_eq!(rows[1]["content"][1]["content"][0]["content"], json!([]), "a missing cell is an empty one");
+        let quote = &doc["content"][4]["content"];
+        assert_eq!((quote[0]["type"].as_str(), quote[0]["content"][0]["text"].as_str(), quote[1]["type"].as_str()), (Some("paragraph"), Some("Heads up"), Some("bulletList")));
     }
 
     #[test]

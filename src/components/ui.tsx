@@ -581,12 +581,17 @@ const BLOCK = /^(#{1,6}\s|```|\s*[-*]\s|\s*\d+[.)]\s|>|\s*\||\s*(-{3,}|\*{3,})\s
 // paragraph), or a line that is one tag alone.
 const HTML_BLOCK = /^ {0,3}<\/?(address|article|aside|blockquote|center|dd|details|div|dl|dt|figcaption|figure|footer|h[1-6]|header|hr|li|main|nav|ol|p|section|summary|table|tbody|td|tfoot|th|thead|tr|ul)(\s|\/?>|$)/i;
 const HTML_LINE = new RegExp(`^ {0,3}${TAG.source}\\s*$`, "i");
-const item = (t: string, j: number, html: Media, className?: string, notch?: ReactNode) => {
+/** A list item's line: its indent, then its bullet or number. */
+const LIST_ITEM = /^(\s*)([-*]|\d+[.)])\s+/;
+
+/** `kids`: the lists nested in it. */
+const item = (t: string, j: number, html: Media, className?: string, notch?: ReactNode, kids?: ReactNode[]) => {
   const task = /^\[([ xX])\]\s+(.*)$/.exec(t);
   return (
     <li key={j} className={className}>
       {notch}
       {task ? <><input type="checkbox" checked={task[1] !== " "} disabled aria-readonly /> {inline(task[2], undefined, html)}</> : inline(t, undefined, html)}
+      {kids}
     </li>
   );
 };
@@ -641,7 +646,7 @@ export function MediaAsk({ onShow, html = true }: { onShow: () => void; html?: b
 const ANY_PICTURE = /!\[[^\]]*\]\(|<img\s/i;
 
 /** A Markdown file's diff, by line of its new text from 0: the lines added, and each text removed just before line `at`. */
-type MdDiff = { added: Set<number>; removed: { at: number; text: string }[] };
+export type MdDiff = { added: Set<number>; removed: { at: number; text: string }[] };
 
 /** What `hunks` changed in a Markdown file. None for a new or deleted file: all green, or one notch holding it all,
  *  would show nothing. */
@@ -756,6 +761,27 @@ export const Markdown = memo(function Markdown({ text, html = false, breaks = fa
     return c.length > 0 && <Notch cut={c.map((x) => x.text)} />;
   };
   let i = 0;
+  // The list whose first item is line `i`, the items indented under an item nested in it; `i` ends past it. An item of
+  // the other kind (bullets, numbers) at its depth, or one further left, starts another list.
+  const list = (): ReactNode => {
+    const first = LIST_ITEM.exec(lines[i])!;
+    const depth = first[1].length;
+    const ordered = /\d/.test(first[2]);
+    const items: { at: number; text: string; className?: string; notch: ReactNode; kids: ReactNode[] }[] = [];
+    while (i < lines.length) {
+      const m = LIST_ITEM.exec(lines[i]);
+      if (!m || m[1].length < depth) break;
+      if (m[1].length > depth) {
+        items[items.length - 1].kids.push(list());
+        continue;
+      }
+      if (/\d/.test(m[2]) !== ordered) break;
+      const at = i++;
+      items.push({ at, text: lines[at].slice(m[0].length), className: add(at), notch: cut(at + 1), kids: [] });
+    }
+    const lis = items.map((x) => item(x.text, x.at, html, x.className, x.notch, x.kids));
+    return ordered ? <ol key={i}>{lis}</ol> : <ul key={i}>{lis}</ul>;
+  };
   while (i < lines.length) {
     const l = lines[i];
     if (!l.trim()) {
@@ -824,18 +850,8 @@ export const Markdown = memo(function Markdown({ text, html = false, breaks = fa
       );
       continue;
     }
-    if (/^\s*[-*]\s+/.test(l)) {
-      const items: string[] = [];
-      const s = i;
-      while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) items.push(lines[i++].replace(/^\s*[-*]\s+/, ""));
-      blocks.push(<ul key={i}>{items.map((t, j) => item(t, j, html, add(s + j), cut(s + j + 1)))}</ul>);
-      continue;
-    }
-    if (/^\s*\d+[.)]\s+/.test(l)) {
-      const items: string[] = [];
-      const s = i;
-      while (i < lines.length && /^\s*\d+[.)]\s+/.test(lines[i])) items.push(lines[i++].replace(/^\s*\d+[.)]\s+/, ""));
-      blocks.push(<ol key={i}>{items.map((t, j) => item(t, j, html, add(s + j), cut(s + j + 1)))}</ol>);
+    if (LIST_ITEM.test(l)) {
+      blocks.push(list());
       continue;
     }
     // The first line goes in whatever it starts: a "|" row with no "|---|" under it is no table, and would loop forever.

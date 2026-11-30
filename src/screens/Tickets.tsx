@@ -11,6 +11,7 @@ import { ContextMenu, SEARCH_ABOVE } from "../components/ContextMenu";
 import { Icon } from "../components/Icon";
 import { PictureSource } from "../components/Picture";
 import { Resizer, usePaneWidth } from "../components/Resizer";
+import { CheckCriteria, UpdateTicket } from "../components/TicketAi";
 import { TicketComments } from "../components/TicketComments";
 import { TicketFiles } from "../components/TicketFiles";
 import { ago, Busy, EmptyState, ErrorBox, Header, Markdown, MEDIA, MediaAsk, PICTURES, releaseTagLabel, Seg, swipeProps } from "../components/ui";
@@ -687,8 +688,12 @@ function WorkLine({
   onDismiss: () => void;
 }) {
   const nav = useNav();
+  const qc = useQueryClient();
   const { label } = useTagV(nav.projectId);
   const activity = useTicketActivity(t).data;
+  // The AI dialog open on the branch's work.
+  const [ai, setAi] = useState<"check" | "update">();
+  const bare = branch?.ahead === 0;
   const go = (then: () => void) => () => {
     if (t.branchProject) nav.setProject(t.branchProject);
     then();
@@ -749,6 +754,16 @@ function WorkLine({
             ) : null}
             <span className="tk-stn-acts">
               <button className="btn btn-sm btn-primary" onClick={go(() => { nav.selectBranch(t.branch!); nav.go({ name: "workspace" }); })}>Go to branch</button>
+            </span>
+            <span className="tk-stn-acts">
+              <button className="btn btn-sm" disabled={bare} data-tip={bare ? "No commits on it yet" : "AI reads the ticket and the branch's changes, and says which acceptance criteria they seem to meet"} onClick={() => setAi("check")}>
+                <Icon name="sparkle" size={11} />
+                Check criteria
+              </button>
+              <button className="btn btn-sm" disabled={bare} data-tip={bare ? "No commits on it yet" : "AI brings the ticket up to date with the branch's work. You review it before it is saved"} onClick={() => setAi("update")}>
+                <Icon name="sparkle" size={11} />
+                Update ticket
+              </button>
             </span>
           </>
         ) : (
@@ -813,6 +828,11 @@ function WorkLine({
         true,
       )}
       {station(4, "Shipped", <span className={shipped ? "tk-stn-meta" : "tk-stn-meta faint"}>{shipped ? `In ${label(shipped)}` : "Not yet"}</span>)}
+      {ai && nav.projectId && t.branch && (ai === "check" ? (
+        <CheckCriteria t={t} projectId={nav.projectId} tracker={SRC[t.source]} wip={!!branch?.wip} onClose={() => setAi(undefined)} />
+      ) : (
+        <UpdateTicket t={t} projectId={nav.projectId} tracker={SRC[t.source]} wip={!!branch?.wip} onClose={() => setAi(undefined)} onSaved={(title) => edited(qc, nav.projectId, t.key, (x) => ({ ...x, title }))} />
+      ))}
     </ol>
   );
 }

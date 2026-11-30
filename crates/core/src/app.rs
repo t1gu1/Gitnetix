@@ -468,6 +468,37 @@ pub struct Suggestion {
     pub reason: String,
 }
 
+/// A ticket's title and description as AI rewrote them from its branch's work, and as AI read them (`old_body`: Jira's
+/// description as Markdown), which [`Gitnetix::set_ticket_text`] checks the tracker still has.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TicketRewrite {
+    pub title: String,
+    pub body: String,
+    pub old_title: String,
+    pub old_body: String,
+}
+
+/// AI's quick read of whether a branch meets its ticket's acceptance criteria.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct CriteriaCheck {
+    #[serde(default)]
+    pub summary: String,
+    #[serde(default)]
+    pub criteria: Vec<CriterionCheck>,
+}
+
+/// A criterion as the ticket words it, whether the branch meets it (met, partial, missing or unclear), and why.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct CriterionCheck {
+    #[serde(default)]
+    pub criterion: String,
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub note: String,
+}
+
 #[derive(Debug, Clone, Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
 pub struct NewItem {
@@ -1082,6 +1113,27 @@ fn ticket_context(t: &Ticket) -> String {
         }
     }
     s
+}
+
+/// The language AI writes about a ticket in: the ticket's own.
+const TICKET_LANGUAGE: &str = "the language the ticket is written in";
+
+/// Ticket `t`'s description as Markdown: Jira's rich text converted, see [`tickets::adf_md`].
+fn ticket_markdown(t: &Ticket) -> String {
+    if t.source == "jira" { tickets::adf_md(&t.doc) } else { t.description.clone() }
+}
+
+/// The JSON object in AI's answer to [`templates::CRITERIA_CHECK`], each status met, partial, missing or unclear.
+fn criteria_check(answer: &str) -> Result<CriteriaCheck> {
+    let bad = || Error::Ai("AI did not answer with the criteria. Try again.".into());
+    let (start, end) = (answer.find('{').ok_or_else(bad)?, answer.rfind('}').ok_or_else(bad)?);
+    let mut c: CriteriaCheck = serde_json::from_str(answer.get(start..=end).ok_or_else(bad)?).map_err(|e| Error::Ai(format!("bad criteria check answer: {e}")))?;
+    for x in &mut c.criteria {
+        if !matches!(x.status.as_str(), "met" | "partial" | "missing") {
+            x.status = "unclear".into();
+        }
+    }
+    Ok(c)
 }
 
 /// The agent prompt's `{ticket}`: the ticket, then where to get it again.
@@ -9018,6 +9070,100 @@ impl Gitnetix {
         false
     }
 
+    /// Ticket `key` as `project_id` shows it, the project holding `branch` (`branch_project`, else `project_id`), and
+    /// what `branch` brings over its base: that base, the diff and the commits.
+    async fn ticket_work(&self, project_id: &str, key: &str, branch_project: Option<&str>, branch: &str) -> Result<(Ticket, Project, (String, String, String))> {
+        let p = self.store.project(branch_project.filter(|b| !b.is_empty()).unwrap_or(project_id))?;
+        let (t, work) = tokio::join!(self.ticket(project_id, key), self.branch_work(&p, branch, None));
+        let t = t?.ok_or_else(|| Error::NotFound(format!("ticket {key}")))?;
+        Ok((t, p, work?))
+    }
+
+    /// Ticket `key`'s title and description as AI brings them up to date with the work on `branch`: what the ticket
+    /// leaves for the developer filled in, what the branch does otherwise said as it does it, the rest kept word for word.
+    pub async fn refine_ticket(&self, project_id: &str, key: &str, branch_project: Option<&str>, branch: &str) -> Result<TicketRewrite> {
+        let (t, p, (base, diff, commits)) = self.ticket_work(project_id, key, branch_project, branch).await?;
+        let old_body = ticket_markdown(&t);
+        let vars = BTreeMap::from([
+            ("key".to_string(), t.key.clone()),
+            ("title".to_string(), t.title.clone()),
+            ("description".to_string(), if old_body.trim().is_empty() { "(empty)".into() } else { old_body.clone() }),
+            ("branch".to_string(), branch.to_string()),
+            ("base".to_string(), base),
+            ("commits".to_string(), commits),
+            ("diff".to_string(), diff),
+        ]);
+        let tpl = self.with_globals(Template { kind: "ticket".into(), body: templates::TICKET_UPDATE.into(), ..Default::default() }, &p.id);
+        let (title, body) = templates::split_ticket(&self.ask("ticket", &tpl, vars, TICKET_LANGUAGE, None).await?);
+        if title.is_empty() {
+            return Err(Error::Other("AI wrote no ticket. Try again.".into()));
+        }
+        Ok(TicketRewrite { title, body, old_title: t.title, old_body })
+    }
+
+    /// AI's quick read of whether `branch` meets ticket `key`'s acceptance criteria, from the ticket and the branch's
+    /// changes: nothing runs.
+    pub async fn check_ticket(&self, project_id: &str, key: &str, branch_project: Option<&str>, branch: &str) -> Result<CriteriaCheck> {
+        let (t, p, (base, diff, commits)) = self.ticket_work(project_id, key, branch_project, branch).await?;
+        let mut read = t.clone();
+        read.description = ticket_markdown(&t);
+        // Jira's check box items are in its Markdown already.
+        if t.source == "jira" {
+            read.criteria.clear();
+        }
+        let vars = BTreeMap::from([
+            ("key".to_string(), t.key.clone()),
+            ("ticket".to_string(), ticket_context(&read)),
+            ("branch".to_string(), branch.to_string()),
+            ("base".to_string(), base),
+            ("commits".to_string(), commits),
+            ("diff".to_string(), diff),
+        ]);
+        let tpl = self.with_globals(Template { kind: "criteria".into(), body: templates::CRITERIA_CHECK.into(), ..Default::default() }, &p.id);
+        criteria_check(&self.ask("criteria", &tpl, vars, TICKET_LANGUAGE, None).await?)
+    }
+
+    /// Sets ticket `key`'s title and description (Markdown; Jira keeps the blocks it leaves unchanged as they were), unless
+    /// the tracker no longer has `old_title` and `old_body`, what AI read ([`TicketRewrite`]): saving would undo
+    /// someone's change.
+    pub async fn set_ticket_text(&self, project_id: &str, key: &str, title: &str, body: &str, old_title: &str, old_body: &str) -> Result<()> {
+        if title.trim().is_empty() {
+            return Err(Error::Invalid("A ticket needs a title".into()));
+        }
+        let t = self.ticket(project_id, key).await?.ok_or_else(|| Error::NotFound(format!("ticket {key}")))?;
+        let same = |a: &str, b: &str| a.replace('\r', "").trim() == b.replace('\r', "").trim();
+        if !same(&t.title, old_title) || !same(&ticket_markdown(&t), old_body) {
+            return Err(Error::Invalid(format!("Someone changed {key} since AI read it. Ask AI again to start from what it says now.")));
+        }
+        let integ = self.store.read(|c| c.integrations.clone());
+        let missing = || Error::NotConnected(t.source.clone());
+        match t.source.as_str() {
+            "jira" => {
+                let j = integ.jira.iter().find(|j| j.id == t.conn).ok_or_else(missing)?;
+                tickets::jira_set_text(j, &tickets::jira_auth::token(j).await?, &t.id, title, body, &t.doc).await?
+            }
+            "linear" => {
+                let l = integ.linear.iter().find(|l| l.id == t.conn).ok_or_else(missing)?;
+                tickets::linear_set_text(&tickets::linear_token(l).await?, &t.id, title, body).await?
+            }
+            "trello" => {
+                let c = integ.trello.iter().find(|c| c.id == t.conn).ok_or_else(missing)?;
+                tickets::trello_set_text(c, &tickets::trello_token(c).await?, &t.id, title, body).await?
+            }
+            "asana" => {
+                let a = integ.asana.iter().find(|a| a.id == t.conn).ok_or_else(missing)?;
+                tickets::asana_set_text(&tickets::asana_token(a).await?, &t.id, title, body).await?
+            }
+            "github" => {
+                let (gh, n) = self.ticket_github(&t.conn, &t.id).await?;
+                gh.set_issue_text(n, title, body).await?
+            }
+            other => return Err(Error::Invalid(format!("Gitnetix can't change {other} tickets"))),
+        }
+        crate::log::info(format!("Updated the title and description of ticket {key}"));
+        Ok(())
+    }
+
     pub async fn triage(&self, project_id: &str) -> Result<Vec<Suggestion>> {
         let p = self.store.project(project_id)?;
         let list = self.tickets(project_id, false, false).await?;
@@ -10462,6 +10608,16 @@ mod tests {
         // Still on origin, or an open release gone: everything rebuilds.
         assert!(unmoved_views(&p, "main", &built, "refs/heads/main a\nrefs/remotes/origin/release/1.0.0 b\nrefs/heads/release/1.1.0 c\nrefs/heads/feat/x d\nrefs/heads/feat/y e").is_err());
         assert!(unmoved_views(&p, "main", &built, "refs/heads/main a\nrefs/heads/release/1.0.0 b\nrefs/remotes/origin/release/1.0.0 b\nrefs/heads/feat/x d\nrefs/heads/feat/y e").is_err());
+    }
+
+    #[test]
+    fn criteria_check_reads_the_json_in_the_answer() {
+        let c = criteria_check("Here it is:\n```json\n{\"summary\": \"Left: the QA list.\", \"criteria\": [{\"criterion\": \"No two L1\", \"status\": \"met\", \"note\": \"validate() refuses it\"}, {\"criterion\": \"Fewer tokens\", \"status\": \"Partially\"}]}\n```").unwrap();
+        assert_eq!(c.summary, "Left: the QA list.");
+        let got: Vec<(&str, &str, &str)> = c.criteria.iter().map(|x| (x.criterion.as_str(), x.status.as_str(), x.note.as_str())).collect();
+        assert_eq!(got, [("No two L1", "met", "validate() refuses it"), ("Fewer tokens", "unclear", "")]);
+        assert!(criteria_check("No idea.").is_err());
+        assert!(criteria_check("} {").is_err());
     }
 
     #[test]

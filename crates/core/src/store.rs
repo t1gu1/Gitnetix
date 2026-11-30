@@ -375,6 +375,7 @@ impl Default for AiConfig {
         routing.insert("conflict".into(), r("claude-sonnet-5-5", "medium"));
         routing.insert("agent".into(), r("claude-opus-5-5", "xhigh"));
         routing.insert("triage".into(), r("claude-haiku-5-5", "low"));
+        routing.insert("criteria".into(), r("claude-sonnet-5-5", "medium"));
         routing.insert("dictation".into(), r("claude-haiku-5-5", "low"));
         routing.insert("analytics".into(), r("claude-sonnet-5-5", "medium"));
         AiConfig { default_provider: "claude".into(), providers, routing }
