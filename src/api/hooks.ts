@@ -153,6 +153,10 @@ export function useEngineEvents() {
           case "rebaseRun":
             heard(e.run);
             break;
+          case "branchGone":
+            // A fetch found branches deleted on origin: what moved to the branch they merge into, or why one stayed.
+            toast(e.message, "info", 12_000);
+            break;
           case "conflictResolving": {
             const text = `Conflicts in ${e.files.join(", ")}: resolving them with AI. This can take a few minutes; Menu › Logs shows progress.`;
             // A merge running in the background says it in its own toast.

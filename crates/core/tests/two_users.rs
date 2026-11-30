@@ -127,6 +127,18 @@ fn names(map: &[Value]) -> Vec<&str> {
     map.iter().filter_map(|b| b["name"].as_str()).collect()
 }
 
+/// What the toasts for branches deleted on origin said, among the engine events `rx` got since it subscribed.
+fn gone_toasts(rx: &mut tokio::sync::broadcast::Receiver<gitnetix_core::Event>) -> Vec<String> {
+    let mut said = Vec::new();
+    loop {
+        match rx.try_recv() {
+            Ok(gitnetix_core::Event::BranchGone { message, .. }) => said.push(message),
+            Ok(_) | Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_)) => {}
+            Err(_) => return said,
+        }
+    }
+}
+
 /// Ada and Bob, each with a clone of origin's `main` (`README.md`, and `app.txt` holding `timeout = 30`) and Gitnetix
 /// open on it. AI conflict resolving is off: conflicts are left to them. `seed` is a third clone, for "someone else
 /// pushed to main".
@@ -524,4 +536,69 @@ async fn tu12_a_teammate_stacked_branch_is_filed_under_its_parent() {
     let t = stacked().await;
     let v = t.ada.sees_branch("feat/ui", "Bob's branch", |_| true).await;
     assert_eq!((&v["parent"], &v["ahead"]), (&json!("feat/api"), &json!(1)), "{v:#}");
+}
+
+// ---------------------------------------------------------------- Deleted on origin
+
+/// TU-13: Ada and Bob both have the release `release/1.1.0` checked out, Ada's two commits on it. Bob commits `bob.txt`
+/// without pushing it and leaves README.md edited. Ada squash merges the release into main, pushed, and deletes it. On
+/// Bob's next fetch his checkout moves to main, which takes Ada's merge, then his commit on top (↑1 to push), his edit
+/// still uncommitted. The release leaves his map. His push then lands his commit on origin once.
+#[tokio::test]
+async fn tu13_a_branch_merged_and_deleted_elsewhere_moves_the_checkout_to_its_parent() {
+    let t = team().await;
+    let (ada, bob) = (&t.ada, &t.bob);
+    ada.call("releases.create", json!({ "version": "1.1.0", "kind": "next" })).await;
+    ada.call("workspace.switch", json!({ "branch": "release/1.1.0" })).await;
+    ada.commit("release/1.1.0", "a1.txt", "a1\n", "add a1").await;
+    ada.commit("release/1.1.0", "a2.txt", "a2\n", "add a2").await;
+    ada.call("workspace.push", json!({ "branch": "release/1.1.0" })).await;
+    bob.sees_branch("release/1.1.0", "Ada's release", |v| v["remote"] == true).await;
+    bob.call("workspace.switch", json!({ "branch": "release/1.1.0" })).await;
+    bob.commit("release/1.1.0", "bob.txt", "bob\n", "add bob").await;
+    std::fs::write(bob.dir.join("README.md"), "# repo, edited by Bob\n").unwrap();
+
+    let m = ada.call("branches.merge", json!({ "branch": "release/1.1.0", "squash": true, "deleteBranch": true, "push": true })).await;
+    assert_eq!((&m["into"], &m["deleted"], &m["pushed"]), (&json!("main"), &json!(true), &json!(true)), "{m:#}");
+
+    let mut events = bob.k.subscribe();
+    let map = bob.sees("Ada's merge", |map| !names(map).contains(&"release/1.1.0")).await;
+    assert_eq!(
+        gone_toasts(&mut events),
+        ["release/1.1.0 was deleted on origin, so it was deleted here too. Switched to main, with your uncommitted changes. 1 commit you never pushed is now on main, ready to push."]
+    );
+    assert_eq!(git_out(&bob.dir, &["branch", "--show-current"]), "main");
+    assert!(bob.rev("refs/heads/release/1.1.0").is_empty(), "deleted here too");
+    assert_eq!(bob.subjects("origin/main..main"), ["add bob"], "his commit on top of Ada's merge");
+    assert_eq!((bob.read("a2.txt"), bob.read("bob.txt")), ("a2\n".to_string(), "bob\n".to_string()));
+    assert_eq!(git_out(&bob.dir, &["status", "--porcelain"]), " M README.md", "his edit, still uncommitted");
+    assert_eq!(bob.read("README.md"), "# repo, edited by Bob\n");
+    assert_eq!(git_out(&bob.dir, &["stash", "list"]), "", "no stash left behind");
+    let main = map.iter().find(|b| b["name"] == "main").unwrap();
+    assert_eq!((&main["checkedOut"], &main["upstreamAhead"], &main["upstreamBehind"]), (&json!(true), &json!(1), &json!(0)), "Push in primary(): {main:#}");
+    let ov = bob.call("workspace.overview", json!({})).await;
+    assert!(ov["releases"].as_array().unwrap().iter().all(|r| r["version"] != "1.1.0"), "the release is gone: {:#}", ov["releases"]);
+
+    bob.call("workspace.push", json!({ "branch": "main" })).await;
+    let theirs = ada.sees_branch("main", "Bob's push", |v| v["upstreamBehind"] == 1).await;
+    assert_eq!(theirs["upstreamAhead"], 0, "{theirs:#}");
+    assert_eq!(git_out(&bob.dir, &["log", "--format=%s", "origin/main", "--", "bob.txt"]), "add bob", "his commit once");
+}
+
+/// TU-14: Ada renames the branch they share on origin while Bob has a commit on it he never pushed. Bob's fetch finds
+/// its upstream gone, but another origin branch on the commit it was on: renamed, not deleted. His branch stays as it
+/// was, checked out, with his commit, nothing replayed anywhere and no toast.
+#[tokio::test]
+async fn tu14_a_branch_renamed_on_origin_is_not_taken_for_deleted() {
+    let t = shared_branch().await;
+    let (ada, bob) = (&t.ada, &t.bob);
+    bob.commit("feat/shared", "bob.txt", "bob\n", "add bob").await;
+    let before = (bob.rev("refs/heads/feat/shared"), bob.rev("refs/heads/main"));
+    ada.call("branches.rename", json!({ "branch": "feat/shared", "name": "feat/renamed", "remote": true })).await;
+
+    let mut events = bob.k.subscribe();
+    bob.sees_branch("feat/renamed", "Ada's rename", |v| v["remote"] == true).await;
+    assert_eq!(gone_toasts(&mut events), Vec::<String>::new(), "renamed, not deleted: nothing to say");
+    assert_eq!(git_out(&bob.dir, &["branch", "--show-current"]), "feat/shared");
+    assert_eq!((bob.rev("refs/heads/feat/shared"), bob.rev("refs/heads/main")), before, "nothing moved");
 }

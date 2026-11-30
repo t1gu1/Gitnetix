@@ -22,6 +22,7 @@ the in-app update prompt.
 - On the branch map, Mine also shows the branches your teammates worked on lately. A branch a teammate's agent works on now shows whatever the filters, like one your own agent works on.
 - A branch only on origin says who made its last commit and when, as in "only on origin · Jules committed 10m ago", on any plan.
 - The Welcome page has a close button in its header when a project is open. It returns to the page the "+" button was pressed on, or opens the first open project if none is selected. Escape does the same unless a dialog or menu is open.
+- When a fetch finds that origin deleted a branch you have here, merged from another computer or by a pull request, its work moves to the branch it merges into. If it was checked out, the checkout switches there with your uncommitted changes. Commits you never pushed go on top of that branch, ready to push. Then the branch is deleted here too, and a toast says what moved. A branch renamed on origin, open in a worktree, used by a running agent or stopped in a rebase or merge stays as it was. The Logs page keeps the commit each deleted branch was on, with the command that brings it back.
 
 ### Changed (App)
 - Questions are detected by the question mark of the reply's language ("?", "？", "؟", ";"), not only by English and French words. A list becomes answer options only when the line above it asks something, so a summary that says "which" no longer shows cards. A worktree run whose reply asks nothing shows its finish box.

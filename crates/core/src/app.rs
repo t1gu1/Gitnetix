@@ -2421,13 +2421,18 @@ fn branch_names(p: &Project, refs: &Refs) -> Vec<String> {
 /// Where origin renamed local `name` to, by the look of it: its upstream is gone, and exactly one
 /// branch on origin that no local branch has or tracks sits at its tip.
 fn renamed_to(refs: &Refs, name: &str) -> Option<String> {
+    renamed_at(refs, name, &refs.local(name)?.sha)
+}
+
+/// [`renamed_to`], the origin branch sitting at `tip` instead of the local branch's tip.
+fn renamed_at(refs: &Refs, name: &str, tip: &str) -> Option<String> {
     let info = refs.local(name)?;
     let up = info.upstream.as_deref()?.strip_prefix("origin/")?;
     if refs.remote(up).is_some() {
         return None;
     }
     let taken = |n: &str| refs.local(n).is_some() || refs.local.iter().any(|l| l.upstream.as_deref().and_then(|u| u.strip_prefix("origin/")) == Some(n));
-    let mut at_tip = refs.remote.iter().filter(|r| r.sha == info.sha && !taken(&r.name));
+    let mut at_tip = refs.remote.iter().filter(|r| r.sha == tip && !taken(&r.name));
     let first = at_tip.next()?;
     at_tip.next().is_none().then(|| first.name.clone())
 }
@@ -7008,13 +7013,21 @@ impl Gitnetix {
         Ok((sha, false))
     }
 
-    /// Fetch origin (pruning branches deleted there).
+    /// Fetch origin (pruning branches deleted there), then follow the local branches whose origin copy it pruned
+    /// ([`Self::follow_deleted`]).
     pub async fn fetch(&self, project_id: &str) -> Result<()> {
         let p = self.store.project(project_id)?;
-        self.fetch_with(project_id, &self.git(&p)).await
+        let gone = self.fetch_with(project_id, &self.git(&p)).await?;
+        self.follow_deleted(project_id, gone).await;
+        Ok(())
     }
 
-    async fn fetch_with(&self, project_id: &str, git: &Git) -> Result<()> {
+    /// Fetch origin. Returns the local branches whose origin copy it pruned, each with the commit that copy was on.
+    // shortcut: publish, ship, rename and review drafts call `Git::fetch` directly, so a delete their fetch prunes is
+    // left as it is; route them through here if that shows up.
+    async fn fetch_with(&self, project_id: &str, git: &Git) -> Result<Vec<(String, String)>> {
+        // Read first: once pruned, the commit origin's copy was on is known nowhere.
+        let tracked = tokio::try_join!(git.branches(), git.remote_branches()).ok();
         git.fetch().await?;
         let before = self.protected.lock().unwrap().get(project_id).map(|(_, l)| l.clone());
         let after = self.protected_branches(project_id, true).await;
@@ -7026,7 +7039,135 @@ impl Gitnetix {
         if before.as_ref() != Some(&after) {
             self.changed(project_id);
         }
-        Ok(())
+        let Some((local, was)) = tracked else { return Ok(Vec::new()) };
+        // Unread, origin's list would make every tracked branch look deleted.
+        let Ok(now) = git.remote_branches().await else { return Ok(Vec::new()) };
+        Ok(local
+            .into_iter()
+            .filter_map(|b| {
+                let up = b.upstream.as_deref()?.strip_prefix("origin/")?;
+                let last = was.iter().find(|r| r.name == up)?.sha.clone();
+                (!now.iter().any(|r| r.name == up)).then_some((b.name, last))
+            })
+            .collect())
+    }
+
+    /// Local branches origin deleted (`gone`, each with the commit origin's copy was on) were merged elsewhere: their work
+    /// moves to the branch they merge into. The main checkout switches there from one of them, its uncommitted changes
+    /// along; commits origin never had are replayed on that branch, left to push; then the branch goes. A toast and the
+    /// Logs page say what moved, or why a branch stayed as it was ([`Self::follow_one`]).
+    async fn follow_deleted(&self, project_id: &str, mut gone: Vec<(String, String)>) {
+        if gone.is_empty() {
+            return;
+        }
+        let Ok(p) = self.store.project(project_id) else { return };
+        // The checked-out one first: its line leads the toast.
+        let current = self.git(&p).current_branch().await.ok().flatten();
+        gone.sort_by_key(|(b, _)| Some(b) != current.as_ref());
+        let mut said = Vec::new();
+        for (branch, last) in gone {
+            match self.follow_one(project_id, &branch, &last).await {
+                Ok(None) => {}
+                Ok(Some(text)) => said.push(text),
+                Err(e) => {
+                    let why = match &e {
+                        Error::Invalid(m) => m.clone(),
+                        e => e.to_string(),
+                    };
+                    let text = format!("{branch} was deleted on origin, and kept here: {}.", why.trim_end_matches('.'));
+                    crate::log::info(&text);
+                    said.push(text);
+                }
+            }
+        }
+        let message = match said.len() {
+            0 => return,
+            1 => said.remove(0),
+            n => format!("{} Menu › Logs says what happened to the {} other branch{} deleted on origin.", said[0], n - 1, if n == 2 { "" } else { "es" }),
+        };
+        let _ = self.events.send(Event::BranchGone { project_id: project_id.into(), message });
+    }
+
+    /// [`Self::follow_deleted`] for `branch`, whose origin copy was on `last`. Returns what moved, for the toast; None when
+    /// there is nothing to do (the default branch, or renamed on origin, not deleted: the map offers to follow the rename).
+    /// Err: kept as it was, and why: open in a worktree, an agent on it, mid rebase or merge, or its commits not replayed.
+    async fn follow_one(&self, project_id: &str, branch: &str, last: &str) -> Result<Option<String>> {
+        // Read for each branch: following the one before may have forgotten a release this one was in.
+        let p = &self.store.project(project_id)?;
+        let git = self.git(p);
+        let default = git.default_branch().await?;
+        let refs = Refs::load(&git, git.branches().await?).await;
+        let Some(tip) = refs.local(branch).map(|b| b.sha.clone()) else { return Ok(None) };
+        if branch == default || renamed_to(&refs, branch).or_else(|| renamed_at(&refs, branch, last)).is_some() {
+            return Ok(None);
+        }
+        let parent = self.base_of(p, branch, &default).await;
+        let Some(theirs) = refs.local(&parent).filter(|_| parent != branch).map(|b| b.upstream.clone()) else {
+            return Err(Error::Invalid(format!("{parent}, the branch it merges into, is not here")));
+        };
+        self.refuse_locked(&p.id, branch)?;
+        // Waiting too: its next turn would work on the parent.
+        if self.agents.list().iter().any(|a| a.project_id == p.id && a.branch == branch && matches!(a.status, AgentStatus::Running | AgentStatus::Waiting)) {
+            return Err(Error::Invalid("an agent is working on it or waiting for you".into()));
+        }
+        let main = Path::new(&p.path);
+        let dir = self.checkout_dir(p, branch).await?;
+        match dir.as_deref() {
+            Some(d) if d != main => return Err(Error::Invalid(format!("it is open in a worktree at {}", d.display()))),
+            Some(_) => {
+                Self::refuse_mid_run(self.rebasing_in(main))?;
+                if let Some(op) = git.in_progress().await? {
+                    return Err(Error::Invalid(format!("its checkout is in the middle of a {op}")));
+                }
+            }
+            None => {}
+        }
+        let (mine, parent_ref) = (format!("refs/heads/{branch}"), format!("refs/heads/{parent}"));
+        // Commits origin never had: past its copy, and not in the parent already (a merge of it made here).
+        let unpushed = git.run(&["rev-list", "--count", &format!("{last}..{mine}"), &format!("^{parent_ref}")]).await?.trim().parse().unwrap_or(0u32);
+        let parent_dir = self.checkout_dir(p, &parent).await?;
+        if dir.is_some() || unpushed > 0 {
+            self.refuse_locked(&p.id, &parent)?;
+            if let Some(d) = parent_dir.as_deref().filter(|d| *d != main) {
+                return Err(Error::Invalid(format!("{parent}, the branch it merges into, is open in a worktree at {}", d.display())));
+            }
+            // The parent takes the merge from origin first, when it only lags behind there.
+            if let Some(up) = theirs.filter(|_| parent_dir.is_none()) {
+                let up = format!("refs/remotes/{up}");
+                if git.ref_exists(&up).await? && git.is_ancestor(&parent_ref, &up).await? {
+                    let (old, new) = (git.rev_parse(&parent_ref).await?, git.rev_parse(&up).await?);
+                    git.update_ref_from(&parent_ref, &new, &old).await?;
+                }
+            }
+        }
+        let mut replayed = 0;
+        if unpushed > 0 {
+            let before = git.rev_parse(&parent_ref).await?;
+            self.rebase_branch(p, branch, &parent, Some(last)).await?;
+            let moved = git.rev_parse(&mine).await?;
+            match parent_dir.as_deref() {
+                Some(d) => self.git_at(d).merge_ff_only(&moved).await?,
+                None => git.update_ref_from(&parent_ref, &moved, &before).await?,
+            }
+            replayed = git.count(&format!("{before}..{moved}")).await?;
+        }
+        let mut text = format!("{branch} was deleted on origin, so it was deleted here too.");
+        if dir.is_some() {
+            let wip = !git.wip_changes().await?.is_empty();
+            let conflicts = self.switch_branch(&p.id, &parent, false, Some("carry")).await?;
+            text += &match (wip, conflicts.is_empty()) {
+                (_, false) => format!(" Switched to {parent}. Your uncommitted changes conflict there in {}.", conflicts.join(", ")),
+                (true, true) => format!(" Switched to {parent}, with your uncommitted changes."),
+                (false, true) => format!(" Switched to {parent}."),
+            };
+        }
+        if replayed > 0 {
+            let (s, are) = if replayed == 1 { ("", "is") } else { ("s", "are") };
+            text += &format!(" {replayed} commit{s} you never pushed {are} now on {parent}, ready to push.");
+        }
+        self.delete_branch(&p.id, branch, true, false).await?;
+        crate::log::info(format!("{text} It was on {tip}: `git branch {branch} {tip}` brings it back."));
+        Ok(Some(text))
     }
 
     /// Rebuild the overview, asking the git host again about every tip still without a pull request.
@@ -7068,12 +7209,14 @@ impl Gitnetix {
         s.own_ssh = tips.is_ok().then_some(own_ssh);
         let tips = tips?;
         if s.tips.as_ref() != Some(&tips) {
-            tokio::time::timeout(FETCH_TIMEOUT, self.fetch_with(project_id, &git))
+            let gone = tokio::time::timeout(FETCH_TIMEOUT, self.fetch_with(project_id, &git))
                 .await
                 .map_err(|_| Error::Invalid(format!("the fetch from origin took over {} minutes", FETCH_TIMEOUT.as_secs() / 60)))??;
             s.tips = Some(tips);
             s.moved = Some(Instant::now());
             s.hosted = Some(Instant::now());
+            // Past the timeout: cut off midway, a switch or a replay would leave the checkout half moved.
+            self.follow_deleted(project_id, gone).await;
             return Ok(true);
         }
         // Nothing moved on origin, but its host may have opened or merged a pull request: ask it as often as the timed fetch did.

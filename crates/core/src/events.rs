@@ -31,6 +31,10 @@ pub enum Event {
     /// One branch of a running cleanup is done with (deleted or kept).
     #[serde(rename_all = "camelCase")]
     CleanupStep { project_id: String, branch: String },
+    /// A fetch found branches deleted on origin and moved their work to the branch they merge into: what moved, or why
+    /// a branch stayed, shown in a toast.
+    #[serde(rename_all = "camelCase")]
+    BranchGone { project_id: String, message: String },
     /// AI starts resolving these conflicted files; it takes a while.
     #[serde(rename_all = "camelCase")]
     ConflictResolving { project_id: String, files: Vec<String> },

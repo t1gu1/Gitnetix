@@ -1259,6 +1259,7 @@ export type GitnetixEvent =
   | { type: "configChanged" }
   | { type: "profileSwitched"; profile: UserProfile }
   | { type: "cleanupStep"; projectId: string; branch: string }
+  | { type: "branchGone"; projectId: string; message: string }
   | { type: "conflictResolving"; projectId: string; files: string[] }
   | { type: "rebaseRun"; run: RebaseRun }
   | { type: "log"; entry: LogEntry }
