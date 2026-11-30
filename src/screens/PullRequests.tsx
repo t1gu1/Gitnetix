@@ -15,7 +15,7 @@ import { ago, Busy, Empty, EmptyState, ErrorBox, Header, Loading, Markdown, MEDI
 import { plural } from "../lib/format";
 import { useNav } from "../lib/nav";
 import { useStored, useStoredFlag } from "../lib/stored";
-import { toast } from "../lib/toast";
+import { copyToClipboard, toast } from "../lib/toast";
 
 type Tab = "open" | "review" | "closed";
 type View = "conversation" | "files";
@@ -575,6 +575,9 @@ function Detail({ pid, number }: { pid: string; number: number }) {
               <Icon name="external" size={12} />
               Open on {host}
             </button>
+            <button className="btn btn-sm btn-icon pr-wide" aria-label={`Copy ${host} link`} data-tip={`Copy ${host} link`} onClick={() => copyToClipboard(d.url)}>
+              <Icon name="copy" size={13} />
+            </button>
             {open && (
               <button className="btn btn-sm btn-icon btn-danger pr-wide" aria-label="Close pull request" data-tip="Close pull request" disabled={close.isPending} onClick={() => setConfirmClose(true)}>
                 <Icon name="prClosed" size={14} />
@@ -601,6 +604,7 @@ function Detail({ pid, number }: { pid: string; number: number }) {
                 onClose={() => setMore(null)}
                 items={[
                   { id: "open", label: `Open on ${host}`, icon: "external", run: () => openExternal(d.url) },
+                  { id: "copy", label: `Copy ${host} link`, icon: "copy", run: () => copyToClipboard(d.url) },
                   ...(open
                     ? ([
                         { id: "edit", label: "Edit title and description", icon: "edit", run: startEdit },

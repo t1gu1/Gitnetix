@@ -9395,8 +9395,8 @@ main.detail.tk-detail {
 /* Narrow, the line stands up like the map's trunk: the branch's box on top, a row per gate, then the base, what holds it
    back and the action. Every ring is centred on the hairline: an 11px ring's centre is 14.5px in (the gate's 1px border
    and 8px padding, then half the ring), so the 1px line runs at 14px; the base's 17px ring starts 6px in. The pieces of
-   line reach 8px into the rows to meet the rings, which sit above them. Its ⋯ menu stands in for Open on, Edit and
-   Close. */
+   line reach 8px into the rows to meet the rings, which sit above them. Its ⋯ menu stands in for Open on, Copy link,
+   Edit and Close. */
 .pr-narrow {
   display: none;
 }
