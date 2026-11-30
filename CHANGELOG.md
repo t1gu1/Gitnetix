@@ -25,10 +25,10 @@ the in-app update prompt.
 
 ### Changed (App)
 - Questions are detected by the question mark of the reply's language ("?", "？", "؟", ";"), not only by English and French words. A list becomes answer options only when the line above it asks something, so a summary that says "which" no longer shows cards. A worktree run whose reply asks nothing shows its finish box.
-- Sign-in links keep their English "Sign in" text in replies written in any language, and a localhost link no longer counts as a sign-in.
 - Changing the default pick clears each project's last pick, so new runs follow the default. Permission and ultracode settings are kept. A change from another computer's settings sync does the same. The pickers in the new-item, start and workspace screens say when a pick is per project.
 - The Pro and Team tips and the new enterprise form say the 7 free days come with your first subscription. Someone who had a free trial before, on Pro or on a Team they bought, pays from the first day.
 - In the new ticket dialog, the Title and Description labels sit above their fields, so both fields take the dialog's full width. The Write and Preview tabs sit above the description, at the end of its label's line.
+- Sign-in links keep their English "Sign in" text in replies written in any language, and a localhost link no longer counts as a sign-in.
 
 ### Changed (Website)
 - The pricing page's answer on the 7 free days says they come once per person. A new enterprise bought by someone who already had a free trial pays from the first day.
