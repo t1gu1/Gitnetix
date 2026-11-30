@@ -14,6 +14,8 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+## [0.38.0] - 2026-11-30
+
 ### Added (App)
 - On the branch map, drag a branch box onto another branch to rebase it there. While dragged, its label hangs from the pointer by a grip handle. A dialog asks first. By default the branch also targets the branch it was dropped on, and a checkbox keeps its current target instead.
 - With Team, the branch map shows what your teammates do on each branch, in the box's info row and on the card: "Ann is working on this now" while Ann's agent works on it, a sign to leave the branch alone, else "Ann committed 10m ago". Ann's Gitnetix tells it, so a commit she hasn't pushed yet counts. Gitnetix tells your team only about branches origin has and projects on the enterprise's list, encrypted with the enterprise key. It tells them when an agent starts or stops and when branches move, and every 2 minutes while an agent works. A teammate whose Gitnetix stopped telling for 5 minutes no longer shows as working.
