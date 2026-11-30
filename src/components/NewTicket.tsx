@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
-import { useAction, useConfig, useTemplates } from "../api/hooks";
+import { useAction, useConfig, useFixVersions, useTemplates } from "../api/hooks";
 import { rpc } from "../api/transport";
 import type { AgentSession, TicketPlace } from "../api/types";
 import { blocks } from "../lib/agentLog";
@@ -75,6 +75,9 @@ function TicketForm({ projectId, branch, study }: TicketAsk) {
   const draft = useAction<{ title: string; body: string }>("tickets.draft");
   const start = useAction<AgentSession>("tickets.study", { invalidate: [["agents"], ["worktrees"]] });
   const create = useAction<{ key: string; id: string; url: string }>("tickets.create", { invalidate: [["tickets", projectId], ["overview", projectId], ["agents"], ["worktrees"]] });
+  // Jira only, at the review step: some workflows refuse a ticket without its Affects version.
+  const [version, setVersion] = useState("");
+  const versions = (useFixVersions(step === "draft" && place?.source === "jira" ? { source: place.source, conn: place.conn, key: place.id } : undefined).data ?? []).filter((v) => !v.archived);
   const busy = draft.isPending || start.isPending || create.isPending;
   const fromText = !branch && !study;
   const studying = fromText && studyOn;
@@ -87,6 +90,7 @@ function TicketForm({ projectId, branch, study }: TicketAsk) {
     setPicked(k);
     setLastPlace(k);
     setKind(null);
+    setVersion("");
   };
   const setLang = (v: string) => {
     setLangHere(v);
@@ -119,7 +123,7 @@ function TicketForm({ projectId, branch, study }: TicketAsk) {
   const submit = () =>
     place &&
     create.mutate(
-      { projectId, source: place.source, conn: place.conn, place: place.id, kind, title, body, branch, study: study?.id },
+      { projectId, source: place.source, conn: place.conn, place: place.id, kind, title, body, affectsVersion: version, branch, study: study?.id },
       {
         onSuccess: (r) => {
           closeNewTicket();
@@ -195,7 +199,7 @@ function TicketForm({ projectId, branch, study }: TicketAsk) {
     </div>
   ) : (
     <div className="col" style={{ gap: 6 }}>
-      <div style={{ display: "grid", gridTemplateColumns: place?.kinds.length ? "minmax(0, 3fr) minmax(0, 2fr)" : "minmax(0, 1fr)", gap: 12 }}>
+      <div style={{ display: "grid", gridTemplateColumns: versions.length ? "minmax(0, 2fr) repeat(2, minmax(0, 1fr))" : place?.kinds.length ? "minmax(0, 3fr) minmax(0, 2fr)" : "minmax(0, 1fr)", gap: 12 }}>
         <div className="field">
           <label htmlFor="nt-place">Goes to</label>
           <MenuChoice id="nt-place" className="select menu-select" label="Goes to" value={place ? placeKey(place) : ""} options={list.map((p) => ({ value: placeKey(p), label: p.name }))} onChange={pickPlace} />
@@ -210,6 +214,19 @@ function TicketForm({ projectId, branch, study }: TicketAsk) {
               value={kind}
               options={[...(place.kindRequired ? [] : [{ value: "", label: "None" }]), ...place.kinds.map((k) => ({ value: k.id, label: k.name }))]}
               onChange={setKind}
+            />
+          </div>
+        )}
+        {!!versions.length && (
+          <div className="field">
+            <label htmlFor="nt-version">Affects version</label>
+            <MenuChoice
+              id="nt-version"
+              className="select menu-select"
+              label="Affects version"
+              value={version}
+              options={[{ value: "", label: "None" }, ...versions.map((v) => ({ value: v.id, label: v.name }))]}
+              onChange={setVersion}
             />
           </div>
         )}
@@ -298,12 +315,13 @@ function TicketForm({ projectId, branch, study }: TicketAsk) {
       ) : (
         <>
           {destination}
-          <div className="field">
+          <div className="field field-stack">
             <label htmlFor="nt-title">Title</label>
             <input id="nt-title" className="input" value={title} onChange={(e) => setTitle(e.target.value)} autoFocus />
           </div>
-          <div className="field">
-            <div className="row" style={{ justifyContent: "space-between" }}>
+          <div className="field field-stack">
+            {/* The dialog's CSS stacks a field's first box as a column: this one stays a row, the tabs at its end. */}
+            <div className="row" style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
               <label htmlFor="nt-body">Description</label>
               <Seg label="Description view" value={view} onChange={setView} options={[{ value: "write", label: "Write" }, { value: "preview", label: "Preview" }]} />
             </div>

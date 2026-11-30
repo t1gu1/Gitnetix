@@ -29,6 +29,7 @@ pub mod skills;
 pub mod sprints;
 pub mod store;
 pub mod submodules;
+pub mod team;
 pub mod templates;
 pub mod tickets;
 pub mod vault;

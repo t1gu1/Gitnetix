@@ -279,11 +279,11 @@ export default function Home({ version, demo, agents, phone }: { version: string
     <div style={{ flex: '1 1 360px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
     <p className="eyebrow" style={{ margin: '0' }}>Pro and Team · 7 days free</p>
     <h2 id="plans-h" className="display" style={{ fontSize: 'clamp(28px, 3vw, 36px)' }}>Your Gitnetix on every computer.</h2>
-    <p style={{ margin: '0', color: 'var(--muted)', fontSize: '16px', textWrap: 'pretty' }}>The app stays free, with no account. Pro adds one: your projects and settings on every computer you sign in on, encrypted backups, and live updates from GitHub. Team shares a project list and rules with your company.</p>
+    <p style={{ margin: '0', color: 'var(--muted)', fontSize: '16px', textWrap: 'pretty' }}>The app stays free, with no account. Pro adds one: your projects and settings on every computer you sign in on, encrypted backups, and live updates from GitHub. Team shares a project list and rules with your company, and shows who works on which branch.</p>
     </div>
     <div style={{ flex: '1 1 300px', display: 'flex', flexDirection: 'column', gap: '18px', alignItems: 'flex-start' }}>
     <dl style={{ margin: '0', width: '100%', borderTop: '1px solid var(--line)' }}>
-    {[['Free', 'The whole app, no account'], ['Pro', 'Sync, encrypted backups, live updates'], ['Team', 'Pro for each member, a shared project list, policies']].map(([k, v]) => (
+    {[['Free', 'The whole app, no account'], ['Pro', 'Sync, encrypted backups, live updates'], ['Team', 'Pro for each member, a shared project list, policies, who works on what']].map(([k, v]) => (
     <div key={k} style={{ display: 'flex', gap: '16px', alignItems: 'baseline', padding: '10px 0', borderBottom: '1px solid var(--line)' }}><dt style={{ width: '56px', flex: 'none', font: '600 18px/1 var(--display)', letterSpacing: '.02em', textTransform: 'uppercase' }}>{k}</dt><dd style={{ margin: '0', fontSize: '15px', color: 'var(--muted)' }}>{v}</dd></div>
     ))}
     </dl>

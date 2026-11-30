@@ -170,6 +170,19 @@ export interface RecentProject {
 /** What a checkout can be stopped in the middle of. */
 export type InProgress = "rebase" | "merge" | "cherry-pick" | "revert";
 
+/** A teammate on one branch, as their Gitnetix told the enterprise (Team plan, team.rs): their agent working on it now, and
+ *  when they last committed on it, pushed or not. */
+export interface TeamMate {
+  branch: string;
+  userId: string;
+  login: string;
+  name: string | null;
+  avatarUrl: string | null;
+  /** Their agent working on it now, by its label. */
+  agent: string | null;
+  commitAt: string | null;
+}
+
 export interface BranchView {
   name: string;
   kind: string;
@@ -1258,4 +1271,5 @@ export type GitnetixEvent =
   | { type: "aiSignedOut"; provider: string }
   | { type: "githubSignedOut" }
   | { type: "remoteChanged"; projectId: string; event: string }
-  | { type: "liveChanged" };
+  | { type: "liveChanged" }
+  | { type: "phonesChanged" };

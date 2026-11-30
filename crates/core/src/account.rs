@@ -323,6 +323,7 @@ fn forget_session() {
 /// session, and every profile's account state: the next account starts from nothing, under no policy of this one.
 pub async fn sign_out(k: &Gitnetix) -> Result<()> {
     crate::live::forget(k).await;
+    crate::team::forget();
     if let Ok(token) = access(None).await {
         let _ = crate::net::client().post(format!("{}/v1/auth/logout", server())).bearer_auth(token).send().await;
     }
@@ -527,7 +528,12 @@ fn apply_settings(c: &mut Config, v: &Value) -> Result<()> {
     take(&v["ui"]["animationsOff"], &mut c.ui.animations_off)?;
     take(&v["ui"]["dictationPolish"], &mut c.ui.dictation_polish)?;
     take(&v["templates"], &mut c.templates)?;
+    let default_ai = c.ai.default_provider.clone();
     take(&v["ai"]["defaultProvider"], &mut c.ai.default_provider)?;
+    // Another computer changed the default AI: projects only this one has drop their agent pick too, as `ai.setDefault` does.
+    if c.ai.default_provider != default_ai {
+        c.reset_agent_picks();
+    }
     take(&v["ai"]["routing"], &mut c.ai.routing)?;
     take(&v["worktreeFiles"], &mut c.worktree_files)?;
     take(&v["worktreeLinks"], &mut c.worktree_links)
@@ -688,18 +694,27 @@ pub async fn sync(k: &Gitnetix) -> Result<Value> {
         }
     }
 
-    // Each enterprise's policies, on the projects of its list that this computer has.
+    // Each enterprise's policies, on the projects of its list that this computer has, and where their team activity goes.
     let mut rules: HashMap<String, Policies> = HashMap::new();
+    let mut teams: HashMap<String, Vec<crate::team::Team>> = HashMap::new();
     let me = call(Method::GET, "/v1/me", None).await?;
     for e in me["enterprises"].as_array().cloned().unwrap_or_default() {
         let (Some(id), Some(name)) = (e["id"].as_str(), e["name"].as_str()) else { continue };
-        // An enterprise whose key this account doesn't hold yet sets nothing here: its rules can't be read.
-        let Ok((policies, keys)) = team_policies(id, &account).await else { continue };
+        // An enterprise whose key this account doesn't hold yet sets nothing here: its list and rules can't be read.
+        let Ok((epoch, keys, _)) = team_keys(id, &account).await else { continue };
+        let listed = team_remotes(id, &keys).await.unwrap_or_default();
+        if let Some(key) = keys.get(&epoch) {
+            for (remote, repo) in &listed {
+                teams.entry(remote.clone()).or_default().push(crate::team::Team { enterprise: id.into(), epoch, key: key.clone(), repo: repo.clone() });
+            }
+        }
+        let Ok(cfg) = call(Method::GET, &format!("/v1/enterprises/{id}/config"), None).await else { continue };
+        let Ok(policies) = read_policies(id, &keys, &cfg) else { continue };
         if !policies.any() {
             continue;
         }
         let policies = Policies { by: name.into(), ..policies };
-        for remote in team_remotes(id, &keys).await.unwrap_or_default() {
+        for (remote, _) in listed {
             let merged = match rules.remove(&remote) {
                 Some(r) => r.and(&policies),
                 None => policies.clone(),
@@ -708,6 +723,7 @@ pub async fn sync(k: &Gitnetix) -> Result<Value> {
         }
     }
     state.policies = projects.iter().filter_map(|p| Some((p.id.clone(), rules.get(&vault::normalize_remote(remotes.get(&p.id)?))?.clone()))).collect();
+    crate::team::set(k, &user, projects.iter().filter_map(|p| Some((p.id.clone(), teams.get(&vault::normalize_remote(remotes.get(&p.id)?))?.clone()))).collect());
     // A branch types policy is the project's list of types: the new branch dialogs offer those, and release.
     let typed: Vec<(String, Vec<String>)> = state
         .policies
@@ -847,14 +863,8 @@ fn read_policies(enterprise: &str, keys: &BTreeMap<u64, Vec<u8>>, cfg: &Value) -
     }
 }
 
-async fn team_policies(enterprise: &str, account: &Keys) -> Result<(Policies, BTreeMap<u64, Vec<u8>>)> {
-    let (_, keys, _) = team_keys(enterprise, account).await?;
-    let cfg = call(Method::GET, &format!("/v1/enterprises/{enterprise}/config"), None).await?;
-    Ok((read_policies(enterprise, &keys, &cfg)?, keys))
-}
-
-/// The repositories on an enterprise's list, as `vault::normalize_remote` writes them.
-async fn team_remotes(enterprise: &str, keys: &BTreeMap<u64, Vec<u8>>) -> Result<Vec<String>> {
+/// The repositories on an enterprise's list, as `vault::normalize_remote` writes them, each with its key on the list.
+async fn team_remotes(enterprise: &str, keys: &BTreeMap<u64, Vec<u8>>) -> Result<Vec<(String, String)>> {
     let list = call(Method::GET, &format!("/v1/enterprises/{enterprise}/projects"), None).await?;
     Ok(list
         .as_array()
@@ -862,8 +872,9 @@ async fn team_remotes(enterprise: &str, keys: &BTreeMap<u64, Vec<u8>>) -> Result
         .flatten()
         .filter_map(|p| {
             let root = keys.get(&p["epoch"].as_u64()?)?;
-            let plain = DataKey::derive(root).open(&team_slot(enterprise, p["key"].as_str()?), p["data"].as_str()?).ok()?;
-            Some(vault::normalize_remote(serde_json::from_slice::<Value>(&plain).ok()?["remote"].as_str()?))
+            let rk = p["key"].as_str()?;
+            let plain = DataKey::derive(root).open(&team_slot(enterprise, rk), p["data"].as_str()?).ok()?;
+            Some((vault::normalize_remote(serde_json::from_slice::<Value>(&plain).ok()?["remote"].as_str()?), rk.to_string()))
         })
         .collect())
 }
@@ -1011,6 +1022,22 @@ mod tests {
     fn release_builds_take_the_server_from_the_prod_env_file() {
         let url = prod_server();
         assert!(url.starts_with("https://") && !url.contains(|c: char| c.is_whitespace() || c == '"'), "{url}");
+    }
+
+    #[test]
+    fn a_default_ai_changed_on_another_computer_resets_the_agent_picks() {
+        use crate::store::Route;
+        let pick = Route { provider: Some("copilot".into()), model: Some("claude-opus-5.5".into()), effort: Some("xhigh".into()), permission: Some("auto".into()), ultracode: Some(true) };
+        let mut c = Config::default();
+        c.projects.push(Project { id: "only-here".into(), agent: pick.clone(), ..Default::default() });
+        let mut v = settings_payload(&c);
+        // The same default: the pick stays.
+        apply_settings(&mut c, &v).unwrap();
+        assert_eq!(c.projects[0].agent, pick);
+        v["ai"]["defaultProvider"] = json!("codex");
+        apply_settings(&mut c, &v).unwrap();
+        assert_eq!(c.ai.default_provider, "codex");
+        assert_eq!(c.projects[0].agent, Route { permission: Some("auto".into()), ultracode: Some(true), ..Default::default() });
     }
 
     #[test]

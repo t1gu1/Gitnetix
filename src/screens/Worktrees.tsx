@@ -517,7 +517,8 @@ function Detail({ r, menu, onMenuClose, onSelect }: { r: Row; menu?: { x: number
   ] as (MenuItem | false | undefined)[]).filter((x): x is MenuItem => !!x);
   return (
     <div className="detail-inner" style={{ flex: 1, minHeight: 0 }}>
-      <div className="col card term-max" style={{ flex: "1 1 320px", minHeight: 280, gap: 0, overflow: "hidden", background: "var(--term)" }}>
+      {/* Focusable, so a click in the chat puts the focus in it: Ctrl+F then searches the chat (data-find). */}
+      <div className="col card term-max" tabIndex={-1} data-find={termView === "shell" || child ? undefined : ""} style={{ flex: "1 1 320px", minHeight: 280, gap: 0, overflow: "hidden", background: "var(--term)" }}>
         <div className="term-tabs">
           <TermTabs value={termView} onChange={setTermView} path={r.wt ? r.path : undefined} />
           <span className="grow" />
@@ -562,7 +563,7 @@ function Detail({ r, menu, onMenuClose, onSelect }: { r: Row; menu?: { x: number
               log={a?.lines}
               disabled={!a && !r.wt}
               pending={msg.isPending || start.isPending || reserved.pending}
-              picker={a?.ai ? <AgentPicker value={a.ai} onChange={(p) => configure.mutate({ id: a.id, ...p })} compact /> : !a && r.wt && <AgentPicker value={pick} onChange={setPick} compact />}
+              picker={a?.ai ? <AgentPicker value={a.ai} onChange={(p) => configure.mutate({ id: a.id, ...p })} compact /> : !a && r.wt && <AgentPicker value={pick} onChange={setPick} compact perProject />}
               placeholder={a?.status === "running" && yourTurn(a.lines) ? "Reply to the agent… it answers now, its background work goes on" : busy ? "Agent is working… a message now waits for it to finish" : a?.limit ? "Stopped at a usage limit… a message continues the agent now" : a ? `Message the agent on ${r.branch}…` : "Start a session: describe what the agent should do…"}
             />
           </>
@@ -744,7 +745,7 @@ function StartModal({ onClose, onMinimize }: { onClose: () => void; onMinimize: 
         </div>
         <div className="field" style={{ flex: "0 1 auto", minWidth: 0 }}>
           <span>Agent</span>
-          <AgentPicker value={pick} onChange={setPick} />
+          <AgentPicker value={pick} onChange={setPick} perProject={!!pid} />
         </div>
       </div>
       {fresh && <TypePicker pid={pid} release={false} value={kind} onChange={(k) => set({ kind: k, name: withType(name, k) })} />}

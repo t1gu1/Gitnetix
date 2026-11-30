@@ -3,9 +3,9 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type M
 import { createPortal } from "react-dom";
 
 import { useCleanupLeft } from "../lib/cleanups";
-import { useAction, useAgents, useCommits, useConfig, useFiles, useMapCommits, useOverviewProgress, usePrDetails, usePrs, useReleaseCommitLists, useReleaseCommits, useReleaseCounts, useTagV, useTicket } from "../api/hooks";
+import { useAction, useAgents, useCommits, useConfig, useFiles, useMapCommits, useOverviewProgress, usePrDetails, usePrs, useReleaseCommitLists, useReleaseCommits, useReleaseCounts, useTagV, useTeamActivity, useTicket } from "../api/hooks";
 import { rpc } from "../api/transport";
-import type { BranchView, Commit, MapCommits, Overview, RebaseRun, ReleaseCount, ReleaseView } from "../api/types";
+import type { BranchView, Commit, MapCommits, Overview, RebaseRun, ReleaseCount, ReleaseView, TeamMate } from "../api/types";
 import { Avatar } from "../components/Avatar";
 import { ContextMenu, type MenuItem } from "../components/ContextMenu";
 import { Icon } from "../components/Icon";
@@ -17,6 +17,7 @@ import { useNav } from "../lib/nav";
 import { PR_TONE_LABEL, prTone, type PrTone } from "../lib/prStatus";
 import { lockTip, showRun, useRebasing } from "../lib/rebaseRuns";
 import { useStored, useStoredChoice } from "../lib/stored";
+import { teamLine, type TeamLine } from "../lib/team";
 import { copyToClipboard } from "../lib/toast";
 import type { BranchActions, BranchTarget } from "./BranchMenu";
 import { useCommitMenu } from "./CommitMenu";
@@ -235,17 +236,20 @@ type ReleaseCounts = Record<string, ReleaseCount>;
  * children; its newest commits float under it, its merged branches hang under those. `toggles`: tiles whose commits the user
  * folded or unfolded (by name), their earlier commits listed too (`all:<name>`), merged groups shown whole (`merged:<name>`),
  * and every shipped release (`shipped:all`). A shipped release's commits unfold under its station (`rel:<tag>`), all of them
- * with `relall:<tag>`; `counts` sizes them, and `forkRows` (by tag) the rows branches started from.
+ * with `relall:<tag>`; `counts` sizes them, and `forkRows` (by tag) the rows branches started from. `mates`: what teammates
+ * do on the branches (Team plan).
  */
-function layoutMap(o: Overview, prefs: Pick<MapPrefs, "who" | "merged" | "behind" | "shipped">, me: string, toggles: ReadonlyMap<string, boolean>, counts?: ReleaseCounts, forkRows: ReadonlyMap<string, number[]> = NO_FORKS): MapLayout {
+function layoutMap(o: Overview, prefs: Pick<MapPrefs, "who" | "merged" | "behind" | "shipped">, me: string, toggles: ReadonlyMap<string, boolean>, counts?: ReleaseCounts, forkRows: ReadonlyMap<string, number[]> = NO_FORKS, mates: TeamMate[] = []): MapLayout {
   const fam = familyOf(o);
   const root = fam.roots.find(isRoot)?.name ?? o.defaultBranch;
-  const mine = (b: BranchView) => !!me && b.email.toLowerCase() === me;
+  // Mine: yours, and those a teammate worked on lately, so you see whose work you would step on.
+  const mine = (b: BranchView) => (!!me && b.email.toLowerCase() === me) || mates.some((m) => m.branch === b.name);
   // One started from a shipped release is behind on purpose, to try that release.
   const stale = (b: BranchView) => b.role === "branch" && b.exists && !b.merged && !b.fork && b.behind >= BEHIND_LIMIT;
   // A branch open in a worktree or with an agent session is listed on Worktrees & agents, and one started from a shipped
   // release hangs on the trunk: the map shows them whatever the filters.
-  const inUse = (b: BranchView) => !!b.worktree || b.running || b.waiting || !!b.fork;
+  // A teammate's agent working on it now counts too.
+  const inUse = (b: BranchView) => !!b.worktree || b.running || b.waiting || !!b.fork || mates.some((m) => m.agent && m.branch === b.name);
   const passes = (b: BranchView) => inUse(b) || ((prefs.behind || !stale(b)) && (prefs.who === "all" || mine(b)));
   // A merged branch with nothing live left on it is a station under its base, not a box.
   const chip = (b: BranchView) => b.merged && !inUse(b) && fam.kids(b.name).every((k) => !inUse(k) && k.merged);
@@ -456,8 +460,9 @@ function findHits(m: MapLayout, qb: string, qc: string, found: MapCommits | unde
 export function useMapLayout(o: Overview | undefined, toggles: ReadonlyMap<string, boolean> = NO_TOGGLES, counts?: ReleaseCounts, forkRows: ReadonlyMap<string, number[]> = NO_FORKS) {
   const [prefs] = useMapPrefs();
   const me = useMe().email;
+  const mates = useTeamActivity(o?.project.id).data;
   const { who, merged, behind, shipped } = prefs;
-  return useMemo(() => o && layoutMap(o, { who, merged, behind, shipped }, me, toggles, counts, forkRows), [o, who, merged, behind, shipped, me, toggles, counts, forkRows]);
+  return useMemo(() => o && layoutMap(o, { who, merged, behind, shipped }, me, toggles, counts, forkRows, mates), [o, who, merged, behind, shipped, me, toggles, counts, forkRows, mates]);
 }
 const NO_TOGGLES = new Map<string, boolean>();
 const NO_FORKS = new Map<string, number[]>();
@@ -535,6 +540,16 @@ export function originOf(b: BranchView, remote: boolean): [string, string] {
 
 export const agentWords = (a: AgentInfo) =>
   a.state === "working" ? "working" : a.state === "waiting" ? "waiting for you" : a.state === "done" ? "done, ready to review" : a.state === "limit" ? "at a usage limit" : "idle";
+
+/** A branch's `TeamLine` on its box or card: the person's avatar, then what they do; an agent at work in ink. */
+function TeamWords({ team }: { team: TeamLine }) {
+  return (
+    <span className="map-team" data-working={team.working || undefined} data-tip={team.tip}>
+      <Avatar name={team.name} email={team.email} size={14} decorative />
+      {team.text}
+    </span>
+  );
+}
 
 /** "5m", "3h", "2d": how old a commit is, short. */
 const age = (iso: string) => ago(iso).replace(" ago", "").replace("just now", "now");
@@ -644,6 +659,8 @@ export function BranchMap({
   const { label, v: tagV } = useTagV(pid);
   const [prefs, setPrefs] = useMapPrefs();
   const me = useMe();
+  const mates = useTeamActivity(pid).data;
+  const teamOf = (b: BranchView) => teamLine(b, mates, me.email);
   const zoom = prefs.zoom;
   const [toggles, setToggles] = useState<ReadonlyMap<string, boolean>>(NO_TOGGLES);
 
@@ -950,14 +967,26 @@ export function BranchMap({
   }, []);
 
   // A mouse drag anywhere on the map pans it; under 5 px it stays a click. Touch keeps its native scroll, two fingers pinch.
-  const pan = useRef<{ x: number; y: number; l: number; t: number; on: boolean } | null>(null);
+  // One that starts on a branch's box carries the branch instead (`from`): dropped on another box (`to`), it asks to rebase it there.
+  const pan = useRef<{ x: number; y: number; l: number; t: number; on: boolean; from?: string; to?: string } | null>(null);
   const panned = useRef(false);
+  const [moving, setMoving] = useState<{ from: string; to?: string } | null>(null);
+  const movingChip = useRef<HTMLDivElement>(null);
+  const movingAt = useRef("");
+  const movable = (b?: BranchView) => !!b && b.exists && b.local && b.name !== o.defaultBranch && !actions.locks.has(b.name);
+  // Not on itself, nor on a branch under it: that would loop the tree.
+  const droppable = (from: string, to?: string) => !!to && !!byName.get(to)?.exists && !lineageOf(layout, to).includes(from);
   const endPan = (e: PointerEvent<HTMLDivElement>) => {
-    if (pan.current?.on) {
+    const p = pan.current;
+    if (p?.on) {
       panned.current = true;
       delete e.currentTarget.dataset.panning;
     }
     pan.current = null;
+    if (!p?.from) return;
+    setMoving(null);
+    // Only a real release drops it: not a cancel, nor a release the page never got.
+    if (p.on && p.to && e.type === "pointerup") actions.askMove(p.from, p.to);
   };
 
   const fit = () => {
@@ -1170,6 +1199,16 @@ export function BranchMap({
           }
         />
       )}
+      {moving &&
+        createPortal(
+          <div ref={movingChip} className="map-moving" style={{ translate: movingAt.current }}>
+            <span className="map-moving-grip">
+              <Icon name="grip" />
+            </span>
+            <span>{moving.to ? <>Rebase <span className="mono">{labelOf(moving.from)}</span> onto <span className="mono">{labelOf(moving.to)}</span></> : <span className="mono">{labelOf(moving.from)}</span>}</span>
+          </div>,
+          document.body,
+        )}
       <div ref={view} className="map-view" data-file-open={openFile ? "" : undefined}>
         <div
           ref={scroller}
@@ -1183,7 +1222,9 @@ export function BranchMap({
             panned.current = false;
             // Not on the canvas's own scrollbars, past its client box.
             if (e.button || e.pointerType === "touch" || (e.target === el && (e.nativeEvent.offsetX >= el.clientWidth || e.nativeEvent.offsetY >= el.clientHeight))) return;
-            pan.current = { x: e.clientX, y: e.clientY, l: el.scrollLeft, t: el.scrollTop, on: false };
+            // On a box itself, not one of its buttons.
+            const from = (e.target as Element).classList.contains("map-hitbox") ? (e.target as Element).closest<HTMLElement>(".map-tile")?.dataset.branch : undefined;
+            pan.current = { x: e.clientX, y: e.clientY, l: el.scrollLeft, t: el.scrollTop, on: false, from: movable(byName.get(from ?? "")) ? from : undefined };
           }}
           onPointerMove={(e) => {
             const p = pan.current;
@@ -1198,6 +1239,16 @@ export function BranchMap({
               p.on = true;
               el.setPointerCapture(e.pointerId);
               el.dataset.panning = "";
+            }
+            if (p.from) {
+              const over = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>(".map-tile")?.dataset.branch;
+              p.to = droppable(p.from, over) ? over : undefined;
+              const m = { from: p.from, to: p.to };
+              setMoving((was) => (was?.from === m.from && was.to === m.to ? was : m));
+              // Follows the pointer without a render; its CSS puts the grip under it.
+              movingAt.current = `${e.clientX}px ${e.clientY}px`;
+              movingChip.current?.style.setProperty("translate", movingAt.current);
+              return;
             }
             el.scrollLeft = p.l - dx;
             el.scrollTop = p.t - dy;
@@ -1388,11 +1439,13 @@ export function BranchMap({
                     q={qb}
                     hitAt={atHit?.b === t.b && !atHit.chip}
                     agent={agentOf(t.b)}
+                    team={teamOf(t.b)}
                     run={rebasing.get(t.b.name)}
                     actions={actions}
                     target={target}
                     onSelect={select}
                     onStashes={onStashes}
+                    move={moving?.from === t.b.name ? "from" : moving?.to === t.b.name ? "to" : undefined}
                     quietAdd={!head.has(t.b.name) && !layout.kids(t.b.name).length}
                     shippedTip={t.b.name === layout.root && layout.shippedAll[0] ? shippedName(layout.shippedAll[0]) : undefined}
                   />
@@ -1458,6 +1511,7 @@ export function BranchMap({
               t={target(sel.name)}
               labelOf={labelOf}
               agent={agentOf(sel)}
+              team={teamOf(sel)}
               run={rebasing.get(sel.name)}
               actions={actions}
               onStashes={onStashes}
@@ -1556,11 +1610,13 @@ function TileView({
   q,
   hitAt,
   agent,
+  team,
   run,
   actions,
   target,
   onSelect,
   onStashes,
+  move,
   quietAdd,
   shippedTip,
 }: {
@@ -1575,11 +1631,15 @@ function TileView({
   q: string;
   hitAt: boolean;
   agent?: AgentInfo;
+  /** What teammates do on it. */
+  team?: TeamLine;
   run?: RebaseRun;
   actions: BranchActions;
   target: (b: string) => BranchTarget;
   onSelect: (b: string) => void;
   onStashes: (b?: string) => void;
+  /** Dragged on the map ("from"), or the box it would be dropped on ("to"). */
+  move?: "from" | "to";
   /** No line leaves it and it is not on the route: its "+" shows on hover or focus only. */
   quietAdd: boolean;
   shippedTip?: string;
@@ -1662,7 +1722,7 @@ function TileView({
         </span>,
       );
     }
-    if (b.exists && !b.ahead && !b.wip && !agent) info.push("no commits yet");
+    if (b.exists && !b.ahead && !b.wip && !agent && !team?.working) info.push("no commits yet");
   }
   if (b.upstreamAhead > 0) info.push(`↑${b.upstreamAhead} to push`);
   if (b.upstreamBehind > 0) info.push(<span className="c-del">↓{b.upstreamBehind} to pull</span>);
@@ -1676,6 +1736,7 @@ function TileView({
   if (b.ticket) info.push(<span key="ticket" className="mono">{b.ticket}</span>);
   if (b.remote && !b.local) info.push("only on origin");
   else if (b.local && !b.remote && b.exists && o.remote && b.role === "branch") info.push("local only");
+  if (team) info.push(<TeamWords key="team" team={team} />);
   // Nothing else to say: when it last moved.
   if (!info.length) info.push(ago(b.date));
 
@@ -1694,6 +1755,8 @@ function TileView({
       data-locked={lock ? "" : undefined}
       data-hit={hitAt || undefined}
       data-find-at={hitAt || undefined}
+      data-branch={b.name}
+      data-move={move}
       style={{ left: t.x, top: t.y, width: t.w, height: t.h }}
       onContextMenu={(e) => actions.openMenu(target(b.name), e)}
     >
@@ -1964,6 +2027,7 @@ function SelectedCard({
   t,
   labelOf,
   agent,
+  team,
   run,
   actions,
   onStashes,
@@ -1975,6 +2039,8 @@ function SelectedCard({
   t: BranchTarget;
   labelOf: (n: string) => string;
   agent?: AgentInfo;
+  /** What teammates do on it. */
+  team?: TeamLine;
   run?: RebaseRun;
   actions: BranchActions;
   onStashes: (b?: string) => void;
@@ -2026,6 +2092,7 @@ function SelectedCard({
       ),
       agent?.state === "waiting" || agent?.state === "limit" ? "c-warn" : undefined]);
   }
+  if (team) rows.push(["Activity", <TeamWords team={team} />]);
   if (b.stashes) rows.push(["Stashes", <button className="link-btn" onClick={() => onStashes(b.name)}>{stashCount(b.stashes)}</button>]);
 
   // Its headline numbers, in the display face: how far it is from its base and what is uncommitted on it; for the default

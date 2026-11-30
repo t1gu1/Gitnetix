@@ -284,6 +284,9 @@ struct Inner {
     runs: u64,
     /// Sessions whose run Send now killed: its task sends their queue once the process is gone.
     send_now: HashSet<String>,
+    /// Sessions Stop took the run of, until its process is gone: it may wait for a sign-in renewal (`sign_in_saved`), and
+    /// what you send meanwhile waits for it, so two runs never share the session.
+    stopping: HashSet<String>,
     /// Claude Code runs the last quit cut off, for `resume_interrupted`.
     interrupted: Vec<String>,
     /// Set by `shutdown`: nothing is saved after it.
@@ -618,14 +621,21 @@ impl AgentManager {
     /// resumed run can't race one still going. Nothing is saved after: the next launch still finds the runs it cut off.
     pub fn shutdown(&self) {
         self.persist();
-        let pids: Vec<u32> = {
+        let pids: Vec<(u32, bool)> = {
             let mut g = self.inner.lock().unwrap();
             g.quitting = true;
-            // Only our runs: a session `sync` took in carries the pid of another Gitnetix's run.
-            g.sessions.values().filter(|s| g.kills.contains_key(&s.id)).filter_map(|s| s.pid).collect()
+            // Only our runs: a session `sync` took in carries the pid of another Gitnetix's run. A stopped one may still
+            // wait to be killed. Unknown CLI (no AI set): wait as for Claude Code.
+            g.sessions
+                .values()
+                .filter(|s| g.kills.contains_key(&s.id) || g.stopping.contains(&s.id))
+                .filter_map(|s| s.pid.map(|p| (p, s.ai.as_ref().is_none_or(|a| a.provider == "claude"))))
+                .collect()
         };
+        let claude = pids.iter().any(|(_, c)| *c);
+        let pids: Vec<u32> = pids.into_iter().map(|(p, _)| p).collect();
         let t = std::time::Instant::now();
-        while !pids.is_empty() && !sign_in_saved(t) {
+        while claude && !sign_in_saved(t) {
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
         #[cfg(unix)]
@@ -885,6 +895,17 @@ sign_ins: Vec::new(),
     pub fn message(&self, id: &str, text: &str, ai: &Resolved) -> Result<()> {
         let _turn = self.turn.lock().unwrap();
         let s = self.get(id)?;
+        // Stopped, but its process isn't gone yet: this goes out once it is (`end_run`).
+        let mut g = self.inner.lock().unwrap();
+        if g.stopping.contains(id) {
+            if let Some(x) = g.sessions.get_mut(id) {
+                x.queued.push(text.into());
+            }
+            drop(g);
+            self.set_status(id, AgentStatus::Running);
+            return Ok(());
+        }
+        drop(g);
         if s.status == AgentStatus::Running && self.tell(id, &[text], text) {
             return Ok(());
         }
@@ -929,7 +950,7 @@ sign_ins: Vec::new(),
     /// only shows its changes; one Send now killed sends the queue.
     fn end_run(&self, id: &str, run: u64, failed: bool, files: Option<LogLine>, r: &Resolved) {
         let _turn = self.turn.lock().unwrap();
-        let (ours, now, seen) = {
+        let (ours, now, seen, stopped) = {
             let mut g = self.inner.lock().unwrap();
             let ours = g.kills.get(id).is_some_and(|(n, _)| *n == run);
             if ours {
@@ -937,9 +958,16 @@ sign_ins: Vec::new(),
             }
             // What a newer run said is that run's.
             let seen = if ours { g.seen.remove(id) } else { None };
-            (ours, g.send_now.remove(id), seen)
+            (ours, g.send_now.remove(id), seen, g.stopping.remove(id))
         };
         let Ok(s) = self.get(id) else { return };
+        // What you sent after Stop, while its process was still going.
+        if stopped && !s.queued.is_empty() {
+            if let Some(l) = files {
+                self.push(id, l);
+            }
+            return self.send_queued(&s, r, "");
+        }
         if !ours && !now {
             // shortcut: a message sent within ms of Stop starts a run before this, which would take them for its own, so they don't show; carry `files` into that run if it bites.
             if let Some(l) = files.filter(|_| s.status != AgentStatus::Running) {
@@ -1090,7 +1118,7 @@ sign_ins: Vec::new(),
         self.spawn_or_fail(id, Path::new(&s.cwd), &ai, &prompt, resume)
     }
 
-    /// The messages queued on `s` go out together as its next run, `note` after them. Hold `turn`.
+    /// The messages queued on `s` go out together as its next run, `note` (if any) after them. Hold `turn`.
     fn send_queued(&self, s: &AgentSession, r: &Resolved, note: &str) {
         if let Some(s) = self.inner.lock().unwrap().sessions.get_mut(&s.id) {
             s.queued.clear();
@@ -1100,7 +1128,10 @@ sign_ins: Vec::new(),
         }
         // Already running: this saves the emptied queue and has the UI refetch it.
         self.set_status(&s.id, AgentStatus::Running);
-        let prompt = format!("{}\n\n{note}", s.queued.join("\n\n"));
+        let mut prompt = s.queued.join("\n\n");
+        if !note.is_empty() {
+            prompt = format!("{prompt}\n\n{note}");
+        }
         let _ = self.spawn_or_fail(&s.id, Path::new(&s.cwd), s.ai.as_ref().unwrap_or(r), &prompt, s.resume_id.as_deref());
     }
 
@@ -1111,7 +1142,7 @@ sign_ins: Vec::new(),
             let mut g = self.inner.lock().unwrap();
             // No run here: another Gitnetix on this folder runs it and sends its own copy of the queue. Waiting for a
             // usage limit to reset, nothing runs it: its continue sends the queue.
-            if !g.kills.contains_key(id) && g.sessions.get(id).is_none_or(|s| s.limit.is_none()) {
+            if !g.kills.contains_key(id) && !g.stopping.contains(id) && g.sessions.get(id).is_none_or(|s| s.limit.is_none()) {
                 return Err(Error::Invalid("Another Gitnetix runs this agent: change its queue from there.".into()));
             }
             let s = g.sessions.get_mut(id).ok_or_else(|| Error::NotFound(format!("agent session {id}")))?;
@@ -1175,7 +1206,11 @@ sign_ins: Vec::new(),
                 s.limit.take()
             });
             g.send_now.remove(id);
-            (g.kills.remove(id), held)
+            let kill = g.kills.remove(id);
+            if kill.is_some() {
+                g.stopping.insert(id.into());
+            }
+            (kill, held)
         };
         if let Some((_, k)) = kill {
             let _ = k.send(());
@@ -1468,8 +1503,9 @@ sign_ins: Vec::new(),
             let exit = tokio::select! {
                 s = child.wait() => Some(s),
                 _ = &mut kill_rx => {
+                    // Only Claude Code renews under those locks: another CLI's kill would wait on a Claude run elsewhere.
                     let t = std::time::Instant::now();
-                    while !sign_in_saved(t) {
+                    while r.provider == "claude" && !sign_in_saved(t) {
                         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
                     }
                     // A .cmd shim runs the CLI as a child of cmd.exe, which killing cmd.exe alone leaves working.
@@ -3015,6 +3051,32 @@ started_at: now(), updated_at: now(), resume_id: None, ai: Some(cli("claude")), 
         assert_eq!(m.unqueue("a", 1, "two").unwrap(), "two");
         assert!(m.unqueue("a", 1, "two").is_err());
         assert_eq!(m.get("a").unwrap().queued, vec!["one".to_string()]);
+    }
+
+    #[test]
+    fn a_message_after_stop_waits_for_the_stopped_process() {
+        let dir = tempfile::tempdir().unwrap();
+        let m = AgentManager::new(broadcast::channel(64).0, dir.path());
+        let s = AgentSession {
+            id: "a".into(), project_id: "p".into(), branch: "b".into(), cwd: ".".into(), worktree: false,
+            status: AgentStatus::Running, request: "r".into(), agent_label: String::new(), lines: vec![],
+started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cli("none")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None,
+        };
+        m.inner.lock().unwrap().sessions.insert("a".into(), s);
+        m.inner.lock().unwrap().kills.insert("a".into(), (3, oneshot::channel().0));
+        m.stop("a").unwrap();
+        // Its process still saves a sign-in: no second run starts beside it, the message waits.
+        m.message("a", "next", &cli("none")).unwrap();
+        let s = m.get("a").unwrap();
+        assert_eq!(s.queued, ["next"]);
+        assert_eq!(s.status, AgentStatus::Running);
+        assert!(!s.lines.iter().any(|l| l.kind == "cmd"));
+        // Gone: the message goes out as the next run (no such CLI here, so it fails to start).
+        m.end_run("a", 3, false, None, &cli("none"));
+        let s = m.get("a").unwrap();
+        assert!(s.queued.is_empty());
+        assert!(s.lines.iter().any(|l| l.kind == "cmd" && l.text.contains("next")));
+        assert!(!m.inner.lock().unwrap().stopping.contains("a"));
     }
 
     #[test]

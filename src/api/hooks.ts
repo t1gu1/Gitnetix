@@ -36,6 +36,7 @@ import type {
   Skill,
   SprintReport,
   Submodule,
+  TeamMate,
   Template,
   StatusOption,
   Ticket,
@@ -180,6 +181,11 @@ export function useEngineEvents() {
             break;
           case "liveChanged":
             qc.invalidateQueries({ queryKey: ["live"] });
+            // The phone card's On / Connecting.
+            qc.invalidateQueries({ queryKey: ["phones"] });
+            break;
+          case "phonesChanged":
+            qc.invalidateQueries({ queryKey: ["phones"] });
             break;
           case "missed":
             // The engine's events outran this window: anything shown may be stale.
@@ -623,6 +629,10 @@ export const useWorktrees = () => {
   });
 };
 
+/** What teammates do on the project's branches (Team plan): asked every minute while shown. Empty off a Team's list. */
+export const useTeamActivity = (projectId?: string) =>
+  useQuery({ queryKey: ["team", projectId], queryFn: () => rpc<TeamMate[]>("team.activity", { projectId }), enabled: !!projectId, refetchInterval: 60_000, staleTime: 30_000, retry: false });
+
 export const useSubmodules = (projectId?: string) =>
   useQuery({
     queryKey: ["submodules", projectId],
@@ -805,7 +815,8 @@ export const useTicketFile = (t: Ticket, f?: TicketFile, enabled = true) =>
     staleTime: Infinity,
   });
 
-export const useFixVersions = (t?: Ticket) =>
+/** The versions of `t`'s Jira project; `key` is a ticket's key or the project's own. */
+export const useFixVersions = (t?: Pick<Ticket, "source" | "conn" | "key">) =>
   useQuery({
     queryKey: ["fixVersions", t?.conn, t?.key],
     queryFn: () => rpc<{ id: string; name: string; released: boolean; archived: boolean }[]>("jira.versions", { id: t!.conn, key: t!.key }),

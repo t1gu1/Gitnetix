@@ -25,3 +25,9 @@ Rules:
 
 - The app appends every Logs page entry to `<data dir>/logs/gitnetix.log`. On macOS that is `~/Library/Application Support/gitnetix/logs/gitnetix.log`, or `$GITNETIX_HOME/logs/` when `GITNETIX_HOME` is set. Past 5 MB the file moves to `gitnetix.old.log` (`crates/core/src/log.rs`).
 - Each run starts with a `Started Gitnetix` line: the version, or for a dev build the last tag, the branch and the commit. To debug a run, read the log from the last `Started Gitnetix` line onward.
+
+## Agent reply detection
+
+- `src/lib/agentLog.ts` reads an agent's last reply to show question cards (`questions`) and Sign in buttons (`signInLinks`, `signInsNamed`). The agent writes replies in the format `CHOICE_FORMAT` asks for (`crates/core/src/templates.rs`). Change the two together.
+- Every reply the user shares where this went wrong (a card for a reply that asks nothing, no card for one that asks, a wrong Sign in button) becomes a case in `src/lib/agentLog.test.ts`, in the reply's own words and language, before the fix. Then run `bun test src/lib/agentLog.test.ts`.
+- It must work in any language: rely on structure and the question mark of any script (`?`, `？`, `؟`). Words like "which" or "quel" are only a fallback for English and French.

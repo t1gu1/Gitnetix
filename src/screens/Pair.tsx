@@ -203,7 +203,7 @@ export function Pair({ onPaired, error, scan, onBack }: { onPaired: () => void; 
   if (scanning)
     return (
       <div className="scan-view">
-        <p>Point the camera at the QR code in the Gitnetix menu on your computer.</p>
+        <p>Point the camera at the QR code on the Gitnetix on your phone card, in Settings on your computer.</p>
         <button type="button" className="btn btn-lg" onClick={stopScan}>Cancel</button>
       </div>
     );
@@ -240,7 +240,7 @@ export function Pair({ onPaired, error, scan, onBack }: { onPaired: () => void; 
           </div>
           {onComputer ? (
             <>
-              <p className="hint">Type the companion's address and pairing token. Both are in Settings, Companion &amp; MCP, on this computer.</p>
+              <p className="hint">Type the companion's address, 127.0.0.1 and its port, then its pairing token. The port and the token are in Settings, Companion &amp; MCP, on this computer.</p>
               <div className="field">
                 <label htmlFor="pair-url">Address</label>
                 <input id="pair-url" className="input mono" inputMode="url" autoCapitalize="off" autoCorrect="off" placeholder="127.0.0.1:7421" value={url} onChange={(e) => setUrl(e.target.value)} />

@@ -190,7 +190,23 @@ export type Question = { id: string; text: string; opts: Opt[] };
 
 // The agent may reply in French ("Quelle option ?", "Réponds 1, 2 ou 3").
 // Not after a hyphen: "cherry-pick" is not asking you to pick. A hyphen after is fine: "Préfères-tu".
-const PICK = /(?<![\w-])(which|prefer|choose|pick|quel(le)?s?|lequel|laquelle|choisi\w*|choix|préf[éè]r\w*)\b/i;
+// "Par où commencer" / "Where to start" over a list asks you which item to do first; "Pour commencer" (steps) does not.
+const PICK = /(?<![\w-])(which|prefer|choose|pick|quel(le)?s?|lequel|laquelle|choisi\w*|choix|préf[éè]r\w*|(où|quoi)\s+commencer|where\s+to\s+(start|begin))\b/i;
+
+// The agent ends each question with a question mark (templates.rs CHOICE_FORMAT), its language's own: "?", "？" (Chinese,
+// Japanese), "؟" (Arabic, Persian, Urdu), ";" (Greek, U+037E). That works in any language; PICK words only help in English and French.
+const QMARK = /[?？؟;]/;
+const ASKS = /[?？؟;]$/;
+const SENTENCES = /(?<=[.!?])\s+|(?<=[。！？])/;
+
+/** Whether the line over a list asks you to pick: it ends with a question mark, or its last sentence names a pick ("Which one:",
+ *  "Par où commencer", "Choose one.") without stating something ("…, which your notes list as a flake."). */
+function asksPick(intro: string) {
+  if (ASKS.test(intro)) return true;
+  const last = (intro.split(SENTENCES).at(-1) ?? "").replace(/^[A-Z][.)]\s+/, "");
+  const m = PICK.exec(last);
+  return !!m && (m.index === 0 || !/[.!。！]$/.test(last));
+}
 
 /** The agent's last reply once its turn is over, with nothing of yours after it; "" otherwise. */
 export function lastReply(lines: LogLine[]) {
@@ -213,13 +229,27 @@ function asked(reply: string): Question[] {
 // "needs you to sign in", "log in", "isn't connected", "authorize it", "needs authentication". Not "connectors".
 const SIGN_IN_WORD = /\b((sign|log)(ged)?[\s-]*in|login|connect(ed|ing|ion)?|authori[sz]\w*|authenticat\w*|auth)\b/i;
 
-/** The MCP servers of `signIns` (a session's) that `reply` names, as whole words, on a line that asks you to sign in: the
- *  agent stopped for want of them. A server the run could not use but the reply only mentions asks nothing. */
+const LIST_ITEM = /^\s*([-*+]|\d+[.)])\s/;
+
+/** The MCP servers of `signIns` (a session's) that `reply` names, as whole words, where it asks you to sign in: on a line
+ *  that asks, in a list under one ending in ":" ("These need you to sign in:"), or alone on a line ("**Stripe**") over one
+ *  that asks. The agent stopped for want of them. A server the run could not use but the reply only mentions asks nothing. */
 export const signInsNamed = (reply: string, signIns: string[] = []) => {
-  const lines = reply.split("\n").filter((l) => SIGN_IN_WORD.test(l));
+  // The sign-in word must be prose: quoted code (a test string, an error) is not the agent asking. A name in `code` still counts.
+  const lines = reply.replace(/```[\s\S]*?(```|$)/g, "").split("\n");
+  const asks = (l = "") => SIGN_IN_WORD.test(l.replace(/`[^`]*`/g, ""));
+  // The line the list item at `i` hangs from.
+  const intro = (i: number) => {
+    while (i > 0 && (LIST_ITEM.test(lines[i]) || !lines[i].trim())) i--;
+    return lines[i];
+  };
   return signIns.filter((x) => {
     const name = new RegExp(`(?<![\\w-])${serverLabel(x).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`, "i");
-    return lines.some((l) => name.test(l));
+    return lines.some(
+      (l, i) =>
+        name.test(l) &&
+        (asks(l) || (LIST_ITEM.test(l) && /:\s*$/.test(intro(i)) && asks(intro(i))) || (/^[\s*_#`>:.-]*$/.test(l.replace(name, "")) && asks(lines[i + 1]))),
+    );
   });
 };
 
@@ -244,7 +274,7 @@ function bulleted(rows: string[]): Question[] {
   while (start > 0 && items[start - 1] !== null) start--;
   const opts = items.slice(start, end + 1).map((x, i) => ({ n: String(i + 1), label: x!.replace(/\*\*|`/g, "") }));
   const intro = (rows.slice(0, start).filter((r) => r.trim()).at(-1) ?? "").replace(/\*\*|`/g, "").replace(/^\s*#+\s*/, "").trim();
-  if (!/\?$/.test(intro) || opts.every((o) => o.label.includes("?"))) return [];
+  if (!ASKS.test(intro) || opts.every((o) => QMARK.test(o.label))) return [];
   return [{ id: /^([A-Z])[.)]\s/.exec(intro)?.[1] ?? "", text: intro, opts }];
 }
 
@@ -269,18 +299,18 @@ function numbered(rows: string[]): Question[] {
     const final = k === lists.length - 1;
     // Items that are all questions ("What text? …") ask you to answer each one, not to pick one. One option asking
     // something ("Rename it. To what?") is still an option.
-    const ask = !l.opts.every((o) => o.label.includes("?"));
+    const ask = !l.opts.every((o) => QMARK.test(o.label));
     // A plain list (steps, findings, changes) is not a question: only offer it when the text around it asks you to pick.
     // The intro may be bold or a heading: "**A. Which one?**".
     const intro = (rows.slice(0, l.start).filter((r) => r.trim()).at(-1) ?? "").replace(/\*\*|`/g, "").replace(/^\s*#+\s*/, "").trim();
     const after = final ? rows.slice(l.end).join("\n") : "";
     // After the list, only a sentence that asks counts: "…, which makes it stale" in a note is not a question.
     const asking = after
-      .split(/(?<=[.!?])\s+|\n/)
+      .split(new RegExp(`${SENTENCES.source}|\\n`))
       .map((s) => s.replace(/\*\*|`/g, "").replace(/^\s*[-*•]\s+/, "").trim())
-      .filter((s) => /\?$/.test(s) || /\b(let me know|tell me|dis-moi)\b/i.test(s) || /^(pick|choose|choisis)/i.test(s))
+      .filter((s) => ASKS.test(s) || /\b(let me know|tell me|dis-moi)\b/i.test(s) || /^(pick|choose|choisis)/i.test(s))
       .join("\n");
-    const asks = ask && (/\?$/.test(intro) || PICK.test(intro) || PICK.test(asking) || /\b\d+\s+(or|ou)\s+\d+\b/i.test(after));
+    const asks = ask && (asksPick(intro) || PICK.test(asking) || /\b\d+\s+(or|ou)\s+\d+\b/i.test(after));
     return { l, ask, asks, intro, id: /^([A-Z])[.)]\s/.exec(intro)?.[1] ?? "" };
   });
   // "C. If it fails:" next to "A. Which one?" is a question too.

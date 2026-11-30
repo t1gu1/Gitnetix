@@ -304,8 +304,9 @@ export function ErrorBox({ error }: { error: unknown }) {
 }
 
 /** Calls `open` on the find shortcut (Ctrl+F, Cmd+F on macOS), outside a terminal (its Ctrl+F is the shell's) and with no dialog or menu up.
- * A `capture` one runs first and keeps the key to itself: the diff's find wins over the branches'. */
-export function useFindKey(open: () => void, capture = false) {
+ * A `capture` one runs first and keeps the key to itself: the diff's find wins over the branches'. A panel marked
+ * `data-find` (the agent chat) keeps the key while the focus is in it: only the find of the pane `own` in it runs then. */
+export function useFindKey(open: () => void, capture = false, own?: RefObject<HTMLElement | null>) {
   const run = useRef(open);
   run.current = open;
   const keys = useKeys().find;
@@ -313,13 +314,43 @@ export function useFindKey(open: () => void, capture = false) {
     const onKey = (e: KeyboardEvent) => {
       if (comboOf(e) !== keys) return;
       if ((e.target as HTMLElement).closest?.(".xterm") || document.querySelector("[role=dialog], [role=menu]")) return;
+      const panel = (e.target as HTMLElement).closest?.("[data-find]");
+      if (own ? !own.current || !panel?.contains(own.current) : panel) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       run.current();
     };
     window.addEventListener("keydown", onKey, capture);
     return () => window.removeEventListener("keydown", onKey, capture);
-  }, [capture, keys]);
+  }, [capture, keys, own]);
+}
+
+/** Ranges of `q` (lower case) in the text of each element `texts` selects under `root`; a match may run across the
+ * element's spans (syntax colors, bold). */
+export function findRanges(root: HTMLElement, q: string, texts: string): Range[] {
+  const out: Range[] = [];
+  for (const tx of root.querySelectorAll(texts)) {
+    const nodes: Text[] = [];
+    const walk = document.createTreeWalker(tx, NodeFilter.SHOW_TEXT);
+    while (walk.nextNode()) nodes.push(walk.currentNode as Text);
+    // shortcut: assumes lower-casing keeps each character's length (not so for a few, like İ), fine for code and chat.
+    const text = nodes.map((n) => n.data).join("").toLowerCase();
+    // The text node holding character `off` of the element, and where in it; an end may sit at a node's very end.
+    const point = (off: number, end: boolean): [Text, number] => {
+      for (const n of nodes) {
+        if (off < n.length || (end && off === n.length)) return [n, off];
+        off -= n.length;
+      }
+      return [nodes.at(-1)!, nodes.at(-1)!.length];
+    };
+    for (let i = text.indexOf(q); i >= 0; i = text.indexOf(q, i + q.length)) {
+      const r = document.createRange();
+      r.setStart(...point(i, false));
+      r.setEnd(...point(i + q.length, true));
+      out.push(r);
+    }
+  }
+  return out;
 }
 
 /** A find bar: the text, which match of how many, previous / next and close. Enter steps forward, Shift+Enter back; Escape
@@ -355,7 +386,8 @@ export function FindBar({
   useEffect(() => {
     if (!escapeAnywhere) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || document.querySelector("[role=dialog], [role=menu]")) return;
+      // A panel with its own find (the agent chat) keeps Escape while the focus is in it.
+      if (e.key !== "Escape" || document.querySelector("[role=dialog], [role=menu]") || (e.target as HTMLElement).closest?.("[data-find]")) return;
       e.stopImmediatePropagation();
       close.current();
     };

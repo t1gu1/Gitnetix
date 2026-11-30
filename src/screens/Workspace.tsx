@@ -1121,8 +1121,8 @@ export function Workspace() {
         />
       )}
       {dialog?.kind === "rebase" && dialog.onto && <RebaseOntoModal pid={pid} branch={dialog.branch} onto={labelOf(dialog.onto)} onClose={() => setDialog(null)} />}
-      {dialog?.kind === "rebaseOnto" && o && (
-        <RebaseOntoBranchModal pid={pid} branch={dialog.branch} onto={dialog.onto} branches={o.branches} defaultBranch={o.defaultBranch} labelOf={labelOf} onClose={() => setDialog(null)} onChildren={(b) => setDialog({ kind: "children", branch: b })} />
+      {(dialog?.kind === "rebaseOnto" || dialog?.kind === "dropOnto") && o && (
+        <RebaseOntoBranchModal pid={pid} branch={dialog.branch} onto={dialog.onto} retarget={dialog.kind === "dropOnto"} branches={o.branches} defaultBranch={o.defaultBranch} labelOf={labelOf} onClose={() => setDialog(null)} onChildren={(b) => setDialog({ kind: "children", branch: b })} />
       )}
       {dialog?.kind === "delete" && dialogView?.worktree && (
         <DiscardWorktreeModal branch={dialog.branch} path={dialogView.worktree} onClose={() => setDialog(null)} onConfirm={() => finish.discard({ projectId: pid, branch: dialog.branch, cwd: dialogView.worktree! })} />
@@ -2402,9 +2402,11 @@ function RebaseOntoModal({ pid, branch, onto, onClose }: { pid: string; branch: 
 
 /** Replays the checked-out `branch` on top of `onto` (a branch, or a commit's SHA from the commit menu), or of a branch picked here; its target stays, unless both are work branches: then it sits under `onto`. */
 /** Once it went through: pushed when asked to, then `onChildren` asks about the branches under it. */
-function RebaseOntoBranchModal({ pid, branch, onto, branches, defaultBranch, labelOf, onClose, onChildren }: { pid: string; branch: string; onto?: string; branches: BranchView[]; defaultBranch: string; labelOf: (b: string) => string; onClose: () => void; onChildren: (b: string) => void }) {
+/** `retarget` (dropped on `onto` on the map): `onto` becomes its target too, unless unticked. */
+function RebaseOntoBranchModal({ pid, branch, onto, retarget, branches, defaultBranch, labelOf, onClose, onChildren }: { pid: string; branch: string; onto?: string; retarget?: boolean; branches: BranchView[]; defaultBranch: string; labelOf: (b: string) => string; onClose: () => void; onChildren: (b: string) => void }) {
   const [picked, setPicked] = useState<string | null>(onto ?? null);
   const [push, setPush] = useState(true);
+  const [move, setMove] = useState(!!retarget);
   const choices = useMemo(() => branches.filter((b) => b.exists && b.name !== branch), [branches, branch]);
   const view = branches.find((b) => b.name === branch);
   const parent = view?.parent;
@@ -2414,8 +2416,18 @@ function RebaseOntoBranchModal({ pid, branch, onto, branches, defaultBranch, lab
   const to = picked ? nameOf(picked) : undefined;
   const upstream = view?.upstream;
   const stacks = view?.role === "branch" && branches.find((b) => b.name === picked)?.role === "branch";
+  // Already its target: a plain rebase onto it.
+  const canMove = !!retarget && !!picked && picked !== parent;
   const go = async (target: string) => {
     onClose();
+    // The target first: a rebase that stops on conflicts still ends up on it once they are resolved.
+    if (canMove && move) {
+      const ok = await call("branches.setParent", { projectId: pid, branch, parent: target }).then(
+        () => true,
+        (e: Error) => (toast(`${name} could not target ${nameOf(target)}: ${e.message}`, "error"), false),
+      );
+      if (!ok) return;
+    }
     const r = await startRebase(pid, branch, { onto: target, resolve: true });
     // Stopped on conflicts, or aborted: nothing moved for good yet.
     if (!r || r.aborted || r.conflicts.length) return;
@@ -2450,9 +2462,15 @@ function RebaseOntoBranchModal({ pid, branch, onto, branches, defaultBranch, lab
     >
       {!onto && <BranchPicker choices={choices} labelOf={labelOf} picked={picked} onPick={setPicked} />}
       <p className="muted" style={{ margin: 0 }}>
-        Replays the commits of {name} on top of {to ?? "the branch picked"}, AI resolving the conflicts on the way.{!view?.checkedOut && " Any it can't resolve put it back as it was."}{stacks ? <> {name} then sits under {to}.</> : parent && <> {name} keeps targeting {labelOf(parent)}.</>}
-        {upstream && push ? <> Then it is force pushed: anyone with work on it rebases it too. Origin refuses it if it has commits {name} never had.</> : " Already pushed: it then needs a force push."}
+        Replays the commits of {name} on top of {to ?? "the branch picked"}, AI resolving the conflicts on the way.{!view?.checkedOut && " Any it can't resolve put it back as it was."}{canMove && move ? <> {name} then targets {to}.</> : stacks ? <> {name} then sits under {to}.</> : parent && <> {name} keeps targeting {labelOf(parent)}.</>}
+        {upstream && (push ? <> Then it is force pushed: anyone with work on it rebases it too. Origin refuses it if it has commits {name} never had.</> : " Already pushed: it then needs a force push.")}
       </p>
+      {canMove && (
+        <label className="check">
+          <input type="checkbox" checked={move} onChange={() => setMove(!move)} />
+          <span>Target <span className="mono">{to}</span> from now on</span>
+        </label>
+      )}
       {upstream && (
         <label className="check">
           <input type="checkbox" checked={push} onChange={() => setPush(!push)} />
@@ -3045,7 +3063,8 @@ function Terminal({ pid, branch, cwd, worktree, open, setOpen, onCloseWorktree, 
   return (
     <>
       {!max && <Resizer pane={width} label="Resize agents panel" right />}
-      <div className={max ? "term term-max" : "term"} style={{ "--term-w": `${width.width}px` } as CSSProperties}>
+      {/* Focusable, so a click in the chat puts the focus in the panel: Ctrl+F then searches the chat (data-find), not the map. */}
+      <div className={max ? "term term-max" : "term"} tabIndex={-1} data-find={shell ? undefined : ""} style={{ "--term-w": `${width.width}px` } as CSSProperties}>
         {/* Empty parts of the bar collapse it, like the closed bar opens it. */}
         <div className="term-tabs term-bar" style={{ cursor: "pointer" }} onClick={(e) => !(e.target as HTMLElement).closest("button, select, input") && setOpen(false)}>
           {/* Only the right side grows, so the session label sits left, after the tabs. */}
@@ -3129,7 +3148,7 @@ function Terminal({ pid, branch, cwd, worktree, open, setOpen, onCloseWorktree, 
               log={cur?.lines}
               disabled={leaving}
               pending={start.isPending || reserved.pending || message.isPending}
-              picker={!cur ? <AgentPicker value={pick} onChange={setPick} compact /> : cur.ai && <AgentPicker value={cur.ai} onChange={(p) => configure.mutate({ id: cur.id, ...p })} compact />}
+              picker={!cur ? <AgentPicker value={pick} onChange={setPick} compact perProject /> : cur.ai && <AgentPicker value={cur.ai} onChange={(p) => configure.mutate({ id: cur.id, ...p })} compact />}
               placeholder={cur?.status === "running" && yourTurn(cur.lines) ? "Reply to the agent… it answers now, its background work goes on" : busy ? "Agent is working… a message now waits for it to finish" : cur?.limit ? "Stopped at a usage limit… a message continues the agent now" : cur ? "Reply to the agent…" : "Ask the agent anything…"}
             />
           </>

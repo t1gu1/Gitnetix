@@ -11,7 +11,7 @@ import { Avatar } from "./Avatar";
 import { ContextMenu, type MenuItem } from "./ContextMenu";
 import { Icon } from "./Icon";
 import { comparable, IMAGE_MODES, MARKDOWN, type ImageMode } from "./ImageDiff";
-import { ErrorBox, FindBar, Modal, Seg, useFindKey } from "./ui";
+import { ErrorBox, FindBar, findRanges, Modal, Seg, useFindKey } from "./ui";
 
 const MARKER = /^(<<<<<<<|=======|>>>>>>>)/;
 
@@ -195,33 +195,6 @@ function Diff({ path, root, hunks, mode, staging, blame, review }: { path: strin
   );
 }
 
-/** Ranges of `q` (lower case) in the code of each drawn line under `root`; a match may run across syntax color spans. */
-function findRanges(root: HTMLElement, q: string): Range[] {
-  const out: Range[] = [];
-  for (const tx of root.querySelectorAll(".diff-row:not(.hunk) > .tx, .diff-half:not(.hunk) > .tx")) {
-    const nodes: Text[] = [];
-    const walk = document.createTreeWalker(tx, NodeFilter.SHOW_TEXT);
-    while (walk.nextNode()) nodes.push(walk.currentNode as Text);
-    // shortcut: assumes lower-casing keeps each character's length (not so for a few, like İ), fine for code.
-    const text = nodes.map((n) => n.data).join("").toLowerCase();
-    // The text node holding character `off` of the line, and where in it; an end may sit at a node's very end.
-    const point = (off: number, end: boolean): [Text, number] => {
-      for (const n of nodes) {
-        if (off < n.length || (end && off === n.length)) return [n, off];
-        off -= n.length;
-      }
-      return [nodes.at(-1)!, nodes.at(-1)!.length];
-    };
-    for (let i = text.indexOf(q); i >= 0; i = text.indexOf(q, i + q.length)) {
-      const r = document.createRange();
-      r.setStart(...point(i, false));
-      r.setEnd(...point(i + q.length, true));
-      out.push(r);
-    }
-  }
-  return out;
-}
-
 /** The lines with `margin` in a column on their right, both in the diff's scroll. The box stays when the margin goes:
  * swapping it for the bare lines would draw them again and lose the scroll. */
 function Margined({ margin, children }: { margin?: ReactNode; children: ReactElement }) {
@@ -254,7 +227,7 @@ function useFind(scroller: RefObject<HTMLDivElement | null>, drawn: unknown[]): 
   useFindKey(show, true);
   useEffect(() => {
     const q = query.toLowerCase();
-    setRanges(open && q && scroller.current ? findRanges(scroller.current, q) : []);
+    setRanges(open && q && scroller.current ? findRanges(scroller.current, q, ".diff-row:not(.hunk) > .tx, .diff-half:not(.hunk) > .tx") : []);
   }, [open, query, ...drawn]); // eslint-disable-line react-hooks/exhaustive-deps
   const i = ranges.length ? Math.min(at, ranges.length - 1) : -1;
   useEffect(() => {

@@ -50,6 +50,7 @@ const PLANS: Plan[] = [
     lead: 'Pro for every member, plus',
     items: [
       ['A shared project list', "The enterprise's projects on every member's computer, encrypted with a key only members hold."],
+      ['Who works on what', "Each branch on the map says which teammate's agent is working on it now, or who committed on it last and when, even before they push."],
       ['Twice the backup space', "Each member keeps up to 50 MB of backups, instead of Pro's 25 MB."],
       ['Roles and invitations', 'Owner, admin, member and viewer. Invite by GitHub login or email.'],
       ['Policies', "Protected branches, signed commits, the branch types allowed and which agents may run. Each member's Gitnetix follows them."],
@@ -60,12 +61,12 @@ const PLANS: Plan[] = [
 ];
 
 /** What the back-end stores and can't open, and what it reads (gitnetix-back-end README, "What the server still sees"). */
-const HIDDEN = ['Your project list and the addresses of your repositories', 'Your settings, templates and AI setup', 'Your backups', "Your enterprise's project list and policies"];
-const SEEN = ['Your GitHub login, email and plan', 'Enterprise names, members, roles and invitations', 'Device names and when they are online', 'How many projects you sync, their sizes and when they changed', 'Sign-in IP addresses, in your security log'];
+const HIDDEN = ['Your project list and the addresses of your repositories', 'Your settings, templates and AI setup', 'Your backups', "Your enterprise's project list and policies", 'Which branches your team works on'];
+const SEEN = ['Your GitHub login, email and plan', 'Enterprise names, members, roles and invitations', 'Device names and when they are online', 'When your computers share team activity', 'How many projects you sync, their sizes and when they changed', 'Sign-in IP addresses, in your security log'];
 
 const FAQ: [string, string][] = [
   ['Do I need an account to use Gitnetix?', 'No. The app works without one, on as many computers as you like. An account only matters with Pro or Team.'],
-  ['How do the 7 free days work?', 'A first subscription starts with 7 free days. Stripe asks for a card at checkout and charges it when the 7 days end, unless you cancel before. An account or enterprise that subscribed before pays from the first day.'],
+  ['How do the 7 free days work?', 'A first subscription starts with 7 free days. Stripe asks for a card at checkout and charges it when the 7 days end, unless you cancel before. The free days come once per person. An account or enterprise that subscribed before pays from the first day, and so does a new enterprise bought by someone who already had a free trial.'],
   ['What happens if I cancel?', 'Your plan runs to the end of the period you paid for. After that, sync, new backups and live updates stop. Your data stays on your account. You can still restore or delete your backups, and sync resumes if you subscribe again.'],
   ['How do I pay? Is tax included?', "Through Stripe. Checkout shows the tax for your billing address before you pay, and takes a company tax ID. Your card, invoices, seats and cancelling are in Stripe's billing portal. Open it from Gitnetix, in Settings, Gitnetix account, Billing, Manage, or from your account page on this site."],
   ['How do Team seats work?', 'Each member and each pending invitation takes a seat, and you buy at least as many seats as members. Every member gets the Pro features through the enterprise, so nobody needs their own Pro. Admins change the seat count in the billing portal.'],
@@ -84,7 +85,7 @@ export default function Pricing() {
     <section aria-labelledby="pr-h" style={{ padding: '80px 0 56px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '20px' }}>
     <p className="eyebrow" style={{ margin: '0' }}>Pricing</p>
     <h1 id="pr-h" className="display" style={{ fontSize: 'clamp(48px, 6.6vw, 88px)', maxWidth: '980px' }}>The app is free. <span className="dim">The account is Pro.</span></h1>
-    <p style={{ margin: '0', fontSize: 'clamp(18px, 2vw, 21px)', color: 'var(--muted)', maxWidth: '720px', textWrap: 'pretty' }}>The whole Git client is free on macOS, Windows and Linux, with no sign-in. Pro adds a Gitnetix account that syncs your projects and settings across computers, backs them up and brings live updates from GitHub. Team gives your company a shared project list and rules.</p>
+    <p style={{ margin: '0', fontSize: 'clamp(18px, 2vw, 21px)', color: 'var(--muted)', maxWidth: '720px', textWrap: 'pretty' }}>The whole Git client is free on macOS, Windows and Linux, with no sign-in. Pro adds a Gitnetix account that syncs your projects and settings across computers, backs them up and brings live updates from GitHub. Team gives your company a shared project list and rules, and shows who works on which branch.</p>
     <p style={{ margin: '0', fontSize: '14px', color: 'var(--faint)' }}>A first subscription starts with 7 free days.</p>
     </section>
 

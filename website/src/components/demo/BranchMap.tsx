@@ -2,6 +2,7 @@ import { Fragment, useLayoutEffect, useRef, useState, type MouseEvent, type Reac
 import { Icon } from '../../../../src/components/Icon';
 import { plural } from '../../../../src/lib/format';
 import { PR_TONE_LABEL, type PrTone } from '../../../../src/lib/prStatus';
+import type { TeamLine } from '../../../../src/lib/team';
 import type { Branch, Commit } from '../HeroDemo';
 import { Avatar, Modal } from './ui';
 
@@ -457,6 +458,16 @@ export function MapLayer({ layout, head, shown, toggles, q, hit, agentOf, prOf, 
   );
 }
 
+/** A teammate on a branch, like TeamWords in BranchMap.tsx: their avatar, then what they do; an agent at work in ink. */
+export function TeamWords({ team }: { team: TeamLine }) {
+  return (
+    <span className="map-team" data-working={team.working || undefined} title={team.tip}>
+      <Avatar name={team.name} size={14} decorative />
+      {team.text}
+    </span>
+  );
+}
+
 /**
  * One branch on the map, like TileView in BranchMap.tsx: a box with a header row (its type, name and the state worth a tag)
  * and one info row (its agent, uncommitted work and other facts, never commits). Its station sits on its left border where
@@ -514,7 +525,7 @@ function TileView({ t, head, selected, onRoute, stale, q, hitAt, agent, pr, log,
           {b.idle && b.idle > 1 ? `idle ${b.idle} days · ` : ''}falling behind {labelOf(parent)}
         </span>,
       );
-    if (!b.ahead && !b.wip.length && !agent) info.push('no commits yet');
+    if (!b.ahead && !b.wip.length && !agent && !b.team?.working) info.push('no commits yet');
   }
   if (b.push) info.push(`↑${b.push} to push`);
   if (b.stashes)
@@ -524,6 +535,8 @@ function TileView({ t, head, selected, onRoute, stale, q, hitAt, agent, pr, log,
         {b.stashes}
       </button>,
     );
+  if (b.origin) info.push('only on origin');
+  if (b.team) info.push(<TeamWords key="team" team={b.team} />);
   // Nothing else to say: when it last moved.
   if (!info.length && log[0]) info.push(log[0].when);
 

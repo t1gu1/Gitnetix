@@ -64,8 +64,9 @@ export const useAgentPick = (projectId: string): [AgentPick, (p: AgentPick) => v
 /**
  * The agent's provider, model, effort, permissions and ultracode: one button showing the model and an effort meter, opening
  * every setting as a column of one menu. `compact` (a prompt bar) makes it a cell of the bar, else it is a form field.
+ * `perProject`: the pick is the project's (`useAgentPick`), not a running session's: it says so.
  */
-export function AgentPicker({ value: saved, onChange, compact }: { value: AgentPick; onChange: (p: AgentPick) => void; compact?: boolean }) {
+export function AgentPicker({ value: saved, onChange, compact, perProject }: { value: AgentPick; onChange: (p: AgentPick) => void; compact?: boolean; perProject?: boolean }) {
   const cat = useAiCatalog();
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   // The picks made while the menu is open: the next one builds on them, not on a value still being saved.
@@ -114,8 +115,14 @@ export function AgentPicker({ value: saved, onChange, compact }: { value: AgentP
       </button>
     </span>
   );
+  const agentHead = perProject ? (
+    <span className="ctx-head-row">
+      <span className="grow ellipsis">Agent</span>
+      <span className="faint">this project</span>
+    </span>
+  ) : undefined;
   const items = [
-    ...col("Agent", provs, provider, (v) => set({ provider: v, model: "" })),
+    ...col("Agent", provs, provider, (v) => set({ provider: v, model: "" }), agentHead),
     "sep" as const,
     ...(listsModels ? col("Model", models, model, pickModel) : [{ heading: "Model" }, { heading: modelField }]),
     ...(efforts.length > 1 ? ["sep" as const, ...col("Effort", efforts, effort, (v) => set({ effort: v }), canUltra ? ultraHead : undefined)] : []),
@@ -130,7 +137,7 @@ export function AgentPicker({ value: saved, onChange, compact }: { value: AgentP
         className={compact ? "picker-act agent-chip" : "select menu-select agent-chip agent-field"}
         aria-haspopup="menu"
         aria-label={`Agent settings: ${summary}`}
-        data-tip={summary}
+        data-tip={perProject ? `${summary} · kept for this project` : summary}
         onClick={(e) => {
           const r = e.currentTarget.getBoundingClientRect();
           setMenu({ x: compact ? r.right : r.left, y: r.bottom + 2 });

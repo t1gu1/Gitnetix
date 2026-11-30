@@ -65,4 +65,6 @@ pub enum Event {
     RemoteChanged { project_id: String, event: String },
     /// This computer joined or left the relay that brings the webhooks.
     LiveChanged {},
+    /// A phone paired or came back (phone.rs): the phones list is worth reading again.
+    PhonesChanged {},
 }

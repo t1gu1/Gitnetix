@@ -5,10 +5,11 @@ import { STATUS_SHOWN } from '../../../src/lib/agentLog';
 import { plural } from '../../../src/lib/format';
 import { PR_TONE_LABEL } from '../../../src/lib/prStatus';
 import { kindOfBranch } from '../../../src/lib/kinds';
+import type { TeamLine } from '../../../src/lib/team';
 import { otherMode, resolveTheme } from '../../../src/lib/themes';
 import Analytics from './demo/Analytics';
 import { AgentInput, AgentLog, AgentPicker, FinishCard, ME, TRY, keyOf, pathOf, shown, useAgents, type Ai, type Pick } from './demo/agents';
-import { CARD_ROOM, MapLayer, MapLegendBox, PREFS, branches, layoutMap, lineageOf, onMap, type AgentInfo, type MapHandlers, type MapPrefs, type Shipped } from './demo/BranchMap';
+import { CARD_ROOM, MapLayer, MapLegendBox, PREFS, TeamWords, branches, layoutMap, lineageOf, onMap, type AgentInfo, type MapHandlers, type MapPrefs, type Shipped } from './demo/BranchMap';
 import PullRequests, { openPrOf } from './demo/PullRequests';
 import ReleaseNotes from './demo/ReleaseNotes';
 import Submodules from './demo/Submodules';
@@ -49,6 +50,10 @@ export type Branch = {
   stashes?: number;
   /** The ticket it works on (BranchView.ticket): its key on the card, a link to the Tickets page. */
   ticket?: string;
+  /** Only on origin: never fetched into a local branch. */
+  origin?: boolean;
+  /** What a teammate does on it, as their Gitnetix told the team (teamLine in src/lib/team.ts). */
+  team?: TeamLine;
 };
 /** A commit of a branch, with the files it changed; `when` as src/lib/format.ts `ago` says it. */
 export type Commit = { sha: string; subject: string; body?: string; author: string; when: string; files: File[]; tags?: string[] };
@@ -58,7 +63,7 @@ const BRANCHES: Record<string, Branch> = {
   'release/0.6.0': {
     name: 'release/0.6.0', role: 'release', base: 'main', tag: 'Next', author: 'Ana Moreau', ahead: 9, behind: 0, wip: [],
     files: [{ path: 'src/screens/BranchTree.tsx', add: 120, del: 34, s: 'M' }, { path: 'src/styles/app.css', add: 48, del: 6, s: 'M' }, { path: 'CHANGELOG.md', add: 22, del: 0, s: 'M' }],
-    kids: ['feat/branch-tree', 'fix/stale-remote', 'feat/tree-keys', 'feat/diff-tokens', 'feat/commit-folds'],
+    kids: ['feat/branch-tree', 'fix/stale-remote', 'feat/tree-keys', 'feat/diff-tokens', 'fix/drag-pan', 'feat/commit-folds'],
   },
   'feat/branch-tree': {
     name: 'feat/branch-tree', kind: 'feat', role: 'branch', base: 'release/0.6.0', author: ME, ahead: 4, behind: 0, stashes: 2, ticket: 'WEB-212',
@@ -79,6 +84,12 @@ const BRANCHES: Record<string, Branch> = {
   'feat/diff-tokens': {
     name: 'feat/diff-tokens', kind: 'feat', role: 'branch', base: 'release/0.6.0', author: ME, ahead: 2, behind: 1, wt: true, wip: [],
     files: [{ path: 'src/styles/app.css', add: 14, del: 6, s: 'M' }, { path: 'src/lib/themes.ts', add: 9, del: 0, s: 'M' }],
+  },
+  // Riya's, only on origin: her agent works on it on her computer, which tells the team (Team plan).
+  'fix/drag-pan': {
+    name: 'fix/drag-pan', kind: 'fix', role: 'branch', base: 'release/0.6.0', author: 'Riya Kapoor', ahead: 1, behind: 0, wip: [], origin: true,
+    files: [{ path: 'src/screens/BranchMap.tsx', add: 26, del: 4, s: 'M' }],
+    team: { name: 'Riya Kapoor', text: 'Riya is working on this now', tip: 'Riya Kapoor (@riya-kapoor): Claude Code CLI · Opus is working on fix/drag-pan now\nWhat you push to it now may clash with their work.', working: true },
   },
   'feat/commit-folds': { name: 'feat/commit-folds', kind: 'feat', role: 'branch', base: 'release/0.6.0', author: ME, ahead: 0, behind: 0, wip: [], files: [], merged: true },
   'feat/agent-pane': { name: 'feat/agent-pane', kind: 'feat', role: 'branch', base: 'main', author: 'Riya Kapoor', ahead: 0, behind: 13, wip: [], files: [], ticket: 'WEB-221' },
@@ -131,6 +142,7 @@ const LOG: Record<string, Commit[]> = {
     { sha: 'e6a90b2', subject: 'Add diff tokens to the dark themes', author: ME, when: '1d ago', files: [ch('src/lib/themes.ts', 9, 0)] },
     { sha: '2f71c4d', subject: 'Read diff colors from theme tokens', author: ME, when: '1d ago', files: [ch('src/styles/app.css', 14, 6)] },
   ],
+  'fix/drag-pan': [{ sha: '5b8e2d7', subject: 'Pan the map while a box is dragged near its edge', author: 'Riya Kapoor', when: '25m ago', files: [ch('src/screens/BranchMap.tsx', 26, 4)] }],
   'feat/old-sidebar': [
     { sha: 'c41f0a8', subject: 'Collapse the sidebar to icons', author: 'Riya Kapoor', when: 'Oct 8', files: [ch('src/components/Sidebar.tsx', 40, 0), ch('src/styles/app.css', 24, 3)] },
     { sha: '9e2d6b3', subject: 'Remember the sidebar width', author: 'Riya Kapoor', when: 'Oct 7', files: [ch('src/components/Sidebar.tsx', 22, 0)] },
@@ -604,7 +616,8 @@ export default function HeroDemo({ phone }: { phone?: boolean }) {
   // Like workspace.switch: uncommitted work comes along.
   const checkout = (n: string) => {
     if (n === head) return;
-    setBs((x) => ({ ...x, [head]: { ...x[head], wip: [] }, [n]: { ...x[n], wt: false, wip: [...x[n].wip, ...x[head].wip] } }));
+    // A branch only on origin gets its local copy.
+    setBs((x) => ({ ...x, [head]: { ...x[head], wip: [] }, [n]: { ...x[n], wt: false, origin: false, wip: [...x[n].wip, ...x[head].wip] } }));
     setHead(n);
   };
   const select = (n: string) => {
@@ -724,7 +737,7 @@ export default function HeroDemo({ phone }: { phone?: boolean }) {
       if (!out) return { label: 'Switch', icon: 'swap', tip: `Check out ${n}`, run: () => (checkout(n), flash(`Switched to ${n}`)) };
       return { label: 'Pull', icon: 'refresh', tip: `Pull from origin/${n}`, run: () => flash(`${n} is up to date`) };
     }
-    if (!out) return { label: 'Switch', icon: 'swap', tip: `Check out ${n}`, run: () => (checkout(n), flash(`Switched to ${n}`)) };
+    if (!out) return x.origin ? { label: 'Check out', icon: 'swap', tip: `Only on origin: create a local ${n} that tracks it and switch to it`, run: () => (checkout(n), flash(`Switched to ${n}`)) } : { label: 'Switch', icon: 'swap', tip: `Check out ${n}`, run: () => (checkout(n), flash(`Switched to ${n}`)) };
     if (x.wt)
       return {
         label: 'Continue',
@@ -1021,6 +1034,7 @@ export default function HeroDemo({ phone }: { phone?: boolean }) {
         ca?.state === 'waiting' ? 'c-warn' : undefined,
       ]);
     }
+    if (c.team) rows.push(['Activity', <TeamWords team={c.team} />]);
     if (c.stashes) rows.push(['Stashes', <button className="link-btn" onClick={() => handlers.stashes(c.name)}>{c.stashes} stashes</button>]);
     // Its headline numbers, in the display face: how far it is from its base and what is uncommitted on it; for the default
     // branch, what the next release ships and how many are open.

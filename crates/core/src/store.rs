@@ -63,6 +63,15 @@ impl Default for Config {
     }
 }
 
+impl Config {
+    /// Clears the agent each project kept from its last pick, so its new agents follow the default AI. Its permission and ultracode stay.
+    pub fn reset_agent_picks(&mut self) {
+        for p in &mut self.projects {
+            p.agent = Route { permission: p.agent.permission.take(), ultracode: p.agent.ultracode, ..Default::default() };
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Project {

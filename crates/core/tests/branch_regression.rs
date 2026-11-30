@@ -387,6 +387,33 @@ async fn br25_first_branch_of_a_new_repository() {
     assert_eq!(git_out(&empty, &["status", "--porcelain"]), "A  a.txt");
 }
 
+/// BR-26: a branch dragged onto the `dev` trunk on the map, confirmed with its target changed (the dialog's default).
+/// The UI sends `branches.setParent`, then `workspace.rebase` onto the new target. Once with feat/b only in the
+/// repo (rebased aside), once with feat/c checked out. Each ends on dev and targets it, where a plain rebase onto a
+/// trunk keeps the old target (BR-05).
+#[tokio::test]
+async fn br26_drop_a_branch_on_another_rebases_and_retargets_it() {
+    let e = env().await;
+    sh(&e.repo, &["switch", "-qc", "dev"]);
+    commit_file(&e.repo, "dev.txt", "dev\n");
+    for b in ["feat/b", "feat/c"] {
+        sh(&e.repo, &["switch", "-qc", b, "main"]);
+        commit_file(&e.repo, &format!("{}.txt", &b[5..]), "x\n");
+    }
+    // feat/c stays checked out.
+
+    for b in ["feat/b", "feat/c"] {
+        assert_eq!(e.view(b).await["parent"], "main");
+        e.call("branches.setParent", json!({ "branch": b, "parent": "dev" })).await;
+        let r = e.call("workspace.rebase", json!({ "branch": b, "onto": "dev", "resolve": true })).await;
+        assert_eq!(r["conflicts"], json!([]), "{b}: {r}");
+        assert!(is_ancestor(&e.repo, "dev", b), "{b} sits on dev");
+        let v = e.view(b).await;
+        assert_eq!((v["parent"].as_str(), v["behind"].as_u64(), v["ahead"].as_u64()), (Some("dev"), Some(0), Some(1)), "{b}: {v}");
+    }
+    assert_eq!(e.head(&e.repo), "feat/c", "the checkout stays on its branch");
+}
+
 // ---------------------------------------------------------------- Suggested actions
 
 /// feat/x pushed with a.txt, then a teammate pushes `theirs` (file, body) on top, fetched here.

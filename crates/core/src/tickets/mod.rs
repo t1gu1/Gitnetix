@@ -2699,6 +2699,9 @@ pub struct NewTicket {
     /// Markdown.
     #[serde(default)]
     pub body: String,
+    /// Jira's Affects version, by id: some workflows refuse a ticket without one.
+    #[serde(default)]
+    pub affects_version: Option<String>,
 }
 
 impl NewTicket {
@@ -2838,6 +2841,9 @@ pub async fn jira_create(conf: &JiraConf, token: &str, t: &NewTicket) -> Result<
     let mut fields = json!({ "project": { "key": t.place }, "summary": t.title.trim(), "issuetype": { "id": kind } });
     if !t.body.trim().is_empty() {
         fields["description"] = adf_markdown(&t.body);
+    }
+    if let Some(v) = t.affects_version.as_deref().filter(|v| !v.is_empty()) {
+        fields["versions"] = json!([{ "id": v }]);
     }
     let v = check(jira_req(conf, token, reqwest::Method::POST, "/rest/api/3/issue").json(&json!({ "fields": fields })).send().await?, "Jira").await?;
     let key = v["key"].as_str().ok_or_else(|| Error::Http("Jira created no issue".into()))?;

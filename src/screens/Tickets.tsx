@@ -1,5 +1,5 @@
 import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { useAction, useFixVersions, useOverview, useProjectPrefs, useProjects, useTagV, useTicketActivity, useTicketAssignees, useTicketChoices, useTicketComments, useTicketFields, useTicketStatuses, useTicket, useTickets } from "../api/hooks";
 import { openExternal, rpc } from "../api/transport";
@@ -98,7 +98,10 @@ export function Tickets({ initial }: { initial?: string }) {
   const [pane, setPane] = useState<"list" | "detail">(initial ? "detail" : "list");
   const listW = usePaneWidth("gnx.pane.tickets", 400, 280, 720);
   const [suggestions, setSuggestions] = useState<Record<string, Suggestion>>({});
-  const setRel = useAction("tickets.setRelease", { invalidate: [["tickets", pid], ["overview", pid]] });
+  const setRel = useAction<unknown, { projectId: string; key: string; release: string }>("tickets.setRelease", {
+    invalidate: [["overview", pid]],
+    patch: (qc, v) => edited(qc, pid, v.key, (x) => ({ ...x, release: v.release })),
+  });
   const triage = useAction<Suggestion[]>("tickets.triage", {
     success: (r) => (r.length ? `AI suggested a release for ${plural(r.length, "ticket")}` : "Nothing to triage"),
   });
@@ -369,6 +372,23 @@ function TicketRow({ x, active, everyone, branch, suggested, onPick }: { x: Tick
 
 type Rel = { version: string; label: string; branch: string; tag: string };
 
+/**
+ * After a change to ticket `key`: `fn`'s new values at once, then the ticket read again from its tracker. Both go in the
+ * project's lists and in the ticket's own cache, which holds a ticket opened from outside the filtered list. The lists are
+ * not searched again: Jira's search lags a few seconds behind a change, and would put the old values back.
+ */
+const edited = (qc: QueryClient, pid: string | undefined, key: string, fn?: (x: Ticket) => Ticket) => {
+  const put = (f: (x: Ticket) => Ticket) => {
+    qc.setQueriesData<{ tickets: Ticket[] }>({ queryKey: ["tickets", pid] }, (d) => d && { ...d, tickets: d.tickets.map((x) => (x.key === key ? f(x) : x)) });
+    qc.setQueriesData<Ticket | null>({ queryKey: ["ticket", pid] }, (x) => (x?.key === key ? f(x) : x));
+  };
+  if (fn) put(fn);
+  // Reads started before the change would land with the old values.
+  void qc.cancelQueries({ queryKey: ["tickets", pid] });
+  void qc.cancelQueries({ queryKey: ["ticket", pid] });
+  rpc<Ticket | null>("tickets.get", { projectId: pid, key }).then((fresh) => fresh && put(() => fresh), () => {});
+};
+
 /** The ticket as a page: its title and fields, then what it says, its files and comments; beside it, its way to a release. */
 function TicketDetail({
   t,
@@ -408,42 +428,27 @@ function TicketDetail({
   const commentsHidden = !media && !descHidden && (comments.data ?? []).some((c) => [c, ...c.replies].some((r) => hasPictures(r.body, r.doc)));
   const statuses = useTicketStatuses(t);
   const setStatus = useAction<unknown, { source: string; conn: string; id: string; to: string; name: string }>("tickets.setStatus", {
-    invalidate: [["tickets", nav.projectId]],
     success: "Status changed",
+    patch: (qc, v) => edited(qc, nav.projectId, t.key, (x) => ({ ...x, statusLabel: v.name })),
   });
   const fields = useTicketFields(t);
   const f = fields.data;
   const nameOf = (list: FieldOption[] = [], id?: string) => list.find((o) => o.id === id)?.name;
   const setFields = useAction<unknown, Edit & { source: string; conn: string; id: string }>("tickets.setFields", {
-    invalidate: [["tickets", nav.projectId]],
     success: `Saved in ${SRC[t.source]}`,
-    // The new values show until the list comes back from the tracker.
     patch: (qc, v) =>
-      qc.setQueriesData<{ tickets: Ticket[] }>({ queryKey: ["tickets", nav.projectId] }, (d) =>
-        d && {
-          ...d,
-          tickets: d.tickets.map((x) =>
-            x.source === v.source && x.id === v.id
-              ? {
-                  ...x,
-                  priority: v.priority ? nameOf(f?.priorities, v.priority) ?? x.priority : x.priority,
-                  kind: v.kind ? nameOf(f?.types, v.kind) ?? x.kind : x.kind,
-                  labels: v.labels ? v.labels.map((id) => nameOf(f?.labels, id) ?? id) : x.labels,
-                  ...v.shown,
-                }
-              : x,
-          ),
-        },
-      ),
+      edited(qc, nav.projectId, t.key, (x) => ({
+        ...x,
+        priority: v.priority ? nameOf(f?.priorities, v.priority) ?? x.priority : x.priority,
+        kind: v.kind ? nameOf(f?.types, v.kind) ?? x.kind : x.kind,
+        labels: v.labels ? v.labels.map((id) => nameOf(f?.labels, id) ?? id) : x.labels,
+        ...v.shown,
+      })),
   });
   const assignees = useTicketAssignees(t);
   const setAssignee = useAction<unknown, { source: string; conn: string; id: string; to: string; name: string }>("tickets.setAssignee", {
-    invalidate: [["tickets", nav.projectId]],
     success: "Assignee changed",
-    patch: (qc, v) =>
-      qc.setQueriesData<{ tickets: Ticket[] }>({ queryKey: ["tickets", nav.projectId] }, (d) =>
-        d && { ...d, tickets: d.tickets.map((x) => (x.source === v.source && x.id === v.id ? { ...x, assignee: v.name } : x)) },
-      ),
+    patch: (qc, v) => edited(qc, nav.projectId, t.key, (x) => ({ ...x, assignee: v.name })),
   });
   const edit = (e: Edit) => setFields.mutate({ source: t.source, conn: t.conn, id: t.id, ...e });
   const busy = (k: keyof Edit) => (setFields.isPending && setFields.variables?.[k] !== undefined ? "Saving…" : undefined);
@@ -984,8 +989,9 @@ function FixVersions({ t }: { t: Ticket }) {
   const nav = useNav();
   const versions = useFixVersions(t);
   const save = useAction<unknown, { id: string; key: string; versions: string[] }>("jira.setFixVersions", {
-    invalidate: [["tickets", nav.projectId], ["overview", nav.projectId]],
+    invalidate: [["overview", nav.projectId]],
     success: "Fix versions changed",
+    patch: (qc, v) => edited(qc, nav.projectId, t.key, (x) => ({ ...x, fixVersions: v.versions.map((id) => versions.data?.find((o) => o.id === id)?.name ?? id) })),
   });
   const fix = t.fixVersions ?? [];
   // Archived versions only when the ticket still has them, as in Jira.

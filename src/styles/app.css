@@ -2087,6 +2087,21 @@ body.resizing .term {
   min-width: 0;
   height: 28px;
 }
+/* The agent chat's find: a strip over the log, like the map's. */
+.ag-find {
+  flex: none;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+}
+/* Room between the magnifier and the field. */
+.ag-find > svg {
+  margin-right: 6px;
+}
+.ag-find > .input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 26px;
+}
 .map-find-kinds {
   display: inline-flex;
   gap: 6px;
@@ -2472,6 +2487,43 @@ body.resizing .term {
 .map-tile[data-locked] > .map-tile-in {
   opacity: 0.5;
 }
+/* A branch dragged on the map: its box fades, the box it would be dropped on is outlined. */
+.map-tile[data-move="from"] {
+  opacity: 0.5;
+}
+.map-tile[data-move="to"] {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.map-moving {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 1000;
+  pointer-events: none;
+  display: flex;
+  overflow: hidden;
+  border: 1px solid var(--line2);
+  border-radius: var(--r-sm);
+  background: var(--panel);
+  color: var(--fg);
+  font-size: 12px;
+  white-space: nowrap;
+  box-shadow: var(--shadow);
+  /* The pointer holds it by its grip: 1px border + 3px padding + half the 14px grip, and half its height. */
+  transform: translate(-11px, -50%);
+}
+.map-moving > span:last-child {
+  padding: 4px 10px 4px 8px;
+}
+.map-moving-grip {
+  display: flex;
+  align-items: center;
+  padding: 0 3px;
+  border-right: 1px solid var(--line2);
+  background: var(--raised);
+  color: var(--muted);
+}
 /* The whole box picks the branch; its own buttons (WIP, agent, "+") sit above it. */
 .map-hitbox {
   position: absolute;
@@ -2572,6 +2624,15 @@ body.resizing .term {
 }
 .map-info .mono {
   font-size: 12px;
+}
+/* Who else works on the branch (TeamWords): their avatar, then what they do; an agent at work in ink. */
+.map-team .user-avatar {
+  margin-right: 4px;
+  vertical-align: middle;
+}
+.map-team[data-working] {
+  color: var(--fg);
+  font-weight: 500;
 }
 /* The info row and, beside it, the branch's pull request. */
 .map-foot {
@@ -5163,11 +5224,13 @@ button.picker-act {
 .diff-find {
   right: 40px;
 }
-/* Diff find matches (CSS highlights, see DiffView), the current one stronger. */
-::highlight(diff-find) {
+/* Diff and agent chat find matches (CSS highlights, see DiffView and AgentLog), the current one stronger. */
+::highlight(diff-find),
+::highlight(ag-find) {
   background-color: color-mix(in srgb, var(--fg) 22%, transparent);
 }
-::highlight(diff-find-at) {
+::highlight(diff-find-at),
+::highlight(ag-find-at) {
   background-color: var(--fg);
   color: var(--on-accent);
 }
@@ -5253,6 +5316,13 @@ button.picker-act {
 .ag-clamp {
   max-height: 11rem;
   overflow: hidden;
+}
+/* WebKit sometimes draws a full line up to a few px wider than it measured it, and the cut took its last letter.
+   Room on the right, outside the layout: lines still wrap where they did, the cut is 8px further out. */
+.ag-clamp,
+.ag-view-problem-text {
+  padding-right: 8px;
+  margin-right: -8px;
 }
 .ag-faded {
   -webkit-mask-image: linear-gradient(to bottom, #000 65%, transparent);

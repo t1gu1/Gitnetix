@@ -11,6 +11,7 @@ import { day } from "../components/Charts";
 import { SheetBox, SheetLabel, SheetLink, SheetRow, SheetSwitch } from "../components/Sheet";
 import { ago, Confirm, ErrorBox, Loading, Modal, Seg } from "../components/ui";
 import { bytes, plural } from "../lib/format";
+import { useIdle } from "../lib/motion";
 import { copyToClipboard, toast } from "../lib/toast";
 import { DeviceSignIn } from "./Connections";
 import { CloneModal } from "./Welcome";
@@ -32,6 +33,8 @@ export interface AccountStatus {
   accountFingerprint?: string | null;
   pending?: { id: string; userAgent: string; createdAt: string; publicKey: string; fingerprint: string }[];
 }
+/** Pro or Team. The server's `plan: null` is free, as the engine reads it (account.rs). */
+const paid = (s?: AccountStatus) => (s?.plan?.id ?? "free") !== "free";
 /** Changed here and on the server since the last sync: sync leaves it on both until the user picks (crates/core/src/account.rs `settle`). */
 interface SyncConflict { key: string; name: string; here: unknown; hereAt: string; server: unknown; serverAt: string | null }
 interface Synced { missing: { id: string; name: string; remote: string }[]; conflicts: SyncConflict[]; savedAt: string | null }
@@ -85,7 +88,7 @@ function useRefreshOnFocus() {
 export function useAccountSync() {
   const qc = useQueryClient();
   const a = useAccount().data;
-  const on = a?.keys === "unlocked" && a.plan?.id !== "free";
+  const on = a?.keys === "unlocked" && paid(a);
   const cfg = useConfig().data;
   const q = useQuery({ queryKey: ["accountSync"], queryFn: () => rpc<Synced>("account.sync"), enabled: on, refetchInterval: 5 * 60_000, staleTime: 60_000, retry: 1 });
   useEffect(() => {
@@ -130,11 +133,11 @@ export function AccountPage({ open }: { open: (id: string, title?: string) => vo
   return (
     <div className="conn-grid">
       <AccountBox s={s} open={open} />
-      {s.plan?.id !== "free" && isLocal && <PhoneBox login={s.user?.login} />}
+      {paid(s) && isLocal && <PhoneBox login={s.user?.login} />}
       <KeysBox s={s} />
-      {s.plan?.id !== "free" && <SyncBox locked={s.keys !== "unlocked"} />}
-      {s.plan?.id !== "free" && <LiveBox />}
-      {s.keys === "unlocked" && <BackupsBox paid={s.plan?.id !== "free"} />}
+      {paid(s) && <SyncBox locked={s.keys !== "unlocked"} />}
+      {paid(s) && <LiveBox />}
+      {s.keys === "unlocked" && <BackupsBox paid={paid(s)} />}
       <EnterprisesBox s={s} open={open} />
     </div>
   );
@@ -163,7 +166,7 @@ function AccountBox({ s, open }: { s: AccountStatus; open: (id: string, title?: 
           </SheetRow>
         )}
         {plan === "free" ? (
-          <SheetRow label="Pro" tip="Sync, backups and your phone from anywhere. The first subscription starts with 7 free days">
+          <SheetRow label="Pro" tip="Sync, backups and your phone from anywhere. Your first subscription starts with 7 free days">
             <button className="btn btn-sm btn-primary" disabled={checkout.isPending} onClick={() => checkout.mutate({ plan: "pro" }, { onSuccess: (r) => openExternal(r.url) })}>
               Subscribe
             </button>
@@ -190,7 +193,8 @@ function AccountBox({ s, open }: { s: AccountStatus; open: (id: string, title?: 
         </SheetRow>
         <SheetLink label="Security log" tip="Sign-ins, approved installs, devices and plan changes on this account" value="Last year" onClick={() => open("accountLog")} />
       </div>
-      {team && <NewEnterprise team onClose={() => setTeam(false)} open={open} />}
+      {/* The Team row shows only without Team, so none of these has it: the server refuses one that does. */}
+      {team && <NewEnterprise team mine={(s.enterprises ?? []).filter((e) => e.role === "owner" || e.role === "admin")} onClose={() => setTeam(false)} open={open} />}
     </SheetBox>
   );
 }
@@ -443,17 +447,21 @@ function EnterprisesBox({ s, open }: { s: AccountStatus; open: (id: string, titl
   );
 }
 
-/** A new enterprise, its key made on this computer. With `team`, the seats too, then Stripe's checkout for them in the browser. */
-function NewEnterprise({ team, onClose, open }: { team?: boolean; onClose: () => void; open: (id: string, title?: string) => void }) {
+/**
+ * A new enterprise, its key made on this computer. With `team`, the seats too, then Stripe's checkout for them in the browser.
+ * `mine`: enterprises you can subscribe already, picked first, so a checkout you left unpaid doesn't leave a second one beside it.
+ */
+function NewEnterprise({ team, mine = [], onClose, open }: { team?: boolean; mine?: { id: string; name: string }[]; onClose: () => void; open: (id: string, title?: string) => void }) {
   const create = useAction<{ id: string; name: string }>("account.createEnterprise", { invalidate: [["account"]] });
   const checkout = useAction<{ url: string }>("account.checkout");
+  const [pick, setPick] = useState(mine[0]?.id ?? "");
   const [name, setName] = useState("");
   const [seats, setSeats] = useState(5);
   const busy = create.isPending || checkout.isPending;
-  const ok = !!name.trim() && (!team || (Number.isInteger(seats) && seats >= 1));
+  const ok = (!!pick || !!name.trim()) && (!team || (Number.isInteger(seats) && seats >= 1));
   // mutateAsync: mutate's callbacks are dropped once the modal closes. A failed checkout still lands on the enterprise's page, which offers Subscribe again.
   const submit = async () => {
-    const e = await create.mutateAsync({ name: name.trim() });
+    const e = mine.find((x) => x.id === pick) ?? (await create.mutateAsync({ name: name.trim() }));
     if (team) await checkout.mutateAsync({ plan: "team", enterpriseId: e.id, seats }).then((r) => openExternal(r.url), () => {});
     onClose();
     open(`enterprise:${e.id}`, e.name);
@@ -470,10 +478,18 @@ function NewEnterprise({ team, onClose, open }: { team?: boolean; onClose: () =>
       }
     >
       <form id="enterprise-form" className="col" style={{ gap: 14 }} onSubmit={(e) => { e.preventDefault(); if (ok && !busy) submit().catch(() => {}); }}>
-        <div className="field">
-          <label htmlFor="enterprise-name">{team ? "Enterprise name" : "Name"}</label>
-          <input id="enterprise-name" className="input" autoFocus data-no-mic value={name} onChange={(e) => setName(e.target.value)} />
-        </div>
+        {mine.length > 0 && (
+          <div className="field">
+            <span className="flabel">Enterprise</span>
+            <Seg grid label="Enterprise" value={pick} options={[...mine.map((e) => ({ value: e.id, label: e.name })), { value: "", label: "New" }]} onChange={setPick} />
+          </div>
+        )}
+        {!pick && (
+          <div className="field">
+            <label htmlFor="enterprise-name">{team ? "Enterprise name" : "Name"}</label>
+            <input id="enterprise-name" className="input" autoFocus data-no-mic value={name} onChange={(e) => setName(e.target.value)} />
+          </div>
+        )}
         {team && (
           <div className="field">
             <label htmlFor="enterprise-seats">Seats</label>
@@ -482,7 +498,7 @@ function NewEnterprise({ team, onClose, open }: { team?: boolean; onClose: () =>
         )}
         <p className="hint">
           {team
-            ? "Each member or pending invitation takes a seat, billed monthly. Stripe's checkout opens in your browser and starts with 7 free days. For an enterprise you already have, open it under Enterprises."
+            ? "Each member or pending invitation takes a seat, billed monthly. Stripe's checkout opens in your browser. Your first subscription starts with 7 free days."
             : "You own it. Its own key is made on this computer, and the server can't read its project list."}
         </p>
       </form>
@@ -612,7 +628,7 @@ export function EnterprisePage({ id, project, back, open }: { id: string; projec
       <SheetBox className="conn-box" title="Plan" sub={team ? `Team, ${e.seats} seats` : "No plan"}>
         <div className="sheet-col">
           {!team && admin && (
-            <SheetRow label="Team" tip="Per seat and month. Members get the Pro features too. The first subscription starts with 7 free days">
+            <SheetRow label="Team" tip="Per seat and month. Members get the Pro features too. Your first subscription starts with 7 free days">
               <input className="input" type="number" min={Math.max(1, e.members.length)} aria-label="Seats" style={{ width: 70 }} value={seats} onChange={(ev) => setSeats(Number(ev.target.value))} />
               <button className="btn btn-sm btn-primary" disabled={checkout.isPending} onClick={() => checkout.mutate({ plan: "team", enterpriseId: id, seats }, { onSuccess: (r) => openExternal(r.url) })}>Subscribe</button>
             </SheetRow>
@@ -755,10 +771,11 @@ const PhonePageLink = ({ className }: { className?: string }) => (
 
 /**
  * Phones paired with this computer. While `watching` (a pairing code shows; unset: while From anywhere is on),
- * the list polls and `onPaired` runs once a phone finishes pairing.
+ * `onPaired` runs once a phone finishes pairing. No polling: each read asks the server, and the engine's
+ * `phonesChanged` event says when a phone paired (hooks.ts).
  */
 function usePhones(watching: boolean | undefined, onPaired: () => void) {
-  const q = useQuery({ queryKey: ["phones"], queryFn: () => rpc<Phones>("phones.status"), refetchInterval: (query) => ((watching ?? query.state.data?.on) ? 2_000 : false) });
+  const q = useQuery({ queryKey: ["phones"], queryFn: () => rpc<Phones>("phones.status") });
   const on = watching ?? !!q.data?.on;
   const paired = q.data?.phones.filter((ph) => ph.paired).length ?? 0;
   const before = useRef<number | null>(null);
@@ -810,7 +827,7 @@ const PhonePerks = () => (
 export function PhoneCard({ open }: { open: (id: string) => void }) {
   const s = useAccount().data;
   if (!isLocal || !s) return null;
-  if (s.signedIn && s.plan?.id !== "free") return <ProPhoneCard login={s.user?.login} open={open} />;
+  if (s.signedIn && paid(s)) return <ProPhoneCard login={s.user?.login} open={open} />;
   return (
     <div className="phone-card phone-pitch">
       <PhoneIcon />
@@ -830,7 +847,9 @@ function ProPhoneCard({ login, open }: { login?: string; open: (id: string) => v
   const q = usePhones(undefined, () => qc.invalidateQueries({ queryKey: ["phonePair"] }));
   const set = useAction<Phones>("phones.set", { invalidate: [["phones"]] });
   const p = q.data;
-  const link = usePairLink(!!p?.on);
+  // Not while idle: each code is one more on the server. Back, a fresh one comes at once.
+  const idle = useIdle();
+  const link = usePairLink(!!p?.on && !idle);
   if (q.error)
     return (
       <div className="phone-card">

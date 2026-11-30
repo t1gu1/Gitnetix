@@ -140,7 +140,7 @@ pub const METHODS: &[(&str, &str, &str)] = &[
     ("ai.skills", "Skills and custom commands the agent CLI (provider, else the one agents use) finds for the project, with what each is typed after (/ or $)", "projectId, provider?"),
     ("ai.models", "Models an AI provider offers, each with the effort levels it takes (Claude's, Copilot's, Codex's, Antigravity's and Ollama's are read from their CLI)", "id"),
     ("ai.saveProvider", "Configure an AI provider", "id, method?, model?, effort?, baseUrl?, apiKey?"),
-    ("ai.setDefault", "Default AI provider, handed every task too (Claude keeps its per-task models; agent permissions stay)", "id"),
+    ("ai.setDefault", "Default AI provider, handed every task and each project's agent pick too (Claude keeps its per-task models; agent permissions stay)", "id"),
     ("ai.test", "Test an AI provider", "id"),
     ("dictation.transcribe", "Turn recorded speech into text on this computer (the first time downloads a 740 MB speech model)", "audio (base64), mime"),
     ("dictation.cancel", "Stop the transcriptions under way; they end with an error", ""),
@@ -174,11 +174,11 @@ pub const METHODS: &[(&str, &str, &str)] = &[
     ("prs.draftReply", "AI-drafted reply for a thread; with draft, that started reply polished instead (editing = id of the comment it rewrites)", "projectId, number, threadId, draft?, editing?"),
     ("prs.draftReview", "AI-drafted review summary", "projectId, number"),
     ("tickets.list", "Tickets from Jira, Trello, Asana, Linear and the GitHub issues of the project's repository, with their release; mine = only the user's Jira, Linear and GitHub tickets, sprint = only Jira tickets in an open sprint and Linear issues in an active cycle; cycles = a Linear team has cycles turned on", "projectId, mine?, sprint?"),
-    ("tickets.get", "One ticket with its full description, by key or by the branch linked to it; null when none", "projectId, key? | branch?"),
+    ("tickets.get", "One ticket with its full description, by key or by the branch linked to it; null when none. By key, with its release and branch as tickets.list gives them", "projectId, key? | branch?"),
     ("tickets.setRelease", "Plan a ticket into a release", "projectId, key, release"),
     ("tickets.places", "Where a new ticket can go, from each tracker the project's Tickets screen shows: places [{source, conn, id, name, kinds: [{id, name}] it can be filed as (Jira issue types, GitHub issue types or labels, Linear and Trello labels), kindRequired (Jira)}] and errors (one per tracker that failed)", "projectId"),
     ("tickets.draft", "AI title and description (Markdown, checks as \"- [ ]\" items) for a new ticket, written with a ticket template (its id, else the default one): about request, and with branch, about the work the branch adds over its base", "projectId, template?, branch?, request?, language?"),
-    ("tickets.create", "Create a ticket in a place from tickets.places, filed as one of its kinds: Jira gets the description as rich text with its checks as acceptance criteria, Trello as checklists. With branch, it becomes the branch's ticket; with study (a ticket study's session id), that session and its checkouts are deleted after. Returns key, id, url", "projectId, source, conn, place, kind?, title, body, branch?, study?"),
+    ("tickets.create", "Create a ticket in a place from tickets.places, filed as one of its kinds: Jira gets the description as rich text with its checks as acceptance criteria, Trello as checklists. With branch, it becomes the branch's ticket; with study (a ticket study's session id), that session and its checkouts are deleted after. With affectsVersion (a Jira version id), the Jira ticket gets that Affects version. Returns key, id, url", "projectId, source, conn, place, kind?, title, body, affectsVersion?, branch?, study?"),
     ("tickets.study", "Start an agent that studies the code of the projects (projectId first, then projects) in throwaway checkouts of their default branch, running them when it helps, asks what is unclear, then ends its reply with a ticket about request between [[TICKET]] and [[END]] lines; the session's study holds where it goes (source, conn, place, kind) for tickets.create", "projectId, request, template?, projects?, source, conn, place, kind?, language?"),
     ("tickets.triage", "AI suggestions for unplanned tickets", "projectId"),
     ("tickets.statuses", "Statuses a ticket can move to (Jira transitions, Trello lists, Asana sections, Linear workflow states, GitHub project board columns and closed/open)", "source, conn, id"),
@@ -444,7 +444,7 @@ fn avatars_are_an_emoji_a_photo_or_a_gravatar_email() {
 }
 
 /// Reads polled all the time: logged only when they fail.
-const QUIET: &[&str] = &[".info", ".linkedLines", ".get", ".list", ".overview", ".files", ".diff", ".blobs", ".commits", ".counts", ".catalog", ".statuses", ".versions", ".projects", ".refs", ".range", ".preview", ".clear", "analytics.day", "analytics.sprints", "analytics.weekly", "shell.write", "shell.resize", "shell.scripts", "ui.setView", "github.signInPoll", "azure.signInPoll", "account.status", "account.signInPoll", "account.sync", "account.enterprise", "account.invitations", "account.live", "account.audit", "account.enterpriseAudit", "account.backups", "phones.status", "phones.pair", "gitlab.signInPoll", "github.repos", "gitlab.repos", "bitbucket.repos", "gitea.repos"];
+const QUIET: &[&str] = &[".info", ".linkedLines", ".get", ".list", ".overview", ".files", ".diff", ".blobs", ".commits", ".counts", ".catalog", ".statuses", ".versions", ".projects", ".refs", ".range", ".preview", ".clear", "analytics.day", "analytics.sprints", "analytics.weekly", "shell.write", "shell.resize", "shell.scripts", "ui.setView", "github.signInPoll", "azure.signInPoll", "account.status", "account.signInPoll", "account.sync", "account.enterprise", "account.invitations", "account.live", "account.audit", "account.enterpriseAudit", "account.backups", "team.activity", "phones.status", "phones.pair", "gitlab.signInPoll", "github.repos", "gitlab.repos", "bitbucket.repos", "gitea.repos"];
 
 /// Actions in flight.
 static BUSY: std::sync::Mutex<usize> = std::sync::Mutex::new(0);
@@ -1091,6 +1091,7 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
                     }
                 }
                 c.ai.routing = routing;
+                c.reset_agent_picks();
                 c.ai.default_provider = id;
                 Ok(())
             })?;
@@ -1325,7 +1326,7 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
         "tickets.get" => {
             let pid = s(&p, "projectId")?;
             match os(&p, "key").filter(|k| !k.trim().is_empty()) {
-                Some(key) => to(k.ticket(&pid, &key).await?),
+                Some(key) => to(k.ticket_view(&pid, &key).await?),
                 None => to(k.branch_ticket(&pid, &s(&p, "branch")?).await?),
             }
         }
@@ -1694,6 +1695,7 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
         }
         "account.addTeamProject" => account::add_team_project(k, &s(&p, "enterpriseId")?, &s(&p, "projectId")?).await,
         "account.live" => Ok(crate::live::status(k)),
+        "team.activity" => crate::team::activity(&s(&p, "projectId")?).await,
         "account.backups" => crate::backup::list(k).await,
         "account.backupNow" => crate::backup::now(k).await,
         "account.restore" => crate::backup::restore(k, &s(&p, "id")?).await,
@@ -1988,11 +1990,16 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let k = crate::Gitnetix::open(tmp.path()).unwrap();
         k.store.write(|c| Ok(c.ai.routing.entry("agent".into()).or_default().permission = Some("auto".into()))).unwrap();
+        let pick = crate::store::Route { provider: Some("claude".into()), model: Some("claude-opus-5-5".into()), effort: Some("xhigh".into()), permission: Some("plan".into()), ultracode: Some(true) };
+        k.store.write(|c| Ok(c.projects.push(crate::store::Project { id: "p".into(), agent: pick, ..Default::default() }))).unwrap();
         super::call(&k, "ai.setDefault", serde_json::json!({ "id": "copilot" })).await.unwrap();
         let ai = k.store.read(|c| c.ai.clone());
         assert_eq!(ai.default_provider, "copilot");
         assert!(ai.routing.values().all(|r| r.provider.is_none() && r.model.is_none()), "{:?}", ai.routing);
         assert_eq!(ai.routing["agent"].permission.as_deref(), Some("auto"));
+        // The project's last agent pick follows the default too; its permission and ultracode stay.
+        let agent = k.store.read(|c| c.projects[0].agent.clone());
+        assert_eq!(agent, crate::store::Route { permission: Some("plan".into()), ultracode: Some(true), ..Default::default() });
         // Back on Claude: its per-task models again.
         super::call(&k, "ai.setDefault", serde_json::json!({ "id": "claude" })).await.unwrap();
         let commit = k.store.read(|c| c.ai.routing["commit"].clone());

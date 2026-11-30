@@ -87,14 +87,14 @@ function DefaultBox({ cat }: { cat: AiCatalog }) {
   const setDef = useAction("ai.setDefault", { invalidate: [["ai"], ["config"]] });
   const def = cat.providers.find((p) => p.info.id === cat.defaultProvider);
   return (
-    <SheetBox title="Default" sub="when a task has no AI of its own">
+    <SheetBox title="Default" sub="every project, when a task has no AI of its own">
       <div className="sheet-col">
         <SheetChoice
           label="AI"
-          tip="The AI every task runs on unless Task routing picks another"
+          tip="The AI every task runs on in every project, unless Task routing picks another. Changing it also resets the agent each project kept from its last pick."
           value={cat.defaultProvider}
           options={cat.providers.map((p) => ({ value: p.info.id, label: p.info.name }))}
-          onChange={(id) => setDef.mutate({ id }, { onSuccess: () => toast(`${cat.providers.find((p) => p.info.id === id)?.info.name ?? id} is now the default AI`, "ok") })}
+          onChange={(id) => setDef.mutate({ id }, { onSuccess: () => toast(`${cat.providers.find((p) => p.info.id === id)?.info.name ?? id} is now the default AI for every project`, "ok") })}
         />
         {def && <ModelRows key={def.info.id} cat={cat} id={def.info.id} />}
       </div>
@@ -166,7 +166,7 @@ function ProviderPage({ cat, id }: { cat: AiCatalog; id: string }) {
   const { info, status, conf } = cat.providers.find((x) => x.info.id === id)!;
   const inv = [["ai"], ["config"]];
   const saveP = useAction("ai.saveProvider", { invalidate: inv });
-  const setDef = useAction("ai.setDefault", { invalidate: inv, success: `${info.name} is now the default AI` });
+  const setDef = useAction("ai.setDefault", { invalidate: inv, success: `${info.name} is now the default AI for every project` });
   const test = useAction<{ ms: number; model: string; reply: string }>("ai.test", { invalidate: inv, success: (r) => `Responded in ${(r.ms / 1000).toFixed(1)} s with ${r.model}` });
   const signIn = useAction("ai.signIn", { success: "Opened a terminal — sign in there, then press Test" });
   const method: ConnectMethod = conf?.method && info.methods.includes(conf.method) ? conf.method : info.methods[0];

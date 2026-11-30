@@ -47,6 +47,19 @@ export function Welcome() {
   useEffect(() => onPathDrop(addPaths, setOver), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const list = projects.data ?? [];
+  const firstOpen = list.find((p) => !p.hidden);
+  // Back to the page "+" was pressed on, or to an open project when none is selected (one was just removed).
+  const leave = firstOpen && (() => (nav.projectId ? nav.back() : nav.setProject(firstOpen.id)));
+  useEffect(() => {
+    if (!leave) return;
+    const onKey = (e: KeyboardEvent) => {
+      // A dialog (clone, settings…) or a menu open over this page takes Escape for itself.
+      if (e.key === "Escape" && !document.querySelector("[role=dialog], [role=menu]")) leave();
+    };
+    // Captured, to run before a dialog's own Escape closes it and this would no longer see it.
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  });
   const cloneButton = (
     <button type="button" className="btn btn-md" onClick={() => setCloning(true)}>
       <Icon name="download" />
@@ -81,6 +94,11 @@ export function Welcome() {
   return (
     <>
       <header className="hdr">
+        {leave && (
+          <button className="hdr-icon" aria-label="Close" data-tip="Close (Esc)" onClick={leave}>
+            <Icon name="close" size={16} />
+          </button>
+        )}
         <div className="hdr-title muted">No project open</div>
         <div className="hdr-tools">
           <ProfileButton />

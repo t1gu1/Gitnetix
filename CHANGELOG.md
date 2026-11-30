@@ -14,6 +14,35 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Added (App)
+- On the branch map, drag a branch box onto another branch to rebase it there. While dragged, its label hangs from the pointer by a grip handle. A dialog asks first. By default the branch also targets the branch it was dropped on, and a checkbox keeps its current target instead.
+- With Team, the branch map shows what your teammates do on each branch, in the box's info row and on the card: "Ann is working on this now" while Ann's agent works on it, a sign to leave the branch alone, else "Ann committed 10m ago". Ann's Gitnetix tells it, so a commit she hasn't pushed yet counts. Gitnetix tells your team only about branches origin has and projects on the enterprise's list, encrypted with the enterprise key. It tells them when an agent starts or stops and when branches move, and every 2 minutes while an agent works. A teammate whose Gitnetix stopped telling for 5 minutes no longer shows as working.
+- Ctrl+F in the chat panel searches the chat instead of the branch map. The find bar marks matches in your messages, replies and notes, opens folds that contain a match, and steps through matches from the newest.
+- The new ticket dialog has an Affects version choice when the ticket goes to a Jira project with versions. Jira workflows that require one no longer refuse the ticket with a 400 error.
+- On the branch map, Mine also shows the branches your teammates worked on lately. A branch a teammate's agent works on now shows whatever the filters, like one your own agent works on.
+- A branch only on origin says who made its last commit and when, as in "only on origin · Jules committed 10m ago", on any plan.
+- The Welcome page has a close button in its header when a project is open. It returns to the page the "+" button was pressed on, or opens the first open project if none is selected. Escape does the same unless a dialog or menu is open.
+
+### Changed (App)
+- Questions are detected by the question mark of the reply's language ("?", "？", "؟", ";"), not only by English and French words. A list becomes answer options only when the line above it asks something, so a summary that says "which" no longer shows cards. A worktree run whose reply asks nothing shows its finish box.
+- Sign-in links keep their English "Sign in" text in replies written in any language, and a localhost link no longer counts as a sign-in.
+- Changing the default pick clears each project's last pick, so new runs follow the default. Permission and ultracode settings are kept. A change from another computer's settings sync does the same. The pickers in the new-item, start and workspace screens say when a pick is per project.
+- The Pro and Team tips and the new enterprise form say the 7 free days come with your first subscription. Someone who had a free trial before, on Pro or on a Team they bought, pays from the first day.
+- In the new ticket dialog, the Title and Description labels sit above their fields, so both fields take the dialog's full width. The Write and Preview tabs sit above the description, at the end of its label's line.
+
+### Changed (Website)
+- The pricing page's answer on the 7 free days says they come once per person. A new enterprise bought by someone who already had a free trial pays from the first day.
+- The pricing page lists Who works on what under Team, and the home page's Team line mentions it. In the demo, Riya's fix/drag-pan is only on origin and says "Riya is working on this now".
+
+### Fixed (App)
+- An agent stopped by GitHub Copilot's monthly quota now shows when it resets, on the 1st of the month at 00:00 UTC, and continues by itself after it. Before, it said its CLI did not say when the limit resets and waited for you.
+- On the Tickets screen, a ticket shows its new status, priority, type, assignee, sprint, parent, fix versions, estimate, time left and release as soon as you change them. Before, a ticket opened from outside the filtered list (a new ticket from a branch, one not assigned to you or not in the sprint) kept its old values for up to 5 minutes. A ticket in the list could go back to its old values, because Jira's search shows a change a few seconds late. A ticket opened from outside the list now also shows its release and branch.
+- Stop now holds its session until the stopped process exits, so a message sent meanwhile waits and no longer starts a second run beside it.
+- A list under "Where to start" or "Par où commencer" now opens a pick prompt, because it asks which item to do first. Lists under "Pour commencer" or "Changes" still ask nothing.
+- A sign-in word inside a code span or fenced block no longer counts as a request to sign in. A server name in code still counts, so a reply that names a server in backticks can still show its card.
+- WebKit no longer clips the last letter of wrapped text.
+- Phones refresh on a pairing event instead of polling, and the Team enterprise picker reuses an unpaid enterprise.
+
 ## [0.37.3] - 2026-11-29
 
 ### Added (App)

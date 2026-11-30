@@ -16,7 +16,7 @@ import { openPrOf } from "./PullRequests";
 import { startRebase } from "./RebaseRun";
 import { childrenOf } from "./UpdateChildren";
 
-export type BranchDialog = "commit" | "merge" | "delete" | "rename" | "continue" | "reset" | "forcePush" | "publish" | "target" | "rebase" | "rebaseOnto" | "abortSwitch" | "abort" | "switchWip" | "pullWip" | "children";
+export type BranchDialog = "commit" | "merge" | "delete" | "rename" | "continue" | "reset" | "forcePush" | "publish" | "target" | "rebase" | "rebaseOnto" | "dropOnto" | "abortSwitch" | "abort" | "switchWip" | "pullWip" | "children";
 
 export interface BranchTarget {
   view: BranchView;
@@ -678,8 +678,10 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
 
   /** Ask before replaying `b` on top of `onto`. */
   const askRebase = (b: string, onto: string) => openDialog("rebaseOnto", b, onto);
+  /** `b` dropped on `onto` on the map: ask before rebasing it there, `onto` its target from now on. */
+  const askMove = (b: string, onto: string) => openDialog("dropOnto", b, onto);
 
-  return { primary, create, action, openMenu, menuEl, busy, rebasing, locks, switchTo, continueOn, abortAndSwitch, switchWith, pullWith, askRebase };
+  return { primary, create, action, openMenu, menuEl, busy, rebasing, locks, switchTo, continueOn, abortAndSwitch, switchWith, pullWith, askRebase, askMove };
 }
 
 export type BranchActions = ReturnType<typeof useBranchActions>;

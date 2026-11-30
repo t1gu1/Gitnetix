@@ -15,7 +15,7 @@ import { ProfileAvatar } from "./Profiles";
 import { DiffView, FileModes, type DiffMode } from "./DiffView";
 import { Icon } from "./Icon";
 import { ImageDiff, MARKDOWN, comparable, dataUrl, decodeText, isImage, useImageMode } from "./ImageDiff";
-import { Markdown, MarkdownDoc, Modal, repoPath } from "./ui";
+import { FindBar, findRanges, Markdown, MarkdownDoc, Modal, repoPath, useFindKey } from "./ui";
 import { Zoom } from "./Zoom";
 
 // A new line regroups the whole log: every block gets fresh arrays of the same line objects, so compare items.
@@ -120,11 +120,12 @@ const Files = memo(function Files({ files, session }: { files: string[]; session
   );
 }, (a, b) => a.session === b.session && same(a.files, b.files));
 
-/** A long message of yours stops at about 11 lines, fading out, with a button for the rest. */
-function Clamp({ text }: { text: string }) {
+/** A long message of yours stops at about 11 lines, fading out, with a button for the rest; `open` shows it all (a search match in it). */
+function Clamp({ text, open }: { text: string; open?: boolean }) {
   const ref = useRef<HTMLSpanElement>(null);
   const [long, setLong] = useState(false);
-  const [full, setFull] = useState(false);
+  const [opened, setFull] = useState(false);
+  const full = opened || !!open;
   useEffect(() => {
     const el = ref.current;
     if (!el || full) return;
@@ -136,7 +137,7 @@ function Clamp({ text }: { text: string }) {
   return (
     <>
       <span ref={ref} className={full ? "ag-said" : long ? "ag-said ag-clamp ag-faded" : "ag-said ag-clamp"}>{text}</span>
-      {long && (
+      {long && !open && (
         <button type="button" className="ag-link ag-more" aria-expanded={full} onClick={() => setFull(!full)}>
           {full ? "Show less" : "Show full message"}
         </button>
@@ -145,11 +146,11 @@ function Clamp({ text }: { text: string }) {
   );
 }
 
-/** What you sent: its text, then the files that went with it. `clamp` cuts a long text (not where it scrolls already). */
-function Said({ b, session, clamp = true }: { b: { text: string; files: string[] }; session?: string; clamp?: boolean }) {
+/** What you sent: its text, then the files that went with it. `clamp` cuts a long text (not where it scrolls already), unless `open`. */
+function Said({ b, session, clamp = true, open }: { b: { text: string; files: string[] }; session?: string; clamp?: boolean; open?: boolean }) {
   return (
     <>
-      {b.text && (clamp ? <Clamp text={b.text} /> : <span>{b.text}</span>)}
+      {b.text && (clamp ? <Clamp text={b.text} open={open} /> : <span>{b.text}</span>)}
       <Files files={b.files} session={session} />
     </>
   );
@@ -172,21 +173,20 @@ function Meta({ at, text }: { at?: number; text: string }) {
   );
 }
 
-/** A finished turn's work as one row; opened, its blocks (`children`) are drawn under it. */
-function FoldRow({ f, mark, children }: { f: Fold; mark?: ReactNode; children: () => ReactNode }) {
-  const [open, setOpen] = useState(false);
+/** A finished turn's work as one row; `open`, its blocks (`children`) are drawn under it. `at`: its first block, for the search. */
+function FoldRow({ f, at, open, onToggle, mark, children }: { f: Fold; at: number; open: boolean; onToggle: () => void; mark?: ReactNode; children: () => ReactNode }) {
   const what = f.ms === undefined ? (f.stopped ? "Stopped" : "Worked") : f.stopped ? `Stopped after ${took(f.ms)}` : `Worked for ${took(f.ms)}`;
   return (
     <>
       <div className="ag-act">
         {mark}
-        <button type="button" className="ag-fold" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <button type="button" className="ag-fold" aria-expanded={open} onClick={onToggle}>
           <Icon name={open ? "chevronDown" : "chevronRight"} size={12} />
           <span>{what}</span>
           {f.steps > 0 && <span className="faint">· {plural(f.steps, "step")}</span>}
         </button>
       </div>
-      {open && <div className="ag-fold-body">{children()}</div>}
+      {open && <div className="ag-fold-body" data-fold={at}>{children()}</div>}
     </>
   );
 }
@@ -1032,6 +1032,11 @@ const shown = (text: string) => [...new Set([...text.matchAll(/!\[[^\]]*\]\(<?([
  * heights made the log jump while scrolled up: WebKit has no scroll anchoring.) */
 const TAIL = 60;
 
+/** What the search looks through: the text of your messages, the replies (a code block's lines, not its language) and the notes. */
+const SAID = ".ag-said, .ag-ai > .md > :not(.code-block), .ag-ai > .md > .code-block > pre, .ag-note, .ag-err > span";
+const NOT_FOUND = { ranges: [] as Range[], at: -1 };
+const NO_FOLDS: ReadonlySet<number> = new Set();
+
 /** `actions` show under "Your turn!" when the agent did not ask a question; `picks` are its options picked for the prompt box; `session` is the agent's id, for the files you sent it; `queued` are your messages waiting for its run to end, and `onEditQueued` gets one taken off to edit.
  * `working`: its run is going (or paused), so the last turn stays unfolded. `canSendNow`: its run can be cut short for the queue (Claude Code, which resumes its task).
  * `limit`: the usage limit its last run stopped at, shown under the log until it continues; `onCancelLimit` stops it instead.
@@ -1096,6 +1101,84 @@ export function AgentLog({ lines, empty, picks, onPicks, actions, thinking, work
     if (live.length !== picks.length) onPicks(live);
   });
   const fold = useMemo(() => folds(list, !!working), [list, working]);
+  // The folds you opened, in this session's log.
+  const [unfolded, setUnfolded] = useState({ session, at: NO_FOLDS });
+  const opened = unfolded.session === session ? unfolded.at : NO_FOLDS;
+  const setFold = (at: number, open: boolean) => setUnfolded({ session, at: new Set([...opened].filter((x) => x !== at).concat(open ? [at] : [])) });
+  // The search, on Ctrl+F (Cmd+F) while the focus is in the agent panel: it marks each match in the messages, starts on the
+  // newest and steps through them. While it is open, the blocks with a match are drawn, unfolded and shown whole.
+  const [finding, setFinding] = useState(false);
+  const [query, setQuery] = useState("");
+  const [found, setFound] = useState(NOT_FOUND);
+  const findInput = useRef<HTMLInputElement>(null);
+  // Typing and the arrows bring the current match into view; text redrawn under it doesn't.
+  const jump = useRef(false);
+  const q = finding ? query.toLowerCase() : "";
+  const hits = useMemo(() => new Set(q ? list.flatMap((b, i) => ("text" in b && b.kind !== "wait" && b.text.toLowerCase().includes(q) ? [i] : [])) : []), [list, q]);
+  // A match above what is drawn: drawn from there on.
+  const [top = Infinity] = hits;
+  if (top < from && tail.session === session) setTail({ session, from: top });
+  const searched = useMemo(() => new Set([...fold].filter(([at, f]) => [...hits].some((h) => h >= at && h < f.end)).map(([at]) => at)), [fold, hits]);
+  const openFind = () => {
+    setFinding(true);
+    // The bar is drawn once open: its field takes the focus after.
+    requestAnimationFrame(() => {
+      findInput.current?.focus();
+      findInput.current?.select();
+    });
+  };
+  useFindKey(openFind, false, ref);
+  const closeFind = () => {
+    // Closing leaves the log as the search showed it: the fold its match was in stays open.
+    const body = found.ranges[found.at]?.startContainer.parentElement?.closest<HTMLElement>("[data-fold]");
+    if (body) setFold(Number(body.dataset.fold), true);
+    setFinding(false);
+  };
+  useEffect(() => {
+    const el = ref.current;
+    if (!q || !el) return setFound(NOT_FOUND);
+    let frame = 0;
+    const look = () => {
+      frame = 0;
+      const ranges = findRanges(el, q, SAID);
+      setFound((f) => {
+        // The match it was on stays current when matches come or go around it.
+        const was = f.ranges[f.at];
+        const k = was ? ranges.findIndex((r) => r.startContainer === was.startContainer && r.startOffset === was.startOffset) : -1;
+        return { ranges, at: jump.current ? ranges.length - 1 : k >= 0 ? k : Math.min(f.at, ranges.length - 1) };
+      });
+    };
+    look();
+    // New lines, a fold opened, a code block's colors landing: the matches are found again.
+    const mo = new MutationObserver(() => (frame ||= requestAnimationFrame(look)));
+    mo.observe(el, { childList: true, subtree: true, characterData: true });
+    return () => {
+      mo.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, [q]);
+  useEffect(() => {
+    const { ranges, at } = found;
+    // Without the highlight API (older WebKit) the arrows still scroll to each match.
+    if ("highlights" in CSS && at >= 0) {
+      CSS.highlights.set("ag-find", new Highlight(...ranges));
+      const current = new Highlight(ranges[at]);
+      current.priority = 1;
+      CSS.highlights.set("ag-find-at", current);
+    }
+    const el = ref.current;
+    if (el && at >= 0 && jump.current) {
+      jump.current = false;
+      const r = ranges[at].getBoundingClientRect();
+      const v = el.getBoundingClientRect();
+      if (r.top < v.top || r.bottom > v.bottom) el.scrollTop += r.top - v.top - v.height / 2;
+    }
+    return () => {
+      if (!("highlights" in CSS)) return;
+      CSS.highlights.delete("ag-find");
+      CSS.highlights.delete("ag-find-at");
+    };
+  }, [found]);
   // One mark per answer: on the first reply, steps or folded work after each message of yours.
   const { opens, fresh } = useMemo(() => {
     const opens = new Set<number>();
@@ -1167,7 +1250,7 @@ export function AgentLog({ lines, empty, picks, onPicks, actions, thinking, work
               <div className="ag-you-row">
                 <ProfileAvatar profile={me} size={22} />
                 <div className="ag-bubble">
-                  <Said b={b} session={session} />
+                  <Said b={b} session={session} open={hits.has(i)} />
                 </div>
               </div>
               <Meta at={b.at} text={b.text} />
@@ -1229,121 +1312,145 @@ export function AgentLog({ lines, empty, picks, onPicks, actions, thinking, work
       const f = fold.get(i);
       if (f) {
         const at = i;
-        if (f.end > from) out.push(<FoldRow key={`f${at}`} f={f} mark={opens.has(at) ? mark : undefined}>{() => list.slice(at, f.end).map((b, j) => one(b, at + j, false))}</FoldRow>);
+        const open = opened.has(at) || searched.has(at);
+        if (f.end > from) out.push(<FoldRow key={`f${at}`} f={f} at={at} open={open} onToggle={() => setFold(at, !open)} mark={opens.has(at) ? mark : undefined}>{() => list.slice(at, f.end).map((b, j) => one(b, at + j, false))}</FoldRow>);
         i = f.end - 1;
       } else if (i >= from) out.push(one(list[i], i, opens.has(i)));
     }
     return out;
-  }, [list, fold, from, task, opens, mark, me, session, canRetry, signedOut, held, working, going, asking]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [list, fold, from, task, opens, mark, me, session, canRetry, signedOut, held, working, going, asking, opened, searched, hits]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <div
-      ref={ref}
-      className="term-log ag-log"
-      onScroll={(e) => {
-        const el = e.currentTarget;
-        const below = el.scrollHeight - el.scrollTop - el.clientHeight;
-        stick.current = below < 24;
-        setAway((a) => (below > 300 ? (a ?? list.length) : null));
-        if (el.scrollTop < 400) more();
-      }}
-    >
-      {task && gone && (
-        <div className="ag-task">
-          <div className="ag-task-card">
-            <button type="button" className="ag-task-bar" aria-expanded={peek} data-tip={peek ? "Fold" : "Read the whole task"} onClick={() => setPeek(!peek)}>
-              <ProfileAvatar profile={me} size={18} />
-              <span className="ag-task-label">Task</span>
-              <span className="ellipsis grow">{!peek && (task.text || task.files.join(", "))}</span>
-              <Icon name={peek ? "chevronUp" : "chevronDown"} size={12} />
-            </button>
-            {peek && (
-              <div className="ag-task-full">
-                <Said b={task} session={session} clamp={false} />
+    <>
+      {finding && (
+        <FindBar
+          className="ag-find"
+          label="Find in the chat"
+          icon={<Icon name="search" size={14} className="faint" />}
+          query={query}
+          onQuery={(v) => {
+            setQuery(v);
+            jump.current = true;
+          }}
+          hits={q ? { i: Math.max(found.at, 0), n: found.ranges.length } : undefined}
+          onStep={(back) => {
+            const n = found.ranges.length;
+            if (!n) return;
+            jump.current = true;
+            setFound({ ...found, at: (found.at + (back ? -1 : 1) + n) % n });
+          }}
+          onClose={closeFind}
+          inputRef={findInput}
+        />
+      )}
+      <div
+        ref={ref}
+        className="term-log ag-log"
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          const below = el.scrollHeight - el.scrollTop - el.clientHeight;
+          stick.current = below < 24;
+          setAway((a) => (below > 300 ? (a ?? list.length) : null));
+          if (el.scrollTop < 400) more();
+        }}
+      >
+        {task && gone && (
+          <div className="ag-task">
+            <div className="ag-task-card">
+              <button type="button" className="ag-task-bar" aria-expanded={peek} data-tip={peek ? "Fold" : "Read the whole task"} onClick={() => setPeek(!peek)}>
+                <ProfileAvatar profile={me} size={18} />
+                <span className="ag-task-label">Task</span>
+                <span className="ellipsis grow">{!peek && (task.text || task.files.join(", "))}</span>
+                <Icon name={peek ? "chevronUp" : "chevronDown"} size={12} />
+              </button>
+              {peek && (
+                <div className="ag-task-full">
+                  <Said b={task} session={session} clamp={false} />
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+        {lines.length === 0 && <div className="ag-empty">{empty ?? "No output yet."}</div>}
+        <FileRoot.Provider value={fileRoot}>{history}</FileRoot.Provider>
+        {viewing && projectId && <LocalFile pid={projectId} path={viewing} onClose={() => setViewing(undefined)} />}
+        {over && (
+          <div className="ag-wait">
+            <span className="ag-wait-chip">Your turn!</span>
+            {cache && cache.tokens >= BIG_CACHE && <CacheNote cache={cache} />}
+            {qs.length > 0 && (
+              <div className="ag-sugg" role="group" aria-labelledby="ag-sugg-label">
+                {mark}
+                <span id="ag-sugg-label" className="ag-sugg-label">Suggestions</span>
+                <Choices qs={qs} picks={picks} onPicks={onPicks} />
               </div>
             )}
-          </div>
-        </div>
-      )}
-      {lines.length === 0 && <div className="ag-empty">{empty ?? "No output yet."}</div>}
-      <FileRoot.Provider value={fileRoot}>{history}</FileRoot.Provider>
-      {viewing && projectId && <LocalFile pid={projectId} path={viewing} onClose={() => setViewing(undefined)} />}
-      {over && (
-        <div className="ag-wait">
-          <span className="ag-wait-chip">Your turn!</span>
-          {cache && cache.tokens >= BIG_CACHE && <CacheNote cache={cache} />}
-          {qs.length > 0 && (
-            <div className="ag-sugg" role="group" aria-labelledby="ag-sugg-label">
-              {mark}
-              <span id="ag-sugg-label" className="ag-sugg-label">Suggestions</span>
-              <Choices qs={qs} picks={picks} onPicks={onPicks} />
-            </div>
-          )}
-          {links.length > 0 && (
-            <div className="ag-choices">
-              {links.map((l) => (
-                <button key={l.url} type="button" className="btn btn-primary btn-sm" data-tip={l.url} onClick={() => void openExternal(l.url)}>
-                  <Icon name="external" size={12} />
-                  <span className="ellipsis">{l.label}</span>
-                </button>
-              ))}
-            </div>
-          )}
-          {/* Closing the work waits for the work in the background, and for a sign-in it asked for. */}
-          {qs.length === 0 && !links.length && !servers.length && actions && !working && <div className="ag-choices">{actions}</div>}
-        </div>
-      )}
-      {session && asks.map((a) => <AskCard key={a.id} session={session} ask={a} by={a.agent ? (subs.get(a.agent)?.info.description ?? "") : undefined} />)}
-      {session && servers.map((x) => <McpSignInCard key={x} session={session} server={x} />)}
-      {working && tasks.length > 0 && <TasksCard tasks={tasks} session={session} subs={subs} over={over} asks={asks} onView={(t) => session && setViewed({ id: t.id, kind: t.kind, description: t.description, session })} />}
-      {viewed && viewed.session === session && <TaskView v={viewed} lines={lines} sub={subs.get(viewed.id)} task={tasks.find((t) => t.id === viewed.id)} working={!!working} tasks={tasks} asks={asks} over={over} onClose={() => setViewed(undefined)} />}
-      {thinking && !asks.length && !over && (
-        <div className="ag-act" role="status" aria-label="Agent is thinking">
-          {fresh && mark}
-          <span className="ag-dots" aria-hidden="true"><i /><i /><i /></span>
-        </div>
-      )}
-      {held && <LimitCard session={session} limit={limit} onCancel={onCancelLimit} />}
-      {signedOut && <SignInCard provider={provider ?? "claude"} failedAt={list.at(-1)?.at ?? 0} onContinue={() => again.current?.()} />}
-      {queued.map((t, i) => (
-        <div key={i} className="ag-you ag-queued">
-          <div className="ag-you-row">
-            <ProfileAvatar profile={me} size={22} />
-            <div className="ag-bubble">
-              <Said b={said(t)} session={session} />
-            </div>
-          </div>
-          <div className="ag-queued-bar">
-            {i === queued.length - 1 && <span>{limit ? "Queued · sends when the agent continues" : "Queued · sends when the agent finishes"}</span>}
-            {session && (
-              <>
-                {onEditQueued && (
-                  <button type="button" className="ag-link" disabled={unqueue.isPending} onClick={() => unqueue.mutate({ id: session, index: i, text: t }, { onSuccess: (r) => onEditQueued(r) })}>
-                    Edit
+            {links.length > 0 && (
+              <div className="ag-choices">
+                {links.map((l) => (
+                  <button key={l.url} type="button" className="btn btn-primary btn-sm" data-tip={l.url} onClick={() => void openExternal(l.url)}>
+                    <Icon name="external" size={12} />
+                    <span className="ellipsis">{l.label}</span>
                   </button>
-                )}
-                <button type="button" className="ag-link" disabled={unqueue.isPending} onClick={() => unqueue.mutate({ id: session, index: i, text: t })}>
-                  Remove
-                </button>
-                {i === queued.length - 1 && canSendNow && !limit && (
-                  <button type="button" className="ag-link" disabled={sendNow.isPending} data-tip="Stop the agent and send this now" onClick={() => sendNow.mutate({ id: session })}>
-                    Send now
-                  </button>
-                )}
-              </>
+                ))}
+              </div>
             )}
+            {/* Closing the work waits for the work in the background, and for a sign-in it asked for. */}
+            {qs.length === 0 && !links.length && !servers.length && actions && !working && <div className="ag-choices">{actions}</div>}
           </div>
-        </div>
-      ))}
-      {away !== null && (
-        <div className="ag-jump">
-          <button type="button" className="btn btn-sm" onClick={toEnd}>
-            <Icon name="chevronDown" size={12} />
-            {news > 0 ? `${news} new` : "Jump to the end"}
-            {queued.length > 0 && <span className="faint">· {queued.length} queued</span>}
-          </button>
-        </div>
-      )}
-    </div>
+        )}
+        {session && asks.map((a) => <AskCard key={a.id} session={session} ask={a} by={a.agent ? (subs.get(a.agent)?.info.description ?? "") : undefined} />)}
+        {session && servers.map((x) => <McpSignInCard key={x} session={session} server={x} />)}
+        {working && tasks.length > 0 && <TasksCard tasks={tasks} session={session} subs={subs} over={over} asks={asks} onView={(t) => session && setViewed({ id: t.id, kind: t.kind, description: t.description, session })} />}
+        {viewed && viewed.session === session && <TaskView v={viewed} lines={lines} sub={subs.get(viewed.id)} task={tasks.find((t) => t.id === viewed.id)} working={!!working} tasks={tasks} asks={asks} over={over} onClose={() => setViewed(undefined)} />}
+        {thinking && !asks.length && !over && (
+          <div className="ag-act" role="status" aria-label="Agent is thinking">
+            {fresh && mark}
+            <span className="ag-dots" aria-hidden="true"><i /><i /><i /></span>
+          </div>
+        )}
+        {held && <LimitCard session={session} limit={limit} onCancel={onCancelLimit} />}
+        {signedOut && <SignInCard provider={provider ?? "claude"} failedAt={list.at(-1)?.at ?? 0} onContinue={() => again.current?.()} />}
+        {queued.map((t, i) => (
+          <div key={i} className="ag-you ag-queued">
+            <div className="ag-you-row">
+              <ProfileAvatar profile={me} size={22} />
+              <div className="ag-bubble">
+                <Said b={said(t)} session={session} />
+              </div>
+            </div>
+            <div className="ag-queued-bar">
+              {i === queued.length - 1 && <span>{limit ? "Queued · sends when the agent continues" : "Queued · sends when the agent finishes"}</span>}
+              {session && (
+                <>
+                  {onEditQueued && (
+                    <button type="button" className="ag-link" disabled={unqueue.isPending} onClick={() => unqueue.mutate({ id: session, index: i, text: t }, { onSuccess: (r) => onEditQueued(r) })}>
+                      Edit
+                    </button>
+                  )}
+                  <button type="button" className="ag-link" disabled={unqueue.isPending} onClick={() => unqueue.mutate({ id: session, index: i, text: t })}>
+                    Remove
+                  </button>
+                  {i === queued.length - 1 && canSendNow && !limit && (
+                    <button type="button" className="ag-link" disabled={sendNow.isPending} data-tip="Stop the agent and send this now" onClick={() => sendNow.mutate({ id: session })}>
+                      Send now
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+        ))}
+        {away !== null && (
+          <div className="ag-jump">
+            <button type="button" className="btn btn-sm" onClick={toEnd}>
+              <Icon name="chevronDown" size={12} />
+              {news > 0 ? `${news} new` : "Jump to the end"}
+              {queued.length > 0 && <span className="faint">· {queued.length} queued</span>}
+            </button>
+          </div>
+        )}
+      </div>
+    </>
   );
 }
 

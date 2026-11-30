@@ -3,7 +3,7 @@
 
 use std::sync::LazyLock;
 
-use chrono::{DateTime, Datelike, Duration, Local, NaiveDate, TimeZone};
+use chrono::{DateTime, Datelike, Duration, Local, NaiveDate, TimeZone, Utc};
 use regex::{Captures, Regex};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -58,6 +58,9 @@ static AT: LazyLock<Regex> = LazyLock::new(|| {
 static IN: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\b(?:resets?|try again|retry|wait)(?: after| in) (?P<d>(?:\d+(?:\.\d+)?\s?(?:days?|d|hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b(?:,? (?:and )?)?)+)").unwrap()
 });
+// GitHub Copilot: "You have exceeded your monthly quota". GitHub resets it on the 1st at 00:00 UTC and the CLI never says so.
+static MONTHLY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\bmonthly (?:quota|limit)").unwrap());
+
 static PART: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)(\d+(?:\.\d+)?)\s?([dhms])").unwrap());
 
 const MONTHS: [&str; 12] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
@@ -89,7 +92,17 @@ pub fn resets_at(text: &str, now: DateTime<Local>) -> Option<i64> {
             .sum();
         return (secs > 0.0).then(|| now.timestamp_millis() + (secs * 1000.0) as i64);
     }
-    AT.captures_iter(text).find_map(|c| clock(&c, now)).map(|t| t.timestamp_millis())
+    AT.captures_iter(text)
+        .find_map(|c| clock(&c, now))
+        .map(|t| t.timestamp_millis())
+        .or_else(|| MONTHLY.is_match(text).then(|| next_month_utc(now)).flatten())
+}
+
+/// The next 1st of the month at 00:00 UTC after `now`, in ms since the epoch.
+fn next_month_utc(now: DateTime<Local>) -> Option<i64> {
+    let u = now.with_timezone(&Utc);
+    let (y, m) = if u.month() == 12 { (u.year() + 1, 1) } else { (u.year(), u.month() + 1) };
+    Utc.with_ymd_and_hms(y, m, 1, 0, 0, 0).single().map(|t| t.timestamp_millis())
 }
 
 /// The time a match of `AT` names: on its date, else the next time the clock shows it.
@@ -203,6 +216,13 @@ mod tests {
         assert_eq!(resets_at("Try again in 1 day, 3 hours and 10 minutes", now), later(86400 + 3 * 3600 + 600));
         assert_eq!(resets_at("Quota exceeded. Suggested retry after 3600s.", now), later(3600));
         assert_eq!(resets_at("Claude AI usage limit reached|1760000000", now), Some(1_760_000_000_000));
+        // A monthly quota (GitHub Copilot) resets on the 1st at 00:00 UTC.
+        let copilot = "You have exceeded your monthly quota (Request ID: C94E:36C611:1D24ED0:1E58746:6B0D9D10)";
+        let first = |y, m| Some(Utc.with_ymd_and_hms(y, m, 1, 0, 0, 0).unwrap().timestamp_millis());
+        assert_eq!(resets_at(copilot, now), first(2026, 12));
+        assert_eq!(resets_at(copilot, local(2026, 12, 15, 9, 0)), first(2027, 1));
+        // A time the CLI says wins over the monthly rule.
+        assert_eq!(resets_at("monthly limit reached · resets 3pm", now), ms(local(2026, 11, 4, 15, 0)));
         // No time said: the agent waits for you.
         for text in ["Credit balance is too low", "try again later", "retry 3 times", "You've hit your usage limit."] {
             assert_eq!(resets_at(text, now), None, "{text}");

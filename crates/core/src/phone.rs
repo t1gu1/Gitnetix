@@ -221,6 +221,7 @@ fn welcome(k: &Arc<Gitnetix>, from: Id, msg: &[u8]) -> std::result::Result<(), u
     }
     let open = Arc::new(Open { id: from, channel: Mutex::new(Channel::new(*hs).map_err(|_| relay::RESET)?), closed: AtomicBool::new(false), flow: Default::default() });
     PEERS.lock().unwrap().insert(from, Peer::Open(open.clone()));
+    let _ = k.events.send(Event::PhonesChanged {});
     open.send(&json!({ "welcome": account::computer_name() }));
     forward(k.subscribe(), open);
     Ok(())

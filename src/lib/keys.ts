@@ -33,7 +33,7 @@ export const SHORTCUTS: Shortcut[] = [
   { id: "worktrees", group: "Projects", label: "Worktrees & agents", hint: "Again to go back to the project", keys: "Ctrl+KeyW" },
   ...PAGES.map((p, i) => ({ id: p.route.name, group: "Pages", label: p.label, keys: mod(`Digit${i + 1}`) })),
   { id: "newBranch", group: "Actions", label: "New branch", keys: mod("KeyN") },
-  { id: "find", group: "Actions", label: "Find", hint: "In the branches, or in the open diff", keys: mod("KeyF") },
+  { id: "find", group: "Actions", label: "Find", hint: "In the branches, the open diff, or the agent chat when it has the focus", keys: mod("KeyF") },
   { id: "dictation", group: "Actions", label: "Voice dictation", hint: "Again to put the words in", keys: mod("KeyD") },
   { id: "settings", group: "Actions", label: "Settings", keys: mod("Comma") },
   { id: "shortcuts", group: "Actions", label: "Keyboard shortcuts", keys: mod("Slash") },

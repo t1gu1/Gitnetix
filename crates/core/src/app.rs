@@ -8008,6 +8008,11 @@ impl Gitnetix {
             })?;
             self.changed(project_id);
         }
+        Ok(self.ticket_views(&p, all).await)
+    }
+
+    /// `all` (each with the projects its connection shows in) as project `p` shows them: with their branch and release.
+    async fn ticket_views(&self, p: &Project, all: Vec<(Ticket, &[String])>) -> Vec<TicketView> {
         // A ticket's branch: one made for it, or one with its key in the name (feat/ATL-212_login, fix/128-crash for GitHub's #128),
         // looked for in this project first, then in the other projects its connection shows in.
         let others = self.store.read(|c| c.projects.clone()).into_iter().filter(|q| q.id != p.id && all.iter().any(|(_, repos)| crate::store::shows_in(repos, &q.id)));
@@ -8057,27 +8062,40 @@ impl Gitnetix {
         views.sort_by_key(|v| v.priority_rank);
         // Still unplanned: the release its branch is a child of, or was merged into.
         // shortcut: base_of reloads refs per branch when the overview cache is stale, share one Refs if ticket lists get slow.
-        let default = self.git(&p).default_branch().await.unwrap_or_else(|_| "main".into());
+        let default = self.git(p).default_branch().await.unwrap_or_else(|_| "main".into());
         for v in views.iter_mut().filter(|v| v.release.is_empty() && v.branch_project.is_none()) {
             let Some(b) = &v.branch else { continue };
-            let parent = self.base_of(&p, b, &default).await;
+            let parent = self.base_of(p, b, &default).await;
             if let Some(r) = p.releases.iter().find(|r| r.branch == parent) {
                 v.release = r.version.clone();
             }
         }
-        Ok(views)
+        views
+    }
+
+    /// Ticket `key` as the Tickets screen shows it, with its branch and release, like a ticket of [`Self::tickets`]: for
+    /// one outside the filtered list, and to read one again after a change, as Jira's search lags behind it.
+    pub async fn ticket_view(&self, project_id: &str, key: &str) -> Result<Option<TicketView>> {
+        let p = self.store.project(project_id)?;
+        let Some((t, repos)) = self.found_ticket(project_id, key).await? else { return Ok(None) };
+        Ok(self.ticket_views(&p, vec![(t, &repos)]).await.pop())
     }
 
     /// Ticket `key` from the connections this project shows: Jira, Linear and GitHub asked for it directly, so a done
     /// or unassigned ticket is found too; Trello and Asana looked up in their lists, a Trello card also by its old key.
     pub async fn ticket(&self, project_id: &str, key: &str) -> Result<Option<Ticket>> {
+        Ok(self.found_ticket(project_id, key).await?.map(|(t, _)| t))
+    }
+
+    /// [`Self::ticket`], with the projects its connection shows in.
+    async fn found_ticket(&self, project_id: &str, key: &str) -> Result<Option<(Ticket, Vec<String>)>> {
         let integ = self.store.read(|c| c.integrations.clone());
         let on = |repos: &[String]| crate::store::shows_in(repos, project_id);
         let mut err = None;
         if let Some(n) = key.trim().strip_prefix('#').and_then(|n| n.parse::<u64>().ok()) {
             if let Ok(gh) = self.github(project_id).await {
                 match gh.issue(n).await {
-                    Ok(Some(i)) => return Ok(Some(tickets::github_ticket(&i, &tickets::github_repo(&gh), ""))),
+                    Ok(Some(i)) => return Ok(Some((tickets::github_ticket(&i, &tickets::github_repo(&gh), ""), vec![project_id.to_string()]))),
                     Ok(None) => {}
                     Err(e) => err = Some(e),
                 }
@@ -8092,7 +8110,7 @@ impl Gitnetix {
                     Err(e) => Err(e),
                 };
                 match got {
-                    Ok(Some(t)) => return Ok(Some(t)),
+                    Ok(Some(t)) => return Ok(Some((t, j.repos.clone()))),
                     Ok(None) => {}
                     Err(e) => err = Some(e),
                 }
@@ -8104,7 +8122,7 @@ impl Gitnetix {
                     Err(e) => Err(e),
                 };
                 match got {
-                    Ok(Some(t)) => return Ok(Some(t)),
+                    Ok(Some(t)) => return Ok(Some((t, l.repos.clone()))),
                     Ok(None) => {}
                     Err(e) => err = Some(e),
                 }
@@ -8112,22 +8130,22 @@ impl Gitnetix {
         }
         let mut lists = Vec::new();
         for t in integ.trello.iter().filter(|t| on(&t.repos)) {
-            lists.push(match tickets::trello_token(t).await {
+            lists.push((&t.repos, match tickets::trello_token(t).await {
                 Ok(tok) => tickets::trello(t, &tok).await,
                 Err(e) => Err(e),
-            });
+            }));
         }
         for a in integ.asana.iter().filter(|a| on(&a.repos)) {
-            lists.push(match tickets::asana_token(a).await {
+            lists.push((&a.repos, match tickets::asana_token(a).await {
                 Ok(tok) => tickets::asana(a, &tok).await,
                 Err(e) => Err(e),
-            });
+            }));
         }
-        for l in lists {
+        for (repos, l) in lists {
             match l {
                 Ok(v) => {
                     if let Some(t) = v.into_iter().find(|t| t.key.eq_ignore_ascii_case(key.trim()) || t.old_key.as_deref() == Some(key.trim())) {
-                        return Ok(Some(t));
+                        return Ok(Some((t, repos.clone())));
                     }
                 }
                 Err(e) => err = Some(e),
