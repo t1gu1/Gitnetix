@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { useAction, useAiOn, useOverview, usePendingBranches, useProjectPrefs, useSuggestedVersion, useTagV, withV } from "../api/hooks";
+import { useAction, useAiOn, useOverview, usePendingBranches, usePendingMerges, useProjectPrefs, useSuggestedVersion, useTagV, withV } from "../api/hooks";
 import type { BranchView, PublishResult, ReleaseView } from "../api/types";
 import { Modal, Seg } from "../components/ui";
 
@@ -27,7 +27,10 @@ export function PublishModal({ pid, view, onClose }: { pid: string; view: Branch
   // Custom: the tag's full name, as typed; the other tabs fill it from the next version.
   const [custom, setCustom] = useState("");
   const isCustom = !fixed && bump === "custom";
-  const suggested = useSuggestedVersion(pid, bump === "custom" ? "minor" : bump, !fixed && !isCustom);
+  // A merge into this branch still running (a release merged into main): until it ends, the release branch still
+  // counts as taken (0.39.0 instead of 0.38.0) and the tip to tag has not moved, so both wait for it.
+  const merging = usePendingMerges(pid, b)[0];
+  const suggested = useSuggestedVersion(pid, bump === "custom" ? "minor" : bump, !fixed && !isCustom && !merging);
   // A custom tag dates the changelog under its name, without a "v" before a digit (the backend does the same).
   const version = isCustom ? custom.replace(/^v(?=\d)/, "") : (fixed ?? suggested.data?.version ?? "").replace(/^v/, "");
   const valid = isCustom ? tagName(custom) : publishable(version);
@@ -93,7 +96,7 @@ export function PublishModal({ pid, view, onClose }: { pid: string; view: Branch
       footer={
         <button
           className="btn btn-primary btn-md"
-          disabled={!valid || !!planned || publish.isPending || running}
+          disabled={!valid || !!planned || publish.isPending || running || !!merging}
           onClick={() => publish.mutate({ projectId: pid, branch: b, version, v: tagV.v, tag: isCustom ? custom : undefined, aiChangelog: canChangelog && updateLog, aiRequest: canChangelog && updateLog ? aiRequest.trim() : undefined }, { onSuccess: onClose })}
         >
           {publish.isPending && <span className="spinner" />}
@@ -148,6 +151,11 @@ export function PublishModal({ pid, view, onClose }: { pid: string; view: Branch
         {ov?.remote ? <>, then {b} and the tag are pushed to origin together.</> : <>. With no origin, both stay local.</>}
         {base && <> <span className="mono">{base}</span> stays where it is: merge {b} into it to bring the release there.</>}
       </p>
+      {merging && (
+        <div className="note-box">
+          Merging <span className="mono">{merging}</span> into <span className="mono">{b}</span>. {fixed ? "The tag can be created" : "The version shows"} once it is done.
+        </div>
+      )}
       {unmerged.length > 0 && (
         <div className="note-box">
           Make sure these are merged into <span className="mono">{b}</span>: {unmerged.map((x) => x.name).join(", ")}.

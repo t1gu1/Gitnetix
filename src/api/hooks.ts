@@ -891,6 +891,15 @@ export function usePendingBranches(method: string | string[], projectId: string)
   return vars.flatMap((v) => (v?.projectId === projectId && v.branch ? [v.branch] : []));
 }
 
+/** Branches this window is still merging into `into`; a merge whose target the engine works out counts too. */
+export function usePendingMerges(projectId: string, into: string): string[] {
+  const vars = useMutationState({
+    filters: { status: "pending", mutationKey: ["branches.merge"] },
+    select: (m) => m.state.variables as { projectId?: string; branch?: string; into?: string } | undefined,
+  });
+  return vars.flatMap((v) => (v?.projectId === projectId && v.branch && (!v.into || v.into === into) ? [v.branch] : []));
+}
+
 /**
  * Fire an RPC from a button: shows errors as toasts and refreshes the
  * given query keys afterwards.
