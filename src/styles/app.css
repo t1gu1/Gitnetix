@@ -10976,11 +10976,12 @@ label.sheet-row {
     transform: translateY(4px);
   }
 }
-/* The head: title row, then the operation as a route (.route) when there is one; a hairline under it. */
+/* The head: title row, then the operation as a route (.route) when there is one; a hairline under it.
+   The close button and head actions stay in the top right corner, however many lines the title and sub take. */
 .modal-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 12px 4px;
   padding: 16px 14px 14px 20px;
@@ -10993,6 +10994,8 @@ label.sheet-row {
 }
 .modal-head h1 {
   margin: 0;
+  /* Its first 18px line centred on the 28px close button. */
+  padding-top: 5px;
   font-size: 15px;
   font-weight: 600;
 }
@@ -11303,6 +11306,14 @@ label.sheet-row {
 }
 .modal-btns > .btn-danger:not(:last-child) {
   margin-right: auto;
+}
+/* A button that takes the whole row, its label cut short to fit (wrap it in .ellipsis); the note goes on its own line above. */
+.modal-btns > .btn-fill {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.modal-foot:has(> .modal-btns > .btn-fill) > .modal-hint {
+  flex-basis: 100%;
 }
 .modal-btns > .split-btn > .split-main {
   flex: 1 1 auto;

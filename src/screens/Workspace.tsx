@@ -2450,14 +2450,10 @@ function RebaseOntoBranchModal({ pid, branch, onto, retarget, branches, defaultB
       sub={view?.checkedOut ? <><span className="mono">{name}</span> is checked out</> : <><span className="mono">{name}</span> is rebased aside: your checkout stays as it is</>}
       onClose={onClose}
       footer={
-        <>
-          <button className="btn btn-md" onClick={onClose}>
-            Back
-          </button>
-          <button className="btn btn-md btn-primary" autoFocus={!!onto} disabled={!picked} onClick={() => picked && void go(picked)}>
-            Rebase {name} onto {to ?? "it"}
-          </button>
-        </>
+        // No Back: Escape and the close button do it, and the branch names get the whole row.
+        <button className="btn btn-md btn-primary btn-fill" autoFocus={!!onto} disabled={!picked} onClick={() => picked && void go(picked)}>
+          <span className="ellipsis">Rebase {name} onto {to ?? "it"}</span>
+        </button>
       }
     >
       {!onto && <BranchPicker choices={choices} labelOf={labelOf} picked={picked} onPick={setPicked} />}
