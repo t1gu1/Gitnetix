@@ -17,20 +17,24 @@ the in-app update prompt.
 ### Added (App)
 - On the branch map, drag a branch box onto another branch to rebase it there. While dragged, its label hangs from the pointer by a grip handle. A dialog asks first. By default the branch also targets the branch it was dropped on, and a checkbox keeps its current target instead.
 - With Team, the branch map shows what your teammates do on each branch, in the box's info row and on the card: "Ann is working on this now" while Ann's agent works on it, a sign to leave the branch alone, else "Ann committed 10m ago". Ann's Gitnetix tells it, so a commit she hasn't pushed yet counts. Gitnetix tells your team only about branches origin has and projects on the enterprise's list, encrypted with the enterprise key. It tells them when an agent starts or stops and when branches move, and every 2 minutes while an agent works. A teammate whose Gitnetix stopped telling for 5 minutes no longer shows as working.
+- When a fetch finds that origin deleted a branch you have here, merged from another computer or by a pull request, its work moves to the branch it merges into. If it was checked out, the checkout switches there with your uncommitted changes. Commits you never pushed go on top of that branch, ready to push. Then the branch is deleted here too, and a toast says what moved. A branch renamed on origin, open in a worktree, used by a running agent or stopped in a rebase or merge stays as it was. The Logs page keeps the commit each deleted branch was on, with the command that brings it back.
 - With Sync on, Open a project lists the projects on your other computers that are not on this one, next to the projects on this computer. Each row shows its remote and the folder it clones into: next to your other projects, or a folder you pick with Change. One click clones a project and opens it. Clone all clones them one after another, and × forgets a project on the account.
-- Cloning into a folder that already holds a clone of the same repository adds that clone instead of failing.
+- A ticket's title and description can be refined from its branch work, and its acceptance criteria can be checked. Jira, Trello, Asana, Linear and GitHub save the new title and description back to the tracker, and a guard stops them from overwriting edits made since the ticket was read. Jira descriptions convert to and from Markdown, with nested lists, tables and quotes, and a line diff shows the edits for review.
 - Ctrl+F in the chat panel searches the chat instead of the branch map. The find bar marks matches in your messages, replies and notes, opens folds that contain a match, and steps through matches from the newest.
 - The new ticket dialog has an Affects version choice when the ticket goes to a Jira project with versions. Jira workflows that require one no longer refuse the ticket with a 400 error.
 - On the branch map, Mine also shows the branches your teammates worked on lately. A branch a teammate's agent works on now shows whatever the filters, like one your own agent works on.
 - A branch only on origin says who made its last commit and when, as in "only on origin · Jules committed 10m ago", on any plan.
+- Cloning into a folder that already holds a clone of the same repository adds that clone instead of failing.
 - The Welcome page has a close button in its header when a project is open. It returns to the page the "+" button was pressed on, or opens the first open project if none is selected. Escape does the same unless a dialog or menu is open.
-- When a fetch finds that origin deleted a branch you have here, merged from another computer or by a pull request, its work moves to the branch it merges into. If it was checked out, the checkout switches there with your uncommitted changes. Commits you never pushed go on top of that branch, ready to push. Then the branch is deleted here too, and a toast says what moved. A branch renamed on origin, open in a worktree, used by a running agent or stopped in a rebase or merge stays as it was. The Logs page keeps the commit each deleted branch was on, with the command that brings it back.
+- The pull request header has a button that copies the pull request link, and the overflow menu has a "Copy link" item.
 
 ### Changed (App)
 - Questions are detected by the question mark of the reply's language ("?", "？", "؟", ";"), not only by English and French words. A list becomes answer options only when the line above it asks something, so a summary that says "which" no longer shows cards. A worktree run whose reply asks nothing shows its finish box.
 - Changing the default pick clears each project's last pick, so new runs follow the default. Permission and ultracode settings are kept. A change from another computer's settings sync does the same. The pickers in the new-item, start and workspace screens say when a pick is per project.
 - The Pro and Team tips and the new enterprise form say the 7 free days come with your first subscription. Someone who had a free trial before, on Pro or on a Team they bought, pays from the first day.
 - In the new ticket dialog, the Title and Description labels sit above their fields, so both fields take the dialog's full width. The Write and Preview tabs sit above the description, at the end of its label's line.
+- In every dialog, field labels sit above their controls at full width. The clone dialog is 640px wide, and its repository list is at most 420px or 45% of the window height, whichever is smaller.
+- Connection boxes on the ticket connections, account and enterprise pages stack in two columns, so a short box leaves no gap beside a tall one. Below 616px they use one column.
 - Sign-in links keep their English "Sign in" text in replies written in any language, and a localhost link no longer counts as a sign-in.
 
 ### Changed (Website)
@@ -40,9 +44,13 @@ the in-app update prompt.
 ### Fixed (App)
 - An agent stopped by GitHub Copilot's monthly quota now shows when it resets, on the 1st of the month at 00:00 UTC, and continues by itself after it. Before, it said its CLI did not say when the limit resets and waited for you.
 - On the Tickets screen, a ticket shows its new status, priority, type, assignee, sprint, parent, fix versions, estimate, time left and release as soon as you change them. Before, a ticket opened from outside the filtered list (a new ticket from a branch, one not assigned to you or not in the sprint) kept its old values for up to 5 minutes. A ticket in the list could go back to its old values, because Jira's search shows a change a few seconds late. A ticket opened from outside the list now also shows its release and branch.
+- The list of uncommitted files and the diff no longer show files as changed while git switches a branch or removes a worktree. They wait until git finishes, and the branch menu offers only Copy for the branch being left until then.
+- The publish dialog waits for a release merge that is still running before it suggests a version. It disables Publish with a note naming the merge. Before, the suggested version and the tag target could be stale.
 - Stop now holds its session until the stopped process exits, so a message sent meanwhile waits and no longer starts a second run beside it.
 - A list under "Where to start" or "Par où commencer" now opens a pick prompt, because it asks which item to do first. Lists under "Pour commencer" or "Changes" still ask nothing.
 - A sign-in word inside a code span or fenced block no longer counts as a request to sign in. A server name in code still counts, so a reply that names a server in backticks can still show its card.
+- A dialog's close button stays at the top right when the title wraps, and the rebase dialog no longer has a Back button, so branch names fit on one row.
+- Profile card action buttons keep their icon and label aligned at 90% page zoom.
 - WebKit no longer clips the last letter of wrapped text.
 - Phones refresh on a pairing event instead of polling, and the Team enterprise picker reuses an unpaid enterprise.
 
