@@ -37,7 +37,7 @@ export interface AccountStatus {
 const paid = (s?: AccountStatus) => (s?.plan?.id ?? "free") !== "free";
 /** Changed here and on the server since the last sync: sync leaves it on both until the user picks (crates/core/src/account.rs `settle`). */
 interface SyncConflict { key: string; name: string; here: unknown; hereAt: string; server: unknown; serverAt: string | null }
-interface Synced { missing: { id: string; name: string; remote: string }[]; conflicts: SyncConflict[]; savedAt: string | null }
+export interface Synced { missing: { id: string; name: string; remote: string }[]; conflicts: SyncConflict[]; savedAt: string | null }
 interface Invitation { id: string; enterpriseId: string; enterpriseName: string; role: Role }
 interface Member { userId: string; login: string; name: string | null; role: Role; publicKey?: string }
 /** What the enterprise asks of each member's Gitnetix on its projects (crates/core/src/account.rs `Policies`). All off by default. */

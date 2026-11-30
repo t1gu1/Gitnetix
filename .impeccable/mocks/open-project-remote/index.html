@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en" data-theme="dark"><head><meta charset="utf-8">
+<title>Open a project: projects not on this computer, 3 mocks</title>
+<link href="https://fonts.googleapis.com/css2?family=Antonio:wght@600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* Black & White dark tokens, as src/styles/app.css. */
+:root{--bg:#0a0d12;--panel:#0f141b;--raised:#151b24;--sel:#1b2330;--line:#1f2732;--line2:#2c3644;--fg:#e9eef4;--muted:#a3aebb;--faint:#808b9a;--accent:#f2f5f8;--on-accent:#0a0d12;--del-fg:#ff9089;--del-bg:rgba(255,123,114,.10);
+  --sans:"Inter",system-ui,sans-serif;--mono:"JetBrains Mono",ui-monospace,monospace;--display:"Antonio","Inter",sans-serif;--r:3px;--r-sm:2px;--ease:cubic-bezier(.2,0,0,1);color-scheme:dark}
+*{box-sizing:border-box;margin:0;padding:0}
+html{background:#05070a}
+body{font:13px/18px var(--sans);color:var(--fg);padding:32px 0 64px;display:flex;flex-direction:column;align-items:center;gap:48px;-webkit-font-smoothing:antialiased}
+::selection{background:color-mix(in srgb,var(--fg) 22%,transparent)}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+:is(button,a):focus-visible{outline:1px solid var(--fg);outline-offset:2px}
+svg.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+/* staging: a caption over each window */
+.mock{display:flex;flex-direction:column;gap:12px}
+.cap{width:1200px;display:flex;align-items:baseline;gap:16px;color:#8995a5;font-size:12.5px}
+.cap b{color:#e9eef4;font:600 12px var(--sans);letter-spacing:.14em;text-transform:uppercase;white-space:nowrap}
+.win{width:1200px;background:var(--bg);border:1px solid var(--line);display:flex;flex-direction:column;font-variant-numeric:tabular-nums;position:relative}
+
+/* app pieces */
+.hdr{height:40px;display:flex;align-items:stretch;border-bottom:1px solid var(--line)}
+.hdr-icon{width:52px;display:grid;place-items:center;border-right:1px solid var(--line);color:var(--muted)}
+.hdr-title{display:flex;align-items:center;padding:0 16px;flex:1;color:var(--muted)}
+.hdr-tools{display:flex;align-items:center;padding:0 12px}
+.avatar{width:24px;height:24px;border-radius:50%;background:var(--line2);color:var(--fg);display:grid;place-items:center;font-size:11px;font-weight:600}
+main{display:flex;justify-content:center;padding:72px 24px 64px}
+.col{display:flex;flex-direction:column}
+.row{display:flex;align-items:center;gap:8px}
+.grow{flex:1}
+.mono{font-family:var(--mono)}
+.muted{color:var(--muted)}.faint{color:var(--faint)}
+.ellipsis{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.welcome-hero{display:flex;align-items:center;gap:18px}
+.welcome-hero svg{flex:none;border-radius:var(--r)}
+.welcome-hero h1{font:600 32px/1 var(--display);letter-spacing:.04em;text-transform:uppercase}
+.welcome-hero p{font-size:14px;line-height:1.5;color:var(--muted);text-wrap:pretty}
+.label{font-size:11px;font-weight:600;letter-spacing:.14em;line-height:13px;text-transform:uppercase;color:var(--faint)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:30px;padding:0 14px;border:1px solid var(--line2);border-radius:var(--r);color:var(--fg);white-space:nowrap;font-size:11px;font-weight:600;letter-spacing:.12em;line-height:13px;text-transform:uppercase;transition:background-color .12s var(--ease),color .12s var(--ease)}
+.btn:hover,.btn.hover{background:var(--raised)}
+.btn-primary{border-color:var(--accent);background:var(--accent);color:var(--on-accent)}
+.btn-primary:hover{background:color-mix(in srgb,var(--accent) 92%,var(--bg))}
+.btn-sm{height:28px;padding:0 10px;gap:6px;font-size:12px;font-weight:500;letter-spacing:0;line-height:18px;text-transform:none;color:var(--muted)}
+.btn-sm:hover,.btn-sm.hover{color:var(--fg)}
+.btn-ghost{border-color:transparent;color:var(--muted)}
+.pill{display:inline-flex;align-items:center;font-size:11px;font-weight:600;padding:1px 7px;border:1px solid var(--line2);border-radius:var(--r-sm);white-space:nowrap;color:var(--faint)}
+.dropzone{display:flex;flex-direction:column;align-items:center;gap:18px;padding:48px 24px;border:1px dashed var(--line2);border-radius:var(--r);background:var(--panel);text-align:center}
+.dropzone-icon{display:grid;place-items:center;width:60px;height:60px;border:1px solid var(--line);border-radius:50%;background:var(--raised)}
+.dropzone-icon svg.i{width:26px;height:26px;stroke-width:1.3}
+.list{list-style:none;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);overflow:hidden}
+.list>li{display:flex;align-items:stretch}
+.list>li+li{border-top:1px solid var(--line)}
+.list-link{flex:1;display:flex;align-items:center;gap:14px;min-height:60px;padding:0 16px;text-align:left;min-width:0}
+.list-link:hover,.hover>.list-link,.list-link.hover{background:var(--raised)}
+.project-remove{width:44px;display:grid;place-items:center;color:var(--muted)}
+.project-remove:hover,.project-remove.hover{background:var(--del-bg);color:var(--del-fg)}
+.project-remove svg.i{width:12px;height:12px;stroke-width:1.6}
+.badge{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;flex:0 0 32px;border:1px solid var(--line);border-radius:25%;background:var(--raised);font:500 11px var(--mono);color:var(--muted);overflow:hidden}
+.badge svg{width:100%;height:100%}
+.name{font-weight:500}
+.path{font:11.5px var(--mono);color:var(--faint)}
+.status{font-size:12px;color:var(--muted);white-space:nowrap}
+.spinner{width:12px;height:12px;border:1.5px solid currentColor;border-right-color:transparent;border-radius:50%;display:inline-block;flex:none;animation:spin .75s steps(9) infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.tip{position:absolute;z-index:5;padding:5px 9px;border:1px solid var(--line);border-radius:var(--r);background:var(--raised);color:var(--fg);box-shadow:0 8px 24px rgba(0,0,0,.45);font-size:12px;line-height:1.4;white-space:nowrap;pointer-events:none}
+.tip::after{content:"";position:absolute;left:calc(50% - 4px);bottom:-4.5px;width:7px;height:7px;background:var(--raised);border:1px solid var(--line);border-top:0;border-left:0;transform:rotate(45deg)}
+.tip[data-side=bottom]::after{bottom:auto;top:-4.5px;transform:rotate(225deg)}
+.tip[data-side=right]::after{bottom:auto;left:-4.5px;top:calc(50% - 4px);transform:rotate(135deg)}
+.sec-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:8px}
+.count{font-size:12px;color:var(--faint)}
+
+/* Not here: the badge drawn as an outline with nothing in it yet, the dropzone's dashed line. */
+.badge.ghost{border:1px dashed var(--line2);background:transparent;color:var(--faint)}
+
+/* ---- A: a second list, same rows ---- */
+#mock-a .remote .name{color:var(--muted)}
+#mock-a .remote .list-link:hover .name,#mock-a .remote .hover .name{color:var(--fg)}
+
+/* ---- B: a shelf inside the add zone ---- */
+.shelf{width:100%;display:flex;flex-direction:column;gap:14px;margin-top:14px;padding-top:24px;border-top:1px dashed var(--line2);text-align:left}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{position:relative;display:inline-flex;align-items:center;gap:9px;height:36px;padding:0 12px 0 5px;border:1px solid var(--line2);border-radius:var(--r);background:var(--bg);color:var(--muted);font-weight:500;transition:background-color .12s var(--ease),color .12s var(--ease),border-color .12s var(--ease)}
+.chip .badge{width:24px;height:24px;flex-basis:24px;font-size:10px}
+.chip>svg.i{color:var(--faint)}
+.chip:hover,.chip.hover{background:var(--raised);color:var(--fg);border-color:color-mix(in srgb,var(--line2),var(--fg) 25%)}
+.chip.hover>svg.i{color:var(--fg)}
+.chip[data-busy]{color:var(--fg);border-color:var(--fg)}
+.shelf-foot{display:flex;align-items:center;justify-content:space-between;font-size:12px;color:var(--faint)}
+.linkish{color:var(--muted);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line2)}
+
+/* ---- C: here and elsewhere, side by side ---- */
+#mock-c .dropzone{flex-direction:row;padding:20px 24px;gap:18px;text-align:left}
+#mock-c .dropzone-icon{width:48px;height:48px}
+#mock-c .dropzone-icon svg.i{width:22px;height:22px}
+.two{display:grid;grid-template-columns:460px minmax(0,1fr);gap:28px;align-items:start}
+.two .list-link{min-height:56px}
+.dest{display:flex;align-items:center;gap:10px;padding:10px 12px 10px 16px;border:1px solid var(--line);border-bottom:0;border-radius:var(--r) var(--r) 0 0;background:var(--panel);font-size:12.5px;color:var(--muted)}
+.dest+.list{border-radius:0 0 var(--r) var(--r)}
+.dest .mono{color:var(--fg);font-size:12px}
+.route{display:flex;align-items:center;gap:7px;font:11.5px var(--mono);color:var(--faint);min-width:0}
+.route svg.i{width:11px;height:11px;color:var(--faint)}
+.route .to{color:var(--muted);flex:none}
+.busy .route svg.i,.busy .route .to{color:var(--fg)}
+.cloning{display:inline-flex;align-items:center;gap:7px;font-size:12px;color:var(--fg);padding:0 10px;white-space:nowrap}
+</style>
+</head><body>
+
+<!-- A ------------------------------------------------------------------>
+<section class="mock" id="mock-a">
+  <div class="cap"><b>A · Second list</b><span>Same rows as Your projects, right under them. A dashed badge and the remote URL in place of the path say "not here yet". Clicking a row opens Clone with the URL filled in; × forgets it on the account.</span></div>
+  <div class="win">
+    <header class="hdr"><button class="hdr-icon" aria-label="Close"><i data-i="close" data-s="16"></i></button><div class="hdr-title">No project open</div><div class="hdr-tools"><span class="avatar">T</span></div></header>
+    <main><div class="col" style="width:100%;max-width:640px;gap:40px">
+      <div class="hero-slot"></div>
+      <div class="zone-slot"></div>
+      <section class="col">
+        <div class="sec-head"><h2 class="label">Your projects</h2><span class="count">11 saved</span></div>
+        <ul class="list local"></ul>
+      </section>
+      <section class="col" style="position:relative">
+        <div class="sec-head"><h2 class="label">Not on this computer</h2><span class="count">5 from your other computers</span></div>
+        <ul class="list remote" data-hover="1" data-tip="4"></ul>
+      </section>
+    </div></main>
+  </div>
+</section>
+
+<!-- B ------------------------------------------------------------------>
+<section class="mock" id="mock-b">
+  <div class="cap"><b>B · In the add zone</b><span>They are projects you still have to add, so they sit with the other ways to add one, above the fold. One click clones into the folder named under them, no dialog; the chip spins while it clones, then the project opens.</span></div>
+  <div class="win">
+    <header class="hdr"><button class="hdr-icon" aria-label="Close"><i data-i="close" data-s="16"></i></button><div class="hdr-title">No project open</div><div class="hdr-tools"><span class="avatar">T</span></div></header>
+    <main><div class="col" style="width:100%;max-width:640px;gap:40px">
+      <div class="hero-slot"></div>
+      <div class="dropzone">
+        <span class="dropzone-icon" aria-hidden="true"><i data-i="folder"></i></span>
+        <div class="col" style="align-items:center;gap:4px"><span style="font-size:15px;font-weight:500">Drag project folders here</span><span class="muted" style="font-size:12.5px">Drop several at once to add them all</span></div>
+        <div class="row"><button class="btn btn-primary"><i data-i="folder"></i>Choose folders…</button><button class="btn"><i data-i="download"></i>Git clone…</button></div>
+        <div class="shelf">
+          <div class="row" style="justify-content:space-between"><h2 class="label">Not on this computer</h2><span class="count">On your other computers</span></div>
+          <div class="chips" style="position:relative">
+            <button class="chip"><span class="badge ghost">S</span>skyfall-nakama<i data-i="download"></i></button>
+            <button class="chip"><span class="badge ghost">M</span>mauril<i data-i="download"></i></button>
+            <button class="chip" data-busy><span class="badge ghost">MC</span>mauril-cms<span class="spinner"></span></button>
+            <button class="chip"><span class="badge ghost">MA</span>mauril-api<i data-i="download"></i></button>
+            <button class="chip hover" id="b-hover"><span class="badge ghost">TI</span>tier-it<i data-i="download"></i></button>
+            <span class="tip mono" id="b-tip" data-side="right" style="font-size:11.5px">gitlab.com/t1gu1/tier-it → ~/Projects/tier-it</span>
+          </div>
+          <div class="shelf-foot"><span>Clones into <span class="mono" style="color:var(--muted)">~/Projects</span> · <a class="linkish" href="#">Change</a></span><a class="linkish" href="#">Forget some in Account</a></div>
+        </div>
+      </div>
+      <section class="col">
+        <div class="sec-head"><h2 class="label">Your projects</h2><span class="count">11 saved</span></div>
+        <ul class="list local"></ul>
+      </section>
+    </div></main>
+  </div>
+</section>
+
+<!-- C ------------------------------------------------------------------>
+<section class="mock" id="mock-c">
+  <div class="cap"><b>C · Here and elsewhere</b><span>Two lists side by side. Each missing project shows its route, remote to folder, so Clone needs no dialog. Clone all sets up a new computer in one go. Below 1000 px wide the right list drops under the left one.</span></div>
+  <div class="win">
+    <header class="hdr"><button class="hdr-icon" aria-label="Close"><i data-i="close" data-s="16"></i></button><div class="hdr-title">No project open</div><div class="hdr-tools"><span class="avatar">T</span></div></header>
+    <main style="padding-top:56px"><div class="col" style="width:100%;max-width:1120px;gap:32px">
+      <div class="hero-slot"></div>
+      <div class="dropzone">
+        <span class="dropzone-icon" aria-hidden="true"><i data-i="folder"></i></span>
+        <div class="col grow" style="gap:4px"><span style="font-size:15px;font-weight:500">Drag project folders here</span><span class="muted" style="font-size:12.5px">Drop several at once to add them all</span></div>
+        <button class="btn btn-primary"><i data-i="folder"></i>Choose folders…</button><button class="btn"><i data-i="download"></i>Git clone…</button>
+      </div>
+      <div class="two">
+        <section class="col">
+          <div class="sec-head"><h2 class="label">On this computer</h2><span class="count">11 saved</span></div>
+          <ul class="list local"></ul>
+        </section>
+        <section class="col">
+          <div class="sec-head"><h2 class="label">On your other computers</h2><span class="count">5 not here</span></div>
+          <div class="dest"><i data-i="folder"></i><span>Clone into</span><span class="mono">~/Projects</span><a class="linkish" href="#" style="font-size:12px">Change</a><span class="grow"></span><button class="btn btn-sm"><i data-i="download"></i>Clone all 5</button></div>
+          <ul class="list remote-route"></ul>
+        </section>
+      </div>
+    </div></main>
+  </div>
+</section>
+
+<script>
+const P = {
+  close: ["M4 4l8 8M12 4l-8 8"], plus: ["M8 3v10M3 8h10"], download: ["M8 2.5v8M4.5 7l3.5 3.5L11.5 7", "M2.5 13.5h11"],
+  folder: ["M2 4.5A1 1 0 0 1 3 3.5h3l1.4 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"], arrowR: ["M3 8h10M9 4l4 4-4 4"],
+};
+const icon = (n, s) => `<svg class="i" viewBox="0 0 16 16" aria-hidden="true"${s ? ` style="width:${s}px;height:${s}px"` : ""}>${P[n].map((d) => `<path d="${d}"/>`).join("")}</svg>`;
+// The mark, from src/lib/logo.ts.
+const F = [["42,8 52,18 45,25.1",.15],["42,8 45,25.1 37.9,18",-.25],["22,8 42,8 37.9,18",.35],["22,8 37.9,18 26.1,18",.05],["8,22 22,8 26.1,18",.45],["8,22 26.1,18 18,26.1",.15],["8,42 8,22 18,26.1",.2],["8,42 18,26.1 18,37.9",-.1],["22,56 8,42 18,37.9",-.05],["22,56 18,37.9 26.1,46",-.3],["42,56 22,56 26.1,46",-.2],["42,56 26.1,46 37.9,46",-.4],["56,42 42,56 37.9,46",-.35],["56,42 37.9,46 44.9,39",-.15],["33,31 56,31 46,35",.3],["56,31 56,42 46,35",-.1],["56,42 44.9,39 46,35",-.3],["44.9,39 33,39 46,35",-.45],["33,39 33,31 46,35",.1]];
+const logo = (size) => `<svg width="${size}" height="${size}" viewBox="0 0 64 64" style="color:var(--accent)"><rect width="64" height="64" rx="14" fill="currentColor" fill-opacity=".14"/><g fill="currentColor">${F.map(([p]) => `<polygon points="${p}"/>`).join("")}</g>${F.map(([p, s]) => `<polygon points="${p}" fill="${s > 0 ? "#fff" : "#000"}" fill-opacity="${Math.abs(s)}"/>`).join("")}</svg>`;
+const ini = (n) => n.split(/[-_ ]+|(?=[A-Z])/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
+
+const LOCAL = [
+  ["Gitnetix", "~/Projects/Gitnetix"], ["gitnetix-back-end", "~/Projects/gitnetix-back-end"], ["atelier", "~/Projects/atelier"],
+  ["exe_launcher", "~/Projects/exe_launcher"], ["love-skyfall", "~/Projects/love-skyfall"], ["adevjourney", "~/Projects/adevjourney"],
+  ["deepCore", "~/Projects/deepCore"], ["fitness-hero", "~/Projects/fitness-hero"], ["pixel-gambit", "~/Projects/pixel-gambit", "Next: v0.1.0"],
+  ["love2Dz", "~/Projects/forks/love2Dz"], ["editor", "~/Projects/love-skyfall/libs/editor", null, "Closed"],
+];
+const REMOTE = [
+  ["skyfall-nakama", "github.com/t1gu1/skyfall-nakama"], ["mauril", "github.com/t1gu1/mauril"], ["mauril-cms", "github.com/t1gu1/mauril-cms"],
+  ["mauril-api", "github.com/t1gu1/mauril-api"], ["tier-it", "gitlab.com/t1gu1/tier-it"],
+];
+const badge = (n) => `<span class="badge">${n === "Gitnetix" ? logo(32) : ini(n)}</span>`;
+
+document.querySelectorAll(".hero-slot").forEach((el) => (el.outerHTML = `<div class="welcome-hero">${logo(56)}<div class="col" style="gap:8px"><h1>Open a project</h1><p>Add one or more local Git repositories, or clone one. They stay in your project bar until you remove them.</p></div></div>`));
+document.querySelectorAll(".zone-slot").forEach((el) => (el.outerHTML = `<div class="dropzone"><span class="dropzone-icon" aria-hidden="true">${icon("folder")}</span><div class="col" style="align-items:center;gap:4px"><span style="font-size:15px;font-weight:500">Drag project folders here</span><span class="muted" style="font-size:12.5px">Drop several at once to add them all</span></div><div class="row"><button class="btn btn-primary">${icon("folder")}Choose folders…</button><button class="btn">${icon("download")}Git clone…</button></div></div>`));
+document.querySelectorAll(".list.local").forEach((ul) => (ul.innerHTML = LOCAL.map(([n, p, next, pill]) => `<li><button class="list-link">${badge(n)}<span class="col" style="gap:3px;min-width:0"><span class="name">${n}</span><span class="path ellipsis">${p}</span></span><span class="grow"></span>${pill ? `<span class="pill">${pill}</span>` : ""}<span class="status">${next ?? "No open release"}</span></button><button class="project-remove" aria-label="Remove ${n} from list">${icon("close")}</button></li>`).join("")));
+
+const tips = [];
+// A: the same row; the remote in place of the path, Clone where the release was.
+document.querySelectorAll(".list.remote").forEach((ul) => {
+  ul.innerHTML = REMOTE.map(([n, url], k) => `<li class="${k == ul.dataset.hover ? "hover" : ""}"><button class="list-link" aria-label="Clone ${n}"><span class="badge ghost">${ini(n)}</span><span class="col" style="gap:3px;min-width:0"><span class="name">${n}</span><span class="path ellipsis">${url}</span></span><span class="grow"></span><span class="btn btn-sm${k == ul.dataset.hover ? " hover" : ""}">${icon("download", 12)}Clone…</span></button><button class="project-remove${k == ul.dataset.tip ? " hover" : ""}" aria-label="Forget ${n}">${icon("close")}</button></li>`).join("");
+  const x = ul.children[ul.dataset.tip].querySelector(".project-remove");
+  const tip = document.createElement("span");
+  tip.className = "tip";
+  tip.textContent = "Forget it: your other computers keep it";
+  ul.parentElement.append(tip);
+  tip.dataset.side = "bottom";
+  tips.push([tip, x, 6]);
+});
+// B: the tooltip over the hovered chip.
+tips.push([document.getElementById("b-tip"), document.getElementById("b-hover"), 10]);
+
+// C: remote → folder on each row; the third one cloning.
+document.querySelectorAll(".list.remote-route").forEach((ul) => (ul.innerHTML = REMOTE.map(([n, url], k) => `<li class="${k === 2 ? "busy" : ""}"><button class="list-link" aria-label="Clone ${n} into ~/Projects/${n}"><span class="badge ghost">${ini(n)}</span><span class="col" style="gap:3px;min-width:0"><span class="name">${n}</span><span class="route"><span class="ellipsis">${url}</span>${icon("arrowR")}<span class="to ellipsis">~/Projects/${n}</span></span></span><span class="grow"></span>${k === 2 ? `<span class="cloning"><span class="spinner"></span>Cloning…</span>` : `<span class="btn btn-sm${k === 0 ? " hover" : ""}">${icon("download", 12)}Clone</span>`}</button><button class="project-remove" aria-label="Forget ${n}"${k === 2 ? " disabled style=\"opacity:.4\"" : ""}>${icon("close")}</button></li>`).join("")));
+document.querySelectorAll(".remote-route li:first-child .list-link").forEach((b) => b.classList.add("hover"));
+
+document.querySelectorAll("i[data-i]").forEach((el) => (el.outerHTML = icon(el.dataset.i, el.dataset.s)));
+document.fonts.ready.then(() => {
+  for (const [t, at, gap] of tips) {
+    const r = at.getBoundingClientRect(), s = t.offsetParent.getBoundingClientRect();
+    const side = t.dataset.side;
+    t.style.top = `${side === "right" ? r.top - s.top + r.height / 2 - t.offsetHeight / 2 : side === "bottom" ? r.bottom - s.top + gap : r.top - s.top - t.offsetHeight - gap}px`;
+    t.style.left = `${side === "right" ? r.right - s.left + gap : r.left - s.left + r.width / 2 - t.offsetWidth / 2}px`;
+  }
+  document.body.setAttribute("data-ready", "");
+});
+</script>
+</body></html>

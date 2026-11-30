@@ -11,6 +11,7 @@ const PATHS: Record<string, { d: string[]; fill?: boolean; circles?: [number, nu
   chevronUp: { d: ["M4 10l4-4 4 4"] },
   chevronLeft: { d: ["M10 4L6 8l4 4"] },
   chevronRight: { d: ["M6 4l4 4-4 4"] },
+  arrowRight: { d: ["M3 8h10M9.5 4.5L13 8l-3.5 3.5"] },
   download: { d: ["M8 2.5v8M4.5 7l3.5 3.5L11.5 7", "M2.5 13.5h11"] },
   tag: { d: ["M2 2.5h5.5L14 9l-5 5-6.5-6.5z"], circles: [[5.3, 5.3, 1]] },
   ship: { d: ["M8 13.5V3M4 7l4-4 4 4M3 14h10"] },

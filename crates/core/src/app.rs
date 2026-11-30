@@ -3408,8 +3408,14 @@ impl Gitnetix {
         if url.is_empty() || !dest.is_absolute() {
             return Err(Error::Invalid("Give the repository URL and the full path of the folder to clone into".into()));
         }
-        // git makes the missing folders of `dest` itself; it only needs to start in one that exists.
-        self.git_at(&std::env::temp_dir()).run(&["clone", "--", url, &dest.to_string_lossy()]).await?;
+        // Cloned there already (removed from the list, or cloned by hand): add that clone instead of failing on the folder.
+        // The URL as written: `remote get-url` applies url.*.insteadOf, which the URL given here has not been through.
+        let there = dest.join(".git").exists()
+            && Git::new(&dest).try_run(&["config", "--get", "remote.origin.url"]).await.is_ok_and(|(ok, u, _)| ok && crate::vault::normalize_remote(&u) == crate::vault::normalize_remote(url));
+        if !there {
+            // git makes the missing folders of `dest` itself; it only needs to start in one that exists.
+            self.git_at(&std::env::temp_dir()).run(&["clone", "--", url, &dest.to_string_lossy()]).await?;
+        }
         self.add_projects(vec![dest.to_string_lossy().into_owned()], false).await
     }
 

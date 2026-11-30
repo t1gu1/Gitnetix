@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import { useAction, useConfig, useProjects, withV } from "../api/hooks";
@@ -8,9 +8,18 @@ import { Icon } from "../components/Icon";
 import { dataUrl } from "../components/ImageDiff";
 import { Logo } from "../components/Logo";
 import { ProfileButton } from "../components/Profiles";
+import { tilde } from "../components/Sheet";
 import { Busy, EnterHint, ErrorBox, initials, Modal, Seg } from "../components/ui";
 import { useNav } from "../lib/nav";
 import { useStored } from "../lib/stored";
+import { type Synced, useAccountSync } from "./Account";
+
+type Missing = Synced["missing"][number];
+
+/** The folder `git clone` makes: `git@host:owner/app.git`, `https://host/owner/app/` → `app`. */
+const repoFolder = (url: string) => url.trim().replace(/[\\/]+$/, "").replace(/\.git$/, "").split(/[\\/:]/).pop() ?? "";
+/** A remote as a row shows it: `https://github.com/owner/app.git` → `github.com/owner/app`, `git@host:owner/app.git` → `host:owner/app`. */
+const shortRemote = (url: string) => url.replace(/^[a-z+]+:\/\//i, "").replace(/^[^@/]+@/, "").replace(/\.git$/, "");
 
 export function Welcome() {
   const nav = useNav();
@@ -47,6 +56,35 @@ export function Welcome() {
   useEffect(() => onPathDrop(addPaths, setOver), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const list = projects.data ?? [];
+  // Where clones go: next to the first project by default, where this user keeps their repositories.
+  const [into, setInto] = useState<string>();
+  const parent = (into ?? (list[0]?.path.replace(/[\\/][^\\/]+$/, "") || "~")).replace(/[\\/]+$/, "");
+  // The projects on the account's other computers, cloned one at a time (a host may ask for a sign-in): the first of `queue` is cloning.
+  const missing = useAccountSync().data?.missing ?? [];
+  const [queue, setQueue] = useState<Missing[]>([]);
+  // The one to open once cloned: a project clicked alone, never one of several.
+  const opening = useRef<string | undefined>(undefined);
+  const cloneSynced = useAction<Project[], { url: string; path: string }>("projects.clone", {
+    invalidate: [["projects"], ["config"], ["accountSync"]],
+    success: (r) => r[0] && `Cloned ${r[0].name}`,
+  });
+  const forget = useAction("account.forgetProject", { invalidate: [["accountSync"]] });
+  const destOf = (m: Missing) => `${parent}/${repoFolder(m.remote)}`;
+  const head = queue[0];
+  useEffect(() => {
+    if (!head) return;
+    cloneSynced.mutate(
+      { url: head.remote, path: destOf(head) },
+      {
+        onSuccess: (r) => opening.current === head.id && openFirst(r),
+        onSettled: () => setQueue((q) => q.filter((m) => m.id !== head.id)),
+      },
+    );
+  }, [head?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const enqueue = (ms: Missing[]) => {
+    opening.current = !queue.length && ms.length === 1 ? ms[0].id : undefined;
+    setQueue((q) => [...q, ...ms.filter((m) => !q.some((x) => x.id === m.id))]);
+  };
   const firstOpen = list.find((p) => !p.hidden);
   // Back to the page "+" was pressed on, or to an open project when none is selected (one was just removed).
   const leave = firstOpen && (() => (nav.projectId ? nav.back() : nav.setProject(firstOpen.id)));
@@ -105,7 +143,7 @@ export function Welcome() {
         </div>
       </header>
       <main className="scroll" style={{ flex: 1, display: "flex", justifyContent: "center", padding: "72px 24px 48px" }}>
-        <div className="col" style={{ width: "100%", maxWidth: 640, gap: 40 }}>
+        <div className={`col welcome-col${missing.length ? " split" : ""}`}>
           <div className="welcome-hero">
             <Logo size={56} />
             <div className="col" style={{ gap: 8 }}>
@@ -122,7 +160,7 @@ export function Welcome() {
             </span>
             {isLocal ? (
               <>
-                <div className="col" style={{ alignItems: "center", gap: 4 }}>
+                <div className="col dropzone-text">
                   <span style={{ fontSize: 15, fontWeight: 500 }}>{over ? "Release to add these folders" : "Drag project folders here"}</span>
                   <span className="muted" style={{ fontSize: 12.5 }}>Drop several at once to add them all</span>
                 </div>
@@ -192,8 +230,7 @@ export function Welcome() {
           )}
           {cloning && (
             <CloneModal
-              // Next to the first project by default: where this user keeps their repositories.
-              base={list[0]?.path.replace(/[\\/][^\\/]+$/, "") || "~"}
+              base={parent}
               onClose={() => setCloning(false)}
               onDone={(r) => {
                 setCloning(false);
@@ -202,53 +239,137 @@ export function Welcome() {
             />
           )}
 
-          <section aria-label={offer ? "Recent projects" : "Your projects"} className="col">
-            <div className="row" style={{ justifyContent: "space-between" }}>
-              <h2 className="label">{offer ? "Recent projects" : "Your projects"}</h2>
-              <span className="faint" style={{ fontSize: 12 }}>{offer ? "From your other profiles" : `${list.length} saved`}</span>
-            </div>
-            {offer ? recentList : list.length === 0 ? (
-              <div className="empty card">Nothing here yet.</div>
-            ) : (
-              <ul className="list">
-                {list.map((p) => (
-                  <li key={p.id} className="row project-row" style={{ alignItems: "stretch", gap: 0, margin: 0 }}>
-                    <button
-                      className="row grow list-link"
-                      style={{ gap: 14, minHeight: 60, padding: "0 16px", textAlign: "left", minWidth: 0 }}
-                      onClick={() => {
-                        if (p.hidden) reopen.mutate({ projectId: p.id, hidden: false });
-                        nav.setProject(p.id);
-                        nav.go({ name: "workspace" });
-                      }}
-                    >
-                      <ProjectBadge name={p.name} path={p.path} />
-                      <span className="col" style={{ gap: 3, minWidth: 0 }}>
-                        <span style={{ fontWeight: 500 }}>{p.name}</span>
-                        <span className="mono faint ellipsis" style={{ fontSize: 11.5 }}>{p.path}</span>
-                      </span>
-                      <span className="grow" />
-                      {!p.exists && <span className="pill c-del">Missing</span>}
-                      {p.hidden && <span className="pill faint">Closed</span>}
-                      <span className="muted" style={{ fontSize: 12, whiteSpace: "nowrap" }}>
-                        {p.nextRelease ? `Next: ${withV(p.tagV, p.nextRelease)}` : "No open release"}
-                      </span>
-                    </button>
-                    <button className="btn btn-ghost project-remove" aria-label={`Remove ${p.name} from list`} onClick={() => remove.mutate({ projectId: p.id })}>
-                      <Icon name="close" size={12} stroke={1.6} />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
+          <div className="welcome-lists">
+            <div className="col" style={{ gap: 40, minWidth: 0 }}>
+              <section aria-label={offer ? "Recent projects" : "Your projects"} className="col">
+                <div className="row" style={{ justifyContent: "space-between" }}>
+                  <h2 className="label">{offer ? "Recent projects" : missing.length ? "On this computer" : "Your projects"}</h2>
+                  <span className="faint" style={{ fontSize: 12 }}>{offer ? "From your other profiles" : `${list.length} saved`}</span>
+                </div>
+                {offer ? recentList : list.length === 0 ? (
+                  <div className="empty card">Nothing here yet.</div>
+                ) : (
+                  <ul className="list">
+                    {list.map((p) => (
+                      <li key={p.id} className="row project-row" style={{ alignItems: "stretch", gap: 0, margin: 0 }}>
+                        <button
+                          className="row grow list-link"
+                          style={{ gap: 14, minHeight: 60, padding: "0 16px", textAlign: "left", minWidth: 0 }}
+                          onClick={() => {
+                            if (p.hidden) reopen.mutate({ projectId: p.id, hidden: false });
+                            nav.setProject(p.id);
+                            nav.go({ name: "workspace" });
+                          }}
+                        >
+                          <ProjectBadge name={p.name} path={p.path} />
+                          <span className="col" style={{ gap: 3, minWidth: 0 }}>
+                            <span style={{ fontWeight: 500 }}>{p.name}</span>
+                            <span className="mono faint ellipsis" style={{ fontSize: 11.5 }}>{p.path}</span>
+                          </span>
+                          <span className="grow" />
+                          {!p.exists && <span className="pill c-del">Missing</span>}
+                          {p.hidden && <span className="pill faint">Closed</span>}
+                          <span className="muted" style={{ fontSize: 12, whiteSpace: "nowrap" }}>
+                            {p.nextRelease ? `Next: ${withV(p.tagV, p.nextRelease)}` : "No open release"}
+                          </span>
+                        </button>
+                        <button className="btn btn-ghost project-remove" aria-label={`Remove ${p.name} from list`} onClick={() => remove.mutate({ projectId: p.id })}>
+                          <Icon name="close" size={12} stroke={1.6} />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
 
-          {list.length > 0 && recent.length > 0 && (
-            <section aria-label="From your other profiles" className="col">
-              <h2 className="label">From your other profiles</h2>
-              {recentList}
-            </section>
-          )}
+              {list.length > 0 && recent.length > 0 && (
+                <section aria-label="From your other profiles" className="col">
+                  <h2 className="label">From your other profiles</h2>
+                  {recentList}
+                </section>
+              )}
+            </div>
+
+            {missing.length > 0 && (
+              <section aria-label="On your other computers" className="col" style={{ minWidth: 0 }}>
+                <div className="row" style={{ justifyContent: "space-between" }}>
+                  <h2 className="label">On your other computers</h2>
+                  <span className="faint" style={{ fontSize: 12 }}>{missing.length} not here</span>
+                </div>
+                <div>
+                  <div className="remote-dest">
+                    <Icon name="folder" />
+                    <span style={{ whiteSpace: "nowrap" }}>Clone into</span>
+                    <span className="mono ellipsis" data-tip={parent}>{tilde(parent)}</span>
+                    {isLocal && (
+                      <button
+                        type="button"
+                        className="link-btn"
+                        onClick={async () => {
+                          const [dir] = (await pickFolders("Choose where to clone", false)) ?? [];
+                          if (dir) setInto(dir);
+                        }}
+                      >
+                        Change
+                      </button>
+                    )}
+                    <span className="grow" />
+                    {missing.length > 1 && (
+                      <button type="button" className="btn btn-sm" disabled={missing.every((m) => queue.some((q) => q.id === m.id))} onClick={() => enqueue(missing)}>
+                        <Busy on={queue.length > 1}><Icon name="download" size={12} /></Busy>
+                        Clone all {missing.length}
+                      </button>
+                    )}
+                  </div>
+                  <ul className="list remote-list">
+                    {missing.map((m) => {
+                      const at = queue.findIndex((q) => q.id === m.id);
+                      const dest = destOf(m);
+                      return (
+                        <li key={m.id} className="row project-row" data-busy={at === 0 || undefined} style={{ alignItems: "stretch", gap: 0, margin: 0 }}>
+                          <button
+                            className="row grow list-link"
+                            style={{ gap: 14, minHeight: 56, padding: "0 16px", textAlign: "left", minWidth: 0 }}
+                            disabled={at >= 0}
+                            aria-label={`Clone ${m.name} into ${dest}`}
+                            data-tip={`${m.remote}\nClones into ${dest}`}
+                            onClick={() => enqueue([m])}
+                          >
+                            <span className="mono-badge project-badge" aria-hidden="true">{initials(m.name)}</span>
+                            <span className="col" style={{ gap: 3, minWidth: 0 }}>
+                              <span style={{ fontWeight: 500 }}>{m.name}</span>
+                              <span className="remote-route">
+                                <span className="ellipsis">{shortRemote(m.remote)}</span>
+                                <Icon name="arrowRight" size={11} />
+                                <span className="ellipsis">{tilde(dest)}</span>
+                              </span>
+                            </span>
+                            <span className="grow" />
+                            {at === 0 ? (
+                              <span className="remote-state"><span className="spinner" />Cloning…</span>
+                            ) : at > 0 ? (
+                              <span className="remote-state faint">Waiting</span>
+                            ) : (
+                              <span className="btn btn-sm"><Icon name="download" size={12} />Clone</span>
+                            )}
+                          </button>
+                          <button
+                            className="btn btn-ghost project-remove"
+                            aria-label={`Forget ${m.name}`}
+                            data-tip="Forget it on the account; a computer that has it adds it back"
+                            disabled={at >= 0 || forget.isPending}
+                            onClick={() => forget.mutate({ id: m.id })}
+                          >
+                            <Icon name="close" size={12} stroke={1.6} />
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              </section>
+            )}
+          </div>
         </div>
       </main>
     </>
@@ -279,8 +400,7 @@ export function CloneModal({ base, url: start = "", onClose, onDone }: { base: s
   };
   const term = search.trim().toLowerCase();
   const matches = (repos.data ?? []).filter((r) => !term || r.fullName.toLowerCase().includes(term) || r.description?.toLowerCase().includes(term));
-  // `git@host:owner/app.git`, `https://host/owner/app/` → `app`, the folder git clone would make.
-  const name = url.trim().replace(/[\\/]+$/, "").replace(/\.git$/, "").split(/[\\/:]/).pop() ?? "";
+  const name = repoFolder(url);
   const path = `${parent.trim().replace(/[\\/]+$/, "")}/${name}`;
   const clone = useAction<Project[], { url: string; path: string }>("projects.clone", {
     invalidate: [["projects"], ["config"]],

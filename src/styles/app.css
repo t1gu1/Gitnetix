@@ -1476,6 +1476,115 @@ html.scanning body {
   background: var(--raised);
   color: var(--fg);
 }
+/* Open a project: one column, two lists side by side once the account has projects not on this computer. */
+.welcome-col {
+  width: 100%;
+  max-width: 640px;
+  gap: 40px;
+}
+.welcome-lists {
+  display: flex;
+  flex-direction: column;
+  gap: 40px;
+}
+.dropzone-text {
+  align-items: center;
+  gap: 4px;
+}
+@media (min-width: 1000px) {
+  .welcome-col.split {
+    max-width: 1120px;
+    gap: 32px;
+  }
+  .split .welcome-lists {
+    display: grid;
+    grid-template-columns: 460px minmax(0, 1fr);
+    gap: 28px;
+    align-items: start;
+  }
+  /* One line, so both lists start in view. */
+  .split .dropzone {
+    flex-direction: row;
+    padding: 20px 24px;
+    text-align: left;
+  }
+  .split .dropzone-text {
+    flex: 1;
+    align-items: flex-start;
+  }
+  .split .dropzone-icon {
+    width: 48px;
+    height: 48px;
+  }
+}
+/* Where the projects not on this computer clone to, as the head of their list. */
+.remote-dest {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+  padding: 8px 12px 8px 16px;
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  border-radius: var(--r) var(--r) 0 0;
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.remote-dest > svg {
+  flex: none;
+}
+.remote-dest > .mono {
+  color: var(--fg);
+  font-size: 12px;
+}
+.remote-dest + .list {
+  border-radius: 0 0 var(--r) var(--r);
+}
+/* A row being cloned or waiting its turn stays readable. */
+.remote-list .list-link:disabled {
+  opacity: 1;
+}
+.remote-list .list-link:hover:not(:disabled) .btn {
+  border-color: color-mix(in srgb, var(--line2), var(--fg) 25%);
+  color: var(--fg);
+}
+/* Not here yet: the badge drawn as an outline, dashed like the dropzone's. */
+.remote-list .mono-badge {
+  border: 1px dashed var(--line2);
+  background: transparent;
+  color: var(--faint);
+}
+/* Remote → folder: the remote gives way first. */
+.remote-route {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: var(--faint);
+  font: 11.5px var(--mono);
+}
+.remote-route > :first-child {
+  flex-shrink: 100;
+  min-width: 8ch;
+}
+.remote-route > svg {
+  flex: none;
+}
+.remote-route > :last-child {
+  color: var(--muted);
+}
+.remote-list [data-busy] .remote-route > :is(svg, :last-child) {
+  color: var(--fg);
+}
+.remote-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}
 .empty {
   padding: 40px 24px;
   text-align: center;
