@@ -835,6 +835,58 @@ async fn wt02_open_an_existing_branch_in_a_worktree_and_remove_it() {
     assert!(e.view("feat/e").await["worktree"].is_null());
 }
 
+/// WT-08: Continue on a branch open in a worktree sends `worktrees.remove`, then `workspace.switch` (`continueOn` in
+/// BranchMenu.tsx). The map keeps reading WIP meanwhile, as the watcher's refreshes do: it must never get the files git
+/// is halfway through deleting or rewriting (they flashed on the map as hundreds of changed files).
+#[tokio::test]
+async fn wt08_continue_on_a_worktree_branch_checks_it_out_here() {
+    let e = env().await;
+    sh(&e.repo, &["switch", "-qc", "feat/c"]);
+    // Enough files for git to take a while over both steps.
+    for i in 0..1500 {
+        std::fs::write(e.repo.join(format!("f{i}.txt")), format!("{i}\n")).unwrap();
+    }
+    sh(&e.repo, &["add", "-A"]);
+    sh(&e.repo, &["commit", "-qm", "many files"]);
+    sh(&e.repo, &["switch", "-q", "main"]);
+    let path = e.call("worktrees.create", json!({ "branch": "feat/c" })).await["path"].as_str().unwrap().to_string();
+    let wt = PathBuf::from(&path);
+
+    std::fs::write(wt.join("scratch.txt"), "wip\n").unwrap();
+    e.refused("worktrees.remove", json!({ "branch": "feat/c", "path": path })).await;
+    assert!(wt.join("scratch.txt").exists(), "refused: the work stays");
+    std::fs::remove_file(wt.join("scratch.txt")).unwrap();
+
+    let done = std::sync::atomic::AtomicBool::new(false);
+    let act = async {
+        e.call("worktrees.remove", json!({ "branch": "feat/c", "path": path })).await;
+        e.call("workspace.switch", json!({ "branch": "feat/c" })).await;
+        done.store(true, std::sync::atomic::Ordering::SeqCst);
+    };
+    let read = async {
+        let mut seen = Vec::new();
+        while !done.load(std::sync::atomic::Ordering::SeqCst) {
+            for b in ["main", "feat/c"] {
+                let n = e.call("workspace.files", json!({ "branch": b, "mode": "wip" })).await.as_array().unwrap().len();
+                if n > 0 {
+                    seen.push(format!("{b}: {n} WIP files"));
+                }
+            }
+            let ov = e.call("workspace.overview", json!({})).await;
+            seen.extend(ov["branches"].as_array().unwrap().iter().filter(|b| b["wip"] != 0).map(|b| format!("map: {} WIP {}", b["name"], b["wip"])));
+        }
+        seen
+    };
+    let ((), seen) = tokio::join!(act, read);
+    assert!(seen.is_empty(), "WIP read while git rewrote the checkouts: {seen:?}");
+
+    assert!(!wt.exists());
+    assert_eq!(e.head(&e.repo), "feat/c");
+    assert_eq!(status(&e.repo), "");
+    let v = e.view("feat/c").await;
+    assert!(v["worktree"].is_null() && v["checkedOut"] == true && v["wip"] == 0, "{v:#}");
+}
+
 /// The project's worktrees as the Worktrees & agents page lists them (`worktrees.list`), main checkout left out.
 async fn listed_worktrees(e: &Env) -> Vec<(String, String)> {
     let list = e.call("worktrees.list", json!({})).await;

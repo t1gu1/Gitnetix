@@ -50,6 +50,9 @@ pub struct Gitnetix {
     history: std::sync::Mutex<HashMap<String, Arc<tokio::sync::Mutex<Option<History>>>>>,
     /// Held while a project's branch views build: a refresh asked meanwhile waits, then reuses them.
     building: std::sync::Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    /// Held for writing while git rewrites one of a project's checkouts (a switch, a worktree removal). Reads of uncommitted
+    /// files wait for it: a `git status` meanwhile lists every file git is halfway through as changed.
+    rewriting: std::sync::Mutex<HashMap<String, Arc<tokio::sync::RwLock<()>>>>,
     /// Projects with a branch cleanup running, once per cleanup: their views wait for it to end to rebuild.
     cleaning: std::sync::Mutex<Vec<String>>,
     /// Each project's [`shipped_patches`], with the key of the tips it was read at.
@@ -2811,7 +2814,7 @@ impl Gitnetix {
         let shells = crate::shell::Shells::new(events.clone());
         crate::log::attach(events.clone(), dir);
         crate::log::started();
-        let k = Arc::new_cyclic(|me| Gitnetix { me: me.clone(), store, agents, shells, events, dir: dir.to_path_buf(), dictation: Default::default(), protected: Default::default(), watcher: Default::default(), commits: CommitCache::open(dir), views: ViewCache::open(dir.join("overview-cache")), history: Default::default(), building: Default::default(), cleaning: Default::default(), shipped: Default::default(), hosted: Default::default(), auto_fetch: Default::default(), worktrees: LastCache::open(dir.join("worktrees-cache.json")), drafts: Default::default(), sprint_fetches: Default::default(), runs: Default::default(), publishing: Default::default() });
+        let k = Arc::new_cyclic(|me| Gitnetix { me: me.clone(), store, agents, shells, events, dir: dir.to_path_buf(), dictation: Default::default(), protected: Default::default(), watcher: Default::default(), commits: CommitCache::open(dir), views: ViewCache::open(dir.join("overview-cache")), history: Default::default(), building: Default::default(), rewriting: Default::default(), cleaning: Default::default(), shipped: Default::default(), hosted: Default::default(), auto_fetch: Default::default(), worktrees: LastCache::open(dir.join("worktrees-cache.json")), drafts: Default::default(), sprint_fetches: Default::default(), runs: Default::default(), publishing: Default::default() });
         k.rewatch();
         Ok(k)
     }
@@ -2912,6 +2915,11 @@ impl Gitnetix {
     async fn checkout_dir(&self, p: &Project, branch: &str) -> Result<Option<PathBuf>> {
         let wts = self.git(p).worktrees().await?;
         Ok(wts.into_iter().find(|w| w.branch.as_deref() == Some(branch)).map(|w| PathBuf::from(w.path)))
+    }
+
+    /// The project's [`Gitnetix::rewriting`] lock.
+    fn rewriting(&self, project_id: &str) -> Arc<tokio::sync::RwLock<()>> {
+        self.rewriting.lock().unwrap().entry(project_id.to_string()).or_default().clone()
     }
 
     async fn require_checkout(&self, p: &Project, branch: &str) -> Result<Git> {
@@ -3771,6 +3779,7 @@ impl Gitnetix {
 
     /// Fill in what comes from checkouts and agents rather than refs.
     async fn decorate(&self, p: &Project, views: &mut [BranchView], wts: &[WorktreeInfo], agents: &[AgentSession]) {
+        let _settled = self.rewriting(&p.id).read_owned().await;
         let checkouts: Vec<Option<&WorktreeInfo>> = views.iter().map(|b| wts.iter().find(|w| w.branch.as_deref() == Some(b.name.as_str()))).collect();
         let dirs: Vec<Option<String>> = checkouts.iter().map(|w| w.map(|w| w.path.clone())).collect();
         let state: Vec<(Option<&'static str>, bool, u32)> = stream::iter(dirs)
@@ -3881,6 +3890,7 @@ impl Gitnetix {
 
     pub async fn files(&self, project_id: &str, branch: &str, mode: ViewMode) -> Result<Vec<FileChange>> {
         let p = self.store.project(project_id)?;
+        let _settled = if mode == ViewMode::Branch { None } else { Some(self.rewriting(project_id).read_owned().await) };
         if mode == ViewMode::Wip {
             return match self.checkout_dir(&p, branch).await? {
                 Some(dir) => Git::new(dir).wip_split().await,
@@ -3933,6 +3943,7 @@ impl Gitnetix {
     /// `staged` picks the side of a WIP file (None = working tree vs HEAD).
     pub async fn diff(&self, project_id: &str, branch: &str, mode: ViewMode, path: &str, staged: Option<bool>, full: bool) -> Result<Vec<Hunk>> {
         let p = self.store.project(project_id)?;
+        let _settled = if mode == ViewMode::Branch { None } else { Some(self.rewriting(project_id).read_owned().await) };
         if let (ViewMode::Wip, Some(staged)) = (mode, staged) {
             return match self.checkout_dir(&p, branch).await? {
                 Some(dir) => Git::new(dir).file_diff_side(path, staged, full).await,
@@ -3965,6 +3976,7 @@ impl Gitnetix {
     /// Old and new contents of one file, picked like `diff` (for image previews).
     pub async fn blobs(&self, project_id: &str, branch: &str, mode: ViewMode, path: &str, staged: Option<bool>) -> Result<Blobs> {
         let p = self.store.project(project_id)?;
+        let _settled = if mode == ViewMode::Branch { None } else { Some(self.rewriting(project_id).read_owned().await) };
         if mode != ViewMode::Branch {
             if let Some(dir) = self.checkout_dir(&p, branch).await? {
                 let git = Git::new(dir);
@@ -4345,6 +4357,7 @@ impl Gitnetix {
         }
         Self::refuse_mid_run(self.rebasing_in(Path::new(&p.path)))?;
         self.refuse_locked(project_id, branch)?;
+        let rewriting = self.rewriting(project_id).write_owned().await;
         let git = self.git(&p);
         if abort {
             if let Some(op) = git.in_progress().await? {
@@ -4396,6 +4409,8 @@ impl Gitnetix {
         if wip == "stash" {
             return Ok(Vec::new());
         }
+        // Its conflicts can wait minutes on AI, and the work put back is real WIP: reads need not wait for it.
+        drop(rewriting);
         Ok(self.apply_stash(project_id, branch, &sha, true).await?.conflicts)
     }
 
@@ -7103,7 +7118,9 @@ impl Gitnetix {
                 let w = &list[j];
                 async move {
                     let (mut add, mut del) = (0, 0);
+                    let settled = self.rewriting(&p.id).read_owned().await;
                     let changes = Git::new(&w.path).wip_changes().await.unwrap_or_default();
+                    drop(settled);
                     for f in &changes {
                         add += f.additions;
                         del += f.deletions;
@@ -7255,8 +7272,11 @@ impl Gitnetix {
         for id in &agents {
             let _ = self.agents.stop(id);
         }
+        // Its files go one by one: a read meanwhile would list them all as deleted.
+        let rewriting = self.rewriting(project_id).write_owned().await;
         // Checked above; git refuses any worktree holding submodules unless forced.
         self.git(&p).worktree_remove(Path::new(path), true).await?;
+        drop(rewriting);
         // Their folder is gone, so the sessions cannot run again.
         for id in &agents {
             let _ = self.agents.remove(id);
@@ -10891,6 +10911,31 @@ mod tests {
     #[test]
     fn squash_title_drops_dashes() {
         assert_eq!(squash_title("feat/add-login-page"), "squash | feat/add login page");
+    }
+
+    #[tokio::test]
+    async fn wip_reads_wait_while_git_rewrites_a_checkout() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        let git = |args: &[&str]| assert!(std::process::Command::new("git").current_dir(&repo).args(["-c", "user.name=A", "-c", "user.email=a@x", "-c", "commit.gpgsign=false"]).args(args).status().unwrap().success());
+        git(&["init", "-q", "-b", "main"]);
+        std::fs::write(repo.join("a.txt"), "one\n").unwrap();
+        git(&["add", "a.txt"]);
+        git(&["commit", "-qm", "init"]);
+        std::fs::write(repo.join("a.txt"), "two\n").unwrap();
+        let k = Gitnetix::open(&tmp.path().join("home")).unwrap();
+        let added = crate::rpc::call(&k, "projects.add", serde_json::json!({ "paths": [repo.to_string_lossy()] })).await.unwrap();
+        let pid = added[0]["id"].as_str().unwrap().to_string();
+        let wait = std::time::Duration::from_millis(300);
+        // A switch or a worktree removal holds it: the WIP list waits instead of reading the checkout halfway.
+        let rewriting = k.rewriting(&pid).write_owned().await;
+        assert!(tokio::time::timeout(wait, k.files(&pid, "main", ViewMode::Wip)).await.is_err(), "read while git rewrites the checkout");
+        // Commits listed against the parent read no checkout: they don't wait.
+        assert!(tokio::time::timeout(wait, k.files(&pid, "main", ViewMode::Branch)).await.is_ok());
+        drop(rewriting);
+        let wip = tokio::time::timeout(wait, k.files(&pid, "main", ViewMode::Wip)).await.expect("free once git is done").unwrap();
+        assert_eq!(wip.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["a.txt"]);
     }
 }
 
