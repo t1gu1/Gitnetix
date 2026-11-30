@@ -10638,6 +10638,12 @@ label.sheet-row {
   gap: 4px;
   margin-left: auto;
 }
+/* 24px tall, set by padding: a fixed height rounds apart from its label at page zoom (90%), leaving icon and label a pixel or two high. */
+.profile-card-actions > .btn {
+  height: auto;
+  padding: 3px 8px;
+  line-height: 16px;
+}
 .profile-card-note {
   grid-column: 1 / -1;
   margin: 0;
