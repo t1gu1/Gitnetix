@@ -243,7 +243,7 @@ export function useProfileForm(init: { name: string; avatar: string; hue: number
         <span className="hint">{badEmail ? "Finish the email to save." : "On the commits Gitnetix makes in this profile's projects. Left empty, your Git config decides."}</span>
       </div>
       {/* One column: the tabs on their own row, the emoji grid the dialog's full width. */}
-      <div className="field field-stack">
+      <div className="field">
         <span className="flabel">Avatar</span>
         <Seg
           label="Avatar"

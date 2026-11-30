@@ -292,6 +292,7 @@ export function CloneModal({ base, url: start = "", onClose, onDone }: { base: s
   return (
     <Modal
       title="Clone a repository"
+      width={640}
       onClose={clone.isPending ? undefined : onClose}
       footer={
         // Tied to the form: Enter in either field clones.
@@ -332,7 +333,7 @@ export function CloneModal({ base, url: start = "", onClose, onDone }: { base: s
                 if (matches[0]) pick(matches[0]);
               }}
             />
-            <ul className="list" style={{ maxHeight: 232, overflowY: "auto" }}>
+            <ul className="list" style={{ maxHeight: "min(420px, 45vh)", overflowY: "auto" }}>
               {repos.isPending && <li className="list-row muted"><span className="spinner" /> Loading your repositories…</li>}
               {repos.isSuccess && !matches.length && <li className="list-row faint">{term ? "No match." : "No repositories on this account."}</li>}
               {matches.slice(0, SHOWN_REPOS).map((r) => (

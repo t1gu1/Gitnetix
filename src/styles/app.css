@@ -11146,24 +11146,20 @@ label.sheet-row {
   justify-self: start;
   margin-top: -4px;
 }
-/* Labelled rows: the label in its column, the controls beside it; a hairline between rows. A `.field` straight in the body
-   (or its form) is one, so every dialog's form reads the same. */
+/* Labelled rows: the label on top, the controls under it at the dialog's full width; a hairline between rows. A `.field`
+   straight in the body (or its form) is one, so every dialog's form reads the same. */
 .m-row,
 :is(.modal-body, .modal-body > form, .modal-body > .col) > .field {
   display: grid;
-  grid-template-columns: 100px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
-  gap: 8px 16px;
+  gap: 8px;
 }
 .m-row > :first-child,
 :is(.modal-body, .modal-body > form, .modal-body > .col) > .field > :first-child {
-  grid-area: 1 / 1;
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: flex-start;
-  gap: 1px;
-  padding-top: 7px;
+  align-items: center;
+  gap: 8px;
   font-size: 12px;
   font-weight: 400;
   line-height: 18px;
@@ -11174,14 +11170,13 @@ label.sheet-row {
 }
 .m-row > :not(:first-child),
 :is(.modal-body, .modal-body > form, .modal-body > .col) > .field > :not(:first-child) {
-  grid-column: 2;
   min-width: 0;
 }
 :is(.m-row, .modal-body > .field, .modal-body > form > .field, .modal-body > .col > .field) + :is(.m-row, .field) {
   padding-top: 14px;
   border-top: 1px solid var(--line);
 }
-/* Phones: the label back above its controls; the types tighter, so six still fit a line with their names whole. */
+/* Phones: the types tighter, so six still fit a line with their names whole. */
 @media (max-width: 900px) and (pointer: coarse), (max-width: 480px) {
   .modal .m-row .seg.grid > button {
     padding-inline: 1px;
@@ -11194,32 +11189,6 @@ label.sheet-row {
   .route-line {
     min-width: 40px;
   }
-  .m-row,
-  :is(.modal-body, .modal-body > form, .modal-body > .col) > .field {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .m-row > :first-child,
-  :is(.modal-body, .modal-body > form, .modal-body > .col) > .field > :first-child {
-    grid-area: auto;
-    flex-direction: row;
-    gap: 8px;
-    padding-top: 0;
-  }
-  .m-row > :not(:first-child),
-  :is(.modal-body, .modal-body > form, .modal-body > .col) > .field > :not(:first-child) {
-    grid-column: 1;
-  }
-}
-/* An agent's request, a profile's avatar: the label above, so the controls take the dialog's full width. */
-:is(.modal-body, .modal-body > form) > .field.field-stack {
-  grid-template-columns: minmax(0, 1fr);
-}
-:is(.modal-body, .modal-body > form) > .field.field-stack > :first-child {
-  grid-area: auto;
-  padding-top: 0;
-}
-:is(.modal-body, .modal-body > form) > .field.field-stack > :not(:first-child) {
-  grid-column: 1;
 }
 /* A row's sentence, on the label's line. */
 .m-text {
@@ -11276,10 +11245,6 @@ label.sheet-row {
 }
 .stop > .check input {
   margin-top: 2px;
-}
-/* Types in a row's column: six to a line, so the labels keep their room. */
-.m-row .seg.grid > button {
-  padding-inline: 4px;
 }
 .stop > .stop-fixed::before {
   content: "";
@@ -16052,18 +16017,6 @@ label.sheet-row {
   gap: 10px;
   min-width: 0;
 }
-.conn-fields .field:not(fieldset) {
-  display: grid;
-  grid-template-columns: minmax(96px, 150px) minmax(0, 1fr);
-  align-items: center;
-  gap: 4px 12px;
-}
-.conn-fields .field:not(fieldset) > :not(label) {
-  grid-column: 2;
-}
-.conn-fields .field:not(fieldset) > label {
-  display: block;
-}
 .conn-acts {
   display: flex;
   justify-content: flex-end;
@@ -16140,12 +16093,6 @@ label.sheet-row {
   white-space: nowrap;
 }
 @container (max-width: 560px) {
-  .conn-fields .field:not(fieldset) {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .conn-fields .field:not(fieldset) > :is(label, :not(label)) {
-    grid-column: 1;
-  }
   .conn-aside {
     display: none;
   }

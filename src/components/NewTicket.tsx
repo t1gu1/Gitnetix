@@ -315,11 +315,11 @@ function TicketForm({ projectId, branch, study }: TicketAsk) {
       ) : (
         <>
           {destination}
-          <div className="field field-stack">
+          <div className="field">
             <label htmlFor="nt-title">Title</label>
             <input id="nt-title" className="input" value={title} onChange={(e) => setTitle(e.target.value)} autoFocus />
           </div>
-          <div className="field field-stack">
+          <div className="field">
             {/* The dialog's CSS stacks a field's first box as a column: this one stays a row, the tabs at its end. */}
             <div className="row" style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
               <label htmlFor="nt-body">Description</label>

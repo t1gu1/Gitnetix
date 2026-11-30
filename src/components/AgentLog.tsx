@@ -2153,7 +2153,7 @@ export function RequestField({ value, onChange, files, onFiles, onSubmit, projec
     if (want > el.offsetHeight && room > 0) el.style.height = `${Math.min(want, el.offsetHeight + room)}px`;
   }, [value]);
   return (
-    <div ref={field} className="field field-stack">
+    <div ref={field} className="field">
       <label htmlFor="ag-req">What should the agent do?</label>
       <div className="skill-box">
         {skills.marks}
