@@ -14,6 +14,9 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Fixed (App)
+- The map and the branch cards follow work done in a worktree from its own checkout, and read the branch from the worktree's current checkout instead of the branch it started on
+
 ## [0.38.0] - 2026-11-30
 
 ### Added (App)
