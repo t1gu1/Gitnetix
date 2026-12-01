@@ -143,7 +143,7 @@ pub const METHODS: &[(&str, &str, &str)] = &[
     ("ai.skills", "Skills and custom commands the agent CLI (provider, else the one agents use) finds for the project, with what each is typed after (/ or $)", "projectId, provider?"),
     ("ai.models", "Models an AI provider offers, each with the effort levels it takes (Claude's, Copilot's, Codex's, Antigravity's and Ollama's are read from their CLI)", "id"),
     ("ai.saveProvider", "Configure an AI provider", "id, method?, model?, effort?, baseUrl?, apiKey?"),
-    ("ai.setDefault", "Default AI provider, handed every task and each project's agent pick too (Claude keeps its per-task models; agent permissions stay)", "id"),
+    ("ai.setDefault", "Default AI provider, handed every task and each project's agent pick too, each task on the model and effort Gitnetix recommends there (Claude's per-task models, or the same models on a provider that lists them; agent permissions stay). Called with the current default, it resets the routing to that recommendation", "id"),
     ("ai.test", "Test an AI provider", "id"),
     ("dictation.transcribe", "Turn recorded speech into text on this computer (the first time downloads a 740 MB speech model)", "audio (base64), mime"),
     ("dictation.cancel", "Stop the transcriptions under way; they end with an error", ""),
@@ -1160,11 +1160,12 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
         "ai.setDefault" => {
             let id = s(&p, "id")?;
             ai::provider_info(&id)?;
+            // Another provider's list tells which of Claude's recommended models it has (Copilot's).
+            let models = if id == "claude" { vec![] } else { ai::models(&id).await.unwrap_or_default() };
             k.store.write(|c| {
                 c.ai.providers.entry(id.clone()).or_default();
-                // Every task follows the default AI. The default routes name Claude's models: another provider runs
-                // every task on its own model. The agent's permissions and ultracode stay.
-                let mut routing = if id == "claude" { crate::store::AiConfig::default().routing } else { std::collections::BTreeMap::new() };
+                // Every task on what Gitnetix recommends for the default AI. The agent's permissions and ultracode stay.
+                let mut routing = ai::recommended(&id, &models);
                 for (task, old) in &c.ai.routing {
                     if old.permission.is_some() || old.ultracode.is_some() {
                         let r = routing.entry(task.clone()).or_default();
@@ -2093,9 +2094,10 @@ mod tests {
         k.store.write(|c| Ok(c.ai.routing.entry("agent".into()).or_default().permission = Some("auto".into()))).unwrap();
         let pick = crate::store::Route { provider: Some("claude".into()), model: Some("claude-opus-5-5".into()), effort: Some("xhigh".into()), permission: Some("plan".into()), ultracode: Some(true) };
         k.store.write(|c| Ok(c.projects.push(crate::store::Project { id: "p".into(), agent: pick, ..Default::default() }))).unwrap();
-        super::call(&k, "ai.setDefault", serde_json::json!({ "id": "copilot" })).await.unwrap();
+        // Mistral lists none of Claude's models (and no CLI is asked): every task runs its own model.
+        super::call(&k, "ai.setDefault", serde_json::json!({ "id": "mistral" })).await.unwrap();
         let ai = k.store.read(|c| c.ai.clone());
-        assert_eq!(ai.default_provider, "copilot");
+        assert_eq!(ai.default_provider, "mistral");
         assert!(ai.routing.values().all(|r| r.provider.is_none() && r.model.is_none()), "{:?}", ai.routing);
         assert_eq!(ai.routing["agent"].permission.as_deref(), Some("auto"));
         // The project's last agent pick follows the default too; its permission and ultracode stay.

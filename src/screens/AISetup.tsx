@@ -38,7 +38,7 @@ const METHOD_TEXT: Record<ConnectMethod, [string, string]> = {
   api: ["API key", "Talks to the provider directly with your key. Billed to your API account."],
 };
 
-const ROUTING_TIP = "Which AI handles each job. Every task follows the default AI unless picked here. Agents need a CLI provider.";
+const ROUTING_TIP = "Which AI handles each job. Each task starts on the model and effort Gitnetix recommends for the default AI. A task left on Default AI runs the default AI's own model. Agents need a CLI provider.";
 const EFFORT_TIP = "Higher effort thinks longer: better for conflicts and agent work, slower for commit messages";
 
 /**
@@ -92,7 +92,7 @@ function DefaultBox({ cat }: { cat: AiCatalog }) {
       <div className="sheet-col">
         <SheetChoice
           label="AI"
-          tip="The AI every task runs on in every project, unless Task routing picks another. Changing it also resets the agent each project kept from its last pick."
+          tip="The AI every task runs on in every project, unless Task routing picks another. Changing it puts every task on the model and effort Gitnetix recommends for it, and resets the agent each project kept from its last pick."
           value={cat.defaultProvider}
           options={cat.providers.map((p) => ({ value: p.info.id, label: p.info.name }))}
           onChange={(id) => setDef.mutate({ id }, { onSuccess: () => toast(`${cat.providers.find((p) => p.info.id === id)?.info.name ?? id} is now the default AI for every project`, "ok") })}
@@ -255,14 +255,13 @@ function ProviderPage({ cat, id }: { cat: AiCatalog; id: string }) {
   );
 }
 
-/** Which AI, model and effort runs each task, by group; a task left on Default AI follows the default. */
+/** Which AI, model and effort runs each task, by group; a task left on Default AI follows the default. Reset puts each back on the recommendation. */
 function Routing({ cat }: { cat: AiCatalog }) {
   const set = useAction("ai.setRoute", { invalidate: [["ai"], ["config"]] });
   const usable = cat.providers.filter((p) => p.conf || p.status?.status !== "none");
   const def = cat.defaultProvider;
   const defName = cat.providers.find((p) => p.info.id === def)?.info.name ?? def;
-  const reset = useAction("ai.setDefault", { invalidate: [["ai"], ["config"]], success: `Every task now runs on ${defName}` });
-  const pinned = TASKS.flatMap(([, tasks]) => tasks).filter(([t]) => (cat.routing[t]?.provider ?? def) !== def).length;
+  const reset = useAction("ai.setDefault", { invalidate: [["ai"], ["config"]], success: `Every task is back on what Gitnetix recommends for ${defName}` });
   return (
     <SheetBox
       title="Task routing"
@@ -272,11 +271,15 @@ function Routing({ cat }: { cat: AiCatalog }) {
         </span>
       }
       aside={
-        pinned > 0 && (
-          <button className="btn btn-sm" disabled={reset.isPending} data-tip={`${pinned} task${pinned > 1 ? "s run" : " runs"} on another AI`} onClick={() => reset.mutate({ id: def })}>
-            Use {defName} for every task
-          </button>
-        )
+        <button
+          className="btn btn-sm"
+          disabled={reset.isPending}
+          data-tip={`Every task back on the model and effort Gitnetix recommends for ${defName}. Also resets the agent each project kept from its last pick.`}
+          onClick={() => reset.mutate({ id: def })}
+        >
+          {reset.isPending && <span className="spinner" />}
+          Reset to default recommendation
+        </button>
       }
     >
       <div className="sheet-col">

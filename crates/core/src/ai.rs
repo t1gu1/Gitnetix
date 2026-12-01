@@ -148,6 +148,26 @@ pub fn resolve_route(cfg: &AiConfig, route: Route, template_model: Option<&str>)
     Ok(Resolved { provider, method: conf.method, model, effort, base_url: conf.base_url, permission: route.permission.unwrap_or_default(), ultracode: route.ultracode.unwrap_or(false) })
 }
 
+/// Each task's route as Gitnetix recommends it on `provider`: Claude's per-task models and efforts (`AiConfig::default`).
+/// Another provider gets the same model when `models` lists it (Copilot's `claude-haiku-5.5` for `claude-haiku-5-5`),
+/// with the effort if that model takes it. A task whose model it lacks has no route: it runs the provider's own model.
+pub fn recommended(provider: &str, models: &[ModelInfo]) -> BTreeMap<String, Route> {
+    let claude = AiConfig::default().routing;
+    if provider == "claude" {
+        return claude;
+    }
+    let same = |a: &str, b: &str| a.replace('.', "-") == b.replace('.', "-");
+    claude
+        .into_iter()
+        .filter_map(|(task, r)| {
+            let want = r.model?;
+            let m = models.iter().find(|m| same(&m.id, &want))?;
+            let effort = r.effort.filter(|e| m.efforts.contains(e));
+            Some((task, Route { provider: Some(provider.into()), model: Some(m.id.clone()), effort, ..Default::default() }))
+        })
+        .collect()
+}
+
 /// The effort to pass the CLI: one the model takes, else none, so the CLI uses the model's default.
 /// A model missing from the list keeps it, unless the provider only takes effort for listed models (Gemini).
 pub fn cli_effort(r: &Resolved) -> String {
@@ -995,6 +1015,25 @@ mod tests {
         assert_eq!(r.model, "claude-haiku-5-5");
         let r = resolve(&cfg, "commit", Some("claude-opus-5-5")).unwrap();
         assert_eq!(r.model, "claude-opus-5-5");
+    }
+
+    #[test]
+    fn recommends_claudes_models_wherever_the_provider_has_them() {
+        let claude = recommended("claude", &[]);
+        assert_eq!(claude, AiConfig::default().routing);
+        // Copilot names them with a dot, and its Haiku takes no effort.
+        let copilot = [
+            ModelInfo { id: "claude-haiku-5.5".into(), label: "Claude Haiku 5.5".into(), efforts: vec![] },
+            ModelInfo { id: "claude-opus-5.5".into(), label: "Claude Opus 5.5".into(), efforts: vec!["medium".into(), "xhigh".into()] },
+            ModelInfo { id: "gpt-5.6-sol".into(), label: "GPT-5.6 Sol".into(), efforts: vec!["xhigh".into()] },
+        ];
+        let r = recommended("copilot", &copilot);
+        let commit = Route { provider: Some("copilot".into()), model: Some("claude-haiku-5.5".into()), ..Default::default() };
+        assert_eq!(r["commit"], commit);
+        assert_eq!((r["agent"].model.as_deref(), r["agent"].effort.as_deref()), (Some("claude-opus-5.5"), Some("xhigh")));
+        // No Sonnet: those tasks run Copilot's own model.
+        assert!(!r.contains_key("pr") && !r.contains_key("conflict"), "{r:?}");
+        assert!(recommended("codex", &copilot[2..]).is_empty());
     }
 
     #[test]
