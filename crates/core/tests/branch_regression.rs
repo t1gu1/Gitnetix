@@ -414,6 +414,40 @@ async fn br26_drop_a_branch_on_another_rebases_and_retargets_it() {
     assert_eq!(e.head(&e.repo), "feat/c", "the checkout stays on its branch");
 }
 
+/// BR-27: feat/b is made from fix/a, which ships in release 6.0.0 (6.1.0 on the same commit). A pull
+/// request squashes fix/a into release/6.0.0. feat/b then targets release/6.0.0 and nothing is left under fix/a, so the
+/// map folds it into the merged line. Deleting fix/a keeps feat/b there.
+#[tokio::test]
+async fn br27_a_branch_built_on_a_merged_one_targets_its_parent() {
+    let e = env().await;
+    e.call("releases.create", json!({ "version": "6.0.0", "kind": "next" })).await;
+    e.call("workspace.push", json!({ "branch": "release/6.0.0" })).await;
+    e.call("releases.create", json!({ "version": "6.1.0", "kind": "next", "from": "release/6.0.0" })).await;
+    e.call("items.create", json!({ "from": "release/6.0.0", "kind": "fix", "description": "", "branchName": "fix/a", "where": "switch" })).await;
+    commit_file(&e.repo, "a1.txt", "x\n");
+    commit_file(&e.repo, "a2.txt", "x\n");
+    e.call("workspace.push", json!({ "branch": "fix/a" })).await;
+    e.call("items.create", json!({ "from": "fix/a", "kind": "feat", "description": "", "branchName": "feat/b", "where": "switch" })).await;
+    commit_file(&e.repo, "b.txt", "x\n");
+    e.call("workspace.push", json!({ "branch": "feat/b" })).await;
+    assert_eq!(e.view("feat/b").await["parent"], "fix/a");
+
+    sh(&e.repo, &["switch", "-q", "release/6.0.0"]);
+    sh(&e.repo, &["merge", "-q", "--squash", "fix/a"]);
+    sh(&e.repo, &["commit", "-qm", "Merged PR 12: fix a"]);
+    sh(&e.repo, &["push", "-q", "origin", "release/6.0.0"]);
+    sh(&e.repo, &["switch", "-q", "feat/b"]);
+
+    let a = e.view("fix/a").await;
+    assert_eq!((a["parent"].as_str(), a["merged"].as_bool(), a["likelyMerged"].as_bool()), (Some("release/6.0.0"), Some(true), Some(false)), "{a}");
+    let b = e.view("feat/b").await;
+    assert_eq!((b["parent"].as_str(), b["merged"].as_bool()), (Some("release/6.0.0"), Some(false)), "{b}");
+
+    e.call("branches.delete", json!({ "branch": "fix/a", "remote": true })).await;
+    assert!(rev(&e.repo, "refs/heads/fix/a").is_empty());
+    assert_eq!(e.view("feat/b").await["parent"], "release/6.0.0", "fix/a gone, feat/b keeps its target");
+}
+
 // ---------------------------------------------------------------- Suggested actions
 
 /// feat/x pushed with a.txt, then a teammate pushes `theirs` (file, body) on top, fetched here.

@@ -2416,9 +2416,14 @@ async fn moved_since_created(git: &Git, cache: &CommitCache, rev: &str, tip: &st
     }
 }
 
+/// Whether `b` is work: not the default branch, a trunk or a release's branch.
+fn work_branch(p: &Project, default: &str, b: &str) -> bool {
+    b != default && !b.starts_with("release/") && !is_trunk(b) && !p.releases.iter().any(|r| r.branch == b)
+}
+
 /// The parent of `name` that needs no history: the default branch has none; release
 /// branches, trunks and branches given a release or parent say where they go.
-/// None when only history can tell (see `Gitnetix::parent_of`).
+/// None when only history can tell (see `Gitnetix::found_parent`).
 fn declared_parent(p: &Project, refs: &Refs, default: &str, name: &str) -> Option<Option<String>> {
     if name == default {
         return Some(None);
@@ -2449,6 +2454,14 @@ fn declared_parent(p: &Project, refs: &Refs, default: &str, name: &str) -> Optio
 fn forget_branches(p: &mut Project, branches: &[String], on_origin: &HashSet<String>) -> bool {
     let mut changed = false;
     for branch in branches {
+        // The branches built on it go where it went: its parent, else its release.
+        if let Some((up, release)) = p.branches.get(branch).map(|m| (m.parent.clone(), m.release.clone())) {
+            for c in p.branches.values_mut().filter(|c| c.parent.as_deref() == Some(branch.as_str())) {
+                c.parent = up.clone();
+                c.release = c.release.take().or_else(|| release.clone());
+                changed = true;
+            }
+        }
         changed |= p.branches.remove(branch).is_some();
         let gone = !on_origin.contains(branch);
         let Some(version) = p.releases.iter().find(|r| &r.branch == branch && r.shipped_at.is_none() && gone).map(|r| r.version.clone()) else {
@@ -2561,7 +2574,7 @@ fn plain_view(p: &Project, refs: &Refs, name: &str, parent: Option<String>) -> B
 }
 
 /// Bump when branch views are built differently, so saved ones are not reused.
-const VIEW_CACHE_VERSION: &str = "21";
+const VIEW_CACHE_VERSION: &str = "22";
 
 /// Most commits of its own a branch is looked through for the branch it was built on (see [`Gitnetix::built_on`]).
 const OWN_MAX: usize = 1000;
@@ -2701,7 +2714,8 @@ fn unmoved_views(p: &Project, default: &str, built: &BuiltViews, now: &str) -> s
     Ok(built
         .views
         .iter()
-        .filter(|v| !moved.contains(&v.name) && v.parent.as_ref().is_none_or(|b| !moved.contains(b)))
+        // The parent it was given too: a merged one moving on takes its branches back (see `parent_of`).
+        .filter(|v| [Some(&v.name), v.parent.as_ref(), p.branches.get(&v.name).and_then(|m| m.parent.as_ref())].into_iter().flatten().all(|b| !moved.contains(b)))
         .map(|v| (v.name.clone(), v.clone()))
         .collect())
 }
@@ -3079,11 +3093,31 @@ impl Gitnetix {
         self.parent_of(p, git, refs, default, branch).await.unwrap_or_else(|| default.to_string())
     }
 
+    /// The branch `name` merges into ([`Gitnetix::found_parent`]), past work branches that already landed in their own
+    /// parent: a branch built on one a pull request took in targets where that one went.
+    async fn parent_of(&self, p: &Project, git: &Git, refs: &Refs, default: &str, name: &str) -> Option<String> {
+        let mut parent = self.found_parent(p, git, refs, default, name).await;
+        // A few levels: a stack of merged branches, and never a loop of parents given by hand.
+        for _ in 0..8 {
+            let Some(up) = parent.as_deref().filter(|b| *b != name && work_branch(p, default, b)) else { break };
+            let Some(above) = self.found_parent(p, git, refs, default, up).await.filter(|a| a != name) else { break };
+            let (Some(rev), Some(arev)) = (refs.rev(up), refs.rev(&above)) else { break };
+            let Ok(counts) = refs.left_right(git, &arev, &rev).await else { break };
+            // Parked on a shipped commit, it holds nothing: nothing of it landed (as `branch_view` sees it).
+            let parked = counts.1 == 0 && p.branches.get(up).is_some_and(|m| m.from_shipped);
+            if parked || !self.landed_in(git, refs, up, &rev, &above, counts).await {
+                break;
+            }
+            parent = Some(above);
+        }
+        parent
+    }
+
     /// The branch `name` merges into: an open release branch's base, the release
     /// it is attached to, the parent it was given, else the closest target by
     /// history (fewest commits of its own, then fewest missing; with none of its own, the target it sits
     /// on, else the most upstream one). None for the default branch.
-    async fn parent_of(&self, p: &Project, git: &Git, refs: &Refs, default: &str, name: &str) -> Option<String> {
+    async fn found_parent(&self, p: &Project, git: &Git, refs: &Refs, default: &str, name: &str) -> Option<String> {
         if let Some(parent) = declared_parent(p, refs, default, name) {
             return parent;
         }
@@ -3140,7 +3174,7 @@ impl Gitnetix {
             None if refs.batch() => return None,
             None => git.run(&["rev-list", "--topo-order", &format!("--max-count={OWN_MAX}"), &format!("{trev}..{rev}")]).await.ok()?.lines().map(String::from).collect(),
         };
-        let work = |b: &&String| b.as_str() != name && b.as_str() != default && !b.starts_with("release/") && !is_trunk(b) && !p.releases.iter().any(|r| &r.branch == *b);
+        let work = |b: &&String| b.as_str() != name && work_branch(p, default, b);
         own.iter().filter(|c| **c != tip).find_map(|c| refs.branches_at(c).iter().find(work)).cloned()
     }
 
@@ -3918,23 +3952,8 @@ impl Gitnetix {
             v.fork = shipped_fork(git, r, b).await;
         }
         // Trunks and open releases live on; only work gets merged away.
-        v.merged = match (&rev, &base_rev) {
-            (Some(r), Some(b)) if v.role == "branch" => {
-                landed(git, refs, &self.commits, r, b, (v.behind, v.ahead), info.is_none()).await || refs.pr_landed(git, &self.commits, name, b).await || {
-                    // Merged on the host (a PR) while the local base lags behind origin's copy.
-                    let base = v.parent.as_deref().unwrap_or_default();
-                    match (refs.local(base), refs.remote(base)) {
-                        (Some(l), Some(o)) if l.sha != o.sha => {
-                            let ob = format!("origin/{base}");
-                            match refs.left_right(git, &ob, r).await {
-                                Ok(counts) => landed(git, refs, &self.commits, r, &ob, counts, info.is_none()).await || refs.pr_landed(git, &self.commits, name, &ob).await,
-                                Err(_) => false,
-                            }
-                        }
-                        _ => false,
-                    }
-                }
-            }
+        v.merged = match (&rev, &v.parent) {
+            (Some(r), Some(base)) if v.role == "branch" => self.landed_in(git, refs, name, r, base, (v.behind, v.ahead)).await,
             _ => false,
         };
         // Parked on a shipped commit to try that release: it holds nothing, so nothing of it landed.
@@ -3947,6 +3966,27 @@ impl Gitnetix {
             v.merged = v.likely_merged;
         }
         v
+    }
+
+    /// Whether work branch `name`, read at `rev`, landed in `base` given its (behind, ahead) counts against it: merged,
+    /// squashed or taken in by a pull request, also when only origin's copy of `base` has it yet.
+    async fn landed_in(&self, git: &Git, refs: &Refs, name: &str, rev: &str, base: &str, counts: (u32, u32)) -> bool {
+        let Some(b) = refs.rev(base) else { return false };
+        let origin_only = refs.local(name).is_none();
+        if landed(git, refs, &self.commits, rev, &b, counts, origin_only).await || refs.pr_landed(git, &self.commits, name, &b).await {
+            return true;
+        }
+        // Merged on the host (a PR) while the local base lags behind origin's copy.
+        match (refs.local(base), refs.remote(base)) {
+            (Some(l), Some(o)) if l.sha != o.sha => {
+                let ob = format!("origin/{base}");
+                match refs.left_right(git, &ob, rev).await {
+                    Ok(counts) => landed(git, refs, &self.commits, rev, &ob, counts, origin_only).await || refs.pr_landed(git, &self.commits, name, &ob).await,
+                    Err(_) => false,
+                }
+            }
+            _ => false,
+        }
     }
 
     pub async fn files(&self, project_id: &str, branch: &str, mode: ViewMode) -> Result<Vec<FileChange>> {
