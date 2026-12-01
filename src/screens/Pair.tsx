@@ -16,8 +16,23 @@ const zxingFiles = { locateFile: () => zxingWasm };
  * the older `gitnetix://pair#` form. */
 const isPairLink = (s: string) => s.startsWith("gitnetix://pair#") || s.includes("#pair&");
 
-/** The phone page opened by the camera from the QR code: its link, kept out of history and screenshots. */
-export const openedWith = !isTauri && location.hash.startsWith("#pair&") ? location.href : null;
+/** The sign-in waiting for GitHub, and the computer's link it pairs with after. Saved for the 15 minutes GitHub's code
+ * lasts: a phone's browser may reload this page while GitHub is in front, and it would then open on the computer it
+ * paired with before, offline if that one is gone. The app's Rust side keeps no sign-in across a restart. */
+const WAITING = "gitnetix.pairWaiting";
+let waiting: { link: string; signIn: SignIn; at: number } | null = (() => {
+  if (isTauri) return null;
+  try {
+    const w = JSON.parse(localStorage.getItem(WAITING) ?? "null");
+    return w && Date.now() - w.at < 15 * 60_000 ? w : null;
+  } catch {
+    return null;
+  }
+})();
+
+/** The phone page opened by the camera from the QR code: its link, kept out of history and screenshots. Or the link of
+ * the sign-in it waited on before a reload. */
+export const openedWith = !isTauri && location.hash.startsWith("#pair&") ? location.href : (waiting?.link ?? null);
 if (openedWith) history.replaceState(null, "", location.pathname + location.search);
 
 /** A browser on the computer itself (the companion's page, or `bun run dev`): it pairs with the companion's address and token. */
@@ -49,11 +64,12 @@ export function Pair({ onPaired, error, scan, link, onBack }: { onPaired: () => 
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | undefined>(error);
   const [scanning, setScanning] = useState(false);
-  // From anywhere, GitHub's code while the phone signs in, and the computer's code it signs in for.
-  const [signIn, setSignIn] = useState<SignIn | null>(null);
+  // From anywhere, GitHub's code while the phone signs in, and the computer's code it signs in for. Back to it after a reload.
+  const resumed = link && link === waiting?.link ? waiting.signIn : null;
+  const [signIn, setSignIn] = useState<SignIn | null>(resumed);
   // The code reached the clipboard: by itself (iOS refuses that), or by a click on it.
   const [copied, setCopied] = useState(false);
-  const scanned = useRef("");
+  const scanned = useRef(link ?? "");
   const cancelled = useRef(false);
   const photo = useRef<HTMLInputElement>(null);
 
@@ -62,6 +78,20 @@ export function Pair({ onPaired, error, scan, link, onBack }: { onPaired: () => 
     document.documentElement.classList.toggle("scanning", scanning);
     return () => document.documentElement.classList.remove("scanning");
   }, [scanning]);
+
+  /** GitHub's code on screen, saved with the link so a reload goes on with it; none clears both. */
+  const wait = (s: SignIn | null) => {
+    setSignIn(s);
+    try {
+      if (s) localStorage.setItem(WAITING, JSON.stringify({ link: scanned.current, signIn: s, at: Date.now() }));
+      else {
+        waiting = null;
+        localStorage.removeItem(WAITING);
+      }
+    } catch {
+      /* storage unavailable: the sign-in lasts while this page does */
+    }
+  };
 
   const connect = async (u = url, t = token) => {
     setBusy(true);
@@ -85,7 +115,7 @@ export function Pair({ onPaired, error, scan, link, onBack }: { onPaired: () => 
       const r = await relay<{ name?: string; signIn?: SignIn }>("relay_pair", { link, name: phoneName() });
       if (r.signIn) {
         scanned.current = link;
-        setSignIn(r.signIn);
+        wait(r.signIn);
         setCopied(false);
         writeClipboard(r.signIn.userCode).then(() => setCopied(true), () => {});
         openGitHub(r.signIn.verificationUri);
@@ -105,18 +135,21 @@ export function Pair({ onPaired, error, scan, link, onBack }: { onPaired: () => 
     let timer: ReturnType<typeof setTimeout>;
     let stopped = false;
     const tick = async () => {
+      // Only while this page is in front: a phone's browser freezes the page behind GitHub's, and an answer that came
+      // then is lost with the sign-in it carried.
+      if (document.hidden) return void (timer = setTimeout(tick, 1000));
       try {
         const r = await relay<{ status: string; interval?: number }>("relay_sign_in_poll", { deviceCode: signIn.deviceCode });
         if (stopped) return;
         if (r.status === "done") {
-          setSignIn(null);
+          wait(null);
           return await pairAnywhere(scanned.current);
         }
         if (r.interval) interval = r.interval;
         timer = setTimeout(tick, interval * 1000);
       } catch (e) {
         if (stopped) return;
-        setSignIn(null);
+        wait(null);
         setErr((e as Error).message);
       }
     };
@@ -171,7 +204,7 @@ export function Pair({ onPaired, error, scan, link, onBack }: { onPaired: () => 
   const started = useRef(false);
   useEffect(() => {
     if (started.current) return;
-    if (link) pairFromQr(link).catch((e) => setErr(e instanceof Error ? e.message : String(e)));
+    if (link && !resumed) pairFromQr(link).catch((e) => setErr(e instanceof Error ? e.message : String(e)));
     else if (scan && isTauri) scanQr();
     started.current = true; // StrictMode runs this twice in dev: one scanner, one pairing only
   }, []);
@@ -200,7 +233,7 @@ export function Pair({ onPaired, error, scan, link, onBack }: { onPaired: () => 
                   {signIn.userCode}
                 </button>
                 <button type="button" className="btn" onClick={() => openGitHub(signIn.verificationUri)}>Open GitHub</button>
-                <button type="button" className="btn" onClick={() => setSignIn(null)}>Cancel</button>
+                <button type="button" className="btn" onClick={() => wait(null)}>Cancel</button>
               </div>
             </div>
           </div>

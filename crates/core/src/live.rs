@@ -58,7 +58,7 @@ static WAKE: Notify = Notify::const_new();
 
 /// This computer as a host of the account: its device id and the token that opens the relay.
 pub(crate) fn stored_host() -> Option<(String, String)> {
-    let v: Value = serde_json::from_str(&secrets::get(DEVICE).ok()??).ok()?;
+    let v: Value = serde_json::from_str(&secrets::get(&account::item(DEVICE)).ok()??).ok()?;
     Some((v["id"].as_str()?.into(), v["token"].as_str()?.into()))
 }
 
@@ -70,7 +70,7 @@ pub(crate) async fn host() -> Result<String> {
     let body = json!({ "name": account::computer_name(), "platform": std::env::consts::OS, "publicKey": account::install()?.public() });
     let v = account::api(Method::POST, "/v1/devices/hosts", Some(body)).await?;
     let (Some(id), Some(token)) = (v["device"]["id"].as_str(), v["token"].as_str()) else { return Err(Error::Http("The Gitnetix server made no device".into())) };
-    secrets::set(DEVICE, &json!({ "id": id, "token": token }).to_string())?;
+    secrets::set(&account::item(DEVICE), &json!({ "id": id, "token": token }).to_string())?;
     Ok(id.into())
 }
 
@@ -225,7 +225,7 @@ pub async fn forget(k: &Gitnetix) {
             remove(k, &host, h).await;
         }
         let _ = account::api(Method::DELETE, &format!("/v1/devices/{host}"), None).await;
-        let _ = secrets::delete(DEVICE);
+        let _ = secrets::delete(&account::item(DEVICE));
     }
     crate::phone::forget();
     // shortcut: an open relay socket lasts until the server's sweep drops the deleted device (30 s at most), so a sign-in
@@ -249,7 +249,7 @@ pub async fn ensure(k: &Gitnetix) -> Result<()> {
 /// Called when the server removed this computer elsewhere. Live updates and phones stop here, instead of this computer
 /// making itself a new device.
 async fn revoked(k: &Gitnetix) {
-    let _ = secrets::delete(DEVICE);
+    let _ = secrets::delete(&account::item(DEVICE));
     let _ = k.store.write(|c| {
         c.account.phones = false;
         Ok(())
@@ -287,6 +287,12 @@ fn start(k: &Gitnetix) {
         let mut wait = 1;
         let mut said = false;
         while LIVE.lock().unwrap().on {
+            // No host on this server, such as a dev build beside the installed app: nothing to connect as, and nothing
+            // to revoke, since turning phones off and webhooks out would reach the installed app through the config.
+            if stored_host().is_none() {
+                crate::log::info("Live updates: this computer isn't a host on this Gitnetix server, so it stays off the relay");
+                break;
+            }
             let res = session(&k).await;
             connected(&k.events, false);
             match res {
@@ -414,6 +420,29 @@ fn notice(text: &str) -> Option<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A dev build on the dev server beside the installed app: same config with phones on, no host on this server. It
+    /// stays off the relay, and phones stay on for the installed app (revoking would turn them off and drop the keys).
+    #[tokio::test]
+    async fn without_a_host_on_this_server_phones_stay_on() {
+        let _turn = secrets::test_turn();
+        let dir = tempfile::tempdir().unwrap();
+        let k = Gitnetix::open(dir.path()).unwrap();
+        k.store.write(|c| {
+            c.account.phones = true;
+            Ok(())
+        })
+        .unwrap();
+        wake(&k);
+        for _ in 0..50 {
+            if !RUNNING.load(Ordering::SeqCst) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(!RUNNING.load(Ordering::SeqCst), "the relay task stopped");
+        assert!(k.store.read(|c| c.account.phones));
+    }
 
     #[test]
     fn a_notice_names_the_project_of_its_hook_and_nothing_else_does() {

@@ -57,11 +57,11 @@ struct PushKeys {
 }
 
 fn saved() -> Result<Saved> {
-    Ok(secrets::get(PHONES)?.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default())
+    Ok(secrets::get(&account::item(PHONES))?.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default())
 }
 
 fn keep(s: &Saved) -> Result<()> {
-    secrets::set(PHONES, &serde_json::to_string(s)?)
+    secrets::set(&account::item(PHONES), &serde_json::to_string(s)?)
 }
 
 /// A phone on the relay now, halfway through its handshake or with its channel open.
@@ -569,7 +569,7 @@ async fn run_message(k: &Arc<Gitnetix>, v: &Value) {
 
 /// Called when this computer leaves the account. Its phones went with it, and their keys go too.
 pub(crate) fn forget() {
-    let _ = secrets::delete(PHONES);
+    let _ = secrets::delete(&account::item(PHONES));
     *PENDING.lock().unwrap() = None;
     close_all();
 }

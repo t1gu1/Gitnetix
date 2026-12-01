@@ -17,6 +17,10 @@ the in-app update prompt.
 ### Added (App)
 - Add several projects to an enterprise's Team projects at once. On the enterprise page, Add projects lists every project opened on this computer, closed ones and other profiles' too, then the repositories of your linked GitHub, GitLab, Bitbucket or Gitea account. Check the ones you want and add them in one go. A repository already on the list is left out, whether its remote is written as SSH or HTTPS.
 
+### Fixed (App)
+- Pairing a phone from the phone page no longer ends on "… is offline. Open Gitnetix on it" after you sign in with GitHub. When the phone's browser reloaded the page while GitHub was in front, the page lost the sign-in and opened the computer it had paired with before. It now goes on with the sign-in after a reload, and asks GitHub only while the page is in front.
+- A dev build that uses another Gitnetix server no longer signs the installed app out or takes the computer off its paired phones. It shared the installed app's account sign-in and relay key, and deleted them when its server refused them. Each server now has its own.
+
 ## [0.40.0] - 2026-12-01
 
 ### Added (App)

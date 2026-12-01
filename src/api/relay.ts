@@ -78,9 +78,27 @@ async function call(method: string, api: string, path: string, token?: string, b
   throw error(code, v?.message ?? "The Gitnetix server refused");
 }
 
-/** While pairing: the server the scanned code is for, and the account session there once signed in. */
-let signing: { api: string; access?: string } | null = null;
+/** While pairing: the server the scanned code is for, and the account session there once signed in. Saved, since a
+ * phone's browser may reload this page while GitHub is in front, and the sign-in must go on after it. */
+const SIGNING = "gitnetix.relaySigning";
+let signing: { api: string; access?: string } | null = (() => {
+  try {
+    return JSON.parse(localStorage.getItem(SIGNING) ?? "null");
+  } catch {
+    return null;
+  }
+})();
 let client: Client | null = null;
+
+function setSigning(s: typeof signing) {
+  signing = s;
+  try {
+    if (s) localStorage.setItem(SIGNING, JSON.stringify(s));
+    else localStorage.removeItem(SIGNING);
+  } catch {
+    /* storage unavailable: the sign-in lasts while this page does */
+  }
+}
 
 function load(): Pairing | null {
   try {
@@ -120,7 +138,7 @@ export async function invoke(cmd: string, args: Record<string, unknown> = {}): P
     case "relay_push":
       return setPush(args.on === true);
     case "relay_forget":
-      signing = null;
+      setSigning(null);
       localStorage.removeItem(STORE);
       client?.close();
       client = null;
@@ -131,7 +149,7 @@ export async function invoke(cmd: string, args: Record<string, unknown> = {}): P
 
 async function signIn(api: string) {
   const v = await call("POST", api, "/v1/auth/github/device");
-  signing = { api };
+  setSigning({ api });
   return { signIn: v };
 }
 
@@ -139,10 +157,12 @@ async function signIn(api: string) {
  * waits for approval among the account's installs. */
 async function signInPoll(deviceCode: string) {
   if (!signing) throw error("invalid", "Scan the pairing code first");
+  // Signed in before a reload: GitHub's code is used up, and the session is here.
+  if (signing.access) return { status: "done" };
   const v = await call("POST", signing.api, "/v1/auth/github/token", undefined, { deviceCode });
   if (v?.status === "ok") {
     if (!v.accessToken) throw error("http", "The Gitnetix server sent no session");
-    signing.access = v.accessToken;
+    setSigning({ ...signing, access: v.accessToken });
     return { status: "done" };
   }
   return v?.status === "slow_down" ? { status: "slowDown", interval: v.interval } : { status: "pending" };
@@ -163,7 +183,7 @@ async function pair(link: string, name: string) {
     if ((e as RelayError).code === "unauthorized") return signIn(l.api);
     // The server doesn't say which, so the next scan signs in again in case it was the wrong account.
     if ((e as RelayError).code === "invalid_code") {
-      signing = null;
+      setSigning(null);
       throw error("invalid_code", "This code expired, or your computer uses another GitHub account. Scan the code again, and sign in with the account your computer uses");
     }
     throw e;
@@ -181,7 +201,7 @@ async function pair(link: string, name: string) {
     throw e;
   }
   await call("POST", l.api, "/v1/auth/logout", access).catch(() => {});
-  signing = null;
+  setSigning(null);
   localStorage.setItem(STORE, JSON.stringify(pairing));
   client?.close();
   client = fresh;

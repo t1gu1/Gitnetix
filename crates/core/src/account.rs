@@ -20,7 +20,8 @@ use crate::templates::Template;
 use crate::vault::{self, DataKey, Keys};
 use crate::{secrets, Gitnetix};
 
-/// Keychain items: the session's tokens, this install's own key pair, and the account public key it trusts.
+/// Keychain items: the session's tokens, this install's own key pair, and the account public key it trusts ([`item`] names the
+/// first and last per server).
 const TOKENS: &str = "gitnetix.account";
 const INSTALL: &str = "gitnetix.install";
 const PIN: &str = "gitnetix.account-pin";
@@ -39,6 +40,17 @@ pub fn server() -> String {
 /// and `bun app prod`. Read here, not from the build's environment, where Bun may have loaded the dev `.env`.
 fn prod_server() -> &'static str {
     include_str!("../../../.env.prod.example").lines().find_map(|l| l.trim().strip_prefix("GITNETIX_API_URL=")).map(|v| v.trim().trim_matches('"')).expect("GITNETIX_API_URL in .env.prod.example")
+}
+
+/// The keychain item `name` of the account on this server. A dev build on another server shares the keychain with the
+/// installed app: under the same name it sent the installed app's tokens to its server, and on that server's 401
+/// deleted them, which signed the installed app out and took this computer off its phones.
+pub(crate) fn item(name: &str) -> String {
+    item_on(name, &server())
+}
+
+fn item_on(name: &str, server: &str) -> String {
+    if server == prod_server() { name.into() } else { format!("{name}@{server}") }
 }
 
 /// What this install last synced, to tell which side changed since: by repository key, and for the settings,
@@ -180,7 +192,7 @@ fn now() -> i64 {
 }
 
 fn saved() -> Option<Tokens> {
-    secrets::get(TOKENS).ok().flatten().and_then(|s| serde_json::from_str(&s).ok())
+    secrets::get(&item(TOKENS)).ok().flatten().and_then(|s| serde_json::from_str(&s).ok())
 }
 
 fn keep(v: &Value) -> Result<String> {
@@ -192,7 +204,7 @@ fn keep(v: &Value) -> Result<String> {
     if t.access.is_empty() || t.refresh.is_empty() {
         return Err(Error::Http("The Gitnetix server sent no session".into()));
     }
-    secrets::set(TOKENS, &serde_json::to_string(&t)?)?;
+    secrets::set(&item(TOKENS), &serde_json::to_string(&t)?)?;
     Ok(t.access)
 }
 
@@ -336,8 +348,8 @@ pub(crate) fn computer_name() -> String {
 }
 
 fn forget_session() {
-    let _ = secrets::delete(TOKENS);
-    let _ = secrets::delete(PIN);
+    let _ = secrets::delete(&item(TOKENS));
+    let _ = secrets::delete(&item(PIN));
     *UNLOCKED.lock().unwrap() = None;
 }
 
@@ -361,7 +373,7 @@ pub async fn sign_out(k: &Gitnetix) -> Result<()> {
 static UNLOCKED: Mutex<Option<(String, [u8; 32])>> = Mutex::new(None);
 
 fn remember(user: &str, account: &Keys) -> Result<()> {
-    secrets::set(PIN, &account.public())?;
+    secrets::set(&item(PIN), &account.public())?;
     *UNLOCKED.lock().unwrap() = Some((user.into(), account.secret()));
     Ok(())
 }
@@ -371,7 +383,7 @@ fn remember(user: &str, account: &Keys) -> Result<()> {
 /// (this install's own key is gone, its keychain cleared: only a new sign-in, approved again, helps).
 fn unlock(user: &str, keys: &Value) -> Result<&'static str> {
     let Some(public) = keys["publicKey"].as_str() else { return Ok("none") };
-    if secrets::get(PIN)?.is_some_and(|pin| pin != public) {
+    if secrets::get(&item(PIN))?.is_some_and(|pin| pin != public) {
         return Ok("changed");
     }
     if matches!(&*UNLOCKED.lock().unwrap(), Some((u, _)) if u == user) {
@@ -475,7 +487,7 @@ pub async fn recover(recovery_key: &str) -> Result<()> {
     let sessions = call(Method::GET, "/v1/me/sessions", None).await?;
     let mine = sessions.as_array().and_then(|l| l.iter().find(|s| s["current"] == true)).and_then(|s| s["id"].as_str()).ok_or_else(signed_out)?.to_string();
     // A key that changed since this install first trusted one: the recovery key proves the new one.
-    secrets::delete(PIN)?;
+    secrets::delete(&item(PIN))?;
     let envelope = vault::seal(&install()?.public(), &account.secret())?;
     match call(Method::PUT, &format!("/v1/me/sessions/{mine}/envelope"), Some(json!({ "envelope": envelope }))).await {
         Ok(_) | Err(Error::NotFound(_)) => {}
@@ -493,7 +505,7 @@ pub async fn reset() -> Result<String> {
 
 /// Trust the account key the server shows now, after a reset made on another install.
 pub fn forget_key() {
-    let _ = secrets::delete(PIN);
+    let _ = secrets::delete(&item(PIN));
     *UNLOCKED.lock().unwrap() = None;
 }
 
@@ -1092,6 +1104,13 @@ pub struct TeamProject {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keychain_items_of_another_server_never_share_the_installed_apps() {
+        assert_eq!(item_on(TOKENS, prod_server()), "gitnetix.account");
+        assert_eq!(item_on("gitnetix.device", "https://dev-api.gitnetix.app"), "gitnetix.device@https://dev-api.gitnetix.app");
+        assert_ne!(item_on(PIN, "http://127.0.0.1:3000"), item_on(PIN, prod_server()));
+    }
 
     #[test]
     fn release_builds_take_the_server_from_the_prod_env_file() {
