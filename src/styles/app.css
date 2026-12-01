@@ -6566,6 +6566,8 @@ button.picker-act {
 }
 /* The agent's input: a box 16px in from the panel's edges; the text on top, then attach, dictate, the model and the action. */
 .term-input {
+  /* Its width, not the window's, decides when Done and Send show only their icons (.term-acts below). */
+  container: term-input / inline-size;
   display: flex;
   flex-direction: column;
   flex: none;
@@ -6589,25 +6591,77 @@ button.picker-act {
 }
 .term-tools {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   min-width: 0;
 }
+/* No tool squeezed: a narrow panel moves Done and Send (.term-acts) to a line of their own instead. */
+.term-tools > *,
+.term-acts > * {
+  flex-shrink: 0;
+}
+.term-acts {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+/* A narrow box (a narrow agent panel; always on phones, below): Done and Send show only their icon, the check and the paper
+   plane, in a square; their name stays in the tooltip and the aria-label. */
+@container term-input (max-width: 400px) {
+  .term-acts .btn {
+    width: 30px;
+    padding: 0;
+  }
+  .term-acts .term-label {
+    display: none;
+  }
+}
 .term-attach {
   flex: none;
+}
+/* Every tool a button with its outline, as tall as Send: attach and dictate too (36px on phones, below). */
+.term-tools .term-attach {
+  width: 30px;
+  height: 30px;
+}
+.term-tools .term-attach,
+.term-tools .term-attach:hover:not(:disabled) {
+  border-color: var(--line2);
 }
 /* In the row, not floating over the box like other fields' mics (src/lib/dictation.tsx). */
 .term-tools .field-mic {
   position: static;
   /* A flex item keeps its z-index even when static: 61 would put it over modal scrims (50). */
   z-index: auto;
+  --mic-h: 30px;
+  border: 1px solid var(--line2);
+  border-radius: var(--r);
+  background: transparent;
+  color: var(--muted);
+}
+.term-tools .field-mic > svg {
+  width: 14px;
+  height: 14px;
 }
 .term-send {
   flex: none;
 }
+/* Done beside Send, green once the agent is done and asks nothing: a good time to merge (the Done status's colour). */
+.term-done[data-ready],
+.term-done[data-ready]:hover:not(:disabled) {
+  border-color: var(--add-fg);
+  color: var(--add-fg);
+}
+.term-done[data-ready] {
+  background: var(--add-bg);
+}
+.term-done[data-ready]:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--add-fg) 22%, transparent);
+}
 /* The model picker in the box: a compact outlined control. */
 .term-tools .picker-act {
-  height: 28px;
+  height: 30px;
   padding: 0 8px;
   border: 1px solid var(--line2);
   border-radius: var(--r);
@@ -7080,12 +7134,26 @@ button.picker-act {
 }
 /* Narrow: the cell shrinks to its icon and bars, leaving the room to the text. */
 @media (max-width: 900px) and (pointer: coarse), (max-width: 480px) {
-  /* The mic's 22px, not the 36px touch height of buttons here. */
-  .term-input .term-attach {
-    min-height: 0;
-  }
   .picker-act.agent-chip > .agent-name {
     display: none;
+  }
+  /* The desktop's layout at the 36px touch height: attach, dictate and the model at the left, Done and Send (icons only) at the right. */
+  .term-tools .picker-act {
+    height: 36px;
+  }
+  .term-acts .btn {
+    width: 36px;
+    padding: 0;
+  }
+  .term-acts .term-label {
+    display: none;
+  }
+  .term-tools .term-attach {
+    width: 36px;
+    height: 36px;
+  }
+  .term-tools .field-mic {
+    --mic-h: 36px;
   }
 }
 
@@ -11499,6 +11567,16 @@ label.sheet-row {
   .modal-btns > * {
     flex: 1 1 0;
     margin-right: 0;
+  }
+  /* A sheet (Modal `sheet`) docks at the bottom, full width: its buttons within thumb reach. */
+  .modal-scrim:has(> .modal-sheet) {
+    align-items: flex-end;
+    padding: 0;
+  }
+  .modal-sheet {
+    border-bottom: 0;
+    border-radius: var(--r-lg) var(--r-lg) 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
   }
 }
 /* Minimized new agent session (Worktrees.tsx) and new branch (NewItem.tsx): bottom left, clear of the toasts; over the page, under any modal.

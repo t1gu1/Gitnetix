@@ -1027,7 +1027,6 @@ export function Workspace() {
               setOpen={setTermOpen}
               onCloseWorktree={setClosingSession}
               onOpenFile={openAgentFile}
-              finish={finish}
             />
           </div>
         </main>
@@ -2981,7 +2980,7 @@ function CommitBox({ pid, branch, enabled, locked, staged, changed }: { pid: str
 
 /** The agent of the selected branch, or the shell of its checkout (`cwd`). Several agents at once are managed on the Worktrees & agents page.
  *  `away`: an agent of another checkout at work in the branch's worktree. */
-function Terminal({ pid, branch, cwd, worktree, away, open, setOpen, onCloseWorktree, onOpenFile, finish }: { pid: string; branch?: string; cwd?: string; worktree: boolean; away?: AgentInfo; open: boolean; setOpen: (b: boolean) => void; onCloseWorktree: (s: AgentSession) => void; onOpenFile: (branch: string, path: string) => Promise<boolean>; finish: FinishHandlers }) {
+function Terminal({ pid, branch, cwd, worktree, away, open, setOpen, onCloseWorktree, onOpenFile }: { pid: string; branch?: string; cwd?: string; worktree: boolean; away?: AgentInfo; open: boolean; setOpen: (b: boolean) => void; onCloseWorktree: (s: AgentSession) => void; onOpenFile: (branch: string, path: string) => Promise<boolean> }) {
   const hidden = useHidden();
   // A session being cleared, or whose worktree is being deleted, is gone already.
   const cur = useAgents((l) => l.find((a) => a.projectId === pid && a.branch === branch && !hidden.has(agentKey(a.id)) && !hidden.has(wtKey(a.cwd)))).data;
@@ -2990,6 +2989,9 @@ function Terminal({ pid, branch, cwd, worktree, away, open, setOpen, onCloseWork
   // With no session of its own, nothing starts where an agent from elsewhere works: two agents would edit the same files.
   const held = !cur && away;
   const curBranch = useOverview(pid).data?.branches.find((b) => b.name === cur?.branch);
+  // Done beside Send turns green once the agent is done, asking nothing: a good time to merge.
+  const doneReady = !!cur?.worktree && shownStatus(cur, curBranch) === "done";
+  usePrepareCommit(pid, cur?.branch, doneReady);
   const { text, setText, files, setFiles } = useDraft(`${pid}:${branch ?? ""}`);
   const [picks, setPicks] = useState<Choice[]>([]);
   const [pick, setPick] = useAgentPick(pid);
@@ -3111,9 +3113,6 @@ function Terminal({ pid, branch, cwd, worktree, away, open, setOpen, onCloseWork
               tasks={cur?.tasks}
               signIns={cur?.signIns}
               onCancelLimit={cur ? () => halt(cur) : undefined}
-              actions={
-                cur?.worktree && <FinishWorktreeCard session={cur} finish={finish} />
-              }
               picks={picks}
               onPicks={setPicks}
               empty={
@@ -3155,6 +3154,9 @@ function Terminal({ pid, branch, cwd, worktree, away, open, setOpen, onCloseWork
               onPicks={setPicks}
               onSend={send}
               onStop={busy && cur && !cur.terminal ? () => halt(cur) : undefined}
+              // Not in the overview: no base to merge into.
+              onDone={cur?.worktree && curBranch && !busy ? () => onCloseWorktree(cur) : undefined}
+              doneReady={doneReady}
               log={cur?.lines}
               disabled={leaving || !!held || !!cur?.terminal}
               pending={start.isPending || reserved.pending || message.isPending}
@@ -3301,9 +3303,10 @@ export function useFinishHandlers(
   };
 }
 
-/** Ends a worktree session: the agent stops and the worktree goes, its branch either kept to continue on or merged first. `inline` shows it in the agent chat instead of a modal.
+/** Ends a worktree session: the agent stops and the worktree goes, its branch either kept to continue on or merged first, after the branches
+ *  its subagents left to merge. `inline` shows it in the subagent's view instead of a modal.
  *  `sub`: a subagent's own worktree, which no agent of its own works in. */
-function CloseWorktreeModal({ session: s, finish, onClose, inline, sub }: { session: WtSession; finish: FinishHandlers; onClose: () => void; inline?: boolean; sub?: boolean }) {
+export function CloseWorktreeModal({ session: s, finish, onClose, inline, sub }: { session: WtSession; finish: FinishHandlers; onClose: () => void; inline?: boolean; sub?: boolean }) {
   const { dialogs } = useProjectPrefs(s.projectId);
   const [chosen, setThen] = useState(dialogs.finish);
   // A subagent's branch merges into its agent's, which is checked out in the agent's own worktree: nothing to switch to.
@@ -3402,29 +3405,33 @@ function CloseWorktreeModal({ session: s, finish, onClose, inline, sub }: { sess
   if (discarding) return <DiscardWorktreeModal branch={s.branch} path={s.cwd} onClose={() => setDiscarding(false)} onConfirm={() => { finish.discard(s); onClose(); }} />;
   if (inline) return <div className="ag-finish">{body}<div className="ag-finish-foot">{buttons}</div></div>;
   return (
-    <Modal title="Close worktree session" sub={<span className="mono">{s.branch}</span>} width={640} onClose={onClose} footer={buttons}>
+    <Modal title="Close worktree session" sub={<span className="mono">{s.branch}</span>} width={640} sheet onClose={onClose} footer={buttons}>
+      {!sub && <SubagentBranches s={s} finish={finish} />}
       {body}
     </Modal>
   );
 }
 
-/** Under the agent's last reply: the branches its subagents left for you to merge, then the close options for the worktree, a click away.
- *  `sub`: the worktree is a subagent's own. */
-export function FinishWorktreeCard({ session: s, finish, sub }: { session: WtSession; finish: FinishHandlers; sub?: boolean }) {
-  const branches = useOverview(s.projectId).data?.branches;
+/** While `on` (the session is done), the AI commit message a merge or commit on `branch` would wait seconds for gets written meanwhile. */
+export function usePrepareCommit(pid: string, branch: string | undefined, on: boolean) {
   const aiOn = useAiOn("commit");
-  const wip = (branches?.find((x) => x.name === s.branch)?.wip ?? 0) > 0;
-  // The session is done: the AI commit message a merge or commit here would wait seconds for gets written meanwhile.
+  const wip = (useOverview(pid).data?.branches.find((x) => x.name === branch)?.wip ?? 0) > 0;
   useEffect(() => {
-    if (aiOn && wip) rpc("workspace.prepareCommitMessage", { projectId: s.projectId, branch: s.branch }).catch(() => {});
-  }, [aiOn, wip, s.projectId, s.branch]);
+    if (on && aiOn && wip && branch) rpc("workspace.prepareCommitMessage", { projectId: pid, branch }).catch(() => {});
+  }, [on, aiOn, wip, pid, branch]);
+}
+
+/** Under a subagent's work, once it is done: the close options for its own worktree, a click away. An agent's own worktree has them
+ *  behind Done beside Send instead. */
+export function FinishWorktreeCard({ session: s, finish }: { session: WtSession; finish: FinishHandlers }) {
+  const branches = useOverview(s.projectId).data?.branches;
+  usePrepareCommit(s.projectId, s.branch, true);
   if (!branches) return null;
   // Not in the overview: no base to merge into.
   if (!branches.some((x) => x.name === s.branch)) return null;
   return (
     <div className="ag-finish-stack">
-      {!sub && <SubagentBranches s={s} finish={finish} />}
-      <CloseWorktreeModal session={s} finish={finish} onClose={() => {}} inline sub={sub} />
+      <CloseWorktreeModal session={s} finish={finish} onClose={() => {}} inline sub />
     </div>
   );
 }

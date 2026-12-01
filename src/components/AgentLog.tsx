@@ -2213,8 +2213,9 @@ export function RequestField({ value, onChange, files, onFiles, onSubmit, projec
 /** The prompt box under an agent log, shared by the workspace terminal and the worktrees page.
  * Enter sends, Shift+Enter or Ctrl+Enter starts a new line. Files come from the clip, a paste, or a drop anywhere on the panel it sits in.
  * `picks` (options picked in the log) go first in the message, the text after them adds to it.
- * `onStop` (while the agent works) swaps Send for Stop until something is typed, which then queues for the run's end; Up/Down on the first or last line walk your past messages in `log`. */
-export function AgentInput({ id, label, value, onChange, files, onFiles, picks, onPicks, onSend, onStop, log = [], placeholder, disabled, pending, picker, projectId, provider }: { id: string; label: string; value: string; onChange: (v: string) => void; files: Attachment[]; onFiles: (f: Attachment[]) => void; picks: Choice[]; onPicks: (c: Choice[]) => void; onSend: (files: Upload[], text: string) => void; onStop?: () => void; log?: LogLine[]; placeholder: string; disabled: boolean; pending: boolean; picker?: ReactNode; projectId?: string; provider?: string }) {
+ * `onStop` (while the agent works) swaps Send for Stop until something is typed, which then queues for the run's end; Up/Down on the first or last line walk your past messages in `log`.
+ * `onDone` adds Done beside Send (a worktree session's close options); `doneReady` turns it green: the agent is done, a good time to merge. */
+export function AgentInput({ id, label, value, onChange, files, onFiles, picks, onPicks, onSend, onStop, onDone, doneReady, log = [], placeholder, disabled, pending, picker, projectId, provider }: { id: string; label: string; value: string; onChange: (v: string) => void; files: Attachment[]; onFiles: (f: Attachment[]) => void; picks: Choice[]; onPicks: (c: Choice[]) => void; onSend: (files: Upload[], text: string) => void; onStop?: () => void; onDone?: () => void; doneReady?: boolean; log?: LogLine[]; placeholder: string; disabled: boolean; pending: boolean; picker?: ReactNode; projectId?: string; provider?: string }) {
   // Position in the history, and the unsent text it replaced.
   const [at, setAt] = useState<number | null>(null);
   const draft = useRef("");
@@ -2366,18 +2367,27 @@ export function AgentInput({ id, label, value, onChange, files, onFiles, picks, 
           </button>
           <OwnMic field={input} disabled={disabled} />
           {picker}
-          <span className="grow" />
-          {onStop && !typed ? (
-            <button type="button" className="btn btn-danger term-send" aria-label="Stop the agent" data-tip="Stop" onClick={onStop}>
-              <Icon name="stop" size={14} />
-              Stop
-            </button>
-          ) : (
-            <button type="submit" className="btn btn-primary term-send" aria-label={onStop ? "Queue the message" : "Send"} data-tip={onStop ? "Queue · sends when the agent finishes" : "Send · Shift+Enter for a new line"} disabled={!ready}>
-              {pending ? <span className="spinner" /> : <Icon name="send" size={14} />}
-              {onStop ? "Queue" : "Send"}
-            </button>
-          )}
+          {/* Done and Send together at the right, only their icons in a narrow box; still short of room, they go to a line of their own. */}
+          <span className="term-acts">
+            {/* A worktree session's close options, opened by its owner: a dialog inside this form would submit it. */}
+            {onDone && (
+              <button type="button" className="btn term-send term-done" aria-label="Done" data-ready={doneReady || undefined} data-tip={doneReady ? "The agent is done: a good time to merge" : "Close this worktree session: continue on its branch or merge it"} onClick={onDone}>
+                <Icon name="check" size={14} />
+                <span className="term-label">Done</span>
+              </button>
+            )}
+            {onStop && !typed ? (
+              <button type="button" className="btn btn-danger term-send" aria-label="Stop the agent" data-tip="Stop" onClick={onStop}>
+                <Icon name="stop" size={14} />
+                <span className="term-label">Stop</span>
+              </button>
+            ) : (
+              <button type="submit" className="btn btn-primary term-send" aria-label={onStop ? "Queue the message" : "Send"} data-tip={onStop ? "Queue · sends when the agent finishes" : "Send · Shift+Enter for a new line"} disabled={!ready}>
+                {pending ? <span className="spinner" /> : <Icon name="send" size={14} />}
+                <span className="term-label">{onStop ? "Queue" : "Send"}</span>
+              </button>
+            )}
+          </span>
         </div>
       </div>
       {over && (

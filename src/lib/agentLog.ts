@@ -485,7 +485,7 @@ export const STATUS_SHOWN: Record<ShownStatus | "idle", [string, string]> = {
   idle: ["No agent", "faint"],
 };
 
-/** A session a usage limit holds is "limited". A worktree run that ended with its close options showing (nothing asked of you, its branch `b` known) is done, even with nothing to merge.
+/** A session a usage limit holds is "limited". A worktree run that ended asking you nothing (its branch `b` known) is done, even with nothing to merge: its Done button beside Send turns green.
  * A run whose turn ended asking you something (a pick, a sign-in) while its background work goes on waits for you. */
 export const shownStatus = (s: AgentSession, b?: unknown): ShownStatus =>
   s.status === "running" && asksYou(s)

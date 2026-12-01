@@ -177,7 +177,8 @@ export function swipeProps(onSwipe: (dir: 1 | -1) => void) {
 /** `onDismiss`: what Escape and a click outside do instead of `onClose`. `ref`: the dialog's box. */
 /** `route`: the operation drawn under the title (a `Route`). `hint`: a short note at the footer's left, before its buttons. */
 /** `height`: a fixed one (the screen's caps it), for content that streams in: the footer stays put. */
-export function Modal({ title, sub, route, hint, onClose, onDismiss, children, footer, width, height, actions, minimize, ref }: { title: ReactNode; sub?: ReactNode; route?: ReactNode; hint?: ReactNode; onClose?: () => void; onDismiss?: () => void; children: ReactNode; footer?: ReactNode; width?: number; height?: number; actions?: ReactNode; minimize?: boolean; ref?: Ref<HTMLDivElement> }) {
+/** `sheet`: on phones it docks at the bottom, full width, its buttons within thumb reach. */
+export function Modal({ title, sub, route, hint, onClose, onDismiss, children, footer, width, height, actions, minimize, sheet, ref }: { title: ReactNode; sub?: ReactNode; route?: ReactNode; hint?: ReactNode; onClose?: () => void; onDismiss?: () => void; children: ReactNode; footer?: ReactNode; width?: number; height?: number; actions?: ReactNode; minimize?: boolean; sheet?: boolean; ref?: Ref<HTMLDivElement> }) {
   // Usage statistics: the dialog's title, as it first showed, without the user's data.
   useEffect(() => trackDialog(title), []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -190,7 +191,7 @@ export function Modal({ title, sub, route, hint, onClose, onDismiss, children, f
     <div className="modal-scrim" onMouseDown={(e) => e.target === e.currentTarget && (onDismiss ?? onClose)?.()}>
       <div
         ref={ref}
-        className="modal"
+        className={sheet ? "modal modal-sheet" : "modal"}
         role="dialog"
         aria-modal="true"
         style={width || height ? { width, height } : undefined}

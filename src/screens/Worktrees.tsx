@@ -25,7 +25,7 @@ import { useBranchActions } from "./BranchMenu";
 import { revealBranch } from "./BranchMap";
 import { AbortModal } from "./AbortModal";
 import { startRebase } from "./RebaseRun";
-import { clearSession, DiscardWorktreeModal, fileKey, FinishWorktreeCard, historyLater, MapDiff, mapFileOf, MergeModal, mergeTargets, TargetBranchModal, useFinishHandlers, useReservedStart, type Mode } from "./Workspace";
+import { clearSession, CloseWorktreeModal, DiscardWorktreeModal, fileKey, FinishWorktreeCard, historyLater, MapDiff, mapFileOf, MergeModal, mergeTargets, TargetBranchModal, useFinishHandlers, usePrepareCommit, useReservedStart, type Mode } from "./Workspace";
 
 type Filter = "all" | "running" | "needs";
 
@@ -427,6 +427,7 @@ function Detail({ r, menu, onMenuClose, onSelect }: { r: Row; menu?: { x: number
   const [discarding, setDiscarding] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [targeting, setTargeting] = useState(false);
+  const [closing, setClosing] = useState(false);
   // A file the agent's reply names, open over the page.
   const [fileAt, setFileAt] = useState<{ mode: Mode; file: string; preview?: boolean } | null>(null);
   const openFile = async (path: string) => {
@@ -451,6 +452,9 @@ function Detail({ r, menu, onMenuClose, onSelect }: { r: Row; menu?: { x: number
   const push = useAction("workspace.push", { invalidate: commitInv, success: `Pushed ${r.branch}` });
   const view = ov.data?.branches.find((x) => x.name === r.branch);
   const base = view?.parent ?? "";
+  // Done beside Send turns green once the agent is done, asking nothing: a good time to merge.
+  const doneReady = isWorktree && !!a && shownStatus(a, view) === "done";
+  usePrepareCommit(r.projectId, r.branch, doneReady);
   // Rebasing: asked, or AI carrying it (or a branch onto it) through. Nothing else touches the worktree meanwhile.
   const asked = usePendingBranches(["workspace.rebase", "workspace.rebaseContinue"], r.projectId).includes(r.branch);
   const lock = useLocks(r.projectId).get(r.branch);
@@ -542,13 +546,13 @@ function Detail({ r, menu, onMenuClose, onSelect }: { r: Row; menu?: { x: number
               (child.session.status === "running" || child.session.status === "paused" ? (
                 <p className="hint">The agent on <span className="mono">{child.session.branch}</span> is still working: it may still use, rename or delete this worktree. Its merge options show once the agent is done.</p>
               ) : (
-                <FinishWorktreeCard session={session} finish={finish} sub />
+                <FinishWorktreeCard session={session} finish={finish} />
               ))
             }
           />
         ) : (
           <>
-            <AgentLog lines={a?.lines ?? []} session={a?.id} cwd={a?.cwd} onOpenFile={openFile} projectId={r.projectId} provider={a ? a.ai?.provider : pick.provider} thinking={a?.status === "running" || msg.isPending || start.isPending || reserved.pending} working={busy} queued={a?.queued} onEditQueued={(q) => setText((t) => [q, t].filter(Boolean).join("\n\n"))} canSendNow={a?.ai?.provider === "claude" && !!a.resumeId} limit={a?.limit} cache={a?.cache} asks={a?.asks} tasks={a?.tasks} signIns={a?.signIns} onCancelLimit={a ? () => halt(a) : undefined} actions={a?.study ? <TicketStudyCard session={a} /> : isWorktree && <FinishWorktreeCard session={session} finish={finish} />} picks={picks} onPicks={setPicks} empty={r.wt ? "No agent session on this checkout." : "Directory removed."} />
+            <AgentLog lines={a?.lines ?? []} session={a?.id} cwd={a?.cwd} onOpenFile={openFile} projectId={r.projectId} provider={a ? a.ai?.provider : pick.provider} thinking={a?.status === "running" || msg.isPending || start.isPending || reserved.pending} working={busy} queued={a?.queued} onEditQueued={(q) => setText((t) => [q, t].filter(Boolean).join("\n\n"))} canSendNow={a?.ai?.provider === "claude" && !!a.resumeId} limit={a?.limit} cache={a?.cache} asks={a?.asks} tasks={a?.tasks} signIns={a?.signIns} onCancelLimit={a ? () => halt(a) : undefined} actions={a?.study && <TicketStudyCard session={a} />} picks={picks} onPicks={setPicks} empty={r.wt ? "No agent session on this checkout." : "Directory removed."} />
             <AgentInput
               id="wt-ask"
               label="Message the agent"
@@ -562,6 +566,9 @@ function Detail({ r, menu, onMenuClose, onSelect }: { r: Row; menu?: { x: number
               onPicks={setPicks}
               onSend={send}
               onStop={busy && a && !term ? () => halt(a) : undefined}
+              // Not in the overview: no base to merge into.
+              onDone={isWorktree && a && view && !busy ? () => setClosing(true) : undefined}
+              doneReady={doneReady}
               log={a?.lines}
               disabled={(!a && !r.wt) || term}
               pending={msg.isPending || start.isPending || reserved.pending}
@@ -571,6 +578,7 @@ function Detail({ r, menu, onMenuClose, onSelect }: { r: Row; menu?: { x: number
           </>
         )}
       </div>
+      {closing && <CloseWorktreeModal session={session} finish={finish} onClose={() => setClosing(false)} />}
       {merging && (
         <MergeModal
           pid={r.projectId}

@@ -14,6 +14,9 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Changed (App)
+- A worktree agent chat no longer shows the finish options under the agent's last reply. A Done button beside Send opens them when you choose, and turns green when the agent is done and it is a good time to merge. On a phone the dialog opens as a bottom sheet.
+
 ## [0.40.2] - 2026-12-01
 
 ### Fixed (App)

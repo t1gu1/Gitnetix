@@ -116,8 +116,8 @@ test("a server the reply only mentions asks nothing", () => {
   expect(signInsNamed("", signIns)).toEqual([]);
 });
 
-test("a worktree run whose reply asks nothing is done and shows its finish box; one that asks waits for you", () => {
-  // The finish box (Continue on branch / Merge it) shows on the same check, in AgentLog: no question, no sign-in.
+test("a worktree run whose reply asks nothing is done and turns Done green; one that asks waits for you", () => {
+  // Done beside Send turns green on the same check: no question, no sign-in.
   const run = (reply: string) => ({ status: "waiting", worktree: true, lines: turn(reply), signIns: [] }) as unknown as AgentSession;
   expect(shownStatus(run(SUMMARY), "feat/cache")).toBe("done");
   expect(shownStatus(run("どちらのデータベースにしますか？\n1. SQLite\n2. Postgres"), "feat/cache")).toBe("waiting");
