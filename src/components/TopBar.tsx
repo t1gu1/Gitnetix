@@ -9,6 +9,7 @@ import { createPortal } from "react-dom";
 
 import { useAction, useAgents, useProjects, useReorderProjects } from "../api/hooks";
 import type { ProjectSummary } from "../api/types";
+import { lastWorkIn } from "../lib/agentLog";
 import { showKeys, useKeys } from "../lib/keys";
 import { animates } from "../lib/motion";
 import { PAGES, useNav, type Route } from "../lib/nav";
@@ -73,6 +74,23 @@ export function TopBar() {
     invalidate: [["projects"], ["config"]],
   });
   const open = (projects.data ?? []).filter((p) => !p.hidden);
+  // Projects an agent of another one is at work in, from one of their worktrees.
+  // shortcut: knows worktrees by the name Gitnetix gives them (`<parent>/<name>.<branch>`, app.rs worktree_path), so one made elsewhere is missed.
+  const visited =
+    useAgents((l) =>
+      open
+        .filter((p) =>
+          l.some(
+            (a) =>
+              a.status === "running" &&
+              a.projectId !== p.id &&
+              lastWorkIn(a.lines, `${p.path.replace(/[\\/][^\\/]+[\\/]?$/, "")}/${p.name}.`, true),
+          ),
+        )
+        .map((p) => p.id),
+    ).data ?? [];
+  const working = (p: ProjectSummary) =>
+    p.runningAgents > 0 || visited.includes(p.id);
   const keys = useKeys();
   const newer = useNewerRelease();
 
@@ -297,8 +315,15 @@ export function TopBar() {
                   (e.detail === 0 || touch.current) && nav.setProject(p.id)
                 }
               >
-                {p.runningAgents > 0 && (
-                  <span className="pulse glow-dot" title="AI task running" />
+                {working(p) && (
+                  <span
+                    className="pulse glow-dot"
+                    title={
+                      p.runningAgents > 0
+                        ? "AI task running"
+                        : "An agent of another project is working in one of its worktrees"
+                    }
+                  />
                 )}
                 <FixedWidth>{p.name}</FixedWidth>
               </button>
@@ -318,6 +343,7 @@ export function TopBar() {
               drag={drag}
               project={open.find((p) => p.id === drag.id)}
               active={!wt && drag.id === nav.projectId}
+              working={open.some((p) => p.id === drag.id && working(p))}
             />
           )}
           <button
@@ -369,10 +395,12 @@ function DragGhost({
   drag,
   project,
   active,
+  working,
 }: {
   drag: Drag;
   project?: ProjectSummary;
   active: boolean;
+  working: boolean;
 }) {
   if (!project) return null;
   const left = Math.min(
@@ -393,7 +421,7 @@ function DragGhost({
       aria-hidden
     >
       <span className="tab-project-open">
-        {project.runningAgents > 0 && <span className="pulse glow-dot" />}
+        {working && <span className="pulse glow-dot" />}
         <FixedWidth>{project.name}</FixedWidth>
       </span>
       <span className="tab-project-close">

@@ -52,7 +52,7 @@ import { useStoredChoice, useStoredFlag } from "../lib/stored";
 import { agentKey, branchKey, call, runTask, useHidden, wtKey } from "../lib/tasks";
 import { copyToClipboard, toast } from "../lib/toast";
 import { AbortModal } from "./AbortModal";
-import { agentWords, BranchMap, BranchTags, lineageOf, lookItem, originOf, revealBranch, useAgentOf, useMapLayout, type FocusItem } from "./BranchMap";
+import { agentWords, BranchMap, BranchTags, lineageOf, lookItem, originOf, revealBranch, useAgentOf, useMapLayout, type AgentInfo, type FocusItem } from "./BranchMap";
 import { offersRebase, useBranchActions, useCommit, type BranchDialog, type BranchTarget } from "./BranchMenu";
 import { DeleteTagModal } from "./CommitMenu";
 import { FileHistory } from "./FileHistory";
@@ -1022,6 +1022,7 @@ export function Workspace() {
               branch={branch}
               cwd={root}
               worktree={!!view?.worktree}
+              away={agent?.away ? agent : undefined}
               open={termOpen}
               setOpen={setTermOpen}
               onCloseWorktree={setClosingSession}
@@ -2982,13 +2983,16 @@ function CommitBox({ pid, branch, enabled, locked, staged, changed }: { pid: str
   );
 }
 
-/** The agent of the selected branch, or the shell of its checkout (`cwd`). Several agents at once are managed on the Worktrees & agents page. */
-function Terminal({ pid, branch, cwd, worktree, open, setOpen, onCloseWorktree, onOpenFile, finish }: { pid: string; branch?: string; cwd?: string; worktree: boolean; open: boolean; setOpen: (b: boolean) => void; onCloseWorktree: (s: AgentSession) => void; onOpenFile: (branch: string, path: string) => Promise<boolean>; finish: FinishHandlers }) {
+/** The agent of the selected branch, or the shell of its checkout (`cwd`). Several agents at once are managed on the Worktrees & agents page.
+ *  `away`: an agent of another checkout at work in the branch's worktree. */
+function Terminal({ pid, branch, cwd, worktree, away, open, setOpen, onCloseWorktree, onOpenFile, finish }: { pid: string; branch?: string; cwd?: string; worktree: boolean; away?: AgentInfo; open: boolean; setOpen: (b: boolean) => void; onCloseWorktree: (s: AgentSession) => void; onOpenFile: (branch: string, path: string) => Promise<boolean>; finish: FinishHandlers }) {
   const hidden = useHidden();
   // A session being cleared, or whose worktree is being deleted, is gone already.
   const cur = useAgents((l) => l.find((a) => a.projectId === pid && a.branch === branch && !hidden.has(agentKey(a.id)) && !hidden.has(wtKey(a.cwd)))).data;
   // Its worktree is being deleted (merged, closed): nothing new starts there meanwhile.
   const leaving = worktree && !!cwd && hidden.has(wtKey(cwd));
+  // With no session of its own, nothing starts where an agent from elsewhere works: two agents would edit the same files.
+  const held = !cur && away;
   const curBranch = useOverview(pid).data?.branches.find((b) => b.name === cur?.branch);
   const { text, setText, files, setFiles } = useDraft(`${pid}:${branch ?? ""}`);
   const [picks, setPicks] = useState<Choice[]>([]);
@@ -3119,6 +3123,20 @@ function Terminal({ pid, branch, cwd, worktree, open, setOpen, onCloseWorktree, 
               empty={
                 cur
                   ? undefined
+                  : held
+                    ? (
+                      <>
+                        <strong className={held.state === "working" ? "glow-working" : undefined} style={{ display: "block", color: "var(--fg)" }}>
+                          <span>{held.label} · {agentWords(held)}</span>
+                        </strong>
+                        <p>It works in this branch's worktree from its own checkout. Talk to it there, so two agents don't edit the same files.</p>
+                        {held.row && (
+                          <button type="button" className="btn btn-md" onClick={() => nav.go({ name: "worktrees", key: held.row })}>
+                            Open {held.label}
+                          </button>
+                        )}
+                      </>
+                    )
                   : leaving
                     ? "Deleting this worktree…"
                     : reserved.is(branch)
@@ -3142,10 +3160,10 @@ function Terminal({ pid, branch, cwd, worktree, open, setOpen, onCloseWorktree, 
               onSend={send}
               onStop={busy && cur ? () => halt(cur) : undefined}
               log={cur?.lines}
-              disabled={leaving}
+              disabled={leaving || !!held}
               pending={start.isPending || reserved.pending || message.isPending}
               picker={!cur ? <AgentPicker value={pick} onChange={setPick} compact perProject /> : cur.ai && <AgentPicker value={cur.ai} onChange={(p) => configure.mutate({ id: cur.id, ...p })} compact />}
-              placeholder={cur?.status === "running" && yourTurn(cur.lines) ? "Reply to the agent… it answers now, its background work goes on" : busy ? "Agent is working… a message now waits for it to finish" : cur?.limit ? "Stopped at a usage limit… a message continues the agent now" : cur ? "Reply to the agent…" : "Ask the agent anything…"}
+              placeholder={held ? `${held.label} is on this branch…` : cur?.status === "running" && yourTurn(cur.lines) ? "Reply to the agent… it answers now, its background work goes on" : busy ? "Agent is working… a message now waits for it to finish" : cur?.limit ? "Stopped at a usage limit… a message continues the agent now" : cur ? "Reply to the agent…" : "Ask the agent anything…"}
             />
           </>
         )}

@@ -141,4 +141,7 @@ test("lastWorkIn finds the agent's last call working in a folder", () => {
   // Only named in a reply, or a longer folder name that starts the same: no work there.
   expect(lastWorkIn(lines, `${app}.feat-live-more-hosts`)).toBeNull();
   expect(lastWorkIn(lines, `${app}.feat-team`)).toBeNull();
+  // Any worktree named after the project (the tab glows): the last call in one of them; the main checkout alone is not one.
+  expect(lastWorkIn(lines, `${app}.`, true)).toEqual({ by: "a2", at: 5 });
+  expect(lastWorkIn(lines.slice(0, 1).map((l) => ({ ...l, text: `  Bash cd ${app} && git status` })), `${app}.`, true)).toBeNull();
 });

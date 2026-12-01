@@ -164,25 +164,30 @@ const EDITS = /^\s*(Edit|MultiEdit|Write|NotebookEdit) /;
 const worked = new WeakMap<LogLine[], Map<string, { by?: string; at: number } | null>>();
 
 /** The last call of a log that works in folder `dir`, such as `git worktree add … <dir>`, `cd <dir> && …` or an edit of a file in it:
- *  the subagent that made it (none: the agent itself) and when. Read it, don't change it. */
+ *  the subagent that made it (none: the agent itself) and when. Read it, don't change it.
+ *  `start`: in any folder whose path starts with `dir` and goes on with a name (`app.` for `app.feat-x`). */
 // shortcut: matches `dir` as git lists it; a Windows command spelling it with backslashes is missed. Normalize both if that shows up.
-export function lastWorkIn(lines: LogLine[], dir: string) {
+export function lastWorkIn(lines: LogLine[], dir: string, start = false) {
+  const key = start ? `${dir}*` : dir;
   let found = worked.get(lines);
   if (!found) worked.set(lines, (found = new Map()));
-  if (!found.has(dir)) {
+  if (!found.has(key)) {
     let hit: { by?: string; at: number } | null = null;
     for (let i = lines.length - 1; i >= 0 && !hit; i--) {
       const l = lines[i];
-      if ((l.kind === "run" || l.kind === "agent" || (l.kind === "dim" && EDITS.test(l.text))) && names(l.text, dir)) hit = { by: l.agent, at: l.at ?? 0 };
+      if ((l.kind === "run" || l.kind === "agent" || (l.kind === "dim" && EDITS.test(l.text))) && names(l.text, dir, start)) hit = { by: l.agent, at: l.at ?? 0 };
     }
-    found.set(dir, hit);
+    found.set(key, hit);
   }
-  return found.get(dir)!;
+  return found.get(key)!;
 }
 
-/** Whether `text` names folder `dir`, not a longer name that starts the same (`app` in `app.feat-x`). */
-function names(text: string, dir: string) {
-  for (let i = text.indexOf(dir); i >= 0; i = text.indexOf(dir, i + 1)) if (!/[\w.-]/.test(text[i + dir.length] ?? "")) return true;
+/** Whether `text` names folder `dir`, not a longer name that starts the same (`app` in `app.feat-x`); `start`: only such a longer name. */
+function names(text: string, dir: string, start = false) {
+  for (let i = text.indexOf(dir); i >= 0; i = text.indexOf(dir, i + 1)) {
+    const next = text[i + dir.length] ?? "";
+    if (start ? /\w/.test(next) : !/[\w.-]/.test(next)) return true;
+  }
   return false;
 }
 
