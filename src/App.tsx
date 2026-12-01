@@ -1,4 +1,4 @@
-import { Activity, type ReactNode, useRef, useState } from "react";
+import { Activity, type ReactNode, useEffect, useRef, useState } from "react";
 
 import { useConfig, useEngineEvents, useProjects } from "./api/hooks";
 import { currentRelay, currentRemote, isLocal } from "./api/transport";
@@ -20,6 +20,7 @@ import { useAppKeys } from "./lib/keys";
 import { useApplyAnimations, usePauseWhenIdle } from "./lib/motion";
 import { NavProvider, PAGES, ProjectView, useNav, useVisited, WORKTREES, type Route } from "./lib/nav";
 import { Toasts } from "./lib/toast";
+import { trackScreen } from "./lib/usage";
 import { useZoomKeys } from "./lib/zoom";
 import { Analytics } from "./screens/Analytics";
 import { Menu } from "./screens/Menu";
@@ -211,6 +212,10 @@ function NewItemDialogs() {
 function Screen({ onUnpair }: { onUnpair: () => void }) {
   const nav = useNav();
   const r = nav.route;
+  // Usage statistics: the menu's pages say which settings page shows (Menu.tsx).
+  useEffect(() => {
+    if (!nav.menuOpen) trackScreen(r.name);
+  }, [r.name, nav.menuOpen]);
   // A first launch sets things up before the first project is added.
   const welcome = useConfig().data?.ui.onboarding ? <Onboarding /> : <Welcome />;
   let screen;

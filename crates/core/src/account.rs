@@ -429,6 +429,8 @@ pub async fn status() -> Result<Value> {
         "server": server(),
         "user": { "id": me["id"], "login": me["login"], "name": me["name"], "avatarUrl": me["avatarUrl"] },
         "plan": me["plan"],
+        // The app's creator reads its usage statistics (Settings, Usage stats): the server's CREATOR_GITHUB_IDS.
+        "creator": me["creator"].as_bool().unwrap_or(false),
         "billing": me["billing"],
         "enterprises": me["enterprises"],
         "keys": state,

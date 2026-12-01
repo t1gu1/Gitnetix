@@ -32,6 +32,7 @@ pub mod submodules;
 pub mod team;
 pub mod templates;
 pub mod tickets;
+pub mod usage;
 pub mod vault;
 pub mod watch;
 

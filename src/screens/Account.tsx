@@ -25,6 +25,8 @@ export interface AccountStatus {
   server: string;
   user?: { id: string; login: string; name: string | null; avatarUrl: string | null };
   plan?: { id: "free" | "pro" | "team" };
+  /** The app's creator: reads its usage statistics (Settings, Usage stats). The server's CREATOR_GITHUB_IDS, not an enterprise owner. */
+  creator?: boolean;
   billing?: { plan: string; status: string | null; seats: number | null; currentPeriodEnd: string | null };
   enterprises?: { id: string; name: string; role: Role }[];
   /** none: no key made yet; waiting: another install must approve this one; changed: the account shows a key this install never trusted. */

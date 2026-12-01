@@ -17,6 +17,7 @@ import { animates, useAnimations } from "../lib/motion";
 import { useNav } from "../lib/nav";
 import { THEMES } from "../lib/themes";
 import { toast } from "../lib/toast";
+import { trackScreen } from "../lib/usage";
 import { AccountPage, AuditPage, EnterprisePage, PhoneCard, useAccount } from "./Account";
 import { AISetupPanes } from "./AISetup";
 import { HooksPage } from "./Hooks";
@@ -24,10 +25,11 @@ import { LogsPane } from "./Logs";
 import { Companion, GitProviders, Integrations } from "./Connections";
 import { Animations, Appearance, DictationSection, GROUPS, Keys, ShortcutsSection } from "./Settings";
 import { TemplatesPanes } from "./Templates";
+import { UsageStats } from "./UsageStats";
 import { ProjectFilesPage, WorktreesSection } from "./WorktreePaths";
 
 /** Titles of the pages opened in place inside the panel, by id: the GROUPS sections, the project's pages and the logs. */
-const TITLES: Record<string, string> = Object.fromEntries([...GROUPS.flatMap(([, items]) => items.map(([id, label]) => [id, label])), ["logs", "Logs"], ["branchTypes", "Branch types"], ["projectFiles", "Worktree files"], ["hooks", "Hooks"], ["account", "Gitnetix account"], ["accountLog", "Security log"]]);
+const TITLES: Record<string, string> = Object.fromEntries([...GROUPS.flatMap(([, items]) => items.map(([id, label]) => [id, label])), ["logs", "Logs"], ["branchTypes", "Branch types"], ["projectFiles", "Worktree files"], ["hooks", "Hooks"], ["account", "Gitnetix account"], ["accountLog", "Security log"], ["usage", "Usage stats"]]);
 
 export function Menu({ onUnpair }: { onUnpair: () => void }) {
   const nav = useNav();
@@ -37,6 +39,8 @@ export function Menu({ onUnpair }: { onUnpair: () => void }) {
   // Pages opened in place inside the panel, newest last; empty shows the menu itself. Back pops one.
   const [views, setViews] = useState<string[]>(() => (nav.menuSection ? [nav.menuSection] : []));
   const view = views[views.length - 1];
+  // Usage statistics: the page without what follows its colon (an enterprise's id, a template's).
+  useEffect(() => trackScreen(view ? `settings/${view.split(":")[0]}` : "settings"), [view]);
   // A page under a page ("ai:claude", "templates:<id>") names itself when opened: its provider, its template.
   const [named, setNamed] = useState<Record<string, string>>({});
   // Opening the page already shown only renames it (a template renamed in its editor).
@@ -171,6 +175,7 @@ function SettingsPage({ id, cfg, project, open, back }: { id: string; cfg?: Conf
   if (page === "enterpriseLog") return <AuditPage key={sub} enterpriseId={sub} />;
   if (page === "templates") return <TemplatesPanes sub={sub} open={open} back={back} />;
   if (page === "logs") return <LogsPane />;
+  if (page === "usage") return <UsageStats />;
   if (page === "appearance") return <Appearance />;
   if (page === "animations") return <Animations />;
   if (page === "dictation") return <DictationSection open={open} />;
@@ -450,6 +455,14 @@ function AppSettings({ cfg, open }: { cfg?: Config; open: (id: string) => void }
           <SheetLink label="Worktree files" tip="Copied or linked into new worktrees, for every project" value={files || "None"} none={!files} onClick={() => open("worktrees")} />
           <SheetLink label="Voice dictation" value={<Keys keys={keys.dictation} />} onClick={() => open("dictation")} />
           <SheetLink label="Shortcuts" value={changedKeys ? `${changedKeys} changed` : "Defaults"} onClick={() => open("shortcuts")} />
+          <SheetLabel>Privacy</SheetLabel>
+          <SheetSwitch
+            label="Usage statistics"
+            tip="Sends the screens, dialogs and buttons you use to the Gitnetix server, with a random ID and your OS: never a name, a branch, a file or code. Off, Gitnetix only says when it starts"
+            on={cfg?.ui.usageStats ?? true}
+            flip={() => setUi.mutate({ usageStats: !(cfg?.ui.usageStats ?? true) })}
+          />
+          {account?.creator && <SheetLink label="Usage stats" tip="Who uses Gitnetix, and how: for the app's creator only" value="Creator" onClick={() => open("usage")} />}
         </div>
       </SheetBox>
       <SheetBox title="AI & connections">

@@ -42,6 +42,8 @@ pub struct Config {
     pub worktree_links: Vec<String>,
     /// What this install last synced with the Gitnetix account ([`crate::account::sync`]).
     pub account: crate::account::SyncState,
+    /// This install's random id in usage statistics (usage.rs): tells a returning install from a new one, and nobody apart.
+    pub usage_id: String,
 }
 
 impl Default for Config {
@@ -59,6 +61,7 @@ impl Default for Config {
             worktree_defaults_added: DEFAULT_WORKTREE_FILES.iter().map(|f| f.to_string()).collect(),
             worktree_links: Vec::new(),
             account: Default::default(),
+            usage_id: String::new(),
         }
     }
 }
@@ -574,11 +577,14 @@ pub struct UiPrefs {
     pub dictation_polish: bool,
     /// The first-run setup is still to show: set on a first launch only, so files from older versions read false.
     pub onboarding: bool,
+    /// Usage statistics: the screens, dialogs and buttons used go to the Gitnetix server with `Config::usage_id`.
+    /// Off, only `open-app` still goes (usage.rs).
+    pub usage_stats: bool,
 }
 
 impl Default for UiPrefs {
     fn default() -> Self {
-        UiPrefs { language: "en".into(), theme: "gitnetix-bw".into(), last_project: None, view: BTreeMap::new(), animations_off: Vec::new(), spoken_language: None, dictation_polish: true, onboarding: false }
+        UiPrefs { language: "en".into(), theme: "gitnetix-bw".into(), last_project: None, view: BTreeMap::new(), animations_off: Vec::new(), spoken_language: None, dictation_polish: true, onboarding: false, usage_stats: true }
     }
 }
 

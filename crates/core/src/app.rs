@@ -55,6 +55,8 @@ pub struct Gitnetix {
     rewriting: std::sync::Mutex<HashMap<String, Arc<tokio::sync::RwLock<()>>>>,
     /// Projects with a branch cleanup running, once per cleanup: their views wait for it to end to rebuild.
     cleaning: std::sync::Mutex<Vec<String>>,
+    /// Usage statistics waiting to be sent (usage.rs).
+    pub usage: crate::usage::Usage,
     /// Each project's [`shipped_patches`], with the key of the tips it was read at.
     shipped: std::sync::Mutex<HashMap<String, (u64, Arc<ShippedIndex>)>>,
     /// What the git host said about each project's branch tips.
@@ -2878,7 +2880,7 @@ impl Gitnetix {
         let shells = crate::shell::Shells::new(events.clone());
         crate::log::attach(events.clone(), dir);
         crate::log::started();
-        let k = Arc::new_cyclic(|me| Gitnetix { me: me.clone(), store, agents, shells, events, dir: dir.to_path_buf(), dictation: Default::default(), protected: Default::default(), watcher: Default::default(), commits: CommitCache::open(dir), views: ViewCache::open(dir.join("overview-cache")), history: Default::default(), building: Default::default(), rewriting: Default::default(), cleaning: Default::default(), shipped: Default::default(), hosted: Default::default(), auto_fetch: Default::default(), worktrees: LastCache::open(dir.join("worktrees-cache.json")), drafts: Default::default(), sprint_fetches: Default::default(), runs: Default::default(), publishing: Default::default() });
+        let k = Arc::new_cyclic(|me| Gitnetix { me: me.clone(), store, agents, shells, events, dir: dir.to_path_buf(), dictation: Default::default(), protected: Default::default(), watcher: Default::default(), commits: CommitCache::open(dir), views: ViewCache::open(dir.join("overview-cache")), history: Default::default(), building: Default::default(), rewriting: Default::default(), cleaning: Default::default(), usage: Default::default(), shipped: Default::default(), hosted: Default::default(), auto_fetch: Default::default(), worktrees: LastCache::open(dir.join("worktrees-cache.json")), drafts: Default::default(), sprint_fetches: Default::default(), runs: Default::default(), publishing: Default::default() });
         k.rewatch();
         Ok(k)
     }

@@ -27,7 +27,7 @@ pub const METHODS: &[(&str, &str, &str)] = &[
     ("userProfiles.switch", "Use another profile: its projects, connections, AI setup and settings", "id"),
     ("userProfiles.save", "Create a profile, blank or a copy of profile `from` with its saved tokens; with `id`, rename one or change its avatar (an emoji, an image data URL, \"gravatar:\" and an email, or \"\" for the default one) and color hue. `git`: the identity Gitnetix commits with in all the profile's projects, all empty to leave it to the Git config; only the active profile's can change", "id?, name, avatar?, hue?, from?, git?: {name, email, sign, signingKey?}"),
     ("userProfiles.delete", "Delete a profile with its settings and saved tokens (repositories stay on disk); deleting the active one switches to another, the last one stays", "id"),
-    ("ui.set", "Save UI preferences; `onboarding: false` ends the first-run setup", "language?, theme?, lastProject?, animationsOff?, dictationPolish?, onboarding?"),
+    ("ui.set", "Save UI preferences; `onboarding: false` ends the first-run setup", "language?, theme?, lastProject?, animationsOff?, dictationPolish?, onboarding?, usageStats?"),
     ("ui.setView", "Remember how a screen was left (pane width, collapsed section…); no value forgets it", "key, value?"),
     ("server.set", "Configure the companion API", "enabled?, port?, regenerateToken?"),
     ("projects.list", "List saved projects", ""),
@@ -447,7 +447,7 @@ fn avatars_are_an_emoji_a_photo_or_a_gravatar_email() {
 }
 
 /// Reads polled all the time: logged only when they fail.
-const QUIET: &[&str] = &[".info", ".linkedLines", ".get", ".list", ".overview", ".files", ".diff", ".blobs", ".commits", ".counts", ".catalog", ".statuses", ".versions", ".projects", ".refs", ".range", ".preview", ".clear", "analytics.day", "analytics.sprints", "analytics.weekly", "shell.write", "shell.resize", "shell.scripts", "ui.setView", "github.signInPoll", "azure.signInPoll", "account.status", "account.signInPoll", "account.sync", "account.enterprise", "account.invitations", "account.live", "account.audit", "account.enterpriseAudit", "account.backups", "team.activity", "phones.status", "phones.pair", "gitlab.signInPoll", "github.repos", "gitlab.repos", "bitbucket.repos", "gitea.repos"];
+const QUIET: &[&str] = &[".info", ".linkedLines", ".get", ".list", ".overview", ".files", ".diff", ".blobs", ".commits", ".counts", ".catalog", ".statuses", ".versions", ".projects", ".refs", ".range", ".preview", ".clear", "analytics.day", "analytics.sprints", "analytics.weekly", "shell.write", "shell.resize", "shell.scripts", "ui.setView", "usage.track", "usage.stats", "github.signInPoll", "azure.signInPoll", "account.status", "account.signInPoll", "account.sync", "account.enterprise", "account.invitations", "account.live", "account.audit", "account.enterpriseAudit", "account.backups", "team.activity", "phones.status", "phones.pair", "gitlab.signInPoll", "github.repos", "gitlab.repos", "bitbucket.repos", "gitea.repos"];
 
 /// Actions in flight.
 static BUSY: std::sync::Mutex<usize> = std::sync::Mutex::new(0);
@@ -626,9 +626,25 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
                 if let Some(x) = p.get("onboarding").and_then(Value::as_bool) {
                     c.ui.onboarding = x;
                 }
+                if let Some(x) = p.get("usageStats").and_then(Value::as_bool) {
+                    c.ui.usage_stats = x;
+                }
                 Ok(())
             })?;
             ok()
+        }
+        // Not in METHODS: an agent must not make up usage events, nor read the creator's statistics.
+        "usage.track" => {
+            crate::usage::track(k, &s(&p, "action")?, os(&p, "view").as_deref());
+            ok()
+        }
+        "usage.stats" => {
+            let mut q = vec![("days", p.get("days").and_then(Value::as_u64).unwrap_or(30).to_string())];
+            q.extend(os(&p, "tz").map(|v| ("tz", v)));
+            q.extend(os(&p, "id").map(|v| ("id", v)));
+            // Encoded by Url: a time zone like Etc/GMT+5 has a plus.
+            let url = reqwest::Url::parse_with_params("http://server/v1/usage/stats", &q).expect("a fixed base");
+            account::api(Method::GET, &format!("{}?{}", url.path(), url.query().unwrap_or_default()), None).await
         }
         "ui.setView" => {
             let key = s(&p, "key")?;

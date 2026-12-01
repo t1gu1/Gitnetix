@@ -601,6 +601,8 @@ export interface Config {
     dictationPolish: boolean;
     /** First launch: the first-run setup shows until it is finished. */
     onboarding: boolean;
+    /** The desktop app tells Aptabase it started (version and OS, no user id). */
+    usageStats: boolean;
   };
   server: { enabled: boolean; port: number; token: string };
   /** Everyone sharing Gitnetix here (work, personal…); every setting above is the active one's. */

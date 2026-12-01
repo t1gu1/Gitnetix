@@ -12840,6 +12840,62 @@ label.sheet-row {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
+/* ---------- usage stats (settings, the app's owner only) ---------- */
+/* The sprint board's series and cards (.spr below), stacked in one column. */
+.use {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.use-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px;
+}
+.use-keys {
+  gap: 12px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+/* A day: returning installs at the base, new ones on top, a 2px gap of surface between them. The whole day is the hover target. */
+.use-col {
+  position: relative; /* above the grid lines, which would take the hover */
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column-reverse;
+  gap: 2px;
+  height: 100%;
+}
+.use-col > span {
+  display: block;
+  min-height: 1px;
+}
+.use-col > span:last-child {
+  border-radius: var(--r-sm) var(--r-sm) 0 0;
+}
+.use-col > .s1 {
+  background: var(--s1);
+}
+.use-col > .s2 {
+  background: var(--s2);
+}
+.use-col:hover > span {
+  opacity: 0.8;
+}
+/* Names run long ("settings/appearance / Edit profile"): a wider label column than the analytics rail's. */
+.use-rows .ana-row {
+  grid-template-columns: minmax(96px, 42%) minmax(0, 1fr) auto;
+  padding: 0;
+  cursor: default;
+}
+.use-events td {
+  white-space: nowrap;
+}
+.use-events td:last-child {
+  white-space: normal;
+}
+
 /* ---------- sprint board (analytics, Jira tab) ---------- */
 /* Series: steps of ink, no hue (the Meaning Rule), so every theme's own text colour carries them. Text never wears them. */
 .spr {

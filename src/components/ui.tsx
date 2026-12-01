@@ -12,6 +12,7 @@ import { useTokens } from "../lib/highlight";
 import { comboOf, MAC, useKeys } from "../lib/keys";
 import { copyToClipboard } from "../lib/toast";
 import { useNav } from "../lib/nav";
+import { trackDialog } from "../lib/usage";
 
 export function Seg<T extends string>({
   value,
@@ -177,6 +178,8 @@ export function swipeProps(onSwipe: (dir: 1 | -1) => void) {
 /** `route`: the operation drawn under the title (a `Route`). `hint`: a short note at the footer's left, before its buttons. */
 /** `height`: a fixed one (the screen's caps it), for content that streams in: the footer stays put. */
 export function Modal({ title, sub, route, hint, onClose, onDismiss, children, footer, width, height, actions, minimize, ref }: { title: ReactNode; sub?: ReactNode; route?: ReactNode; hint?: ReactNode; onClose?: () => void; onDismiss?: () => void; children: ReactNode; footer?: ReactNode; width?: number; height?: number; actions?: ReactNode; minimize?: boolean; ref?: Ref<HTMLDivElement> }) {
+  // Usage statistics: the dialog's title, as it first showed, without the user's data.
+  useEffect(() => trackDialog(title), []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     // A menu open over it closes alone.
     const k = (e: KeyboardEvent) => e.key === "Escape" && !document.querySelector("[role=menu]") && (onDismiss ?? onClose)?.();

@@ -224,10 +224,12 @@ mod desktop {
     }
 
     /// Save the agent logs' latest lines and end their runs before quitting, so a resumed run keeps them and never runs twice.
+    /// Then `quit-app` goes with the usage statistics still queued, two seconds at most.
     pub fn on_event(app: &tauri::AppHandle, ev: tauri::RunEvent) {
         if let tauri::RunEvent::Exit = ev {
             if let Some(e) = app.try_state::<Engine>() {
                 e.0.agents.shutdown();
+                tauri::async_runtime::block_on(gitnetix_core::usage::quit(&e.0));
             }
         }
     }
@@ -389,6 +391,8 @@ mod desktop {
                 }
             }
         });
+        // Anonymous usage statistics: `open-app` now, the rest every minute (gitnetix_core::usage).
+        tauri::async_runtime::spawn(gitnetix_core::usage::run(k.clone()));
         let resume_k = k.clone();
         // The login shell's PATH first, which may hold the CLI the resumed runs use.
         tauri::async_runtime::spawn(async move {
