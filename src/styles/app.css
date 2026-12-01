@@ -11465,6 +11465,7 @@ label.sheet-row {
 }
 .modal-btns > .split-btn > .split-main {
   flex: 1 1 auto;
+  min-width: 0;
 }
 /* The button that throws work away: filled red, the dialog's one loud control. */
 .modal-btns > .btn-danger:last-child,

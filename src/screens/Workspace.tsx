@@ -1907,7 +1907,7 @@ export function MergeModal({
   worktree?: string;
   /** Leave the main checkout where it is after merging. */
   stay?: boolean;
-  /** Show it in the agent chat instead of a modal, these buttons in place of Cancel. */
+  /** Show it in the agent chat instead of a modal, these buttons before the merge button. */
   inline?: ReactNode;
 }) {
   // The options picked last time, saved with the project.
@@ -1961,14 +1961,10 @@ export function MergeModal({
   };
   const footer = (
     <>
-      {inline ?? (
-        <button className="btn btn-md" onClick={onClose}>
-          Back
-        </button>
-      )}
-      <span className="split-btn">
+      {inline}
+      <span className="split-btn btn-fill">
         <button className="btn btn-primary btn-md split-main" onClick={() => (wip ? setAsking(true) : run())}>
-          Merge into {base}
+          <span className="ellipsis">Merge into {base}</span>
         </button>
         <button
           className="btn btn-primary btn-md btn-icon split-more"
