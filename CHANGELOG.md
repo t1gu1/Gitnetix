@@ -14,6 +14,8 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+## [0.40.3] - 2026-12-01
+
 ### Changed (App)
 - A worktree agent chat no longer shows the finish options under the agent's last reply. A Done button beside Send opens them when you choose, and turns green when the agent is done and it is a good time to merge. On a phone the dialog opens as a bottom sheet.
 - Changing the default provider now puts every task on the model and effort Gitnetix recommends for it, instead of clearing routing on non-Claude providers. The routing reset button does the same.
