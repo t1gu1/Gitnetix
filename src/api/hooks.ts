@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import { QueryClient, useMutation, useMutationState, useQueries, useQuery, useQueryClient, type MutateOptions } from "@tanstack/react-query";
 
-import { isLocal, rpc, subscribe } from "./transport";
+import { command, isLocal, rpc, subscribe } from "./transport";
 import type {
   AgentSession,
   AiCatalog,
@@ -61,6 +61,21 @@ export const queryClient = new QueryClient({
   },
 });
 
+/** The asks already told (`tell`), as `session:ask`: each status event lists them all, and each is told once. */
+const told = new Set<string>();
+
+/** "Agent on feat/x is done", when a run needs the user: on the desktop a system notification while the window is
+ * behind, elsewhere a buzz and a toast while the page is open. */
+function tell(qc: QueryClient, s: AgentSession | undefined, what: string, kind: "info" | "error" = "info") {
+  const text = `Agent${s ? ` on ${s.branch}` : ""} ${what}`;
+  if (isLocal) {
+    const project = qc.getQueryData<ProjectSummary[]>(["projects"])?.find((p) => p.id === s?.projectId)?.name ?? "";
+    return void command("notify", { title: text, body: project }).catch(() => {});
+  }
+  navigator.vibrate?.([200, 100, 200]);
+  toast(text, kind, kind === "error" ? undefined : 8000);
+}
+
 /** Keep the cache in sync with what the engine pushes. */
 export function useEngineEvents() {
   const qc = useQueryClient();
@@ -82,13 +97,10 @@ export function useEngineEvents() {
             qc.setQueryData<AgentSession[]>(["agents"], (list) =>
               list?.map((s) => (s.id === e.sessionId ? { ...s, lines: [...s.lines.slice(-1999), e.line], queued: e.line.kind === "cmd" ? [] : s.queued } : s)),
             );
-            // Phone: buzz when its turn ends on questions while its background work goes on. Its status stays running then,
-            // so no status event says it; a run that ends has no background work left by then.
-            const s = e.line.kind === "wait" && !isLocal ? qc.getQueryData<AgentSession[]>(["agents"])?.find((x) => x.id === e.sessionId) : undefined;
-            if (s?.status === "running" && s.tasks?.length && questions(s.lines).length) {
-              navigator.vibrate?.([200, 100, 200]);
-              toast(`Agent on ${s.branch} is waiting for you`, "info", 8000);
-            }
+            // Its turn ended on questions while its background work goes on. Its status stays running then, so no status
+            // event says it; a run that ends has no background work left by then.
+            const s = e.line.kind === "wait" ? qc.getQueryData<AgentSession[]>(["agents"])?.find((x) => x.id === e.sessionId) : undefined;
+            if (s?.status === "running" && s.tasks?.length && questions(s.lines).length) tell(qc, s, "is waiting for you");
             break;
           }
           case "agentTasks":
@@ -96,7 +108,7 @@ export function useEngineEvents() {
             qc.setQueryData<AgentSession[]>(["agents"], (list) => list?.map((s) => (s.id === e.sessionId ? { ...s, tasks: e.tasks } : s)));
             break;
           case "agentStatus": {
-            // Phone: buzz when a run needs the user. Only while the page is open; plain-HTTP LAN pages can't push notifications.
+            // Tell the user when a run needs them (`tell`).
             const prev = qc.getQueryData<AgentSession[]>(["agents"])?.find((s) => s.id === e.sessionId);
             qc.setQueryData<AgentSession[]>(["agents"], (list) =>
               list?.map((s) => (s.id === e.sessionId ? { ...s, status: e.status } : s)),
@@ -107,10 +119,8 @@ export function useEngineEvents() {
             // Its own project only, when known: every other project's overview would reload for nothing.
             qc.invalidateQueries({ queryKey: prev ? ["overview", prev.projectId] : ["overview"] });
             qc.invalidateQueries({ queryKey: prev ? ["files", prev.projectId] : ["files"] });
-            if (!isLocal && prev?.status !== e.status && (e.status === "waiting" || e.status === "failed")) {
-              navigator.vibrate?.([200, 100, 200]);
-              const on = prev ? ` on ${prev.branch}` : "";
-              if (e.status === "failed") toast(`Agent${on} failed`, "error");
+            if (prev?.status !== e.status && (e.status === "waiting" || e.status === "failed")) {
+              if (e.status === "failed") tell(qc, prev, "failed", "error");
               else {
                 // Done when its merge options show, which takes the branch's fresh commits and WIP; held by a usage limit when the
                 // fresh session has one. After the invalidation above, so these join its refetches.
@@ -121,9 +131,17 @@ export function useEngineEvents() {
                   const s = list.find((x) => x.id === e.sessionId) ?? (prev && { ...prev, status: e.status });
                   const shown = s && shownStatus(s, wts.find((w) => w.path === s.cwd));
                   const what = shown === "done" ? "is done" : shown === "limited" && s?.limit ? `hit a usage limit · ${limitLabel(s.limit)}` : "is waiting for you";
-                  toast(`Agent${on} ${what}`, "info", 8000);
+                  tell(qc, s, what);
                 });
               }
+            } else if (e.status === "running") {
+              // A question or a permission ask mid-run: its status stays running, and the event says its asks changed.
+              qc.fetchQuery({ queryKey: ["agents"], queryFn: () => rpc<AgentSession[]>("agents.list"), staleTime: 0 }).then((list) => {
+                const s = list.find((x) => x.id === e.sessionId);
+                const fresh = s?.asks?.filter((a) => !told.has(`${s.id}:${a.id}`)) ?? [];
+                for (const a of fresh) told.add(`${s!.id}:${a.id}`);
+                if (fresh[0]) tell(qc, s, fresh[0].form !== undefined ? "is waiting for your answer" : `is waiting for you to allow ${fresh[0].tool}`);
+              }, () => {});
             }
             break;
           }

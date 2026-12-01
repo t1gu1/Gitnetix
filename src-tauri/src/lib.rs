@@ -254,6 +254,30 @@ mod desktop {
         tauri_plugin_opener::open_url(url, None::<&str>).map_err(|e| e.to_string())
     }
 
+    /// A system notification, while the window is in the background: in front, the window shows the same news itself.
+    /// A window command, not an RPC method: a paired phone must not pop notifications on this computer.
+    #[tauri::command]
+    pub async fn notify(app: tauri::AppHandle, title: String, body: String) -> Result<(), String> {
+        use tauri_plugin_notification::NotificationExt;
+        if app.get_webview_window("main").is_some_and(|w| w.is_focused().unwrap_or(false)) {
+            return Ok(());
+        }
+        app.notification().builder().title(title).body(body).show().map_err(|e| e.to_string())
+    }
+
+    /// A click on one of its notifications brings the window back.
+    fn focus_on_click(app: &tauri::AppHandle) {
+        use tauri_plugin_notification::NotificationExt;
+        let handle = app.clone();
+        let _ = app.notification().on_action(move |a| {
+            if let (Some(w), "tap") = (handle.get_webview_window("main"), a.action_id()) {
+                let _ = w.unminimize();
+                let _ = w.show();
+                let _ = w.set_focus();
+            }
+        });
+    }
+
 
     /// Dev builds load the UI from Vite and embed nothing, so serve the `bun run build` output instead.
     fn dev_asset(path: &str) -> Option<(Vec<u8>, String)> {
@@ -385,6 +409,7 @@ mod desktop {
             }
         });
         app.manage(Engine(k));
+        focus_on_click(app.handle());
         // Dev builds show which branch of the source tree they were started from.
         #[cfg(debug_assertions)]
         if let Some(win) = app.get_webview_window("main") {
@@ -432,10 +457,12 @@ pub fn run() {
     #[cfg(desktop)]
     let builder = builder
         .plugin(tauri_plugin_process::init())
+        // Agents that wait for you or finish while the window is behind say so (`desktop::notify`).
+        .plugin(tauri_plugin_notification::init())
         .manage(desktop::Mic::default())
         .manage(desktop::Clip::default())
         .setup(desktop::setup)
-        .invoke_handler(tauri::generate_handler![desktop::rpc, desktop::open_url, desktop::dictation_start, desktop::dictation_stop, desktop::dictation_cancel, desktop::agent_file_copy, desktop::agent_file_download, desktop::agent_file_reveal, desktop::clipboard_set_image, desktop::clipboard_set_text, desktop::download_data_url, desktop::clipboard_files, desktop::clipboard_image, desktop::local_image, desktop::local_head, artifact::artifact_open, artifact::artifact_capture]);
+        .invoke_handler(tauri::generate_handler![desktop::rpc, desktop::open_url, desktop::notify, desktop::dictation_start, desktop::dictation_stop, desktop::dictation_cancel, desktop::agent_file_copy, desktop::agent_file_download, desktop::agent_file_reveal, desktop::clipboard_set_image, desktop::clipboard_set_text, desktop::download_data_url, desktop::clipboard_files, desktop::clipboard_image, desktop::local_image, desktop::local_head, artifact::artifact_open, artifact::artifact_capture]);
 
     // The pairing screen scans the desktop's QR code with the phone camera.
     #[cfg(mobile)]

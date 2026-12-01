@@ -41,6 +41,9 @@ arboard = { version = "3.6", default-features = false, features = ["wayland-data
 png = "0.18"
 # A ticket's file comes to the window as a data: URL; Download saves its bytes.
 base64 = "0.22"
+# System notifications when an agent waits for you or finishes while the window is behind: Windows toasts, macOS
+# Notification Center, the freedesktop D-Bus service on Linux.
+tauri-plugin-notification = "2"
 
 # A picture of the claude.ai artifact window (artifact.rs), with each platform's webview: the versions wry pins.
 [target.'cfg(target_os = "linux")'.dependencies]
