@@ -15,7 +15,9 @@ the in-app update prompt.
 ## [Unreleased]
 
 ### Added (App)
+- Phones get Web Push notifications for questions, reviews and failed runs. A phone can also leave messages for a computer that is offline. Messages are encrypted with the pairing secret, run once, and expire after a week.
 - Live updates work on GitLab, Bitbucket and Gitea (and Forgejo) repositories too, not only GitHub. Gitnetix adds a webhook to each repository you administer (the Maintainer role on GitLab), so pull requests, checks and pushes show within seconds. Azure DevOps repositories are still checked as before. If Gitnetix says your Bitbucket sign-in doesn't allow webhooks, sign in to Bitbucket again once.
+- Admins can share templates with their enterprise. Members' Gitnetix uses them first on the enterprise's projects.
 
 ## [0.39.0] - 2026-11-30
 
