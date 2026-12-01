@@ -61,9 +61,18 @@ const PLANS: Plan[] = [
   },
 ];
 
+/** What changed lately in a paid plan's item, keyed by its title: a dot and a line under the item. Drop an entry once it is old news. */
+const NEW: Record<string, string> = {
+  'Sync across computers': "Open a project lists the projects on your other computers that aren't on this one, and one click clones them here.",
+  'Live updates': 'GitLab, Bitbucket, Gitea and Forgejo repositories, not only GitHub.',
+  'Your phone from anywhere': 'Notifications on your phone, and messages that wait while your computer is off.',
+  'Who works on what': 'Mine on the map also keeps the branches your teammates worked on lately.',
+  'Shared templates': 'Admins turn each template on or off for the team, and share their edits in one click.',
+};
+
 /** What the back-end stores and can't open, and what it reads (gitnetix-back-end README, "What the server still sees"). */
 const HIDDEN = ['Your project list and the addresses of your repositories', 'Your settings, templates and AI setup', 'Your backups', "Your enterprise's project list, policies and templates", 'Which branches your team works on'];
-const SEEN = ['Your GitHub login, email and plan', 'Enterprise names, members, roles and invitations', 'Device names and when they are online', 'When your computers share team activity', 'How many projects you sync, their sizes and when they changed', 'Sign-in IP addresses, in your security log'];
+const SEEN = ['Your GitHub login, email and plan', 'Enterprise names, members, roles and invitations', 'Device names and when they are online', 'When your computers share team activity', 'How many projects you sync, their sizes and when they changed', 'Sign-in IP addresses, in your security log', 'Which screens and buttons you use, without names or code, until you turn off Usage statistics'];
 
 const FAQ: [string, string][] = [
   ['Do I need an account to use Gitnetix?', 'No. The app works without one, on as many computers as you like. An account only matters with Pro or Team.'],
@@ -86,7 +95,7 @@ export default function Pricing() {
     <section aria-labelledby="pr-h" style={{ padding: '80px 0 56px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '20px' }}>
     <p className="eyebrow" style={{ margin: '0' }}>Pricing</p>
     <h1 id="pr-h" className="display" style={{ fontSize: 'clamp(48px, 6.6vw, 88px)', maxWidth: '980px' }}>The app is free. <span className="dim">The account is Pro.</span></h1>
-    <p style={{ margin: '0', fontSize: 'clamp(18px, 2vw, 21px)', color: 'var(--muted)', maxWidth: '720px', textWrap: 'pretty' }}>The whole Git client is free on macOS, Windows and Linux, with no sign-in. Pro adds a Gitnetix account that syncs your projects and settings across computers, backs them up and brings live updates from GitHub. Team gives your company a shared project list and rules, and shows who works on which branch.</p>
+    <p style={{ margin: '0', fontSize: 'clamp(18px, 2vw, 21px)', color: 'var(--muted)', maxWidth: '720px', textWrap: 'pretty' }}>The whole Git client is free on macOS, Windows and Linux, with no sign-in. Pro adds a Gitnetix account that syncs your projects and settings across computers, backs them up and brings live updates from your Git host. Team gives your company a shared project list and rules, and shows who works on which branch.</p>
     <p style={{ margin: '0', fontSize: '14px', color: 'var(--faint)' }}>A first subscription starts with 7 free days.</p>
     </section>
 
@@ -106,7 +115,7 @@ export default function Pricing() {
     <div className="plan-adds">
     <p className="eyebrow">{p.lead}</p>
     <ul className="checks">
-    {p.items.map(([title, text, icon = 'check']) => <li key={title}><Icon name={icon} size={16} stroke={1.6} /><span><b>{title}</b>{text}</span></li>)}
+    {p.items.map(([title, text, icon = 'check']) => <li key={title}><Icon name={icon} size={16} stroke={1.6} /><span><b>{title}</b>{text}{NEW[title] && <span className="plan-new"><i className="new-dot" aria-hidden="true"></i><span><strong>New</strong> {NEW[title]}</span></span>}</span></li>)}
     </ul>
     </div>
     </li>

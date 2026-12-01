@@ -131,8 +131,8 @@ export default function Home({ version, demo, agents, phone }: { version: string
     </Head>
     <ol className="cards">
     <Feat mark={<span style={{ width: '30px', height: '1.5px', background: 'var(--fg)' }}></span>} title="The path to your branch">Where you are, and what this merges into. A heavier line runs from the station of <code>main</code> to the branch you have checked out. Every other line is a hairline.</Feat>
-    <Feat mark={<span className="mono" style={{ fontSize: '12px', padding: '1px 6px', border: '1px solid var(--line2)', borderRadius: '2px', color: 'var(--del)' }}>↓2</span>} title="Ahead and behind, for real">Counted against the branch's real parent, not just origin. The ↓ count sits on the branch's line and rebases it in one click. Uncommitted work and the agent at work show in its box.</Feat>
-    <Feat mark={<Icon name="check" size={16} />} title="Merged moves aside">Done work turns into a small station under its parent, tagged Merged, with a Clean up button after it. Branches whose ticket key shows up in a later squash get a "likely merged" tag and are never auto-deleted.</Feat>
+    <Feat mark={<span className="mono" style={{ fontSize: '12px', padding: '1px 6px', border: '1px solid var(--line2)', borderRadius: '2px', color: 'var(--del)' }}>↓2</span>} title="Ahead and behind, for real">Counted against the branch's real parent, not just origin. The ↓ count sits on the branch's line and rebases it in one click, or drag a branch's box onto another branch to rebase it there. Uncommitted work and the agent at work show in its box.</Feat>
+    <Feat mark={<Icon name="check" size={16} />} title="Merged moves aside">Done work turns into a small station under its parent, tagged Merged, with a Clean up button after it. Branches whose ticket key shows up in a later squash get a "likely merged" tag and are never auto-deleted. When origin deletes a merged branch, its work and its checkout move to the branch it merged into.</Feat>
     <Feat mark={<svg width="30" height="8" aria-hidden="true"><path d="M1 4h28" stroke="var(--faint)" strokeDasharray="3 4"></path></svg>} title="Falling behind">Branches 25 or more commits behind hang on a dashed line and say how long they've been idle. One toggle hides them, and the broom button next to it picks the ones to delete.</Feat>
     <Feat mark={<Icon name="tag" size={16} />} title="Shipped, with its tag">Every release shipped from <code>main</code> is a station on the trunk, with the day it shipped and its commits one click away. Delete a tag and the release reopens.</Feat>
     <Feat mark={<Icon name="user" size={16} />} title="Work and personal, apart">A profile keeps its own projects, connections, tokens, AI setup and settings. Switch from your avatar at the top right and the whole app follows. Its settings open from the same menu.</Feat>
@@ -156,7 +156,7 @@ export default function Home({ version, demo, agents, phone }: { version: string
     {/* AGENTS */}
     <section id="agents" className="sec" aria-labelledby="ag-h">
     <Head id="ag-h" eyebrow="Parallel workstations" title="One branch. One worktree. One agent.">
-    Open any branch in its own worktree with one click, put an AI agent on it, and keep a shell beside it. Run them side by side. When you close a worktree, Gitnetix can merge it into the branch you choose. Ignored files you list, like <code>.env</code>, are copied into every new worktree.
+    Open any branch in its own worktree with one click, put an AI agent on it, and keep a shell beside it. Run them side by side. When you close a worktree, Gitnetix can merge it into the branch you choose. Ignored files you list, like <code>.env</code>, are copied into every new worktree. While Gitnetix is behind another window, your computer says when an agent asks you something or ends its turn.
     </Head>
     {/* the three agent cards, playing (AgentCards.tsx, an island from index.astro) */}
     {agents}
@@ -176,7 +176,7 @@ export default function Home({ version, demo, agents, phone }: { version: string
     <section className="sec" aria-labelledby="mo-h">
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '48px', alignItems: 'center' }}>
     <Head id="mo-h" eyebrow="Remote" title="Your desktop, in your pocket." style={{ flex: '1 1 380px', maxWidth: '640px' }}>
-    With Pro, photograph the QR code on your desktop and the same app opens in your phone's browser, on any network. Approve agents, ship hotfixes, review PRs.
+    With Pro, photograph the QR code on your desktop and the same app opens in your phone's browser, on any network. Approve agents, ship hotfixes, review PRs. Your phone says when an agent needs you.
     </Head>
     <div style={{ flex: '1 1 344px', display: 'flex', justifyContent: 'center' }}>
     <figure style={{ margin: '0', display: 'flex', flexDirection: 'column', gap: '14px', alignItems: 'center' }}>
@@ -201,7 +201,7 @@ export default function Home({ version, demo, agents, phone }: { version: string
     <div><h3>PR descriptions</h3><p>Written from the branch's real diff, ready to edit.</p></div>
     <div><h3>Release notes</h3><p>"Update changelog" adds the branch to <code>Unreleased</code>.</p></div>
     <div><h3>Conflict resolutions</h3><p>Resolved during a rebase, routed to your strongest model.</p></div>
-    <div><h3>Ticket triage</h3><p>Tickets matched to branches by key, release guessed from Jira fix version.</p></div>
+    <div><h3>Ticket refinement</h3><p>Title and description rewritten from the branch's work, acceptance criteria checked.</p></div>
     </div>
     </section>
 
@@ -216,7 +216,7 @@ export default function Home({ version, demo, agents, phone }: { version: string
     </div>
     <div className="box feat" style={{ gap: '14px' }}>
     <h3 className="eyebrow" style={{ margin: '0' }}>Tickets</h3>
-    <div className="chips"><span className="chip">Jira</span><span className="chip">Trello</span><span className="chip">Asana</span><span className="chip">GitHub issues</span></div>
+    <div className="chips"><span className="chip">Jira</span><span className="chip">Linear</span><span className="chip">Trello</span><span className="chip">Asana</span><span className="chip">GitHub issues</span></div>
     <p style={{ fontSize: '15px' }}>Branches matched to tickets by key, mine and sprint filters, status changes from the detail pane. Analytics charts each Jira sprint, and the tickets done per week, person and label.</p>
     </div>
     <div className="box feat" style={{ gap: '14px' }}>
@@ -279,7 +279,7 @@ export default function Home({ version, demo, agents, phone }: { version: string
     <div style={{ flex: '1 1 360px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
     <p className="eyebrow" style={{ margin: '0' }}>Pro and Team · 7 days free</p>
     <h2 id="plans-h" className="display" style={{ fontSize: 'clamp(28px, 3vw, 36px)' }}>Your Gitnetix on every computer.</h2>
-    <p style={{ margin: '0', color: 'var(--muted)', fontSize: '16px', textWrap: 'pretty' }}>The app stays free, with no account. Pro adds one: your projects and settings on every computer you sign in on, encrypted backups, and live updates from GitHub. Team shares a project list and rules with your company, and shows who works on which branch.</p>
+    <p style={{ margin: '0', color: 'var(--muted)', fontSize: '16px', textWrap: 'pretty' }}>The app stays free, with no account. Pro adds one: your projects and settings on every computer you sign in on, encrypted backups, and live updates from your Git host. Team shares a project list and rules with your company, and shows who works on which branch.</p>
     </div>
     <div style={{ flex: '1 1 300px', display: 'flex', flexDirection: 'column', gap: '18px', alignItems: 'flex-start' }}>
     <dl style={{ margin: '0', width: '100%', borderTop: '1px solid var(--line)' }}>

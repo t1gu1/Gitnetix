@@ -21,7 +21,7 @@
   },
   {
     "q": "Does it support GitLab or Bitbucket?",
-    "a": "Not yet. Any git remote works for branches, commits and releases. Pull request features currently cover GitHub and Azure DevOps."
+    "a": "Yes. Any git remote works for branches, commits and releases. Pull requests work on GitHub, GitLab, Bitbucket, Gitea and Azure DevOps. With Pro, live updates work on the GitHub, GitLab, Bitbucket and Gitea repositories you administer."
   },
   {
     "q": "macOS says Gitnetix \"is damaged\". Is it safe?",
@@ -29,6 +29,6 @@
   },
   {
     "q": "Can I manage it from my phone?",
-    "a": "Yes. Scan the QR code shown by your desktop (or a headless server) and Gitnetix opens in your phone's browser, no app store needed. From there you can drive releases, agents, worktrees, pull requests and tickets."
+    "a": "Yes, with Pro, on any network. Scan the QR code in Settings and Gitnetix opens in your phone's browser at app.gitnetix.app, no app store needed. From there you can drive releases, agents, worktrees, pull requests and tickets, and your phone says when an agent needs you."
   }
 ]
