@@ -35,6 +35,17 @@ const og = ogImage(Astro.site);
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+{import.meta.env.PROD && (
+<Fragment>
+<!-- Google Tag Manager: built pages only, so `bun run dev` visits don't count as traffic. -->
+<script is:inline async src="https://www.googletagmanager.com/gtm.js?id=GTM-5T3XFKJ9"></script>
+<script is:inline>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
+</Fragment>
+)}
 <title>{title}</title>
 <meta name="description" content={description}>
 <meta name="author" content="Guillaume Huard Hughes">
