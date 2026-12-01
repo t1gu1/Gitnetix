@@ -967,8 +967,12 @@ pub async fn enterprise(k: &Gitnetix, id: &str) -> Result<Value> {
     info["members"] = call(Method::GET, &format!("/v1/enterprises/{id}/members"), None).await?;
     info["invitations"] = if admin { call(Method::GET, &format!("/v1/enterprises/{id}/invitations"), None).await? } else { json!([]) };
     let (epoch, keys, kv) = team_keys(id, &account).await?;
-    let local = origins(&k.store.read(|c| c.projects.clone())).await;
-    let here: HashSet<String> = local.values().map(|u| vault::normalize_remote(u)).collect();
+    // Every project opened on this computer, in this profile (closed ones too) then the others: the ones to add come from them.
+    let mine = k.store.read(|c| c.projects.clone());
+    let others = k.recent_projects().into_iter().map(|r| Project { id: r.path.clone(), name: r.name, path: r.path, ..Default::default() });
+    let all: Vec<Project> = mine.iter().cloned().chain(others).collect();
+    let urls = origins(&all).await;
+    let here: HashSet<String> = mine.iter().filter_map(|p| urls.get(&p.id)).map(|u| vault::normalize_remote(u)).collect();
     let mut projects = Vec::new();
     for p in call(Method::GET, &format!("/v1/enterprises/{id}/projects"), None).await?.as_array().cloned().unwrap_or_default() {
         let opened = p["epoch"].as_u64().and_then(|e| keys.get(&e)).and_then(|root| {
@@ -980,9 +984,12 @@ pub async fn enterprise(k: &Gitnetix, id: &str) -> Result<Value> {
             None => json!({ "id": p["id"], "locked": true }),
         });
     }
-    // This computer's projects already on the list: the page offers to add the others only.
-    let listed: HashSet<String> = projects.iter().filter_map(|p| p["remote"].as_str()).map(vault::normalize_remote).collect();
-    info["onList"] = json!(local.iter().filter(|(_, u)| listed.contains(&vault::normalize_remote(u))).map(|(id, _)| id).collect::<Vec<_>>());
+    // This computer's projects not on the list yet, one per repository: the ones the page offers to add.
+    let mut seen: HashSet<String> = projects.iter().filter_map(|p| p["remote"].as_str()).map(vault::normalize_remote).collect();
+    info["local"] = json!(all
+        .iter()
+        .filter_map(|p| urls.get(&p.id).filter(|u| seen.insert(vault::normalize_remote(u))).map(|u| json!({ "id": p.id, "name": p.name, "remote": vault::clean_remote(u) })))
+        .collect::<Vec<_>>());
     info["projects"] = json!(projects);
     info["hasKey"] = json!(keys.contains_key(&epoch));
     let cfg = call(Method::GET, &format!("/v1/enterprises/{id}/config"), None).await?;
@@ -1050,18 +1057,36 @@ pub async fn rotate_key(enterprise: &str) -> Result<()> {
     Ok(())
 }
 
-/// Puts one of this computer's projects on the enterprise's list: its name and origin, nothing else, so no member
-/// sets what runs on another's computer.
-pub async fn add_team_project(k: &Gitnetix, enterprise: &str, project: &str) -> Result<Value> {
+/// Puts projects on the enterprise's list, from this computer or a Git host: each one's name and remote, nothing else,
+/// so no member sets what runs on another's computer. One already on the list is skipped. Gives how many were added.
+pub async fn add_team_projects(enterprise: &str, projects: &[TeamProject]) -> Result<usize> {
     let id = hex_id(enterprise)?;
-    let p = k.store.read(|c| c.projects.iter().find(|p| p.id == project).cloned()).ok_or_else(|| Error::NotFound(format!("project {project}")))?;
-    let remote = Git::new(&p.path).remote_url("origin").await?.ok_or_else(|| Error::Invalid(format!("{} has no origin to share", p.name)))?;
+    if projects.iter().any(|p| p.name.trim().is_empty() || p.remote.trim().is_empty()) {
+        return Err(Error::Invalid("a team project needs a name and a remote".into()));
+    }
     let (_, account) = unlocked().await?;
     let (epoch, keys, _) = team_keys(id, &account).await?;
     let key = DataKey::derive(keys.get(&epoch).ok_or_else(|| Error::NotConnected("this enterprise's key: an admin shares it with you first".into()))?);
-    let rk = key.repo_key(&remote);
-    let plain = json!({ "name": p.name, "remote": vault::clean_remote(&remote) }).to_string();
-    call(Method::POST, &format!("/v1/enterprises/{id}/projects"), Some(json!({ "key": rk, "data": key.seal(&team_slot(id, &rk), plain.as_bytes()), "epoch": epoch }))).await
+    let list = call(Method::GET, &format!("/v1/enterprises/{id}/projects"), None).await?;
+    let mut listed: HashSet<String> = list.as_array().into_iter().flatten().filter_map(|p| p["key"].as_str().map(String::from)).collect();
+    let mut added = 0;
+    for p in projects {
+        let rk = key.repo_key(&p.remote);
+        if !listed.insert(rk.clone()) {
+            continue;
+        }
+        let plain = json!({ "name": p.name.trim(), "remote": vault::clean_remote(&p.remote) }).to_string();
+        call(Method::POST, &format!("/v1/enterprises/{id}/projects"), Some(json!({ "key": rk, "data": key.seal(&team_slot(id, &rk), plain.as_bytes()), "epoch": epoch }))).await?;
+        added += 1;
+    }
+    Ok(added)
+}
+
+/// A project to put on a team list.
+#[derive(Debug, Deserialize)]
+pub struct TeamProject {
+    pub name: String,
+    pub remote: String,
 }
 
 #[cfg(test)]

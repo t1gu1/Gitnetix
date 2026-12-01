@@ -1723,7 +1723,10 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
             account::rotate_key(&s(&p, "enterpriseId")?).await?;
             ok()
         }
-        "account.addTeamProject" => account::add_team_project(k, &s(&p, "enterpriseId")?, &s(&p, "projectId")?).await,
+        "account.addTeamProjects" => {
+            let projects: Vec<account::TeamProject> = serde_json::from_value(p.get("projects").cloned().unwrap_or(json!([])))?;
+            to(json!({ "added": account::add_team_projects(&s(&p, "enterpriseId")?, &projects).await? }))
+        }
         "account.live" => Ok(crate::live::status(k)),
         "team.activity" => crate::team::activity(&s(&p, "projectId")?).await,
         "account.backups" => crate::backup::list(k).await,

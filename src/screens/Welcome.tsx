@@ -11,15 +11,17 @@ import { ProfileButton } from "../components/Profiles";
 import { tilde } from "../components/Sheet";
 import { Busy, EnterHint, ErrorBox, initials, Modal, Seg } from "../components/ui";
 import { useNav } from "../lib/nav";
+import { repoFolder, shortRemote } from "../lib/remote";
 import { useStored } from "../lib/stored";
 import { type Synced, useAccountSync } from "./Account";
 
 type Missing = Synced["missing"][number];
 
-/** The folder `git clone` makes: `git@host:owner/app.git`, `https://host/owner/app/` → `app`. */
-const repoFolder = (url: string) => url.trim().replace(/[\\/]+$/, "").replace(/\.git$/, "").split(/[\\/:]/).pop() ?? "";
-/** A remote as a row shows it: `https://github.com/owner/app.git` → `github.com/owner/app`, `git@host:owner/app.git` → `host:owner/app`. */
-const shortRemote = (url: string) => url.replace(/^[a-z+]+:\/\//i, "").replace(/^[^@/]+@/, "").replace(/\.git$/, "");
+/** The linked Git hosts that list the account's repositories: [rpc prefix, name]. */
+export function useLinkedHosts() {
+  const i = useConfig().data?.integrations;
+  return i ? ([["github", "GitHub", i.githubConnected], ["gitlab", "GitLab", i.gitlab.connected], ["bitbucket", "Bitbucket", i.bitbucket.connected], ["gitea", "Gitea", i.gitea.connected]] as const).filter((h) => h[2]) : [];
+}
 
 export function Welcome() {
   const nav = useNav();
@@ -377,15 +379,14 @@ export function Welcome() {
 }
 
 /** Rows shown at once: enough to scroll, few enough to stay light with a thousand repositories. */
-const SHOWN_REPOS = 50;
+export const SHOWN_REPOS = 50;
 
 /** Clone a repository into a new folder named after it, then open it like an added one.
  * With GitHub, GitLab, Bitbucket or Gitea linked, its repositories are listed to pick from. */
 export function CloneModal({ base, url: start = "", onClose, onDone }: { base: string; url?: string; onClose: () => void; onDone: (r: Project[]) => void }) {
   const [url, setUrl] = useState(start);
   const [parent, setParent] = useState(base);
-  const i = useConfig().data?.integrations;
-  const hosts = i ? ([["github", "GitHub", i.githubConnected], ["gitlab", "GitLab", i.gitlab.connected], ["bitbucket", "Bitbucket", i.bitbucket.connected], ["gitea", "Gitea", i.gitea.connected]] as const).filter((h) => h[2]) : [];
+  const hosts = useLinkedHosts();
   const [hostPick, setHostPick] = useState<string>();
   const host = hosts.find((h) => h[0] === hostPick) ?? hosts[0];
   const linked = !!host;

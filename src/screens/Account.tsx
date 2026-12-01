@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { renderSVG } from "uqr";
 
 import { useAction, useConfig, useTemplates } from "../api/hooks";
 import { isLocal, openExternal, rpc } from "../api/transport";
-import type { Project, Template } from "../api/types";
+import type { GitHubRepo, Project, Template } from "../api/types";
 import { Icon } from "../components/Icon";
 import { MenuChoice } from "../components/AgentPicker";
 import { day } from "../components/Charts";
@@ -12,9 +12,10 @@ import { SheetBox, SheetGrid, SheetKey, SheetLabel, SheetLink, SheetRow, SheetSw
 import { ago, Confirm, ErrorBox, Loading, Modal, Seg } from "../components/ui";
 import { bytes, plural } from "../lib/format";
 import { useIdle } from "../lib/motion";
+import { remoteKey, shortRemote } from "../lib/remote";
 import { copyToClipboard, toast } from "../lib/toast";
 import { DeviceSignIn } from "./Connections";
-import { CloneModal } from "./Welcome";
+import { CloneModal, SHOWN_REPOS, useLinkedHosts } from "./Welcome";
 
 /* The Gitnetix account: sign-in, plan, the encryption key that keeps the server blind, sync, and enterprises.
    The engine does the work (crates/core/src/account.rs); these pages show where things stand and ask. */
@@ -59,8 +60,8 @@ interface EnterpriseView {
   members: Member[];
   invitations: { id: string; login?: string; email?: string; role: Role }[];
   projects: { id: string; name?: string; remote?: string; here?: boolean; locked?: boolean }[];
-  /** This computer's projects already on the list. */
-  onList: string[];
+  /** The projects opened on this computer that are not on the list, one per repository: the ones to add. */
+  local: { id: string; name: string; remote: string }[];
   waiting: { userId: string; login: string; publicKey: string; fingerprint: string; keysCreatedAt: string }[];
   policies: Policies;
   /** The templates it shares, used before each member's own on its projects. */
@@ -518,6 +519,84 @@ const ROLES = [
 const rank = (r: Role) => ({ viewer: 0, member: 1, admin: 2, owner: 3 })[r];
 const roleName = (r: Role) => r[0].toUpperCase() + r.slice(1);
 
+/** A project the team list can take. `key`: its repository whatever the remote's form, as the engine compares them. */
+type Candidate = { key: string; name: string; remote: string; private?: boolean };
+
+/**
+ * Picks projects for the team list: the ones opened on this computer, then the repositories of each linked Git host,
+ * less those on the list already. The open project starts picked.
+ */
+function AddTeamProjects({ id, e, project, onClose }: { id: string; e: EnterpriseView; project?: Project; onClose: () => void }) {
+  const hosts = useLinkedHosts();
+  // The clone dialog's queries: one list fetched serves both.
+  const repos = useQueries({ queries: hosts.map(([h]) => ({ queryKey: [h, "repos"], queryFn: () => rpc<GitHubRepo[]>(`${h}.repos`), staleTime: 5 * 60_000, retry: false })) });
+  const add = useAction<{ added: number }>("account.addTeamProjects", { invalidate: [["enterprise", id], ["account"]], success: (r) => `Added ${plural(r.added, "project")}` });
+  const local: Candidate[] = e.local.map((l) => ({ key: remoteKey(l.remote), name: l.name, remote: l.remote }));
+  const [picked, setPicked] = useState<string[]>(() => e.local.filter((l) => l.id === project?.id).map((l) => remoteKey(l.remote)));
+  const [search, setSearch] = useState("");
+  const term = search.trim().toLowerCase();
+  // A repository shows once: in the first group that has it, and not at all once listed.
+  const taken = new Set([...e.projects.flatMap((p) => (p.remote ? [remoteKey(p.remote)] : [])), ...local.map((c) => c.key)]);
+  const groups = [
+    { label: "On this computer", rows: local },
+    ...hosts.map(([, label], i) => ({
+      label,
+      q: repos[i],
+      rows: (repos[i].data ?? []).map((r): Candidate => ({ key: remoteKey(r.cloneUrl), name: r.fullName.split("/").pop() ?? r.fullName, remote: r.cloneUrl, private: r.private })).filter((c) => !taken.has(c.key) && !!taken.add(c.key)),
+    })),
+  ];
+  const all = groups.flatMap((g) => g.rows);
+  const chosen = all.filter((c) => picked.includes(c.key));
+  const toggle = (k: string) => setPicked((p) => (p.includes(k) ? p.filter((x) => x !== k) : [...p, k]));
+  const submit = () => chosen.length && add.mutate({ enterpriseId: id, projects: chosen.map(({ name, remote }) => ({ name, remote })) }, { onSuccess: onClose });
+  return (
+    <Modal
+      title="Add projects"
+      width={640}
+      onClose={add.isPending ? undefined : onClose}
+      footer={
+        <button className="btn btn-md btn-primary" disabled={!chosen.length || add.isPending} onClick={submit}>
+          {add.isPending && <span className="spinner" />}
+          {chosen.length ? `Add ${plural(chosen.length, "project")}` : "Add"}
+        </button>
+      }
+    >
+      <div className="col" style={{ gap: 14 }}>
+        <input className="input" type="search" placeholder="Search by name or remote" aria-label="Search projects" autoFocus data-no-mic value={search} onChange={(ev) => setSearch(ev.target.value)} />
+        <div className="col" style={{ gap: 14, maxHeight: "min(480px, 55vh)", overflowY: "auto" }}>
+          {groups.map((g) => {
+            const shown = g.rows.filter((c) => !term || `${c.name} ${c.remote}`.toLowerCase().includes(term));
+            return (
+              <section key={g.label} className="col" style={{ gap: 6 }}>
+                <h3 className="label">{g.label}</h3>
+                <ul className="list">
+                  {"q" in g && g.q.isPending && <li className="list-row muted"><span className="spinner" /> Loading your repositories…</li>}
+                  {(!("q" in g) || g.q.isSuccess) && !shown.length && <li className="list-row faint">{term ? "No match." : "None left to add."}</li>}
+                  {shown.slice(0, SHOWN_REPOS).map((c) => (
+                    <li key={c.key}>
+                      <label className="check list-row list-link" style={{ minHeight: 44 }}>
+                        <input type="checkbox" checked={picked.includes(c.key)} onChange={() => toggle(c.key)} />
+                        <span className="col grow" style={{ gap: 2, minWidth: 0 }}>
+                          <span className="ellipsis">{c.name}</span>
+                          <span className="faint mono ellipsis" style={{ fontSize: 11.5 }}>{shortRemote(c.remote)}</span>
+                        </span>
+                        {c.private && <span className="pill faint">Private</span>}
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+                {shown.length > SHOWN_REPOS && <span className="hint">{shown.length - SHOWN_REPOS} more. Search to narrow the list.</span>}
+                {"q" in g && g.q.error && <ErrorBox error={g.q.error} />}
+              </section>
+            );
+          })}
+        </div>
+        {!hosts.length && <p className="hint">Link GitHub, GitLab, Bitbucket or Gitea under Git providers to pick from their repositories too.</p>}
+      </div>
+    </Modal>
+  );
+}
+
 export function EnterprisePage({ id, project, back, open }: { id: string; project?: Project; back: () => void; open: (id: string, title?: string) => void }) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["enterprise", id], queryFn: () => rpc<EnterpriseView>("account.enterprise", { id }) });
@@ -530,7 +609,6 @@ export function EnterprisePage({ id, project, back, open }: { id: string; projec
   const remove = useAction("account.removeMember", refresh);
   const share = useAction("account.shareKey", { ...refresh, success: "Key given" });
   const rotate = useAction("account.rotateKey", { ...refresh, success: "New key made; the list was encrypted again" });
-  const add = useAction("account.addTeamProject", refresh);
   const drop = useAction("account.removeTeamProject", refresh);
   const checkout = useAction<{ url: string }>("account.checkout");
   const portal = useAction<{ url: string }>("account.portal");
@@ -540,6 +618,7 @@ export function EnterprisePage({ id, project, back, open }: { id: string; projec
   const [role, setNewRole] = useState<Role>("member");
   const [giving, setGiving] = useState<EnterpriseView["waiting"][number] | null>(null);
   const [cloning, setCloning] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [seats, setSeats] = useState(5);
   if (q.isPending) return <Loading />;
@@ -547,6 +626,7 @@ export function EnterprisePage({ id, project, back, open }: { id: string; projec
   const e = q.data;
   const admin = rank(e.role) >= 2;
   const team = e.billing.plan === "team";
+  const canAdd = e.hasKey && rank(e.role) >= 1 && team;
   const sendInvite = () => {
     const v = who.trim().replace(/^@/, "");
     if (v) invite.mutate({ enterpriseId: id, ...(v.includes("@") ? { email: v } : { login: v }), role }, { onSuccess: () => setWho("") });
@@ -558,7 +638,7 @@ export function EnterprisePage({ id, project, back, open }: { id: string; projec
           className="conn-box"
           title="Team projects"
           sub={e.hasKey ? `${e.projects.length}` : "Locked"}
-          aside={project && !e.onList.includes(project.id) && e.hasKey && rank(e.role) >= 1 && team && <button className="btn btn-sm" disabled={add.isPending} onClick={() => add.mutate({ enterpriseId: id, projectId: project.id })}>Add {project.name}</button>}
+          aside={canAdd && <button className="btn btn-sm" onClick={() => setAdding(true)}>Add projects</button>}
         >
           <div className="sheet-col">
             {!e.hasKey && <p className="hint">An admin gives you this enterprise's key once they checked your account key's code. Until then its list stays locked.</p>}
@@ -577,7 +657,7 @@ export function EnterprisePage({ id, project, back, open }: { id: string; projec
                 </SheetRow>
               ),
             )}
-            {e.hasKey && !e.projects.length && <p className="hint">No projects yet.{project && " Add the open project from here."}</p>}
+            {e.hasKey && !e.projects.length && <p className="hint">No projects yet.{canAdd && " Add them from this computer or your Git host."}</p>}
           </div>
         </SheetBox>
 
@@ -675,6 +755,7 @@ export function EnterprisePage({ id, project, back, open }: { id: string; projec
           </div>
         </Modal>
       )}
+      {adding && <AddTeamProjects id={id} e={e} project={project} onClose={() => setAdding(false)} />}
       {cloning !== null && <CloneModal base={projects[0]?.path.replace(/[\\/][^\\/]+$/, "") || "~"} url={cloning} onClose={() => setCloning(null)} onDone={() => { setCloning(null); qc.invalidateQueries({ queryKey: ["enterprise", id] }); }} />}
       {deleting && (
         <Confirm title={`Delete ${e.name}?`} action="Delete enterprise" busy={del.isPending} onBack={() => setDeleting(false)} onConfirm={() => del.mutate({ enterpriseId: id }, { onSuccess: back })}>

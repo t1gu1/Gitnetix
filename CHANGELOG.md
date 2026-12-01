@@ -14,6 +14,9 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Added (App)
+- Add several projects to an enterprise's Team projects at once. On the enterprise page, Add projects lists every project opened on this computer, closed ones and other profiles' too, then the repositories of your linked GitHub, GitLab, Bitbucket or Gitea account. Check the ones you want and add them in one go. A repository already on the list is left out, whether its remote is written as SSH or HTTPS.
+
 ## [0.40.0] - 2026-12-01
 
 ### Added (App)
