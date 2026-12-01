@@ -3,14 +3,14 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type M
 import { createPortal } from "react-dom";
 
 import { useCleanupLeft } from "../lib/cleanups";
-import { useAction, useAgents, useCommits, useConfig, useFiles, useMapCommits, useOverviewProgress, usePrDetails, usePrs, useReleaseCommitLists, useReleaseCommits, useReleaseCounts, useTagV, useTeamActivity, useTicket } from "../api/hooks";
+import { useAction, useAgents, useCommits, useConfig, useFiles, useMapCommits, useOverviewProgress, usePrDetails, useProjects, usePrs, useReleaseCommitLists, useReleaseCommits, useReleaseCounts, useTagV, useTeamActivity, useTicket } from "../api/hooks";
 import { rpc } from "../api/transport";
 import type { BranchView, Commit, MapCommits, Overview, RebaseRun, ReleaseCount, ReleaseView, TeamMate } from "../api/types";
 import { Avatar } from "../components/Avatar";
 import { ContextMenu, type MenuItem } from "../components/ContextMenu";
 import { Icon } from "../components/Icon";
 import { FindBar, Modal, releaseTagLabel, Seg, useFindKey } from "../components/ui";
-import { shownStatus, subagents, subState, worktreeTask, type ShownStatus } from "../lib/agentLog";
+import { lastWorkIn, shownStatus, subagents, subState, worktreeTask, type ShownStatus } from "../lib/agentLog";
 import { ago, plural, stashCount } from "../lib/format";
 import { showKeys, useKeys } from "../lib/keys";
 import { useNav } from "../lib/nav";
@@ -479,20 +479,44 @@ export function lineageOf(layout: Pick<MapLayout, "parent">, name?: string) {
 /** What "Look at the code" opens on: the uncommitted work, else the branch's own changes, else the project's files. */
 export const lookItem = (b?: BranchView): FocusItem => (b?.wip ? "wip" : b && b.ahead > 0 && b.parent ? "all" : "project");
 
-export type AgentInfo = { label: string; state?: "working" | "waiting" | "done" | "limit"; row?: string };
+/** `away`: the agent's own checkout is elsewhere, in this project or another one, and it works in this worktree from there. */
+export type AgentInfo = { label: string; state?: "working" | "waiting" | "done" | "limit"; row?: string; away?: boolean };
 
 /** The agent working on each branch of the project, by branch (and by worktree path), or the subagent whose own worktree it is in.
+ *  A worktree with no agent at work of its own shows the agent, of any project, whose calls worked in it last (`lastWorkIn`):
+ *  it made the worktree or works in it from its own checkout. `branches`: the project's, for their worktrees.
  *  Only what the map shows is selected, so a new log line redraws nothing. */
-export function useAgentOf(pid: string) {
+export function useAgentOf(pid: string, branches: BranchView[] = []) {
+  const dirs = branches.flatMap((b) => (b.worktree ? [b.worktree] : []));
+  const projects = useProjects().data;
   const list = useAgents((l) =>
-    l
-      .filter((a) => a.projectId === pid)
-      .map((a) => {
-        const busy = a.status === "running" || a.status === "paused";
-        const subs = [...subagents(a.lines)].map(([id, { b, n }]) => ({ id, n, state: (a.asks ?? []).some((q) => q.agent === id) ? "asking" : subState(b, busy, a.tasks ?? []) }));
-        return { id: a.id, branch: a.branch, cwd: a.cwd, label: a.agentLabel, shown: shownStatus(a, true) as ShownStatus, busy, subs };
-      }),
+    l.map((a) => {
+      const busy = a.status === "running" || a.status === "paused";
+      const subs = [...subagents(a.lines)].map(([id, { b, n }]) => ({ id, n, state: (a.asks ?? []).some((q) => q.agent === id) ? "asking" : subState(b, busy, a.tasks ?? []) }));
+      // Only a session at work or waiting for you shows on the worktrees it works in from elsewhere.
+      const active = a.status === "running" || a.status === "waiting";
+      const worked = dirs.flatMap((dir) => {
+        const w = active && dir !== a.cwd && lastWorkIn(a.lines, dir);
+        return w ? [{ dir, ...w }] : [];
+      });
+      // Read from its last reply: only for the sessions the map shows.
+      const shown: ShownStatus = a.projectId === pid || worked.length ? shownStatus(a, true) : a.status;
+      return { id: a.id, projectId: a.projectId, branch: a.branch, cwd: a.cwd, worktree: a.worktree, status: a.status, label: a.agentLabel, shown, busy, subs, worked };
+    }),
   ).data;
+  /** The agent whose calls worked in folder `dir` last, as that subagent while it is at work. */
+  const workingIn = (dir: string): AgentInfo | undefined => {
+    let last: { x: NonNullable<typeof list>[number]; by?: string; at: number } | undefined;
+    for (const x of list ?? []) for (const w of x.worked) if (w.dir === dir && (!last || w.at > last.at)) last = { x, by: w.by, at: w.at };
+    if (!last) return undefined;
+    const { x, by } = last;
+    // Where the agent is: its project, or here its branch.
+    const where = x.projectId === pid ? (branches.find((y) => y.worktree === x.cwd)?.name ?? x.branch) : (projects?.find((p) => p.id === x.projectId)?.name ?? x.branch);
+    const sub = x.subs.find((y) => y.id === by && (y.state === "running" || y.state === "asking"));
+    if (sub) return { label: `Subagent ${sub.n} of ${where}`, state: sub.state === "running" ? "working" : "waiting", row: `${x.id}:${sub.id}`, away: true };
+    const state = x.status === "running" ? (x.shown === "waiting" ? "waiting" : "working") : x.shown === "done" ? "done" : x.shown === "limited" ? "limit" : "waiting";
+    return { label: `Agent of ${where}`, state, row: x.worktree ? x.cwd : x.id, away: true };
+  };
   return (b: BranchView): AgentInfo | undefined => {
     // A subagent's own worktree: done once its agent is done too, which may still use, rename or delete it until then.
     const task = worktreeTask(b.worktree);
@@ -503,11 +527,12 @@ export function useAgentOf(pid: string) {
       return { label: `Subagent ${sub.n}`, state, row: `${parent.id}:${task}` };
     }
     // Off a worktree, the agent works in the main checkout.
-    const a = list?.find((x) => (b.worktree ? x.cwd === b.worktree : x.branch === b.name));
+    const a = list?.find((x) => x.projectId === pid && (b.worktree ? x.cwd === b.worktree : x.branch === b.name));
     // Running, it may still wait for you: its turn ended on questions while its background work goes on.
     const state = b.running ? (a?.shown === "waiting" ? "waiting" : "working") : b.waiting ? (a?.shown === "done" ? "done" : a?.shown === "limited" ? "limit" : "waiting") : undefined;
-    if (!a && !state) return undefined;
-    return { label: a?.label || "Agent", state, row: b.worktree ?? a?.id };
+    const own: AgentInfo | undefined = a || state ? { label: a?.label || "Agent", state, row: b.worktree ?? a?.id } : undefined;
+    // An idle session of its own leaves room for an agent at work in it from elsewhere.
+    return own?.state ? own : ((b.worktree && workingIn(b.worktree)) || own);
   };
 }
 
@@ -715,7 +740,7 @@ export function BranchMap({
     const b = byName.get(n);
     return b?.role === "release" && b.release ? label(b.release) : n;
   };
-  const agentOf = useAgentOf(pid);
+  const agentOf = useAgentOf(pid, o.branches);
   const rebasing = useRebasing(pid);
   const fetchOrigin = useAction("branches.fetch", { invalidate: [["overview", pid]], success: () => "Fetched origin" });
 
@@ -1705,7 +1730,7 @@ function TileView({
     info.push(ago(b.date));
   } else if (b.role === "trunk") info.push(ago(b.date));
   if (b.role === "branch") {
-    if (b.worktree && !agent && !current)
+    if (b.worktree && (!agent || agent.away) && !current)
       info.push(
         <button key="wt" className="map-info-btn" data-tip={`${b.worktree}. Click to open it in Worktrees & agents.`} onClick={() => nav.go({ name: "worktrees", key: b.worktree! })}>
           <Icon name="layers" size={12} />
@@ -2061,7 +2086,7 @@ function SelectedCard({
   }
   const folded = chosen ?? phone;
   // Once the worktree's agent is done, suggest wrapping it up: merge into the parent and delete the worktree.
-  const finish = b.worktree && agent?.state === "done" ? actions.action(t, "merge") : undefined;
+  const finish = b.worktree && agent?.state === "done" && !agent.away ? actions.action(t, "merge") : undefined;
   const p = finish && !finish.disabled ? finish : actions.primary(t);
   const tone = p.danger ? "btn-danger" : "btn-primary";
   const busy = actions.busy.has(b.name) || actions.rebasing.has(b.name);

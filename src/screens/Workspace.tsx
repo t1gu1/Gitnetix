@@ -156,7 +156,7 @@ export function Workspace() {
   const tagV = useTagV(pid);
   // The map as the focus view's way back draws it, and where the branch sits in it.
   const layout = useMapLayout(focused ? o : undefined);
-  const agentOf = useAgentOf(pid);
+  const agentOf = useAgentOf(pid, o?.branches);
   const branch = nav.selectedBranch ?? o?.currentBranch ?? o?.defaultBranch ?? undefined;
   /** What a branch's actions merge into and rebase onto: its parent. Not for the default branch, even filed under a less
    * advanced trunk (main under prod); that trunk, the map's root, keeps the default branch. */

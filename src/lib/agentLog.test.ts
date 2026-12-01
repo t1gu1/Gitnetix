@@ -6,7 +6,7 @@
 import { expect, test } from "bun:test";
 
 import type { AgentSession, LogLine } from "../api/types";
-import { questions, shownStatus, signInLinks, signInsNamed } from "./agentLog";
+import { lastWorkIn, questions, shownStatus, signInLinks, signInsNamed } from "./agentLog";
 
 // A turn that ended on `reply`.
 const turn = (reply: string): LogLine[] => [
@@ -122,4 +122,23 @@ test("a worktree run whose reply asks nothing is done and shows its finish box; 
   expect(shownStatus(run(SUMMARY), "feat/cache")).toBe("done");
   expect(shownStatus(run("どちらのデータベースにしますか？\n1. SQLite\n2. Postgres"), "feat/cache")).toBe("waiting");
   expect(shownStatus(run("Stripe doit être connecté.\n\n[Sign in to Stripe](https://dashboard.stripe.com/stripecli/confirm_auth?t=abc)"), "feat/cache")).toBe("waiting");
+});
+
+// Not about replies: which worktrees an agent works in from its own checkout (the map shows it on them), in a real session's calls.
+test("lastWorkIn finds the agent's last call working in a folder", () => {
+  const line = (kind: LogLine["kind"], text: string, at: number, agent?: string): LogLine => ({ kind, text, at, agent });
+  const app = "/home/me/Projects/Gitnetix";
+  const lines = [
+    line("run", `  Bash cd ${app} && git worktree add -b feat/team-templates ${app}.feat-team-templates release/0.39.0 && git worktree list`, 1),
+    line("run", `  Bash cd ${app}.feat-phone-push-inbox && git status --short`, 2),
+    line("dim", `  Read ${app}.feat-team-templates/src/App.tsx`, 3),
+    line("agent", JSON.stringify({ description: "Live hosts", prompt: `Work in ${app}.feat-team-templates only.` }), 4, "a1"),
+    line("dim", `  Edit ${app}.feat-phone-push-inbox/src/relay.ts`, 5, "a2"),
+    line("ai", `✦ Next I look at ${app}.feat-live-more-hosts.`, 6),
+  ];
+  expect(lastWorkIn(lines, `${app}.feat-team-templates`)).toEqual({ by: "a1", at: 4 });
+  expect(lastWorkIn(lines, `${app}.feat-phone-push-inbox`)).toEqual({ by: "a2", at: 5 });
+  // Only named in a reply, or a longer folder name that starts the same: no work there.
+  expect(lastWorkIn(lines, `${app}.feat-live-more-hosts`)).toBeNull();
+  expect(lastWorkIn(lines, `${app}.feat-team`)).toBeNull();
 });

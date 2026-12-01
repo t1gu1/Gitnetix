@@ -1356,6 +1356,13 @@ fn relabel_stashes(p: &Project, stashes: &mut [StashInfo], in_use: impl Fn(&str)
     }
 }
 
+/// The branch an agent works on: in its own worktree, whatever that worktree has checked out now, as Worktrees & agents
+/// shows it (a `git switch` or `git branch -m` run there leaves the session on its first name).
+fn agent_branch<'a>(a: &'a AgentSession, wts: &'a [WorktreeInfo]) -> &'a str {
+    let checked_out = wts.iter().find(|w| a.worktree && w.path == a.cwd).and_then(|w| w.branch.as_deref());
+    checked_out.unwrap_or(&a.branch)
+}
+
 /// Rename the `## [Unreleased]` section to `## [version] - date` and open a fresh empty
 /// `Unreleased` above it. When the version already has a section (entries added after an
 /// earlier move), the Unreleased entries are merged into it instead (see `merge_sections`).
@@ -3859,7 +3866,7 @@ impl Gitnetix {
         for ((b, wt), (op, conflict, wip)) in views.iter_mut().zip(checkouts).zip(state) {
             b.worktree = wt.filter(|w| !w.main).map(|w| w.path.clone());
             b.checked_out = wt.is_some();
-            let has = |st| agents.iter().any(|a| a.branch == b.name && a.project_id == p.id && a.status == st);
+            let has = |st| agents.iter().any(|a| agent_branch(a, wts) == b.name && a.project_id == p.id && a.status == st);
             b.running = has(AgentStatus::Running);
             b.waiting = has(AgentStatus::Waiting);
             b.conflict = conflict;
@@ -10262,6 +10269,22 @@ fn fix_version_release(fix_versions: &[String], releases: &[Release]) -> Option<
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn worktree_agent_follows_the_branch_checked_out_there() {
+        let session = |worktree: bool, cwd: &str| -> AgentSession {
+            serde_json::from_value(serde_json::json!({ "id": "a", "projectId": "p", "branch": "docs/ideas", "cwd": cwd, "worktree": worktree, "status": "running",
+                "request": "", "agentLabel": "", "lines": [], "startedAt": "", "updatedAt": "" }))
+            .unwrap()
+        };
+        let wt = |path: &str, branch: Option<&str>, main: bool| WorktreeInfo { path: path.into(), branch: branch.map(Into::into), head: String::new(), main };
+        let wts = [wt("/r", Some("main"), true), wt("/r.docs-ideas", Some("feat/push"), false), wt("/r.detached", None, false)];
+        // Switched to another branch in its worktree: on that one now.
+        assert_eq!(agent_branch(&session(true, "/r.docs-ideas"), &wts), "feat/push");
+        // In the main checkout, or a detached worktree: the branch it started on.
+        assert_eq!(agent_branch(&session(false, "/r"), &wts), "docs/ideas");
+        assert_eq!(agent_branch(&session(true, "/r.detached"), &wts), "docs/ideas");
+    }
 
     #[test]
     fn fork_remotes_follow_origins_protocol_and_names() {

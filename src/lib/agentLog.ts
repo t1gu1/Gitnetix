@@ -159,6 +159,33 @@ export const worktreeTask = (path?: string | null) => (path ? /[\\/]\.claude[\\/
 /** Whether `path` is one of Claude Code's own worktrees (`.claude/worktrees/<name>`): a subagent's, or one a session of it entered. */
 export const claudeWorktree = (path?: string | null) => !!path && /[\\/]\.claude[\\/]worktrees[\\/][^\\/]+[\\/]?$/.test(path);
 
+// Calls that work in a folder: commands, file edits and a subagent's start (its prompt). Reads and searches only look.
+const EDITS = /^\s*(Edit|MultiEdit|Write|NotebookEdit) /;
+const worked = new WeakMap<LogLine[], Map<string, { by?: string; at: number } | null>>();
+
+/** The last call of a log that works in folder `dir`, such as `git worktree add … <dir>`, `cd <dir> && …` or an edit of a file in it:
+ *  the subagent that made it (none: the agent itself) and when. Read it, don't change it. */
+// shortcut: matches `dir` as git lists it; a Windows command spelling it with backslashes is missed. Normalize both if that shows up.
+export function lastWorkIn(lines: LogLine[], dir: string) {
+  let found = worked.get(lines);
+  if (!found) worked.set(lines, (found = new Map()));
+  if (!found.has(dir)) {
+    let hit: { by?: string; at: number } | null = null;
+    for (let i = lines.length - 1; i >= 0 && !hit; i--) {
+      const l = lines[i];
+      if ((l.kind === "run" || l.kind === "agent" || (l.kind === "dim" && EDITS.test(l.text))) && names(l.text, dir)) hit = { by: l.agent, at: l.at ?? 0 };
+    }
+    found.set(dir, hit);
+  }
+  return found.get(dir)!;
+}
+
+/** Whether `text` names folder `dir`, not a longer name that starts the same (`app` in `app.feat-x`). */
+function names(text: string, dir: string) {
+  for (let i = text.indexOf(dir); i >= 0; i = text.indexOf(dir, i + 1)) if (!/[\w.-]/.test(text[i + dir.length] ?? "")) return true;
+  return false;
+}
+
 const counted = new WeakMap<LogLine[], Map<string, { b: SubBlock; n: number }>>();
 
 /** The subagents of a log by task id, each with its number: 1 for the first one started, as the agent counts them (templates.rs
