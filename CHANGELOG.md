@@ -16,6 +16,13 @@ the in-app update prompt.
 
 ### Changed (App)
 - A worktree agent chat no longer shows the finish options under the agent's last reply. A Done button beside Send opens them when you choose, and turns green when the agent is done and it is a good time to merge. On a phone the dialog opens as a bottom sheet.
+- Changing the default provider now puts every task on the model and effort Gitnetix recommends for it, instead of clearing routing on non-Claude providers. The routing reset button does the same.
+- Subagent branches to merge now show in the close dialog.
+
+### Fixed (App)
+- Copilot's "Not authenticated" message now triggers the sign-in prompt.
+- The model picker shows why the model list failed to load instead of an empty model field.
+- The merge button label in the modal footer stays on one line and truncates with an ellipsis instead of wrapping.
 
 ## [0.40.2] - 2026-12-01
 
