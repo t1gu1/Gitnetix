@@ -23,6 +23,9 @@ pub enum Event {
     ConfigChanged {},
     /// Debug builds (scripts/two-apps.mjs): the desktop app saves a picture of its window as `window.png` in its settings folder.
     Screenshot {},
+    /// An MCP agent asked to show the window (`app.open`): the desktop app comes to the front and its page reads where to
+    /// go with `app.takeOpen`.
+    Open {},
     /// Another instance on the same settings folder switched to `profile`, and this one followed.
     ProfileSwitched { profile: crate::store::UserProfile },
     /// Events went past this UI while it was behind (a busy terminal writes one per read): what it shows may be stale,

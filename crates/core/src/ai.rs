@@ -258,7 +258,7 @@ async fn ollama_models() -> Result<Vec<ModelInfo>> {
 async fn cli_output(provider: &str, arg: &str) -> Result<String> {
     let (bin, path) = cli_path(provider)?;
     let mut cmd = Command::new(path);
-    crate::shell::without_appimage(cmd.as_std_mut());
+    crate::shell::without_appimage(cmd.as_std_mut()).env(RUN_BY_APP, "1");
     // Outside any repository: agy opens its working dir as a workspace.
     cmd.arg(arg).current_dir(std::env::temp_dir()).stdin(Stdio::null()).kill_on_drop(true);
     let out = tokio::time::timeout(Duration::from_secs(20), cmd.output())
@@ -280,7 +280,7 @@ pub async fn auth_status(provider: &str) -> Result<Value> {
     }
     let (bin, path) = cli_path(provider)?;
     let mut cmd = Command::new(path);
-    crate::shell::without_appimage(cmd.as_std_mut());
+    crate::shell::without_appimage(cmd.as_std_mut()).env(RUN_BY_APP, "1");
     cmd.args(["auth", "status"]).current_dir(std::env::temp_dir()).stdin(Stdio::null()).kill_on_drop(true);
     let out = tokio::time::timeout(Duration::from_secs(20), cmd.output())
         .await
@@ -296,7 +296,7 @@ async fn ask_cli(provider: &str, args: &[&str], msgs: &[Value]) -> Result<Value>
     let (bin, path) = cli_path(provider)?;
     let framed = provider == "copilot";
     let mut cmd = Command::new(path);
-    crate::shell::without_appimage(cmd.as_std_mut());
+    crate::shell::without_appimage(cmd.as_std_mut()).env(RUN_BY_APP, "1");
     cmd.args(args)
         .current_dir(std::env::temp_dir())
         .stdin(Stdio::piped())
@@ -359,7 +359,7 @@ pub async fn mcp_sign_in(cwd: &Path, server: &str) -> Result<McpSignIn> {
     let (bin, path) = cli_path("claude")?;
     let mut cmd = Command::new(path);
     // As an agent's run has it: the PATH its MCP servers start with.
-    crate::shell::with_login_path(crate::shell::without_appimage(cmd.as_std_mut()));
+    crate::shell::with_login_path(crate::shell::without_appimage(cmd.as_std_mut())).env(RUN_BY_APP, "1");
     cmd.args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"])
         .current_dir(cwd)
         .stdin(Stdio::piped())
@@ -658,6 +658,10 @@ pub async fn complete(r: &Resolved, prompt: &str, cwd: Option<&Path>) -> Result<
 }
 
 /// The provider's CLI binary name and its location: on PATH, or the copy a desktop app or `gh copilot` keeps off it.
+/// Set on every AI CLI the app runs, which passes it on to its MCP servers (but Codex): the Gitnetix MCP server then
+/// knows the session is the app's own, not one you run in a terminal (bin/mcp.rs).
+pub const RUN_BY_APP: &str = "GITNETIX_AGENT";
+
 pub fn cli_path(provider: &str) -> Result<(&'static str, PathBuf)> {
     let info = provider_info(provider)?;
     let bin = info.bin.ok_or_else(|| Error::Unsupported(format!("{} has no CLI", info.name)))?;
@@ -682,7 +686,7 @@ async fn complete_cli(r: &Resolved, prompt: &str, cwd: Option<&Path>) -> Result<
     let (bin, path) = cli_path(&r.provider)?;
     let effort = cli_effort(r);
     let mut cmd = Command::new(path);
-    crate::shell::without_appimage(cmd.as_std_mut());
+    crate::shell::without_appimage(cmd.as_std_mut()).env(RUN_BY_APP, "1");
     // No working dir: a folder that always exists. The app's own can be a worktree deleted since (Claude Code then refuses to start).
     cmd.current_dir(cwd.map_or_else(std::env::temp_dir, Path::to_path_buf));
     // Prompt goes through stdin when the CLI supports it: diffs can be large.

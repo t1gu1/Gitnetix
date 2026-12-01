@@ -42,7 +42,7 @@ import { Resizer, usePaneWidth } from "../components/Resizer";
 import { ShellPane, TermTabs, useTermView } from "../components/Shell";
 import { Busy, Confirm, EnterHint, ErrorBox, Loading, MarkdownDoc, Modal, repoPath, Route, Seg, Stop, swipeProps } from "../components/ui";
 import { ago, plural, timeLeft } from "../lib/format";
-import { limitLabel, shownStatus, STATUS_SHOWN, subagents, subName, tasksLabel, worktreeTask, yourTurn } from "../lib/agentLog";
+import { limitLabel, shownStatus, STATUS_SHOWN, subagents, subName, tasksLabel, terminalHint, worktreeTask, yourTurn } from "../lib/agentLog";
 import { startCleanup, useCleaning } from "../lib/cleanups";
 import { useDraft } from "../lib/drafts";
 import { useIdle } from "../lib/motion";
@@ -3158,12 +3158,12 @@ function Terminal({ pid, branch, cwd, worktree, away, open, setOpen, onCloseWork
               picks={picks}
               onPicks={setPicks}
               onSend={send}
-              onStop={busy && cur ? () => halt(cur) : undefined}
+              onStop={busy && cur && !cur.terminal ? () => halt(cur) : undefined}
               log={cur?.lines}
-              disabled={leaving || !!held}
+              disabled={leaving || !!held || !!cur?.terminal}
               pending={start.isPending || reserved.pending || message.isPending}
               picker={!cur ? <AgentPicker value={pick} onChange={setPick} compact perProject /> : cur.ai && <AgentPicker value={cur.ai} onChange={(p) => configure.mutate({ id: cur.id, ...p })} compact />}
-              placeholder={held ? `${held.label} is on this branch…` : cur?.status === "running" && yourTurn(cur.lines) ? "Reply to the agent… it answers now, its background work goes on" : busy ? "Agent is working… a message now waits for it to finish" : cur?.limit ? "Stopped at a usage limit… a message continues the agent now" : cur ? "Reply to the agent…" : "Ask the agent anything…"}
+              placeholder={cur?.terminal ? terminalHint(cur) : held ? `${held.label} is on this branch…` : cur?.status === "running" && yourTurn(cur.lines) ? "Reply to the agent… it answers now, its background work goes on" : busy ? "Agent is working… a message now waits for it to finish" : cur?.limit ? "Stopped at a usage limit… a message continues the agent now" : cur ? "Reply to the agent…" : "Ask the agent anything…"}
             />
           </>
         )}

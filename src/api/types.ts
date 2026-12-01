@@ -668,6 +668,9 @@ export interface AgentSession {
   signIns?: string[];
   /** Its conversation in the API's prompt cache, from the last request its CLI made (Claude Code). */
   cache?: PromptCache | null;
+  /** The CLI (claude, copilot, codex, agy) of a session you run yourself in a terminal, shown read-only from the files it
+   * writes; `resumeId` picks it up there. */
+  terminal?: string | null;
 }
 
 /** What the API keeps of a conversation in its prompt cache: a message sent before `at` + `ttl` reads `tokens` back
@@ -1268,6 +1271,8 @@ export interface HookRun {
 
 export type GitnetixEvent =
   | { type: "missed" }
+  /** An MCP agent asked for the window (`app.open`): `app.takeOpen` says where to go. */
+  | { type: "open" }
   | { type: "agentLine"; sessionId: string; line: LogLine }
   | { type: "agentStatus"; sessionId: string; status: AgentStatus }
   | { type: "agentTasks"; sessionId: string; tasks: AgentTask[] }

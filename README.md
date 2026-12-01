@@ -124,6 +124,17 @@ cargo build -p gitnetix-server --release
 claude mcp add gitnetix -- "$(pwd)/target/release/gitnetix-mcp"
 ```
 
+- `app_open` brings the window to the front on an agent's chat, a worktree, a PR, a ticket or a page. When the app is
+  closed, it starts the app the user last opened (its path is in `<data dir>/app-path`, written by installed builds).
+- `agents_wait` blocks until an agent's run ends or it asks something, then returns its last reply.
+- A Claude Code, Copilot, Codex or Antigravity (`agy`) session the user runs in a terminal (or an editor) with this
+  server loaded shows in Gitnetix as a read-only agent of its checkout, from its first prompt. The server tells the CLI
+  by the `clientInfo.name` of `initialize` and reports the session every 15 s (`agents.attach`), and once more on quit
+  or hang-up (`agents.detach`). The app reads what each CLI writes: Claude Code's transcript in `~/.claude/projects`,
+  Copilot's `~/.copilot/session-state/<id>/events.jsonl`, Codex's `~/.codex/sessions` (not `codex exec` runs), and
+  Antigravity's prompt history, with working or waiting from its conversation database. Every AI CLI Gitnetix runs gets
+  `GITNETIX_AGENT`, which the server sees and skips (Codex hides it: its `exec` runs are skipped by the app instead).
+
 ## Status
 
 Working and tested (`crates/core/tests/release_flow.rs` drives the full flow on a real repo):

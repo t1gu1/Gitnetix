@@ -125,6 +125,20 @@ export function lastOwn(list: Block[]) {
 /** Whether the agent's turn is over: it waits for you, or for you or its background work while that goes on. */
 export const yourTurn = (lines: LogLine[]) => lastOwn(blocks(lines))?.kind === "wait";
 
+/** Each CLI whose terminal sessions show as agents (`terminal`): its name, and the command that picks a session up again. */
+const TERMINAL_CLIS: Record<string, [string, (id: string) => string]> = {
+  claude: ["Claude Code", (id) => `claude --resume ${id}`],
+  copilot: ["Copilot", (id) => `copilot --resume ${id}`],
+  codex: ["Codex", (id) => `codex resume ${id}`],
+  agy: ["Antigravity", (id) => `agy --conversation ${id}`],
+};
+
+/** The prompt box of a CLI session run by hand in a terminal (`terminal`), which Gitnetix only shows. */
+export const terminalHint = (s: AgentSession) => {
+  const [name, resume] = TERMINAL_CLIS[s.terminal ?? ""] ?? ["The CLI", (id: string) => id];
+  return s.status === "running" || s.status === "waiting" ? `${name} runs in your terminal: reply there` : `Ran in a terminal: ${resume(s.resumeId ?? s.id)} picks it up`;
+};
+
 /** The file shell `command` sends its output to (`cmd > /tmp/run.log 2>&1` → "/tmp/run.log"), so a command view with nothing printed can say where it went. Skips quoted text, stderr-only and /dev/null. */
 export function outputFile(command: string) {
   for (const m of command.matchAll(/"(?:[^"\\]|\\.)*"|'[^']*'|(?<![\d>&])([1&]?)>>?\s*("(?:[^"\\]|\\.)*"|'[^']*'|[^\s;&|<>()]+)/g)) {

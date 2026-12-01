@@ -6,6 +6,7 @@ use std::path::{Component, Path};
 
 use serde_json::{json, Value};
 
+use crate::agents::AgentStatus;
 use crate::app::{Attachment, Bump, Gitnetix, MergeOptions, NewItem, NotesInclude, PrRefs, ViewMode};
 use crate::error::{Error, Result};
 use crate::git::{Git, LinePick};
@@ -20,6 +21,7 @@ use reqwest::Method;
 /// (method, description, params) — also the MCP tool list.
 pub const METHODS: &[(&str, &str, &str)] = &[
     ("app.info", "App version and companion server address", ""),
+    ("app.open", "Bring the Gitnetix window to the front, on a page: an agent's chat (agentId, from agents_list or agents_start), a worktree's agent panel (page worktrees, key = its path from worktrees_list), a pull request (page prs, key = its number), a ticket (page tickets, key = its key), a branch on the map (page workspace, branch), or notes, analytics, submodules. Started first when it is closed", "agentId?, projectId?, page?: workspace|worktrees|prs|tickets|notes|analytics|submodules, key?, branch?"),
     ("log.get", "Recent operations and errors, oldest first", ""),
     ("log.clear", "Empty the log", ""),
     ("config.get", "Full app configuration of the active profile (no secrets), with every profile", ""),
@@ -80,7 +82,7 @@ pub const METHODS: &[(&str, &str, &str)] = &[
     ("releases.counts", "For each tag: how many commits it shipped (see releases.commits) and `since`, the tag before it", "projectId, tags: string[]"),
     ("map.commits", "What the branch map lists, for its search: by branch, the commits its tile lists since `base` (none: the default branch, since its latest tag), and by tag the commits it shipped; sha, subject and tags", "projectId, branches: [{name, base?}], tags: string[]"),
     ("items.suggestName", "AI branch name for a feature or fix; the name keeps `kind`, and without it AI picks the type among the project's branch types", "projectId, kind?, description, ticket?"),
-    ("items.create", "New feature/fix branch in a release, or off another branch or a tag (release empty, from = branch or tag); at = a commit to start at instead, still merging into the release or from (shipped = a shipped release's commit, marked like a tag start); kind may be a prefix of the user's own (wip), and without it AI picks the type when it names the branch; a prefix not in the project's branch types joins them", "projectId, release?, from?, at?, shipped?, kind, description, branchName?, ticket?, where: switch|worktree, startAgent?, provider?, model?, effort?, permission?, ultracode?, files?"),
+    ("items.create", "New feature/fix branch in a release, or off another branch or a tag (release empty, from = branch or tag); at = a commit to start at instead, still merging into the release or from (shipped = a shipped release's commit, marked like a tag start); kind may be a prefix of the user's own (wip), and without it AI picks the type when it names the branch; a prefix not in the project's branch types joins them", "projectId, release?, from?, at?, shipped?, kind?, description, branchName?, ticket?, where: switch|worktree, startAgent?, provider?, model?, effort?, permission?, ultracode?, files?"),
     ("items.attach", "Attach an existing branch to a release", "projectId, branch, release, kind"),
     ("items.remove", "Remove a branch from its release", "projectId, branch, deleteBranch?"),
     ("branches.stash", "Stash a checked-out branch's uncommitted changes, untracked files included", "projectId, branch"),
@@ -118,6 +120,7 @@ pub const METHODS: &[(&str, &str, &str)] = &[
     ("worktrees.remove", "Remove a worktree", "projectId, path, force?"),
     ("agents.list", "Agent sessions", ""),
     ("agents.get", "One agent session with its log", "id"),
+    ("agents.wait", "Wait for an agent to finish its run or ask you something, `timeout` seconds at most (default 600, up to 3600; call again while `working`): its status, its last reply, what it asks (answered in the app) and the usage limit it waits on", "id, timeout?"),
     ("agents.start", "Start an agent on a branch (or main checkout)", "projectId, branch?, request, ticket?, provider?, model?, effort?, permission?, ultracode?, files?"),
     ("agents.message", "Send a follow-up message to an agent, queued until its turn ends while it works (at once when its turn is over and only background work goes on); files: [{ name, data (base64) | path }]", "id, text, files?"),
     ("agents.file", "A file sent to an agent, base64 (only from its attachments folder)", "id, path"),
@@ -446,8 +449,11 @@ fn avatars_are_an_emoji_a_photo_or_a_gravatar_email() {
     assert!(!valid_avatar("a sentence, not an avatar"));
 }
 
+/// Where the last `app.open` asked the window to go, and when (`app.takeOpen`).
+static OPEN: std::sync::Mutex<Option<(std::time::Instant, Value)>> = std::sync::Mutex::new(None);
+
 /// Reads polled all the time: logged only when they fail.
-const QUIET: &[&str] = &[".info", ".linkedLines", ".get", ".list", ".overview", ".files", ".diff", ".blobs", ".commits", ".counts", ".catalog", ".statuses", ".versions", ".projects", ".refs", ".range", ".preview", ".clear", "analytics.day", "analytics.sprints", "analytics.weekly", "shell.write", "shell.resize", "shell.scripts", "ui.setView", "usage.track", "usage.stats", "github.signInPoll", "azure.signInPoll", "account.status", "account.signInPoll", "account.sync", "account.enterprise", "account.invitations", "account.live", "account.audit", "account.enterpriseAudit", "account.backups", "team.activity", "phones.status", "phones.pair", "gitlab.signInPoll", "github.repos", "gitlab.repos", "bitbucket.repos", "gitea.repos"];
+const QUIET: &[&str] = &[".info", ".linkedLines", ".get", ".list", ".overview", ".files", ".diff", ".blobs", ".commits", ".counts", ".catalog", ".statuses", ".versions", ".projects", ".refs", ".range", ".preview", ".clear", "analytics.day", "analytics.sprints", "analytics.weekly", "shell.write", "shell.resize", "shell.scripts", "ui.setView", "agents.wait", "agents.attach", "agents.detach", "app.takeOpen", "usage.track", "usage.stats", "github.signInPoll", "azure.signInPoll", "account.status", "account.signInPoll", "account.sync", "account.enterprise", "account.invitations", "account.live", "account.audit", "account.enterpriseAudit", "account.backups", "team.activity", "phones.status", "phones.pair", "gitlab.signInPoll", "github.repos", "gitlab.repos", "bitbucket.repos", "gitea.repos"];
 
 /// Actions in flight.
 static BUSY: std::sync::Mutex<usize> = std::sync::Mutex::new(0);
@@ -550,6 +556,40 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
             let _ = k.events.send(crate::events::Event::Screenshot {});
             ok()
         }
+        "app.open" => {
+            let key = p.get("key").filter(|v| !v.is_null()).map(|v| v.as_str().map(String::from).unwrap_or_else(|| v.to_string()));
+            let (project, route) = match os(&p, "agentId") {
+                Some(id) => {
+                    let a = k.agents.get(&id)?;
+                    // The Worktrees page's rows: a linked worktree by its path, an agent in the main checkout by its id.
+                    (Some(a.project_id), json!({ "name": "worktrees", "key": if a.worktree { a.cwd } else { a.id } }))
+                }
+                None => {
+                    // A key alone is a worktree's.
+                    let page = os(&p, "page").or_else(|| key.as_ref().map(|_| "worktrees".into()));
+                    let route = match (page.as_deref(), key) {
+                        (None, _) => Value::Null,
+                        (Some("prs"), n) => json!({ "name": "prs", "number": n.and_then(|n| n.trim_start_matches('#').parse::<u64>().ok()) }),
+                        (Some(page @ ("tickets" | "worktrees")), key) => json!({ "name": page, "key": key }),
+                        (Some(page @ ("workspace" | "notes" | "analytics" | "submodules")), _) => json!({ "name": page }),
+                        (Some(other), _) => return Err(Error::Invalid(format!("No page {other}: workspace, worktrees, prs, tickets, notes, analytics or submodules"))),
+                    };
+                    (os(&p, "projectId"), route)
+                }
+            };
+            if let Some(id) = &project {
+                k.store.project(id)?;
+            }
+            let mut route = route;
+            if let Some(m) = route.as_object_mut() {
+                m.retain(|_, v| !v.is_null());
+            }
+            *OPEN.lock().unwrap() = Some((std::time::Instant::now(), json!({ "projectId": project, "route": route, "branch": os(&p, "branch") })));
+            let _ = k.events.send(crate::events::Event::Open {});
+            ok()
+        }
+        // Not in METHODS: the window's page takes where `app.open` asked it to go, once, within the minute.
+        "app.takeOpen" => to(OPEN.lock().unwrap().take().filter(|(at, _)| at.elapsed().as_secs() < 60).map(|(_, v)| v)),
         "app.info" => {
             let server = k.store.read(|c| c.server.clone());
             to(json!({
@@ -958,6 +998,29 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
         }
         "agents.list" => to(k.agents.list()),
         "agents.get" => to(k.agents.get(&s(&p, "id")?)?),
+        "agents.wait" => {
+            let id = s(&p, "id")?;
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(p["timeout"].as_u64().unwrap_or(600).min(3600));
+            loop {
+                let a = k.agents.get(&id)?;
+                let working = matches!(a.status, AgentStatus::Running | AgentStatus::Paused) && a.asks.is_empty();
+                if !working || std::time::Instant::now() >= until {
+                    // Its own last words, not a subagent's.
+                    let reply = a.lines.iter().rev().find(|l| l.kind == "ai" && l.agent.is_none()).map(|l| l.text.trim_start_matches("✦ "));
+                    return to(json!({ "status": a.status, "working": working, "reply": reply, "asks": a.asks, "limit": a.limit, "branch": a.branch, "cwd": a.cwd }));
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            }
+        }
+        // Not in METHODS: the Gitnetix MCP server says with these that the Claude Code session it serves runs in a terminal.
+        "agents.attach" => {
+            let since = p["since"].as_i64().unwrap_or_default();
+            to(k.attach_terminal(&os(&p, "cli").unwrap_or_else(|| "claude".into()), &s(&p, "cwd")?, &s(&p, "session")?, &s(&p, "dir")?, since).await?)
+        }
+        "agents.detach" => {
+            k.agents.detach_terminal(&s(&p, "session")?);
+            ok()
+        }
         "agents.start" => {
             let pick = Route { provider: os(&p, "provider"), model: os(&p, "model"), effort: os(&p, "effort"), permission: os(&p, "permission"), ultracode: p.get("ultracode").and_then(Value::as_bool) };
             to(k.start_agent_on(&s(&p, "projectId")?, os(&p, "branch"), &s(&p, "request")?, os(&p, "ticket"), pick, &files(&p)?).await?)

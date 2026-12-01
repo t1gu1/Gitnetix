@@ -101,6 +101,11 @@ pub struct AgentSession {
     /// Its conversation in the API's prompt cache, from the last request its CLI made (Claude Code).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cache: Option<PromptCache>,
+    /// The CLI (claude, copilot, codex, agy) of a session you run yourself in a terminal (or an editor) in this checkout,
+    /// not one Gitnetix runs: shown read-only from the files that CLI writes while the Gitnetix MCP server it loaded says
+    /// it is open (`attach_terminal`). `resume_id` picks it up in that CLI.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal: Option<String>,
 }
 
 /// What the API keeps of a conversation in its prompt cache: a message sent before `at` + `ttl` reads `tokens` back
@@ -306,6 +311,9 @@ struct Inner {
     tasks_sent: HashMap<String, i64>,
     /// When the file `sync` last read was modified, and its size: a write within the same few ms keeps the time on some systems.
     synced: Option<(Option<std::time::SystemTime>, u64)>,
+    /// The terminal sessions followed here (`attach_terminal`): when their MCP server last said they are open, in ms, and
+    /// the number of the task that reads their transcript.
+    terminals: HashMap<String, (i64, u64)>,
 }
 
 #[derive(Clone)]
@@ -591,6 +599,13 @@ impl AgentManager {
         // Processes do not survive an app restart.
         let mut interrupted = Vec::new();
         for s in sessions.values_mut() {
+            // Not ours to stop or resume: its MCP server takes it in again within 15 s if it is still open.
+            if s.terminal.is_some() {
+                if matches!(s.status, AgentStatus::Running | AgentStatus::Waiting) {
+                    s.status = AgentStatus::Done;
+                }
+                continue;
+            }
             // Still working in its checkout: another Gitnetix on this folder (a dev build next to the installed app) runs it,
             // so it is neither stopped nor resumed here, and its process is not ours to pause or kill.
             // shortcut: Linux only (/proc); elsewhere such a run still resumes twice, check the process another way if that shows up.
@@ -845,6 +860,7 @@ impl AgentManager {
             study: args.study,
 sign_ins: Vec::new(),
             cache: None,
+            terminal: None,
         };
         self.inner.lock().unwrap().sessions.insert(id.clone(), session.clone());
         self.spawn_or_fail(&id, &args.cwd, &args.ai, &args.prompt, None)?;
@@ -895,6 +911,9 @@ sign_ins: Vec::new(),
     pub fn message(&self, id: &str, text: &str, ai: &Resolved) -> Result<()> {
         let _turn = self.turn.lock().unwrap();
         let s = self.get(id)?;
+        if s.terminal.is_some() {
+            return Err(in_terminal());
+        }
         // Stopped, but its process isn't gone yet: this goes out once it is (`end_run`).
         let mut g = self.inner.lock().unwrap();
         if g.stopping.contains(id) {
@@ -1183,6 +1202,9 @@ sign_ins: Vec::new(),
     pub fn retry(&self, id: &str, r: &Resolved) -> Result<()> {
         let _turn = self.turn.lock().unwrap();
         let s = self.get(id)?;
+        if s.terminal.is_some() {
+            return Err(in_terminal());
+        }
         if matches!(s.status, AgentStatus::Running | AgentStatus::Paused) {
             return Err(Error::Invalid("The agent is still working.".into()));
         }
@@ -1197,6 +1219,9 @@ sign_ins: Vec::new(),
 
     pub fn stop(&self, id: &str) -> Result<()> {
         let _turn = self.turn.lock().unwrap();
+        if self.get(id)?.terminal.is_some() {
+            return Err(in_terminal());
+        }
         let (kill, held) = {
             let mut g = self.inner.lock().unwrap();
             // Dropped with the run it waited for; the UI puts it back in the prompt box. Stopping one that waits for a
@@ -1274,6 +1299,8 @@ sign_ins: Vec::new(),
             cmd.as_std_mut().process_group(0);
         }
         cmd.current_dir(cwd);
+        // Its MCP servers then know the run is Gitnetix's, not one in a terminal to show (bin/mcp.rs).
+        cmd.env(ai::RUN_BY_APP, id);
         let structured = r.provider == "claude";
         // How to ask, on every run so a follow-up, a compacted conversation or a fresh CLI run keeps it: Claude Code takes it
         // as system prompt, above templates, skills and CLAUDE.md; the other CLIs have no such flag and get it after the prompt.
@@ -2298,6 +2325,463 @@ sign_ins: Vec::new(),
     }
 }
 
+/// How long a terminal session stays open without word from the MCP server its CLI loaded, which says it every 15 s.
+const TERMINAL_QUIET_MS: i64 = 45_000;
+
+/// What a terminal session stands for until its first prompt names it.
+const TERMINAL_REQUEST: &str = "In a terminal";
+
+fn in_terminal() -> Error {
+    Error::Invalid("This session runs in a terminal: carry on there.".into())
+}
+
+/// A CLI's name as the app shows it, by the id the MCP server gives it (`Terminal::cli`).
+fn terminal_label(cli: &str) -> &'static str {
+    match cli {
+        "claude" => "Claude Code",
+        "copilot" => "Copilot",
+        "codex" => "Codex",
+        "agy" => "Antigravity",
+        _ => "CLI",
+    }
+}
+
+/// A CLI session you run yourself in a terminal (or an editor), as the Gitnetix MCP server it loaded reports it.
+#[derive(Debug, Clone)]
+pub struct Terminal {
+    /// claude | copilot | codex | agy
+    pub cli: String,
+    pub project_id: String,
+    pub branch: String,
+    /// The checkout's top folder: its row on the Worktrees page.
+    pub cwd: String,
+    pub worktree: bool,
+    /// Where the CLI was started, as it writes it in its own files.
+    pub launched: String,
+    /// The CLI's settings folder: ~/.claude, ~/.copilot, ~/.codex or ~/.gemini/antigravity-cli.
+    pub dir: PathBuf,
+    /// When its MCP server started, in ms: what the CLI wrote before is another session's.
+    pub since: i64,
+}
+
+/// Claude Code's transcript of session `id`: `<claude dir>/projects/<its folder as a slug>/<id>.jsonl`. Long paths get
+/// another slug, so every project folder is looked in. None until its first prompt writes it.
+fn transcript_of(claude_dir: &Path, id: &str) -> Option<PathBuf> {
+    std::fs::read_dir(claude_dir.join("projects")).ok()?.flatten().map(|d| d.path().join(format!("{id}.jsonl"))).find(|f| f.is_file())
+}
+
+/// Codex's newest session file from this terminal: under `sessions/<local date>/`, started where `t` was, written since
+/// its MCP server started, and not a `codex exec` run (Gitnetix's agents, whose MCP server Codex hides the mark from).
+// shortcut: today's and yesterday's folders only, so `codex resume` of an older session is not followed; look further back if that bites.
+fn codex_rollout(t: &Terminal) -> Option<PathBuf> {
+    use std::io::BufRead;
+    let today = chrono::Local::now().date_naive();
+    let since = std::time::UNIX_EPOCH + std::time::Duration::from_millis(t.since.max(0) as u64);
+    let modified = |f: &Path| f.metadata().and_then(|m| m.modified()).ok();
+    let ours = |f: &Path| {
+        let mut first = String::new();
+        let _ = std::io::BufReader::new(std::fs::File::open(f).ok()?).read_line(&mut first);
+        let meta: Value = serde_json::from_str(&first).ok()?;
+        let p = &meta["payload"];
+        (meta["type"] == "session_meta" && p["cwd"].as_str() == Some(&t.launched) && p["source"] != "exec").then_some(())
+    };
+    [Some(today), today.pred_opt()]
+        .into_iter()
+        .flatten()
+        .flat_map(|d| std::fs::read_dir(t.dir.join("sessions").join(d.format("%Y/%m/%d").to_string())).into_iter().flatten().flatten())
+        .map(|e| e.path())
+        .filter(|f| modified(f).is_some_and(|m| m >= since) && ours(f).is_some())
+        .max_by_key(|f| modified(f))
+}
+
+/// The file terminal session `id` is followed in, once its CLI wrote it: Claude Code's transcript, Copilot's events,
+/// Codex's session file, or Antigravity's prompt history (its replies stay in a database of its own).
+fn terminal_file(t: &Terminal, id: &str) -> Option<PathBuf> {
+    match t.cli.as_str() {
+        "claude" => transcript_of(&t.dir, id),
+        "copilot" => Some(t.dir.join("session-state").join(id).join("events.jsonl")).filter(|f| f.is_file()),
+        "codex" => codex_rollout(t),
+        "agy" => Some(t.dir.join("history.jsonl")).filter(|f| f.is_file()),
+        _ => None,
+    }
+}
+
+/// An entry's time in ms, from an RFC 3339 date or a number of ms (as text or not).
+fn entry_at(v: &Value) -> Option<i64> {
+    v.as_str().and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok()).map(|t| t.timestamp_millis()).or_else(|| v.as_i64()).or_else(|| v.as_str()?.parse().ok())
+}
+
+/// What one line of a terminal session's file adds to its log, shown as Gitnetix's own runs log, the status it leaves
+/// (working after a prompt or a step, waiting for you after the last reply of a turn), and the id the CLI resumes it by
+/// when the line says it.
+fn terminal_entry(t: &Terminal, v: &Value) -> (Vec<LogLine>, Option<AgentStatus>, Option<String>) {
+    match t.cli.as_str() {
+        "claude" => {
+            let (lines, status) = transcript_entry(v);
+            (lines, status, None)
+        }
+        "copilot" => {
+            let (lines, status) = copilot_entry(v);
+            (lines, status, None)
+        }
+        "codex" => codex_entry(v),
+        "agy" => {
+            let at = entry_at(&v["timestamp"]);
+            let text = v["display"].as_str().unwrap_or("").trim();
+            if v["workspace"].as_str() != Some(&t.launched) || at.is_none_or(|a| a < t.since) || text.is_empty() {
+                return (Vec::new(), None, None);
+            }
+            (vec![LogLine { at, ..LogLine::new("cmd", format!("› {text}")) }], Some(AgentStatus::Running), v["conversationId"].as_str().map(Into::into))
+        }
+        _ => (Vec::new(), None, None),
+    }
+}
+
+/// What one entry of a Claude Code transcript adds to a terminal session's log, and the status it leaves. Subagents'
+/// entries and the CLI's own notes add nothing.
+fn transcript_entry(v: &Value) -> (Vec<LogLine>, Option<AgentStatus>) {
+    let (mut lines, mut status) = (Vec::new(), None);
+    if v["isSidechain"] == true || v["isMeta"] == true {
+        return (lines, status);
+    }
+    let at = entry_at(&v["timestamp"]);
+    let mut add = |kind: &str, text: String| lines.push(LogLine { at, ..LogLine::new(kind, text) });
+    let content = &v["message"]["content"];
+    match v["type"].as_str() {
+        Some("user") => {
+            let blocks = match content {
+                Value::Array(a) => a.iter().collect(),
+                other => vec![other],
+            };
+            for b in blocks {
+                let text = b.as_str().or(b["text"].as_str().filter(|_| b["type"] == "text")).map(str::trim).unwrap_or("");
+                if b["type"] == "tool_result" && b["is_error"] == true {
+                    let msg = match &b["content"] {
+                        Value::String(s) => s.clone(),
+                        other => other.to_string(),
+                    };
+                    add("err", format!("✕ {}", tool_error_line(&msg)));
+                } else if text.starts_with("[Request interrupted") {
+                    add("dim", "  ■ Interrupted".into());
+                    status = Some(AgentStatus::Waiting);
+                } else if let Some(cmd) = text.split_once("<command-name>").and_then(|(_, r)| r.split_once("</command-name>")) {
+                    add("cmd", format!("› {}", cmd.0));
+                } else if !text.is_empty() && !text.starts_with('<') {
+                    add("cmd", format!("› {text}"));
+                    status = Some(AgentStatus::Running);
+                }
+            }
+        }
+        Some("assistant") => {
+            for b in content.as_array().into_iter().flatten() {
+                match b["type"].as_str() {
+                    Some("text") => {
+                        let text = b["text"].as_str().unwrap_or("").trim();
+                        if !text.is_empty() {
+                            add("ai", format!("✦ {text}"));
+                        }
+                    }
+                    Some("tool_use") => {
+                        let name = b["name"].as_str().unwrap_or("tool");
+                        add(if name == "Bash" { "run" } else { "dim" }, format!("  {name} {}", tool_detail(&b["input"])));
+                    }
+                    _ => {}
+                }
+            }
+            status = Some(if v["message"]["stop_reason"] == "end_turn" { AgentStatus::Waiting } else { AgentStatus::Running });
+        }
+        _ => {}
+    }
+    (lines, status)
+}
+
+/// One event of Copilot's `session-state/<id>/events.jsonl`, the events `copilot -p --output-format json` prints too
+/// (`copilot_event`): a reply without tool calls ends its turn.
+fn copilot_entry(v: &Value) -> (Vec<LogLine>, Option<AgentStatus>) {
+    let (d, at) = (&v["data"], entry_at(&v["timestamp"]));
+    let line = |kind: &str, text: String| vec![LogLine { at, ..LogLine::new(kind, text) }];
+    match v["type"].as_str() {
+        Some("user.message") => {
+            let text = d["content"].as_str().unwrap_or("").trim();
+            if text.is_empty() {
+                return (Vec::new(), None);
+            }
+            (line("cmd", format!("› {text}")), Some(AgentStatus::Running))
+        }
+        Some("assistant.message") => {
+            let text = d["content"].as_str().unwrap_or("").trim();
+            let lines = if text.is_empty() { Vec::new() } else { line("ai", format!("✦ {text}")) };
+            let more = d["toolRequests"].as_array().is_some_and(|t| !t.is_empty());
+            (lines, Some(if more { AgentStatus::Running } else { AgentStatus::Waiting }))
+        }
+        Some("tool.execution_start") => {
+            let name = copilot_tool(d["toolName"].as_str().unwrap_or("tool"));
+            (line(if name == "Bash" { "run" } else { "dim" }, format!("  {name} {}", tool_detail(&d["arguments"]))), None)
+        }
+        Some("tool.execution_complete") if d["success"] == false => {
+            let msg = if d["error"]["code"] == "denied" { COPILOT_DENIED } else { d["error"]["message"].as_str().or(d["result"]["content"].as_str()).unwrap_or("Tool failed") };
+            (line("err", format!("✕ {}", tool_error_line(msg))), None)
+        }
+        Some("session.error") => (line("err", format!("✕ {}", d["message"].as_str().unwrap_or("error").trim())), Some(AgentStatus::Waiting)),
+        _ => (Vec::new(), None),
+    }
+}
+
+/// One line of a Codex session file (`{timestamp, type, payload}`): its prompts and replies come as response items, its
+/// turns' start and end as events. Its own instructions and the folder's context come as user messages in tags.
+fn codex_entry(v: &Value) -> (Vec<LogLine>, Option<AgentStatus>, Option<String>) {
+    let (p, at) = (&v["payload"], entry_at(&v["timestamp"]));
+    let line = |kind: &str, text: String| LogLine { at, ..LogLine::new(kind, text) };
+    match (v["type"].as_str().unwrap_or(""), p["type"].as_str().unwrap_or("")) {
+        ("session_meta", _) => (Vec::new(), None, p["id"].as_str().map(Into::into)),
+        ("response_item", "message") => {
+            let texts = p["content"].as_array().into_iter().flatten().filter_map(|c| c["text"].as_str()).map(str::trim);
+            match p["role"].as_str() {
+                Some("user") => {
+                    let said: Vec<LogLine> = texts.filter(|t| !t.is_empty() && !t.starts_with('<')).map(|t| line("cmd", format!("› {t}"))).collect();
+                    let status = (!said.is_empty()).then_some(AgentStatus::Running);
+                    (said, status, None)
+                }
+                Some("assistant") => (texts.filter(|t| !t.is_empty()).map(|t| line("ai", format!("✦ {t}"))).collect(), None, None),
+                _ => (Vec::new(), None, None),
+            }
+        }
+        ("response_item", "function_call" | "custom_tool_call" | "local_shell_call") => {
+            let args: Value = p["arguments"].as_str().and_then(|a| serde_json::from_str(a).ok()).unwrap_or_else(|| p["action"].clone());
+            let command = args["cmd"].as_str().or(args["command"].as_str()).or_else(|| args["command"].as_array()?.last()?.as_str());
+            let patched = p["input"].as_str().and_then(|i| {
+                i.lines().find_map(|l| l.strip_prefix("*** Update File: ").or(l.strip_prefix("*** Add File: ")).or(l.strip_prefix("*** Delete File: ")))
+            });
+            let step = match (command, patched) {
+                (Some(c), _) => line("run", format!("  Bash {c}")),
+                (None, Some(f)) => line("dim", format!("  Edit {f}")),
+                _ => line("dim", format!("  {} {}", p["name"].as_str().unwrap_or("tool"), tool_detail(&args))),
+            };
+            (vec![step], Some(AgentStatus::Running), None)
+        }
+        ("event_msg", "task_started" | "turn_started") => (Vec::new(), Some(AgentStatus::Running), None),
+        ("event_msg", "task_complete" | "turn_complete") => {
+            let err = p["error"]["message"].as_str().map(|m| line("err", format!("✕ {}", tool_error_line(m))));
+            (err.into_iter().collect(), Some(AgentStatus::Waiting), None)
+        }
+        ("event_msg", "turn_aborted") => (vec![line("dim", "  ■ Interrupted".into())], Some(AgentStatus::Waiting), None),
+        _ => (Vec::new(), None, None),
+    }
+}
+
+/// Antigravity's conversation in `t`'s folder: the newest of its databases written since the session's MCP server started
+/// that names the folder, as a `file://` URI after its length (protobuf), so a folder's name is not taken for a longer one's.
+// shortcut: the URI as Linux and macOS paths give it; Windows paths would need `file:///C:/…`, convert if that shows up.
+fn agy_conversation(t: &Terminal) -> Option<String> {
+    let uri = format!("file://{}", t.launched);
+    let mut needle = Vec::new();
+    let mut n = uri.len();
+    while n >= 0x80 {
+        needle.push(n as u8 | 0x80);
+        n >>= 7;
+    }
+    needle.push(n as u8);
+    needle.extend(uri.as_bytes());
+    let since = std::time::UNIX_EPOCH + std::time::Duration::from_millis(t.since.max(0) as u64);
+    let files = |db: &Path| [db.to_path_buf(), db.with_extension("db-wal")];
+    std::fs::read_dir(t.dir.join("conversations"))
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|f| f.extension().is_some_and(|x| x == "db"))
+        .filter_map(|f| Some((files(&f).iter().filter_map(|x| x.metadata().ok()?.modified().ok()).max()?, f)))
+        .filter(|(m, f)| *m >= since && files(f).iter().any(|x| std::fs::read(x).is_ok_and(|b| b.windows(needle.len()).any(|w| w == needle))))
+        .max_by_key(|(m, _)| *m)
+        .and_then(|(_, f)| Some(f.file_stem()?.to_string_lossy().into_owned()))
+}
+
+impl AgentManager {
+    /// Says terminal session `id` is still open. False when it is not followed here: `attach_terminal` takes it in then.
+    pub fn terminal_beat(&self, id: &str) -> bool {
+        let mut g = self.inner.lock().unwrap();
+        // Cleared while it runs: it stays out of the list.
+        if g.removed.contains(id) {
+            return true;
+        }
+        match g.terminals.get_mut(id) {
+            Some(t) => {
+                t.0 = chrono::Utc::now().timestamp_millis();
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Follows CLI session `id`, which you run in a terminal in `t.cwd`, in the files its CLI writes (`terminal_file`),
+    /// until its MCP server stops saying it is open (`terminal_beat`, `detach_terminal`). It shows as an agent from its
+    /// first prompt on. Taken in again (after a restart of the app), its log is read again. Needs a tokio runtime.
+    pub fn attach_terminal(&self, id: &str, t: Terminal) {
+        let run = {
+            let mut g = self.inner.lock().unwrap();
+            if g.removed.contains(id) || g.terminals.contains_key(id) {
+                return;
+            }
+            g.runs += 1;
+            let run = g.runs;
+            g.terminals.insert(id.into(), (chrono::Utc::now().timestamp_millis(), run));
+            if let Some(s) = g.sessions.get_mut(id) {
+                s.lines.clear();
+                s.status = AgentStatus::Running;
+                s.branch.clone_from(&t.branch);
+            }
+            run
+        };
+        let (me, id) = (self.clone(), id.to_string());
+        tokio::spawn(async move { me.follow_terminal(&id, run, &t).await });
+    }
+
+    /// Its CLI quit: terminal session `id` is done.
+    pub fn detach_terminal(&self, id: &str) {
+        self.inner.lock().unwrap().terminals.remove(id);
+    }
+
+    /// Reads terminal session `id`'s file once a second while task `run` follows it.
+    async fn follow_terminal(&self, id: &str, run: u64, t: &Terminal) {
+        let (mut file, mut read) = (None, 0);
+        loop {
+            let beat = match self.inner.lock().unwrap().terminals.get(id) {
+                // A newer attach follows it.
+                Some(&(_, r)) if r != run => return,
+                t => t.map(|t| t.0),
+            };
+            if file.is_none() {
+                file = terminal_file(t, id);
+            }
+            if let Some(f) = &file {
+                read += self.terminal_read(id, t, f, read);
+            }
+            if t.cli == "agy" {
+                self.agy_activity(id, t);
+            }
+            let gone = self.inner.lock().unwrap().removed.contains(id);
+            if gone || beat.is_none_or(|b| chrono::Utc::now().timestamp_millis() - b > TERMINAL_QUIET_MS) {
+                self.inner.lock().unwrap().terminals.remove(id);
+                if !gone && self.get(id).is_ok() {
+                    self.push(id, LogLine::new("dim", "  ■ Closed in the terminal"));
+                    self.set_status(id, AgentStatus::Done);
+                }
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        }
+    }
+
+    /// Adds what `file` got past byte `from` to terminal session `id`, which starts with the first lines it adds: all at
+    /// once with one status event then, else line by line as Gitnetix's own runs log. The bytes it read: whole lines only.
+    fn terminal_read(&self, id: &str, t: &Terminal, file: &Path, from: u64) -> u64 {
+        use std::io::{Read, Seek};
+        let mut buf = Vec::new();
+        let read = std::fs::File::open(file).and_then(|mut f| {
+            f.seek(std::io::SeekFrom::Start(from))?;
+            f.read_to_end(&mut buf)
+        });
+        let Some(end) = read.ok().and_then(|_| buf.iter().rposition(|&b| b == b'\n')) else { return 0 };
+        let (mut lines, mut status, mut resume) = (Vec::new(), None, None);
+        for raw in buf[..end].split(|&b| b == b'\n') {
+            let Ok(v) = serde_json::from_slice::<Value>(raw) else { continue };
+            let (l, s, r) = terminal_entry(t, &v);
+            lines.extend(l);
+            status = s.or(status);
+            resume = r.or(resume);
+        }
+        let (was, quiet) = {
+            let mut g = self.inner.lock().unwrap();
+            let fresh = !g.sessions.contains_key(id);
+            if g.removed.contains(id) || (fresh && lines.is_empty()) {
+                return end as u64 + 1;
+            }
+            let s = g.sessions.entry(id.into()).or_insert_with(|| AgentSession {
+                id: id.into(),
+                project_id: t.project_id.clone(),
+                branch: t.branch.clone(),
+                cwd: t.cwd.clone(),
+                worktree: t.worktree,
+                status: AgentStatus::Running,
+                request: TERMINAL_REQUEST.into(),
+                agent_label: format!("{} (terminal)", terminal_label(&t.cli)),
+                lines: Vec::new(),
+                started_at: now(),
+                updated_at: now(),
+                resume_id: Some(id.into()),
+                ai: None,
+                queued: Vec::new(),
+                pid: None,
+                last_prompt: None,
+                limit: None,
+                asks: Vec::new(),
+                tasks: Vec::new(),
+                study: None,
+                sign_ins: Vec::new(),
+                cache: None,
+                terminal: Some(t.cli.clone()),
+            });
+            if resume.is_some() {
+                s.resume_id = resume;
+            }
+            // Named after its first prompt, as Gitnetix's agents are after their task.
+            if s.request == TERMINAL_REQUEST {
+                if let Some(p) = lines.iter().find(|l| l.kind == "cmd" && !l.text.starts_with("› /")) {
+                    s.request = p.text.trim_start_matches("› ").into();
+                }
+            }
+            let quiet = fresh || from == 0;
+            if quiet {
+                s.lines = std::mem::take(&mut lines);
+                let cut = s.lines.len().saturating_sub(MAX_LINES);
+                s.lines.drain(..cut);
+                s.updated_at = now();
+            }
+            (s.status, quiet)
+        };
+        for l in lines {
+            self.push(id, l);
+        }
+        match status.filter(|s| *s != was) {
+            Some(s) => self.set_status(id, s),
+            None if quiet => {
+                let _ = self.events.send(Event::AgentStatus { session_id: id.into(), status: was });
+                self.persist();
+            }
+            None => {}
+        }
+        end as u64 + 1
+    }
+
+    /// Antigravity keeps its replies in a database of its own: its terminal session works while that database is
+    /// written, and waits for you once it has been still for 3 s, 5 s after your last prompt.
+    fn agy_activity(&self, id: &str, t: &Terminal) {
+        let (conv, status, asked) = {
+            let g = self.inner.lock().unwrap();
+            let Some(s) = g.sessions.get(id) else { return };
+            (s.resume_id.clone().filter(|c| c != id), s.status, s.lines.iter().rev().find(|l| l.kind == "cmd").and_then(|l| l.at))
+        };
+        let Some(asked) = asked else { return };
+        // A new conversation's prompts don't name it: its database does.
+        let conv = conv.or_else(|| {
+            let c = agy_conversation(t)?;
+            if let Some(s) = self.inner.lock().unwrap().sessions.get_mut(id) {
+                s.resume_id = Some(c.clone());
+            }
+            Some(c)
+        });
+        let db = t.dir.join("conversations").join(format!("{}.db", conv.unwrap_or_default()));
+        let written = [db.with_extension("db"), db.with_extension("db-wal")].iter().filter_map(|f| f.metadata().ok()?.modified().ok()).max();
+        let still = written.is_none_or(|w| w.elapsed().is_ok_and(|e| e.as_secs() >= 3));
+        let now = if still && chrono::Utc::now().timestamp_millis() - asked >= 5_000 { AgentStatus::Waiting } else { AgentStatus::Running };
+        if now != status {
+            if now == AgentStatus::Waiting {
+                self.push(id, LogLine::new("dim", "  Answered in the terminal"));
+            }
+            self.set_status(id, now);
+        }
+    }
+}
+
 /// Whether a run can be killed now, `since` the kill was asked for. Claude Code renews its own sign-in and each MCP
 /// server's under a lock in its config dir: killed meanwhile, even by SIGTERM, it loses the new tokens (the old ones are
 /// spent) and the next run asks you to sign in again. So a kill waits while a lock is held, 10 s at most.
@@ -2412,7 +2896,7 @@ mod tests {
         let s = AgentSession {
             id: "a".into(), project_id: "p".into(), branch: "b".into(), cwd: ".".into(), worktree: false,
             status: AgentStatus::Waiting, request: "r".into(), agent_label: String::new(), lines: vec![],
-started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cli("claude")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None,
+started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cli("claude")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None, terminal: None,
         };
         m.inner.lock().unwrap().sessions.insert("a".into(), s);
 
@@ -2436,7 +2920,7 @@ started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cl
         let s = |id: &str, status, rid: Option<&str>, provider| AgentSession {
             id: id.into(), project_id: "p".into(), branch: "b".into(), cwd: "/gone".into(), worktree: false,
             status, request: "r".into(), agent_label: String::new(), lines: vec![],
-started_at: now(), updated_at: now(), resume_id: rid.map(Into::into), ai: Some(cli(provider)), queued: vec!["q".into()], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None,
+started_at: now(), updated_at: now(), resume_id: rid.map(Into::into), ai: Some(cli(provider)), queued: vec!["q".into()], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None, terminal: None,
         };
         let saved = vec![
             s("run", AgentStatus::Running, Some("rid"), "claude"),
@@ -2468,7 +2952,7 @@ started_at: now(), updated_at: now(), resume_id: rid.map(Into::into), ai: Some(c
         let s = |id: &str, pid| AgentSession {
             id: id.into(), project_id: "p".into(), branch: "b".into(), cwd: cwd.clone(), worktree: false,
             status: AgentStatus::Running, request: "r".into(), agent_label: String::new(), lines: vec![],
-started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cli("claude")), queued: vec!["q".into()], pid: Some(pid), last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None,
+started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cli("claude")), queued: vec!["q".into()], pid: Some(pid), last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None, terminal: None,
         };
         let saved = vec![s("live", std::process::id()), s("killed", u32::MAX)];
         std::fs::write(dir.path().join("agents.json"), serde_json::to_string(&saved).unwrap()).unwrap();
@@ -2489,7 +2973,7 @@ started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cl
         let s = AgentSession {
             id: "a".into(), project_id: "p".into(), branch: "b".into(), cwd: ".".into(), worktree: false,
             status: AgentStatus::Running, request: "r".into(), agent_label: String::new(), lines: vec![],
-started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(r.clone()), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None,
+started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(r.clone()), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None, terminal: None,
         };
         m.inner.lock().unwrap().sessions.insert("a".into(), s);
         let running = || m.inner.lock().unwrap().sessions.get_mut("a").unwrap().status = AgentStatus::Running;
@@ -2526,7 +3010,7 @@ started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(r.
         let s = AgentSession {
             id: "a".into(), project_id: "p".into(), branch: "b".into(), cwd: ".".into(), worktree: false,
             status: AgentStatus::Running, request: "r".into(), agent_label: String::new(), lines: vec![],
-started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cli("claude")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None,
+started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cli("claude")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None, terminal: None,
         };
         // No such CLI for "q": a follow-up started by mistake fails instead of running anything.
         let q = AgentSession { id: "q".into(), ai: Some(cli("none")), queued: vec!["later".into()], ..s.clone() };
@@ -2549,7 +3033,7 @@ started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cl
         let s = AgentSession {
             id: id.into(), project_id: "p".into(), branch: "b".into(), cwd: ".".into(), worktree: false,
             status: AgentStatus::Running, request: "r".into(), agent_label: String::new(), lines: vec![],
-started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cli("claude")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None,
+started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cli("claude")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None, terminal: None,
         };
         m.inner.lock().unwrap().sessions.insert(id.into(), s);
     }
@@ -2890,7 +3374,7 @@ started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cl
         let s = |id: &str, status| AgentSession {
             id: id.into(), project_id: "p".into(), branch: "b".into(), cwd: "/gone".into(), worktree: false,
             status, request: "r".into(), agent_label: String::new(), lines: vec![],
-started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cli("claude")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![task("w", "workflow", "Review")], study: None, sign_ins: vec![], cache: None,
+started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cli("claude")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![task("w", "workflow", "Review")], study: None, sign_ins: vec![], cache: None, terminal: None,
         };
         std::fs::write(dir.path().join("agents.json"), serde_json::to_string(&[s("run", AgentStatus::Running), s("done", AgentStatus::Waiting)]).unwrap()).unwrap();
         let m = AgentManager::new(broadcast::channel(8).0, dir.path());
@@ -2907,7 +3391,7 @@ started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cl
         let s = AgentSession {
             id: "a".into(), project_id: "p".into(), branch: "b".into(), cwd: ".".into(), worktree: false,
             status: AgentStatus::Running, request: "r".into(), agent_label: String::new(), lines: vec![],
-started_at: now(), updated_at: now(), resume_id: None, ai: Some(cli("claude")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None,
+started_at: now(), updated_at: now(), resume_id: None, ai: Some(cli("claude")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None, terminal: None,
         };
         m.inner.lock().unwrap().sessions.insert("a".into(), s);
         let saved = || std::fs::read_to_string(dir.path().join("agents.json")).unwrap_or_default();
@@ -2924,12 +3408,164 @@ started_at: now(), updated_at: now(), resume_id: None, ai: Some(cli("claude")), 
     }
 
     #[test]
+    fn a_terminal_transcript_reads_as_an_agents_log() {
+        let entry = |v: Value| transcript_entry(&v);
+        let (l, st) = entry(json!({ "type": "user", "message": { "content": "fix the login" } }));
+        assert_eq!((l[0].kind.as_str(), l[0].text.as_str(), st), ("cmd", "› fix the login", Some(AgentStatus::Running)));
+        let (l, st) = entry(json!({ "type": "assistant", "message": { "stop_reason": "tool_use", "content": [{ "type": "tool_use", "name": "Bash", "input": { "command": "cargo test" } }] } }));
+        assert_eq!((l[0].kind.as_str(), l[0].text.as_str(), st), ("run", "  Bash cargo test", Some(AgentStatus::Running)));
+        let (l, st) = entry(json!({ "type": "user", "message": { "content": [{ "type": "tool_result", "is_error": true, "content": "Exit code 1\nboom" }] } }));
+        assert_eq!((l[0].text.as_str(), st), ("✕ boom (exit 1)", None));
+        let (l, st) = entry(json!({ "type": "assistant", "message": { "stop_reason": "end_turn", "content": [{ "type": "text", "text": "Fixed." }] } }));
+        assert_eq!((l[0].text.as_str(), st), ("✦ Fixed.", Some(AgentStatus::Waiting)));
+        let (l, _) = entry(json!({ "type": "user", "message": { "content": "<command-name>/model</command-name><command-args></command-args>" } }));
+        assert_eq!(l[0].text, "› /model");
+        let (l, st) = entry(json!({ "type": "user", "message": { "content": [{ "type": "text", "text": "[Request interrupted by user]" }] } }));
+        assert_eq!((l[0].text.as_str(), st), ("  ■ Interrupted", Some(AgentStatus::Waiting)));
+        // A subagent's work, the CLI's own notes and system reminders add nothing.
+        assert!(entry(json!({ "type": "assistant", "isSidechain": true, "message": { "content": [{ "type": "text", "text": "x" }] } })).0.is_empty());
+        assert!(entry(json!({ "type": "user", "isMeta": true, "message": { "content": "Caveat" } })).0.is_empty());
+        assert!(entry(json!({ "type": "user", "message": { "content": "<local-command-stdout>ok</local-command-stdout>" } })).0.is_empty());
+        assert!(entry(json!({ "type": "ai-title", "aiTitle": "Login" })).0.is_empty());
+    }
+
+    fn term(cli: &str, dir: &Path) -> Terminal {
+        Terminal {
+            cli: cli.into(),
+            project_id: "p".into(),
+            branch: "feat/x".into(),
+            cwd: "/r.feat-x".into(),
+            worktree: true,
+            launched: "/r.feat-x".into(),
+            dir: dir.into(),
+            since: chrono::Utc::now().timestamp_millis() - 60_000,
+        }
+    }
+
+    #[test]
+    fn copilot_codex_and_antigravity_files_read_as_an_agents_log() {
+        let dir = Path::new("/c");
+        let texts = |l: &[LogLine]| l.iter().map(|l| l.text.clone()).collect::<Vec<_>>();
+        let copilot = |v: Value| terminal_entry(&term("copilot", dir), &v);
+        let (l, st, _) = copilot(json!({ "type": "user.message", "data": { "content": "add a test" } }));
+        assert_eq!((texts(&l), st), (vec!["› add a test".to_string()], Some(AgentStatus::Running)));
+        let (l, st, _) = copilot(json!({ "type": "tool.execution_start", "data": { "toolName": "bash", "arguments": { "command": "cargo test" } } }));
+        assert_eq!((texts(&l), st), (vec!["  Bash cargo test".to_string()], None));
+        let (_, st, _) = copilot(json!({ "type": "assistant.message", "data": { "content": "", "toolRequests": [{ "name": "bash" }] } }));
+        assert_eq!(st, Some(AgentStatus::Running), "more tool calls to come");
+        let (l, st, _) = copilot(json!({ "type": "assistant.message", "data": { "content": "Done.", "toolRequests": [] } }));
+        assert_eq!((texts(&l), st), (vec!["✦ Done.".to_string()], Some(AgentStatus::Waiting)));
+
+        let codex = |v: Value| terminal_entry(&term("codex", dir), &v);
+        assert_eq!(codex(json!({ "type": "session_meta", "payload": { "id": "01a2", "source": "cli" } })).2.as_deref(), Some("01a2"));
+        let (l, st, _) = codex(json!({ "type": "response_item", "payload": { "type": "message", "role": "user", "content": [{ "type": "input_text", "text": "<environment_context>…" }, { "type": "input_text", "text": "fix the build" }] } }));
+        assert_eq!((texts(&l), st), (vec!["› fix the build".to_string()], Some(AgentStatus::Running)), "its own context in tags stays out");
+        let (l, _, _) = codex(json!({ "type": "response_item", "payload": { "type": "function_call", "name": "exec_command", "arguments": "{\"cmd\":\"cargo build\"}" } }));
+        assert_eq!(texts(&l), ["  Bash cargo build"]);
+        let (l, _, _) = codex(json!({ "type": "response_item", "payload": { "type": "custom_tool_call", "name": "apply_patch", "input": "*** Begin Patch\n*** Update File: src/a.rs\n@@" } }));
+        assert_eq!(texts(&l), ["  Edit src/a.rs"]);
+        let (l, _, _) = codex(json!({ "type": "response_item", "payload": { "type": "message", "role": "assistant", "content": [{ "type": "output_text", "text": "Built." }] } }));
+        assert_eq!(texts(&l), ["✦ Built."]);
+        let (l, st, _) = codex(json!({ "type": "event_msg", "payload": { "type": "task_complete", "error": { "message": "unexpected status 401 Unauthorized" } } }));
+        assert_eq!((texts(&l), st), (vec!["✕ unexpected status 401 Unauthorized".to_string()], Some(AgentStatus::Waiting)));
+        assert_eq!(codex(json!({ "type": "event_msg", "payload": { "type": "turn_aborted" } })).1, Some(AgentStatus::Waiting));
+
+        // Antigravity's prompt history: this session's folder and time only.
+        let t = term("agy", dir);
+        let now = chrono::Utc::now().timestamp_millis().to_string();
+        let (l, st, conv) = terminal_entry(&t, &json!({ "display": "explain this", "timestamp": now, "workspace": "/r.feat-x", "conversationId": "c7b9" }));
+        assert_eq!((texts(&l), st, conv.as_deref()), (vec!["› explain this".to_string()], Some(AgentStatus::Running), Some("c7b9")));
+        assert!(terminal_entry(&t, &json!({ "display": "x", "timestamp": now, "workspace": "/elsewhere" })).0.is_empty());
+        assert!(terminal_entry(&t, &json!({ "display": "x", "timestamp": "1000", "workspace": "/r.feat-x" })).0.is_empty(), "before it started");
+    }
+
+    #[tokio::test]
+    async fn a_cli_session_open_in_a_terminal_shows_as_an_agent_until_it_quits() {
+        let (dir, claude) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let m = AgentManager::new(broadcast::channel(64).0, dir.path());
+        let id = "0dad623c-dbcd-4d5f-b4de-20df04f186a3";
+        assert!(!m.terminal_beat(id), "not followed yet");
+        m.attach_terminal(id, term("claude", claude.path()));
+        assert!(m.terminal_beat(id));
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        assert!(m.get(id).is_err(), "no agent before its first prompt");
+        // Its first prompt writes the transcript, in a folder named after the checkout.
+        let folder = claude.path().join("projects/-r-feat-x");
+        std::fs::create_dir_all(&folder).unwrap();
+        let prompt = json!({ "type": "user", "message": { "content": "add a test" } });
+        let reply = json!({ "type": "assistant", "message": { "stop_reason": "end_turn", "content": [{ "type": "text", "text": "Added." }] } });
+        std::fs::write(folder.join(format!("{id}.jsonl")), format!("{prompt}\n{reply}\n{{\"type\":\"user\"")).unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+        let s = m.get(id).unwrap();
+        assert_eq!(s.lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), ["› add a test", "✦ Added."], "a line still being written waits");
+        assert_eq!((s.status, s.request.as_str(), s.terminal.as_deref(), s.worktree), (AgentStatus::Waiting, "add a test", Some("claude"), true));
+        assert_eq!((s.agent_label.as_str(), s.resume_id.as_deref()), ("Claude Code (terminal)", Some(id)));
+        assert!(m.message(id, "hi", &cli("claude")).is_err() && m.stop(id).is_err(), "typed in its terminal, not here");
+        // Its CLI quits: done, and the MCP server's next word does not bring it back.
+        m.detach_terminal(id);
+        tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+        let s = m.get(id).unwrap();
+        assert_eq!((s.status, s.lines.last().unwrap().text.as_str()), (AgentStatus::Done, "  ■ Closed in the terminal"));
+        // Cleared by the user: its heartbeat keeps it out.
+        m.remove(id).unwrap();
+        assert!(m.terminal_beat(id));
+        m.attach_terminal(id, term("claude", claude.path()));
+        assert!(m.get(id).is_err());
+    }
+
+    #[tokio::test]
+    async fn codex_and_antigravity_sessions_are_found_by_folder_and_time() {
+        let (dir, home) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let m = AgentManager::new(broadcast::channel(64).0, dir.path());
+        // Codex: a `codex exec` run of the app in the same folder, then the terminal's own session.
+        let day = home.path().join("sessions").join(chrono::Local::now().format("%Y/%m/%d").to_string());
+        std::fs::create_dir_all(&day).unwrap();
+        let rollout = |id: &str, source: &str, prompt: &str| {
+            let meta = json!({ "type": "session_meta", "payload": { "id": id, "cwd": "/r.feat-x", "source": source } });
+            let said = json!({ "type": "response_item", "payload": { "type": "message", "role": "user", "content": [{ "type": "input_text", "text": prompt }] } });
+            std::fs::write(day.join(format!("rollout-x-{id}.jsonl")), format!("{meta}\n{said}\n")).unwrap();
+        };
+        rollout("exec1", "exec", "the app's own task");
+        rollout("cli1", "cli", "fix the build");
+        m.attach_terminal("t-codex", term("codex", home.path()));
+        // Antigravity: prompts of other folders and of before it started stay out; no reply database written for 10 s.
+        let agy = home.path().join("agy");
+        std::fs::create_dir_all(&agy).unwrap();
+        let ms = chrono::Utc::now().timestamp_millis();
+        let entry = |text: &str, at: i64, ws: &str| json!({ "display": text, "timestamp": at.to_string(), "workspace": ws, "conversationId": "c1" }).to_string();
+        let history = [entry("old", ms - 120_000, "/r.feat-x"), entry("elsewhere", ms, "/other"), entry("explain this", ms - 10_000, "/r.feat-x")].join("\n");
+        std::fs::write(agy.join("history.jsonl"), history + "\n").unwrap();
+        // Its new conversation is found by the folder its database names, not one of a longer folder name.
+        std::fs::create_dir_all(agy.join("conversations")).unwrap();
+        let db = |name: &str, folder: &str| {
+            let uri = format!("file://{folder}");
+            std::fs::write(agy.join("conversations").join(name), [b"\x0a\xb7\x01\x0a".as_slice(), &[uri.len() as u8], uri.as_bytes()].concat()).unwrap();
+        };
+        db("longer.db", "/r.feat-x2");
+        db("conv-1.db", "/r.feat-x");
+        m.attach_terminal("t-agy", term("agy", &agy));
+        tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+        let s = m.get("t-codex").unwrap();
+        assert_eq!((s.request.as_str(), s.resume_id.as_deref(), s.agent_label.as_str()), ("fix the build", Some("cli1"), "Codex (terminal)"));
+        let s = m.get("t-agy").unwrap();
+        assert_eq!(s.lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), ["› explain this", "  Answered in the terminal"]);
+        assert_eq!((s.status, s.resume_id.as_deref()), (AgentStatus::Waiting, Some("c1")), "named by a continued conversation's prompt");
+        let new_conversation = json!({ "display": "explain this", "timestamp": ms - 10_000, "workspace": "/r.feat-x" });
+        std::fs::write(agy.join("history.jsonl"), format!("{new_conversation}\n")).unwrap();
+        let mut fresh = term("agy", &agy);
+        fresh.since = ms - 30_000;
+        m.attach_terminal("t-agy2", fresh);
+        tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+        assert_eq!(m.get("t-agy2").unwrap().resume_id.as_deref(), Some("conv-1"));
+    }
+
+    #[test]
     fn another_instance_on_the_folder_keeps_our_sessions() {
         let dir = tempfile::tempdir().unwrap();
         let s = |id: &str| AgentSession {
             id: id.into(), project_id: "p".into(), branch: "b".into(), cwd: ".".into(), worktree: false,
             status: AgentStatus::Waiting, request: "r".into(), agent_label: String::new(), lines: vec![],
-started_at: now(), updated_at: "2000-01-01T00:00:00+00:00".into(), resume_id: None, ai: None, queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None,
+started_at: now(), updated_at: "2000-01-01T00:00:00+00:00".into(), resume_id: None, ai: None, queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None, terminal: None,
         };
         std::fs::write(dir.path().join("agents.json"), serde_json::to_string(&[s("shared")]).unwrap()).unwrap();
         // The installed app and a dev build, both opened before either started a session.
@@ -3040,7 +3676,7 @@ started_at: now(), updated_at: "2000-01-01T00:00:00+00:00".into(), resume_id: No
         let s = AgentSession {
             id: "a".into(), project_id: "p".into(), branch: "b".into(), cwd: ".".into(), worktree: false,
             status: AgentStatus::Running, request: "r".into(), agent_label: String::new(), lines: vec![],
-started_at: now(), updated_at: now(), resume_id: None, ai: Some(cli("claude")), queued: vec!["one".into(), "two".into()], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None,
+started_at: now(), updated_at: now(), resume_id: None, ai: Some(cli("claude")), queued: vec!["one".into(), "two".into()], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None, terminal: None,
         };
         m.inner.lock().unwrap().sessions.insert("a".into(), s);
         // Another Gitnetix runs it (no run here): its queue is that one's to change.
@@ -3060,7 +3696,7 @@ started_at: now(), updated_at: now(), resume_id: None, ai: Some(cli("claude")), 
         let s = AgentSession {
             id: "a".into(), project_id: "p".into(), branch: "b".into(), cwd: ".".into(), worktree: false,
             status: AgentStatus::Running, request: "r".into(), agent_label: String::new(), lines: vec![],
-started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cli("none")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None,
+started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cli("none")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None, terminal: None,
         };
         m.inner.lock().unwrap().sessions.insert("a".into(), s);
         m.inner.lock().unwrap().kills.insert("a".into(), (3, oneshot::channel().0));
@@ -3086,7 +3722,7 @@ started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cl
         let s = AgentSession {
             id: "a".into(), project_id: "p".into(), branch: "b".into(), cwd: ".".into(), worktree: false,
             status: AgentStatus::Running, request: "r".into(), agent_label: String::new(), lines: vec![],
-started_at: now(), updated_at: now(), resume_id: None, ai: Some(cli("claude")), queued: vec!["now".into()], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None,
+started_at: now(), updated_at: now(), resume_id: None, ai: Some(cli("claude")), queued: vec!["now".into()], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None, terminal: None,
         };
         m.inner.lock().unwrap().sessions.insert("a".into(), s);
         let (kill, mut killed) = oneshot::channel();
@@ -3128,7 +3764,7 @@ started_at: now(), updated_at: now(), resume_id: None, ai: Some(cli("claude")), 
         let s = AgentSession {
             id: "a".into(), project_id: "p".into(), branch: "b".into(), cwd: ".".into(), worktree: false,
             status: AgentStatus::Running, request: "r".into(), agent_label: String::new(), lines: vec![],
-started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cli("claude")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None,
+started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cli("claude")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None, terminal: None,
         };
         m.inner.lock().unwrap().sessions.insert("a".into(), s);
         m.inner.lock().unwrap().kills.insert("a".into(), (7, oneshot::channel().0));
@@ -3363,7 +3999,7 @@ started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cl
         let s = AgentSession {
             id: "a".into(), project_id: "p".into(), branch: "b".into(), cwd: ".".into(), worktree: false,
             status: AgentStatus::Failed, request: "r".into(), agent_label: String::new(), lines: vec![],
-started_at: now(), updated_at: now(), resume_id: None, ai: Some(cli("none")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None,
+started_at: now(), updated_at: now(), resume_id: None, ai: Some(cli("none")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None, terminal: None,
         };
         m.inner.lock().unwrap().sessions.insert("a".into(), s);
         // A session from before saved prompts: nothing to ask again.
@@ -3396,7 +4032,7 @@ started_at: now(), updated_at: now(), resume_id: None, ai: Some(cli("none")), qu
             id: id.into(), project_id: "p".into(), branch: "b".into(), cwd: ".".into(), worktree: false,
             status: AgentStatus::Running, request: "the task".into(), agent_label: String::new(), lines: vec![],
             started_at: now(), updated_at: now(), resume_id: None, ai: Some(r.clone()), queued: vec![], pid: None,
-last_prompt: Some("the full task".into()), limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None,
+last_prompt: Some("the full task".into()), limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None, terminal: None,
         }
     }
 

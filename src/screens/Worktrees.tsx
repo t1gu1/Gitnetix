@@ -5,7 +5,7 @@ import { useAction, useAgents, useFiles, useOverview, usePendingBranches, usePro
 import { rpc } from "../api/transport";
 import type { AgentSession, RebaseResult, WorktreeView } from "../api/types";
 import { AgentInput, AgentLog, RequestField, SubagentView, uploads, type Choice, type Upload } from "../components/AgentLog";
-import { claudeWorktree, limitLabel, shownStatus, STATUS_SHOWN, subagents, subName, subState, tasksLabel, worktreeTask, yourTurn, type ShownStatus } from "../lib/agentLog";
+import { claudeWorktree, limitLabel, shownStatus, STATUS_SHOWN, subagents, subName, subState, tasksLabel, terminalHint, worktreeTask, yourTurn, type ShownStatus } from "../lib/agentLog";
 import { draftOf, useDraft } from "../lib/drafts";
 import { AgentPicker, MenuChoice, useAgentPick } from "../components/AgentPicker";
 import { firstType, TypePicker, typeOfName, withType } from "../components/BranchTypes";
@@ -467,6 +467,8 @@ function Detail({ r, menu, onMenuClose, onSelect }: { r: Row; menu?: { x: number
   const [pick, setPick] = useAgentPick(r.projectId);
   const [termView, setTermView] = useTermView(r.projectId, r.branch, !!a || !!child, isWorktree);
   const busy = a?.status === "running" || a?.status === "paused";
+  // A CLI run by hand in a terminal: shown here, driven there.
+  const term = !!a?.terminal;
   // Stopping drops what was queued for the run's end: it comes back to the prompt box.
   const halt = (s: AgentSession) => stop.mutate({ id: s.id }, { onSuccess: () => setText((t) => [...s.queued, t].filter(Boolean).join("\n\n")) });
   const send = (up: Upload[], t: string) => {
@@ -490,9 +492,9 @@ function Detail({ r, menu, onMenuClose, onSelect }: { r: Row; menu?: { x: number
     child?.parent && { id: "agent", label: "Open its agent", icon: "sparkle", run: () => onSelect(child.parent!) },
     a?.status === "waiting" && r.wt && !study && { id: "commit", label: "Commit & Push changes", icon: "sparkle", hint: String(staged || changed), disabled: !changed || commit.isPending || push.isPending, run: commitPush },
     a?.status === "failed" && { id: "retry", label: "Fix and retry with AI", icon: "sparkle", run: () => retry(a.id) },
-    a?.status === "running" && { id: "pause", label: "Pause", icon: "pause", run: () => pause.mutate({ id: a.id }) },
+    a?.status === "running" && !term && { id: "pause", label: "Pause", icon: "pause", run: () => pause.mutate({ id: a.id }) },
     a?.status === "paused" && { id: "resume", label: "Resume", icon: "play", run: () => resume.mutate({ id: a.id }) },
-    busy && a && { id: "stop", label: "Stop agent", icon: "stop", run: () => halt(a) },
+    busy && a && !term && { id: "stop", label: "Stop agent", icon: "stop", run: () => halt(a) },
     r.wt && !study && { id: "open", label: "Open in workspace", icon: "external", run: () => openInWorkspace(nav, r) },
     (!child || r.wt) && { id: "copyName", label: "Copy workspace name", icon: "copy", run: () => copyToClipboard(r.path.split(/[\\/]/).pop() ?? r.path) },
     a && !busy && !isWorktree && { id: "clear", label: study ? "Discard study…" : "Clear session…", icon: "close", danger: true, run: () => setClearing(true) },
@@ -559,12 +561,12 @@ function Detail({ r, menu, onMenuClose, onSelect }: { r: Row; menu?: { x: number
               picks={picks}
               onPicks={setPicks}
               onSend={send}
-              onStop={busy && a ? () => halt(a) : undefined}
+              onStop={busy && a && !term ? () => halt(a) : undefined}
               log={a?.lines}
-              disabled={!a && !r.wt}
+              disabled={(!a && !r.wt) || term}
               pending={msg.isPending || start.isPending || reserved.pending}
               picker={a?.ai ? <AgentPicker value={a.ai} onChange={(p) => configure.mutate({ id: a.id, ...p })} compact /> : !a && r.wt && <AgentPicker value={pick} onChange={setPick} compact perProject />}
-              placeholder={a?.status === "running" && yourTurn(a.lines) ? "Reply to the agent… it answers now, its background work goes on" : busy ? "Agent is working… a message now waits for it to finish" : a?.limit ? "Stopped at a usage limit… a message continues the agent now" : a ? `Message the agent on ${r.branch}…` : "Start a session: describe what the agent should do…"}
+              placeholder={term ? terminalHint(a!) : a?.status === "running" && yourTurn(a.lines) ? "Reply to the agent… it answers now, its background work goes on" : busy ? "Agent is working… a message now waits for it to finish" : a?.limit ? "Stopped at a usage limit… a message continues the agent now" : a ? `Message the agent on ${r.branch}…` : "Start a session: describe what the agent should do…"}
             />
           </>
         )}

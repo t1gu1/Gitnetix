@@ -1881,6 +1881,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",
+ "dirs 6.0.0",
  "futures-util",
  "gitnetix-core",
  "hyper-util",

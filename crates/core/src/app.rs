@@ -7645,6 +7645,39 @@ impl Gitnetix {
         self.start_agent(project_id, b.as_deref(), &cwd, wt, &request, pick).await
     }
 
+    /// CLI session `session` (claude, copilot, codex or agy), which you run in a terminal in `cwd`, as an agent of the
+    /// project that checkout belongs to, followed in the files the CLI writes under `dir` since `since` (ms)
+    /// (`AgentManager::attach_terminal`); once followed, a word that it is still open. Its id, or None outside the
+    /// projects. The Gitnetix MCP server it loaded calls this every 15 s.
+    pub async fn attach_terminal(&self, cli: &str, cwd: &str, session: &str, dir: &str, since: i64) -> Result<Option<String>> {
+        if !["claude", "copilot", "codex", "agy"].contains(&cli) {
+            return Err(Error::Unsupported(format!("terminal sessions of {cli}")));
+        }
+        // It names a file read here.
+        if session.is_empty() || !session.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+            return Err(Error::Invalid(format!("Not a session id: {session}")));
+        }
+        if self.agents.terminal_beat(session) {
+            return Ok(Some(session.into()));
+        }
+        let git = Git::new(cwd);
+        let (Ok(top), Ok(common)) = (git.toplevel().await, git.run(&["rev-parse", "--path-format=absolute", "--git-common-dir"]).await) else {
+            return Ok(None);
+        };
+        // The main checkout's `.git`, which its worktrees share.
+        let common = PathBuf::from(common.trim());
+        let main = if common.ends_with(".git") { common.parent().map(Path::to_path_buf) } else { Some(common) };
+        let Some(main) = main.and_then(|m| dunce::canonicalize(m).ok()) else { return Ok(None) };
+        let Some(p) = self.store.read(|c| c.projects.clone()).into_iter().find(|p| dunce::canonicalize(&p.path).ok().as_ref() == Some(&main)) else {
+            return Ok(None);
+        };
+        let branch = Git::new(&top).current_branch().await?.unwrap_or_else(|| "HEAD".into());
+        let worktree = dunce::canonicalize(&top).ok().as_ref() != Some(&main);
+        let t = crate::agents::Terminal { cli: cli.into(), project_id: p.id, branch, cwd: top.to_string_lossy().into(), worktree, launched: cwd.into(), dir: dir.into(), since };
+        self.agents.attach_terminal(session, t);
+        Ok(Some(session.into()))
+    }
+
     async fn agent_worktree(&self, p: &Project, branch: &str) -> Result<PathBuf> {
         let top = top_path(p);
         let git = self.git(p);

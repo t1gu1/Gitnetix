@@ -374,12 +374,28 @@ mod desktop {
 
     pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         let k = Gitnetix::open(&data_dir())?;
+        // What the MCP server starts when an agent opens the app while it is closed (app.open). Installed builds only: a
+        // dev build next to them shares the settings folder, and is no app to start.
+        if !cfg!(debug_assertions) {
+            if let Some(exe) = std::env::var_os("APPIMAGE").map(std::path::PathBuf::from).or_else(|| std::env::current_exe().ok()) {
+                let _ = std::fs::write(data_dir().join("app-path"), exe.to_string_lossy().as_bytes());
+            }
+        }
         let handle = app.handle().clone();
         let mut rx = k.subscribe();
         tauri::async_runtime::spawn(async move {
             loop {
                 match rx.recv().await {
                     Ok(gitnetix_core::Event::Screenshot {}) => crate::artifact::save_window(&handle, data_dir().join("window.png")),
+                    // An MCP agent asked for the window: to the front, then its page goes where it was asked.
+                    Ok(ev @ gitnetix_core::Event::Open {}) => {
+                        if let Some(w) = handle.get_webview_window("main") {
+                            let _ = w.unminimize();
+                            let _ = w.show();
+                            let _ = w.set_focus();
+                        }
+                        let _ = handle.emit("gitnetix://event", ev);
+                    }
                     Ok(ev) => {
                         let _ = handle.emit("gitnetix://event", ev);
                     }

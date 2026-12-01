@@ -1,7 +1,7 @@
 import { Activity, type ReactNode, useEffect, useRef, useState } from "react";
 
 import { useConfig, useEngineEvents, useProjects } from "./api/hooks";
-import { currentRelay, currentRemote, isLocal } from "./api/transport";
+import { currentRelay, currentRemote, isLocal, rpc, subscribe } from "./api/transport";
 import { ContextMenu, type MenuItem } from "./components/ContextMenu";
 import { AgentConsent } from "./components/AgentConsent";
 import { ForkPush } from "./components/ForkPush";
@@ -74,10 +74,36 @@ const MOBILE_TABS: { route: Route; label: string; icon: string }[] = [
 /** Pages without a bottom tab, listed under "More" since the page tabs are hidden on mobile. */
 const MORE_PAGES = PAGES.filter((p) => !MOBILE_TABS.some((t) => t.route.name === p.route.name));
 
+/** Where an MCP agent asked the window to go (`app.open`): taken at launch, then at each ask. The desktop window only: a
+ * paired phone stays where it is. */
+function useOpenRequests() {
+  const nav = useNav();
+  const ref = useRef(nav);
+  ref.current = nav;
+  useEffect(() => {
+    if (!isLocal) return;
+    const take = () =>
+      rpc<{ projectId?: string; route?: Route; branch?: string } | null>("app.takeOpen")
+        .then((o) => {
+          const n = ref.current;
+          // Worktrees & agents is a view of its own beside the projects.
+          if (o?.projectId && o.route?.name !== "worktrees") n.setProject(o.projectId);
+          if (o?.route) n.go(o.route);
+          if (o?.branch) n.selectBranch(o.branch);
+        })
+        .catch(() => {});
+    void take();
+    return subscribe((e) => {
+      if (e.type === "open") void take();
+    });
+  }, []);
+}
+
 function Shell({ onUnpair }: { onUnpair: () => void }) {
   const nav = useNav();
   const r = nav.route;
   useAppKeys();
+  useOpenRequests();
   const projects = useProjects().data;
   const cfg = useConfig().data;
   // Asked at launch and on each profile (this remounts with it), not mid-session: a Settings change can't hide the app.
