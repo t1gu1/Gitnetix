@@ -14,6 +14,9 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Fixed (App)
+- Rebasing a branch now targets the parent branch when it has been merged, instead of a stale ancestor.
+
 ## [0.40.1] - 2026-12-01
 
 ### Added (App)
