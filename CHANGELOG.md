@@ -14,6 +14,8 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+## [0.40.1] - 2026-12-01
+
 ### Added (App)
 - Claude Code, Copilot, Codex and Antigravity sessions you run yourself in a terminal show in Gitnetix as agents of their worktree, when the CLI has the Gitnetix MCP server. From your first prompt you see what you asked and whether it works or waits for you, and you get the same notifications as for Gitnetix's own agents. Claude Code, Copilot and Codex sessions also show their steps and replies. Antigravity keeps its replies to itself, so those stay in the terminal. You still type in the terminal, and the prompt box says how to pick the session up again (`claude --resume`, `copilot --resume`, `codex resume`, `agy --conversation`). Once the CLI quits or its terminal closes, the session shows as done.
 - Add several projects to an enterprise's Team projects at once. On the enterprise page, Add projects lists every project opened on this computer, closed ones and other profiles' too, then the repositories of your linked GitHub, GitLab, Bitbucket or Gitea account. Check the ones you want and add them in one go. A repository already on the list is left out, whether its remote is written as SSH or HTTPS.
