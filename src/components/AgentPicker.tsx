@@ -101,6 +101,8 @@ export function AgentPicker({ value: saved, onChange, compact, perProject }: { v
   const ultraOn = canUltra && ultracode;
   const pickModel = (v: string) => set({ model: v, effort: fitEffort(fits(v), effort) });
   const modelField = <input aria-label="Agent model" className="input mono" style={{ width: 120 }} placeholder="model id" value={model} onChange={(e) => set({ model: e.target.value })} />;
+  // The CLI's own words, after the "ai error: copilot: ..." prefixes.
+  const why = listed.error && <span style={{ display: "block", maxWidth: 160, whiteSpace: "normal", fontWeight: 400 }}>Couldn't list its models: {listed.error.message.replace(/^.*: /, "")}</span>;
   const name = (opts: Option[], v: string) => opts.find((o) => o.value === v)?.label ?? v;
   const col = (heading: string, opts: Option[], cur: string, run: (v: string) => void, head?: ReactNode): (MenuItem | { heading: ReactNode })[] => [
     { heading: head ?? heading },
@@ -124,7 +126,7 @@ export function AgentPicker({ value: saved, onChange, compact, perProject }: { v
   const items = [
     ...col("Agent", provs, provider, (v) => set({ provider: v, model: "" }), agentHead),
     "sep" as const,
-    ...(listsModels ? col("Model", models, model, pickModel) : [{ heading: "Model" }, { heading: modelField }]),
+    ...(listsModels ? col("Model", models, model, pickModel) : [{ heading: "Model" }, { heading: modelField }, ...(why ? [{ heading: why }] : [])]),
     ...(efforts.length > 1 ? ["sep" as const, ...col("Effort", efforts, effort, (v) => set({ effort: v }), canUltra ? ultraHead : undefined)] : []),
     ...(takesPermissions(provider) ? ["sep" as const, ...col("Permissions", PERMISSIONS, permission, (v) => set({ permission: v }))] : []),
   ];

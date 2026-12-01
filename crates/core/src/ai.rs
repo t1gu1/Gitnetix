@@ -781,10 +781,11 @@ async fn complete_cli(r: &Resolved, prompt: &str, cwd: Option<&Path>) -> Result<
 }
 
 /// The CLI says its own sign-in expired or is missing: signing in again fixes it.
-/// Claude Code prints "Failed to authenticate: ..." or "Not logged in · Please run /login".
+/// Claude Code prints "Failed to authenticate: ..." or "Not logged in · Please run /login",
+/// Copilot "Not authenticated. Please authenticate first.".
 fn signed_out(msg: &str) -> bool {
     let m = msg.to_lowercase();
-    m.contains("failed to authenticate") || m.contains("please run /login")
+    m.contains("failed to authenticate") || m.contains("please run /login") || m.contains("please authenticate first")
 }
 
 /// Ask the UIs to offer signing in again when `msg`, an error of `provider`'s CLI, says its sign-in expired.
@@ -1064,6 +1065,7 @@ mod tests {
     fn spots_an_expired_sign_in() {
         assert!(signed_out("Failed to authenticate: OAuth session expired and could not be refreshed"));
         assert!(signed_out("Not logged in · Please run /login"));
+        assert!(signed_out("Request models.list failed with message: Not authenticated. Please authenticate first."));
         // A tool the agent ran that isn't signed in is not the CLI's own sign-in.
         assert!(!signed_out("You are not logged into any GitHub hosts. Run gh auth login to authenticate."));
         assert!(!signed_out("API Error: 529 overloaded"));
