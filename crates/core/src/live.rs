@@ -244,6 +244,7 @@ fn connected(events: &broadcast::Sender<Event>, now: bool) {
 fn start(k: &Gitnetix) {
     LIVE.lock().unwrap().on = true;
     let Some(k) = k.me.upgrade() else { return };
+    crate::phone::watch(&k);
     if RUNNING.swap(true, Ordering::SeqCst) {
         return;
     }
@@ -332,7 +333,7 @@ async fn session(k: &std::sync::Arc<Gitnetix>) -> Result<bool> {
                         if let Some((project_id, event)) = notice(text.as_str()) {
                             let _ = k.events.send(Event::RemoteChanged { project_id, event });
                         }
-                        crate::phone::notice(text.as_str());
+                        crate::phone::notice(k, text.as_str());
                     }
                     Ok(Some(Ok(Message::Binary(b)))) => {
                         if let Some(ack) = crate::phone::frame(k, &b) {

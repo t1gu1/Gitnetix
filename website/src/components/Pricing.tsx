@@ -36,7 +36,7 @@ const PLANS: Plan[] = [
       ['Encrypted backups', "Your settings, templates, AI setup, agent sessions and project list, with each project's name and folder but none of its files. Never your tokens. Once a day when something changed, or when you ask. The newest 100 are kept, up to 25 MB."],
       ['Live updates', 'Pull requests, checks and pushes on the GitHub repositories you administer show up within seconds, not at the next check.'],
       ['End-to-end encrypted', "Your devices encrypt your lists, settings and backups, so the Gitnetix server can't read them."],
-      ['Your phone from anywhere', <>Code and manage agents from your phone on any network. Photograph a QR code and the app opens in its browser.<span className="plan-note">Works with the PWA <a className="u" href="https://app.gitnetix.app/">app.gitnetix.app</a></span><span className="plan-note">iOS, Android<span className="vtag">Coming soon</span></span></>, 'phone'],
+      ['Your phone from anywhere', <>Code and manage agents from your phone on any network. Photograph a QR code and the app opens in its browser. Your phone says when an agent needs you, and a message you send while your computer is off reaches the agent when it is back.<span className="plan-note">Works with the PWA <a className="u" href="https://app.gitnetix.app/">app.gitnetix.app</a></span><span className="plan-note">iOS, Android<span className="vtag">Coming soon</span></span></>, 'phone'],
     ],
   },
   {

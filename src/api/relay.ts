@@ -3,7 +3,13 @@
 // Pairing signs in to the account once, swaps the computer's single-use code for this phone's own device token, and
 // signs out. From then on each call reaches the computer through the relay, encrypted end to end (noise.ts).
 
-import { ACK, b64, BYE, Channel, DATA, Flow, frame, Handshake, HELLO1, HELLO2, HELLO3, hex, key, keys, Pace, parseLink, RESET, split, unhex } from "./noise";
+import { xchacha20poly1305 } from "@noble/ciphers/chacha.js";
+import { hkdf } from "@noble/hashes/hkdf.js";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { concatBytes, randomBytes, utf8ToBytes } from "@noble/hashes/utils.js";
+
+import { toast } from "../lib/toast";
+import { ACK, b64, BYE, Channel, DATA, Flow, frame, Handshake, HELLO1, HELLO2, HELLO3, hex, key, keys, Pace, parseLink, RESET, split, unb64, unhex } from "./noise";
 
 /** This phone's device on the account, and the computer it reaches, with that computer's key from the QR code. The
  * same fields as the native app's relay.json. */
@@ -39,7 +45,8 @@ const lost = () => error("unreachable", "The connection to your computer was los
 const unpaired = () => error("not_paired", "Your computer no longer knows this phone. Pair it again");
 /** Not "unreachable", so this phone doesn't connect back by itself and push the other device off, again and again. */
 const replaced = () => error("replaced", "Another device connected with this phone's pairing, so this one stepped back. Pair this phone again to use both");
-const offline = (name: string) => error("unreachable", `${name || "Your computer"} is offline. Open Gitnetix on it`);
+/** `offline`: the computer isn't on the relay, so nothing reached it. */
+const offline = (name: string): RelayError => ({ ...error("unreachable", `${name || "Your computer"} is offline. Open Gitnetix on it`), offline: true });
 
 const listeners = new Set<(ev: unknown) => void>();
 
@@ -95,8 +102,23 @@ export async function invoke(cmd: string, args: Record<string, unknown> = {}): P
       const p = client ? null : load();
       if (p) client = new Client(p);
       if (!client) throw error("not_paired", "Not connected to a Gitnetix desktop");
+      // A message for an agent while the computer is away waits on the server for it, unless it carries files.
+      if (text("method") === "agents.message" && !(args.params as { files?: unknown[] } | undefined)?.files?.length) {
+        const away = await client.reach().then(
+          () => false,
+          (e: RelayError) => {
+            if (e.offline) return true;
+            throw e;
+          },
+        );
+        if (away) return leave(client.p, "agents.message", args.params);
+      }
       return client.call(text("method"), args.params ?? {});
     }
+    case "relay_push_state":
+      return pushState();
+    case "relay_push":
+      return setPush(args.on === true);
     case "relay_forget":
       signing = null;
       localStorage.removeItem(STORE);
@@ -166,6 +188,51 @@ async function pair(link: string, name: string) {
   return { name: pairing.name };
 }
 
+/** A message for the computer while it is away, left on the server for it. A key made from the pairing secret, which
+ * only this phone and the computer hold, encrypts it (the back-end README's "Messages for a computer that is away"). */
+async function leave(p: Pairing, method: string, params: unknown) {
+  const secret = hkdf(sha256, key(p.psk)!, undefined, utf8ToBytes("gitnetix inbox"), 32);
+  const nonce = randomBytes(24);
+  const sealed = xchacha20poly1305(secret, nonce).encrypt(utf8ToBytes(JSON.stringify({ id: hex(randomBytes(16)), at: Date.now(), method, params })));
+  await call("POST", p.api, "/v1/relay/inbox", p.token, { data: b64(concatBytes(nonce, sealed)) });
+  toast(`${p.name || "Your computer"} is offline. Your message waits for it, encrypted, and reaches the agent when it is back`, "info", 8000);
+  return { ok: true, queued: true };
+}
+
+/** Notifications on this phone: whether its browser takes them, and whether they are on. */
+async function pushState() {
+  const supported = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+  const sub = supported ? await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription() : null;
+  return { supported, on: !!sub && Notification.permission === "granted" };
+}
+
+/** Notifications on or off. On, the browser subscribes, its keys go to the computer over the channel, and only the
+ * endpoint goes to the server, which can't read or make one without the keys (the back-end README's "Notifications"). */
+async function setPush(on: boolean) {
+  const p = load();
+  if (!p) throw error("not_paired", "Not connected to a Gitnetix desktop");
+  client ??= new Client(p);
+  if (!on) {
+    await (await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription())?.unsubscribe();
+    await call("DELETE", p.api, "/v1/relay/push", p.token).catch(() => {});
+    await client.call("phones.setPush", {}).catch(() => {});
+    return pushState();
+  }
+  const me = await call("GET", p.api, "/v1/relay/me", p.token);
+  if (!me?.push) throw error("push_off", "This Gitnetix server sends no notifications");
+  if ((await Notification.requestPermission()) !== "granted") throw error("denied", "Notifications are blocked for this page. Allow them in this site's settings in the browser");
+  const sw = await navigator.serviceWorker.register("/sw.js");
+  await navigator.serviceWorker.ready;
+  // A new subscription each time: one made with the server's previous key would no longer work.
+  await (await sw.pushManager.getSubscription())?.unsubscribe();
+  const sub = await sw.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: unb64(me.push) });
+  const keys = sub.toJSON().keys ?? {};
+  // The computer first: it must be on to take the keys, and the server holds nothing until it has them.
+  await client.call("phones.setPush", { p256dh: keys.p256dh, auth: keys.auth });
+  await call("PUT", p.api, "/v1/relay/push", p.token, { endpoint: sub.endpoint });
+  return pushState();
+}
+
 interface Pending {
   ok: (v: unknown) => void;
   no: (e: RelayError) => void;
@@ -185,6 +252,11 @@ class Client {
   close() {
     this.closed = true;
     this.conn?.end(lost());
+  }
+
+  /** Connected, or why not: an `offline` error when the computer is away, before anything was sent to it. */
+  reach() {
+    return this.ready();
   }
 
   async call(method: string, params: unknown) {

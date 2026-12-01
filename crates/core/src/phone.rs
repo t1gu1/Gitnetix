@@ -3,17 +3,23 @@
 //! with a single-use code. The secret in the pairing QR code, which the server never sees, proves it is the phone
 //! that scanned it, and from then on its own key does. The relay socket itself is live.rs's.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine as _};
+use chacha20poly1305::aead::{Aead, KeyInit};
+use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use gitnetix_relay::{self as relay, Channel, Id, Link};
+use hkdf::Hkdf;
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sha2::Sha256;
 use tokio::sync::{broadcast, mpsc};
 
+use crate::agents::{AgentSession, AgentStatus};
 use crate::error::{Error, ErrorBody, Result};
 use crate::events::Event;
 use crate::{account, live, rpc, secrets, Gitnetix};
@@ -30,12 +36,24 @@ struct Saved {
     secret: String,
     public: String,
     phones: BTreeMap<String, Pin>,
+    /// The messages phones left on the server that this computer already ran (`inbox`), newest last.
+    #[serde(default)]
+    seen: Vec<String>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
 struct Pin {
     key: String,
     psk: String,
+    /// The keys of the phone's notifications (its browser's push subscription), which the server never gets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    push: Option<PushKeys>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct PushKeys {
+    p256dh: String,
+    auth: String,
 }
 
 fn saved() -> Result<Saved> {
@@ -137,9 +155,13 @@ pub(crate) fn detach() {
     close_all();
 }
 
-/// A relay notice that a phone left, or that a frame for it found it gone.
-pub(crate) fn notice(text: &str) {
+/// A relay notice that a phone left, or that a frame for it found it gone. On connect, and when a phone leaves a message
+/// while this computer is on, the messages phones left are run.
+pub(crate) fn notice(k: &Arc<Gitnetix>, text: &str) {
     let v: Value = serde_json::from_str(text).unwrap_or_default();
+    if v["type"] == "ready" || v["type"] == "inbox" {
+        tokio::spawn(inbox(k.clone()));
+    }
     if v["type"] == "offline" || v["code"] == "peer_offline" {
         if let Some(id) = v["peer"].as_str().and_then(relay::unhex) {
             close(&id);
@@ -212,7 +234,7 @@ fn welcome(k: &Arc<Gitnetix>, from: Id, msg: &[u8]) -> std::result::Result<(), u
     let id = relay::hex(&from);
     let mut s = saved().map_err(|_| relay::RESET)?;
     if new {
-        s.phones.insert(id, Pin { key: relay::b64(&key), psk: relay::b64(&psk) });
+        s.phones.insert(id, Pin { key: relay::b64(&key), psk: relay::b64(&psk), push: None });
         keep(&s).map_err(|_| relay::RESET)?;
         *PENDING.lock().unwrap() = None;
         crate::log::info("Paired a phone. It reaches this computer from anywhere now");
@@ -250,6 +272,14 @@ fn piece(k: &Arc<Gitnetix>, from: Id, data: &[u8]) -> std::result::Result<Option
         }
     };
     let Ok(req) = serde_json::from_slice::<Req>(&msg) else { return Ok(ack) };
+    // The phone's own notification keys: this call needs to know which phone makes it.
+    if req.method == "phones.setPush" {
+        open.send(&match set_push(&relay::hex(&from), &req.params) {
+            Ok(()) => json!({ "id": req.id, "result": { "ok": true } }),
+            Err(e) => json!({ "id": req.id, "error": ErrorBody::from(&e) }),
+        });
+        return Ok(ack);
+    }
     let k = k.clone();
     tokio::spawn(async move {
         let reply = match rpc::call(&k, &req.method, req.params).await {
@@ -353,6 +383,190 @@ pub async fn remove(k: &Gitnetix, id: &str) -> Result<Value> {
     status(k).await
 }
 
+/// A phone's notification keys, sent by the phone itself over its channel; none turns its notifications off.
+fn set_push(phone: &str, p: &Value) -> Result<()> {
+    let key = |k: &str, len: usize| p[k].as_str().map(|v| v.trim_end_matches('=')).filter(|v| B64.decode(v).is_ok_and(|b| b.len() == len)).map(String::from);
+    let keys = match (key("p256dh", 65), key("auth", 16)) {
+        (Some(p256dh), Some(auth)) => Some(PushKeys { p256dh, auth }),
+        _ if p["p256dh"].is_null() && p["auth"].is_null() => None,
+        _ => return Err(Error::Invalid("p256dh and auth: the keys of a browser's push subscription".into())),
+    };
+    let mut s = saved()?;
+    s.phones.get_mut(phone).ok_or_else(|| Error::NotFound("this phone".into()))?.push = keys;
+    keep(&s)
+}
+
+static WATCHING: AtomicBool = AtomicBool::new(false);
+
+/// Tells the phones that aren't connected when an agent needs them: a question to answer, its turn over, a failed run.
+/// Started once, with the relay task.
+pub(crate) fn watch(k: &Arc<Gitnetix>) {
+    if WATCHING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let k = k.clone();
+    let mut rx = k.subscribe();
+    // Where each session stands now: what it waited for before isn't news.
+    let mut last: HashMap<String, (AgentStatus, usize)> = k.agents.list().into_iter().map(|s| (s.id, (s.status, s.asks.len()))).collect();
+    tokio::spawn(async move {
+        loop {
+            let (id, status) = match rx.recv().await {
+                Ok(Event::AgentStatus { session_id, status }) => (session_id, status),
+                Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(_) => return,
+            };
+            let Ok(s) = k.agents.get(&id) else { continue };
+            // A session new since then started running, without a word.
+            let (was, asked) = last.insert(id, (status, s.asks.len())).unwrap_or((AgentStatus::Running, 0));
+            let news = if s.asks.len() > asked {
+                s.asks.last().map(|a| match (a.form.is_null(), a.detail.is_empty()) {
+                    (false, _) => "Has a question for you".to_string(),
+                    (true, true) => format!("Asks to use {}", a.tool),
+                    (true, false) => format!("Asks to use {}: {}", a.tool, a.detail),
+                })
+            } else if status != was {
+                match status {
+                    AgentStatus::Waiting => Some("Waits for your review".to_string()),
+                    AgentStatus::Failed => Some("Its run failed".to_string()),
+                    _ => None,
+                }
+            } else {
+                None
+            };
+            if let (Some(news), true) = (news, k.store.read(|c| c.account.phones)) {
+                // On its own task, so a slow network never makes this loop miss events.
+                let k = k.clone();
+                tokio::spawn(async move { notify(&k, &s, &news).await });
+            }
+        }
+    });
+}
+
+/// One notification to each paired phone that takes them and isn't connected now. A phone the server or its browser
+/// says takes none any more gets none from then on.
+async fn notify(k: &Gitnetix, s: &AgentSession, news: &str) {
+    let (Some((_, token)), Ok(saved)) = (live::stored_host(), saved()) else { return };
+    let open: Vec<String> = PEERS.lock().unwrap().iter().filter(|(_, p)| matches!(p, Peer::Open(_))).map(|(id, _)| relay::hex(id)).collect();
+    let project = k.store.project(&s.project_id).map(|p| p.name).unwrap_or_default();
+    let cut = |t: &str, n: usize| t.chars().take(n).collect::<String>();
+    let text = json!({ "title": cut(&format!("{project} · {}", s.branch), 120), "body": cut(news, 300), "tag": s.id }).to_string();
+    for (id, keys) in saved.phones.iter().filter(|(id, _)| !open.contains(id)).filter_map(|(id, p)| Some((id, p.push.as_ref()?))) {
+        let (Ok(p256dh), Ok(auth)) = (B64.decode(&keys.p256dh), B64.decode(&keys.auth)) else { continue };
+        let Ok(body) = web_push(&p256dh, &auth, text.as_bytes()) else { continue };
+        let sent = crate::net::client().post(format!("{}/v1/relay/push/{id}", account::server())).bearer_auth(&token).json(&json!({ "data": B64.encode(body) })).send().await;
+        match sent.map(|r| r.status()) {
+            Ok(st) if st == reqwest::StatusCode::GONE || st == reqwest::StatusCode::NOT_FOUND => {
+                let _ = set_push(id, &Value::Null);
+            }
+            Ok(st) if !st.is_success() => crate::log::error(format!("A notification for a phone: the Gitnetix server answered {st}")),
+            Err(e) => crate::log::error(format!("A notification for a phone: {e}")),
+            Ok(_) => {}
+        }
+    }
+}
+
+/// `plain` encrypted for a browser's push subscription keys (RFC 8291): the `aes128gcm` body its push service takes.
+fn web_push(p256dh: &[u8], auth: &[u8], plain: &[u8]) -> Result<Vec<u8>> {
+    use ring::agreement::{agree_ephemeral, EphemeralPrivateKey, UnparsedPublicKey, ECDH_P256};
+    use ring::rand::SecureRandom;
+    let failed = |_: ring::error::Unspecified| Error::Invalid("the phone's notification keys".into());
+    let rng = ring::rand::SystemRandom::new();
+    let mine = EphemeralPrivateKey::generate(&ECDH_P256, &rng).map_err(failed)?;
+    let public = mine.compute_public_key().map_err(failed)?;
+    let mut salt = [0u8; 16];
+    rng.fill(&mut salt).map_err(failed)?;
+    let secret = agree_ephemeral(mine, &UnparsedPublicKey::new(&ECDH_P256, p256dh), |s| s.to_vec()).map_err(failed)?;
+    Ok(seal_push(&secret, public.as_ref(), p256dh, auth, &salt, plain))
+}
+
+/// RFC 8291 after the key agreement, apart so the RFC's example checks it: one record, then the header in front.
+fn seal_push(ecdh: &[u8], ours: &[u8], theirs: &[u8], auth: &[u8], salt: &[u8; 16], plain: &[u8]) -> Vec<u8> {
+    let derive = |salt: &[u8], ikm: &[u8], info: &[u8], out: &mut [u8]| Hkdf::<Sha256>::new(Some(salt), ikm).expand(info, out).expect("an HKDF length under 8 KB");
+    let mut ikm = [0u8; 32];
+    derive(auth, ecdh, &[b"WebPush: info\0".as_slice(), theirs, ours].concat(), &mut ikm);
+    let (mut cek, mut nonce) = ([0u8; 16], [0u8; 12]);
+    derive(salt, &ikm, b"Content-Encoding: aes128gcm\0", &mut cek);
+    derive(salt, &ikm, b"Content-Encoding: nonce\0", &mut nonce);
+    // The only record, so the last: the text, then the delimiter 2.
+    let mut record = [plain, &[2]].concat();
+    let key = ring::aead::LessSafeKey::new(ring::aead::UnboundKey::new(&ring::aead::AES_128_GCM, &cek).expect("a 16-byte key"));
+    key.seal_in_place_append_tag(ring::aead::Nonce::assume_unique_for_key(nonce), ring::aead::Aad::empty(), &mut record).expect("a record under 64 GB");
+    [salt.as_slice(), &4096u32.to_be_bytes(), &[ours.len() as u8], ours, &record].concat()
+}
+
+/// How long a phone's message may wait. An older one is refused, so a copy kept on the server can't come back later.
+const INBOX_FOR: i64 = 7 * 24 * 3600 * 1000;
+static INBOX: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// The messages phones left on the server while this computer was away (the back-end README's "Messages for a computer
+/// that is away"), one run at a time.
+async fn inbox(k: Arc<Gitnetix>) {
+    let _one = INBOX.lock().await;
+    if let Err(e) = run_inbox(&k).await {
+        crate::log::error(format!("Messages from your phones: {e}"));
+    }
+}
+
+/// Each message runs once, when a phone paired here sent it less than a week ago, then leaves the server.
+async fn run_inbox(k: &Arc<Gitnetix>) -> Result<()> {
+    let Some((_, token)) = live::stored_host() else { return Ok(()) };
+    if !k.store.read(|c| c.account.phones) {
+        return Ok(());
+    }
+    let url = format!("{}/v1/relay/inbox", account::server());
+    let list = account::answer(crate::net::client().get(&url).bearer_auth(&token).send().await?).await?;
+    for m in list.as_array().into_iter().flatten() {
+        let (Some(id), Some(from), Some(data)) = (m["id"].as_str(), m["from"].as_str(), m["data"].as_str()) else { continue };
+        let mut s = saved()?;
+        let opened = s.phones.get(from).and_then(|p| relay::key(&p.psk)).and_then(|psk| open_message(&psk, data));
+        match opened {
+            Some(v) if fresh(&v, chrono::Utc::now().timestamp_millis()) && !s.seen.iter().any(|x| v["id"] == x.as_str()) => {
+                s.seen.push(v["id"].as_str().unwrap_or_default().into());
+                let over = s.seen.len().saturating_sub(500);
+                s.seen.drain(..over);
+                // Kept before it runs: a crash midway must not run it twice.
+                keep(&s)?;
+                run_message(k, &v).await;
+            }
+            _ => crate::log::info("Dropped a message left for this computer: not from a phone paired here, already run, or over a week old"),
+        }
+        account::answer(crate::net::client().delete(format!("{url}/{id}")).bearer_auth(&token).send().await?).await?;
+    }
+    Ok(())
+}
+
+/// The key a phone and this computer make from their pairing secret for one use, which the server never sees.
+fn derived(psk: &[u8], info: &[u8]) -> [u8; 32] {
+    let mut key = [0u8; 32];
+    Hkdf::<Sha256>::new(None, psk).expand(info, &mut key).expect("a 32-byte key");
+    key
+}
+
+/// A message from a phone, opened with its pairing secret: base64url of a 24-byte nonce, then XChaCha20-Poly1305.
+fn open_message(psk: &[u8], data: &str) -> Option<Value> {
+    let raw = B64.decode(data).ok()?;
+    let (nonce, sealed) = raw.split_at_checked(24)?;
+    let plain = XChaCha20Poly1305::new(&derived(psk, b"gitnetix inbox").into()).decrypt(XNonce::from_slice(nonce), sealed).ok()?;
+    serde_json::from_slice(&plain).ok()
+}
+
+/// Under a week old, and not from the future past a day of clock difference.
+fn fresh(v: &Value, now: i64) -> bool {
+    v["id"].as_str().is_some_and(|id| !id.is_empty()) && v["at"].as_i64().is_some_and(|at| at > now - INBOX_FOR && at < now + 24 * 3600 * 1000)
+}
+
+/// A message to an agent, as if the phone had sent it then. Nothing else runs: a week later, another call could act on
+/// what changed meanwhile.
+async fn run_message(k: &Arc<Gitnetix>, v: &Value) {
+    if v["method"] != "agents.message" {
+        return crate::log::info(format!("Dropped a message left for this computer: {} isn't something a phone may leave", v["method"]));
+    }
+    match rpc::call(k, "agents.message", v["params"].clone()).await {
+        Ok(_) => crate::log::info("A message your phone left while this computer was away reached its agent"),
+        Err(e) => crate::log::error(format!("A message your phone left while this computer was away didn't reach its agent: {e}")),
+    }
+}
+
 /// Called when this computer leaves the account. Its phones went with it, and their keys go too.
 pub(crate) fn forget() {
     let _ = secrets::delete(PHONES);
@@ -363,6 +577,41 @@ pub(crate) fn forget() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_notification_is_encrypted_as_rfc_8291_says() {
+        // RFC 8291, Appendix A.
+        let b = |s: &str| B64.decode(s).unwrap();
+        let salt: [u8; 16] = b("DGv6ra1nlYgDCS1FRnbzlw").try_into().unwrap();
+        let ours = b("BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8");
+        let theirs = b("BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4");
+        let out = seal_push(&b("kyrL1jIIOHEzg3sM2ZWRHDRB62YACZhhSlknJ672kSs"), &ours, &theirs, &b("BTBZMqHH6r4Tts7J_aSIgg"), &salt, b"When I grow up, I want to be a watermelon");
+        assert_eq!(out[..86], b("DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8"));
+        assert_eq!(out[86..], b("8pfeW0KbunFT06SuDKoJH9Ql87S1QUrdirN6GcG7sFz1y1sqLgVi1VhjVkHsUoEsbI_0LpXMuGvnzQ"));
+        // A key the browser would give: P-256 takes it, and the body fits a push service's 4096 bytes.
+        assert!(web_push(&theirs, &b("BTBZMqHH6r4Tts7J_aSIgg"), &[b'x'; 3000]).unwrap().len() < 4096);
+    }
+
+    #[test]
+    fn a_message_left_on_the_server_opens_with_its_phones_secret_only_and_for_a_week() {
+        let psk = relay::random32();
+        let now = 1_700_000_000_000;
+        let leave = |psk: &[u8], v: &Value| {
+            let nonce = relay::random32();
+            let sealed = XChaCha20Poly1305::new(&derived(psk, b"gitnetix inbox").into()).encrypt(XNonce::from_slice(&nonce[..24]), v.to_string().as_bytes()).unwrap();
+            B64.encode([&nonce[..24], &sealed].concat())
+        };
+        let msg = json!({ "id": "a1", "at": now, "method": "agents.message", "params": { "id": "s1", "text": "go on" } });
+        let data = leave(&psk, &msg);
+        assert_eq!(open_message(&psk, &data), Some(msg.clone()));
+        assert_eq!(open_message(&relay::random32(), &data), None, "another phone's secret");
+        let mut changed = B64.decode(&data).unwrap();
+        *changed.last_mut().unwrap() ^= 1;
+        assert_eq!(open_message(&psk, &B64.encode(changed)), None, "changed on the way");
+        assert!(fresh(&msg, now + INBOX_FOR - 1));
+        assert!(!fresh(&msg, now + INBOX_FOR + 1), "over a week old");
+        assert!(!fresh(&json!({ "at": now }), now), "no id to tell a copy by");
+    }
 
     /// A phone through the whole handshake and one call, frames passed by hand where the relay would.
     #[tokio::test]
@@ -377,7 +626,7 @@ mod tests {
         })
         .unwrap();
         let computer = relay::keys().unwrap();
-        keep(&Saved { secret: relay::b64(&computer.secret), public: relay::b64(&computer.public), phones: Default::default() }).unwrap();
+        keep(&Saved { secret: relay::b64(&computer.secret), public: relay::b64(&computer.public), ..Default::default() }).unwrap();
         let psk = relay::random32();
         *PENDING.lock().unwrap() = Some((psk, Instant::now()));
         let (tx, mut rx) = mpsc::unbounded_channel();

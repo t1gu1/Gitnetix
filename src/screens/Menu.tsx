@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useAction, useConfig, useProjectPrefs } from "../api/hooks";
 import { command, currentRelay, currentRemote, isLocal, isTauri, saveRelay, saveRemote } from "../api/transport";
@@ -248,6 +249,31 @@ function ProfileCard({ cfg }: { cfg: Config }) {
   );
 }
 
+/** The phone page's notifications, for while the page is closed: an agent's question, its turn over, a failed run. */
+function PhoneNotifications() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["phonePush"], queryFn: () => command<{ supported: boolean; on: boolean }>("relay_push_state") });
+  const [busy, setBusy] = useState(false);
+  if (!q.data) return null;
+  if (!q.data.supported) return <span className="hint">For notifications on an iPhone, add this page to the Home Screen and open it from there.</span>;
+  const flip = async () => {
+    setBusy(true);
+    try {
+      qc.setQueryData(["phonePush"], await command("relay_push", { on: !q.data.on }));
+    } catch (e) {
+      toast((e as { message?: string }).message ?? String(e), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <label className="row" style={{ gap: 8 }} data-tip="When an agent asks you something, waits for your review or fails while this page is closed">
+      <span>Notifications</span>
+      <input type="checkbox" role="switch" className="switch" aria-label="Notifications" checked={q.data.on} disabled={busy} onChange={flip} />
+    </label>
+  );
+}
+
 /** Gitnetix on a phone beside the profile: Pro's pairing QR code on the computer, the desktop it is paired with on the phone. */
 function PhoneSlot({ open, onUnpair }: { open: (id: string) => void; onUnpair: () => void }) {
   if (isLocal) return <PhoneCard open={open} />;
@@ -262,6 +288,7 @@ function PhoneSlot({ open, onUnpair }: { open: (id: string) => void; onUnpair: (
         <span className={relay !== null ? "hint ellipsis" : "mono hint ellipsis"}>{relay !== null ? "From anywhere, through the Gitnetix relay" : currentRemote()?.url}</span>
       </div>
       <div className="phone-foot">
+        {relay !== null && !isTauri && <PhoneNotifications />}
         <button
           className="btn btn-sm btn-ghost btn-danger"
           onClick={() => {

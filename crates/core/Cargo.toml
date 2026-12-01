@@ -46,6 +46,8 @@ flate2 = "1"
 tokio-tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
 # Phones from anywhere (phone.rs) use the end-to-end encrypted channel the phone app shares.
 gitnetix-relay.workspace = true
+# Phone notifications (phone.rs): P-256 and AES-GCM for Web Push, already in the build through rustls.
+ring = "0.17"
 
 # Speech to text on the GPU through Metal on Apple Silicon; Intel Macs stay on the CPU, as ggml's Metal backend targets Apple GPUs.
 [target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]

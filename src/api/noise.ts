@@ -203,10 +203,13 @@ export const unhex = (s: string) => (/^[0-9a-f]{24}$/.test(s) ? Uint8Array.from(
 
 export const b64 = (b: Uint8Array) => btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 
+/** Bytes written by `b64`. */
+export const unb64 = (s: string) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+
 /** A 32-byte key written by `b64`. */
 export function key(s: string) {
   try {
-    const b = Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+    const b = unb64(s);
     return b.length === 32 ? b : null;
   } catch {
     return null;

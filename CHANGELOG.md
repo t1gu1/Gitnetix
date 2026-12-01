@@ -19,6 +19,10 @@ the in-app update prompt.
 ### Fixed (App)
 - The map and the branch cards follow work done in a worktree from its own checkout, and read the branch from the worktree's current checkout instead of the branch it started on
 
+### Added (App)
+- Notifications on your phone. On the phone page (app.gitnetix.app), turn on Notifications on the card of the computer you paired. While the page is closed, your phone then says when an agent asks you something, waits for your review, or its run failed, with the project and branch. Your computer encrypts each notification for your phone, so the Gitnetix server can neither read one nor make one up. On an iPhone, add the page to the Home Screen first.
+- Messages to an agent sent from your phone while your computer is offline wait for it. The phone encrypts the message with a key only it and your computer hold, and leaves it on the Gitnetix server. When your computer comes back, Gitnetix sends it to the agent and the Logs page says so. A message waits a week at most, runs once, and a message with files still needs your computer on.
+
 ## [0.38.0] - 2026-11-30
 
 ### Added (App)
