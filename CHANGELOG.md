@@ -14,6 +14,8 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+## [0.40.0] - 2026-12-01
+
 ### Added (App)
 - System notifications on Windows, macOS and Linux. While the Gitnetix window is behind another app or minimized, your computer says when an agent asks you something (a question, or a permission to use a tool) and when its turn ends: it waits for you, it is done, it hit a usage limit, or its run failed. Each notification names the branch and the project. Clicking one brings Gitnetix back.
 - Notifications on your phone. On the phone page (app.gitnetix.app), turn on Notifications on the card of the computer you paired. While the page is closed, your phone then says when an agent asks you something, waits for your review, or its run failed, with the project and branch. Your computer encrypts each notification for your phone, so the Gitnetix server can neither read one nor make one up. On an iPhone, add the page to the Home Screen first.
