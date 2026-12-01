@@ -1,6 +1,6 @@
-//! Live updates: this computer stays on the Gitnetix relay, and GitHub webhooks for its projects reach it there, so pull
-//! requests, checks and pushes show without waiting for the next poll. The server only passes on "hook X fired event
-//! Y": Gitnetix reads what changed itself, with its own GitHub sign-in. Paired phones reach this computer on the same
+//! Live updates: this computer stays on the Gitnetix relay, and webhooks for its projects on GitHub, GitLab, Bitbucket and
+//! Gitea reach it there, so pull requests, checks and pushes show without waiting for the next poll. The server only
+//! passes on "hook X fired event Y": Gitnetix reads what changed itself, with its own sign-in to the host. Paired phones reach this computer on the same
 //! socket (phone.rs), since the server allows one per device.
 
 use std::collections::BTreeMap;
@@ -18,7 +18,7 @@ use tokio_tungstenite::tungstenite::{self, client::IntoClientRequest, Message};
 use crate::error::{Error, Result};
 use crate::events::Event;
 use crate::providers::github::GitHub;
-use crate::providers::RepoRef;
+use crate::providers::{PrHost, RepoRef};
 use crate::{account, secrets, Gitnetix};
 
 /// Keychain item: this computer as a host of the account, `{id, token}`. The token opens the relay and nothing else.
@@ -27,12 +27,17 @@ const DEVICE: &str = "gitnetix.device";
 /// GitHub events that change what Gitnetix shows: pull requests, their reviews and comments, checks, pushes.
 const EVENTS: &[&str] = &["pull_request", "pull_request_review", "pull_request_review_comment", "issue_comment", "check_run", "check_suite", "status", "workflow_run", "push"];
 
-/// A project's webhook: the server's (`id`) and GitHub's on `repo` (owner/repo). Or why it has none.
+/// A project's webhook: the server's (`id`), and the host's on `repo` (owner/repo, the owner with any GitLab
+/// subgroups). Or why it has none.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Hook {
     pub id: String,
+    /// GitHub's id for it.
     pub github: u64,
+    /// On another host: gitlab, bitbucket or gitea (see [`PrHost::provider`]), and that host's id for it.
+    pub kind: String,
+    pub host_id: String,
     pub repo: String,
     pub error: Option<String>,
 }
@@ -69,11 +74,13 @@ pub(crate) async fn host() -> Result<String> {
     Ok(id.into())
 }
 
-/// One project's webhook: the server makes the URL, GitHub gets it. On a refusal, the reason, and nothing left behind.
+/// One project's webhook: the server makes the URL, the project's Git host gets it. On a refusal, the reason, and nothing
+/// left behind.
 async fn add(k: &Gitnetix, host: &str, project: &str) -> Hook {
     let failed = |e: Error| Hook { error: Some(e.to_string()), ..Default::default() };
-    let gh = match k.github(project).await {
-        Ok(gh) => gh,
+    let on = match k.pr_host(project).await {
+        Ok(PrHost::Azure(_)) => return failed(Error::Other("Live updates work with GitHub, GitLab, Bitbucket and Gitea, not Azure DevOps yet".into())),
+        Ok(on) => on,
         Err(e) => return failed(e),
     };
     let made = match account::api(Method::POST, &format!("/v1/devices/{host}/webhooks"), None).await {
@@ -81,23 +88,51 @@ async fn add(k: &Gitnetix, host: &str, project: &str) -> Hook {
         Err(e) => return failed(e),
     };
     let (id, url) = (made["id"].as_str().unwrap_or_default().to_string(), made["url"].as_str().unwrap_or_default());
-    match gh.create_hook(url, EVENTS).await {
-        Ok(github) => Hook { id, github, repo: format!("{}/{}", gh.repo.owner, gh.repo.repo), error: None },
+    let res = match &on {
+        PrHost::GitHub(gh) => gh.create_hook(url, EVENTS).await.map(|github| Hook { github, ..Default::default() }),
+        other => other.create_hook(url).await.map(|host_id| Hook { kind: other.provider().into(), host_id, ..Default::default() }),
+    };
+    match res {
+        Ok(h) => {
+            let r = on.repo();
+            Hook { id, repo: format!("{}/{}", r.owner, r.repo), ..h }
+        }
         Err(e) => {
             let _ = account::api(Method::DELETE, &format!("/v1/devices/{host}/webhooks/{id}"), None).await;
-            // GitHub answers 404 rather than say the repository exists but isn't the user's to change.
-            let text = e.to_string();
-            failed(if text.contains(" 404") || text.contains(" 403") { Error::Other("Needs admin rights on the GitHub repository".into()) } else { e })
+            failed(refused(on.provider(), e))
         }
     }
 }
 
-/// Deletes a webhook on GitHub and on the server; one already gone is fine.
+/// Why a host refused a webhook, in words: hosts answer 404 rather than say the repository exists but isn't the user's
+/// to change.
+fn refused(kind: &str, e: Error) -> Error {
+    let text = e.to_string();
+    if kind == "bitbucket" && text.contains("scope") {
+        return Error::Other("Your Bitbucket sign-in doesn't allow webhooks. Sign in to Bitbucket again in the menu, under Git providers".into());
+    }
+    if !text.contains(" 404") && !text.contains(" 403") {
+        return e;
+    }
+    Error::Other(match kind {
+        "gitlab" => "Needs the Maintainer role on the GitLab project".into(),
+        "bitbucket" => "Needs admin rights on the Bitbucket repository".into(),
+        "gitea" => "Needs admin rights on the Gitea repository".into(),
+        _ => "Needs admin rights on the GitHub repository".into(),
+    })
+}
+
+/// Deletes a webhook on its host and on the server; one already gone is fine.
 async fn remove(k: &Gitnetix, host: &str, h: &Hook) {
     if let (true, Some((owner, repo))) = (h.github != 0, h.repo.split_once('/')) {
         let api = k.store.read(|c| c.integrations.github_api.clone()).filter(|s| !s.is_empty());
         if let Ok(token) = crate::providers::github_auth::token(None).await {
             let _ = GitHub::new(RepoRef { owner: owner.into(), repo: repo.into(), ..Default::default() }, token, api).delete_hook(h.github).await;
+        }
+    } else if let (false, Some((owner, repo))) = (h.host_id.is_empty(), h.repo.rsplit_once('/')) {
+        let i = k.store.read(|c| c.integrations.clone());
+        if let Ok(on) = crate::providers::connect(&h.kind, RepoRef { owner: owner.into(), repo: repo.into(), ..Default::default() }, &i).await {
+            let _ = on.delete_hook(&h.host_id).await;
         }
     }
     if !h.id.is_empty() {
@@ -361,14 +396,19 @@ async fn session(k: &std::sync::Arc<Gitnetix>) -> Result<bool> {
     res
 }
 
-/// A relay notice that a webhook fired: its project, and GitHub's event name.
+/// A relay notice that a webhook fired: its project, and the host's event name. A push is `push` whatever the host
+/// calls it, since the UIs fetch origin's branches on that one.
 fn notice(text: &str) -> Option<(String, String)> {
     let v: Value = serde_json::from_str(text).ok()?;
     if v["type"] != "hook" {
         return None;
     }
     let project = LIVE.lock().unwrap().hooks.get(v["hook"].as_str()?).cloned()?;
-    Some((project, v["event"].as_str().unwrap_or_default().to_string()))
+    let event = match v["event"].as_str().unwrap_or_default() {
+        "Push Hook" | "Tag Push Hook" | "repo:push" => "push",
+        e => e,
+    };
+    Some((project, event.to_string()))
 }
 
 #[cfg(test)]
@@ -380,7 +420,22 @@ mod tests {
         LIVE.lock().unwrap().hooks = BTreeMap::from([("hook1".to_string(), "project1".to_string())]);
         assert_eq!(notice(r#"{"type":"hook","hook":"hook1","event":"pull_request"}"#), Some(("project1".into(), "pull_request".into())));
         assert_eq!(notice(r#"{"type":"hook","hook":"unknown","event":"push"}"#), None);
+        // GitLab's and Bitbucket's pushes, Gitea's already named push.
+        assert_eq!(notice(r#"{"type":"hook","hook":"hook1","event":"Push Hook"}"#), Some(("project1".into(), "push".into())));
+        assert_eq!(notice(r#"{"type":"hook","hook":"hook1","event":"Tag Push Hook"}"#), Some(("project1".into(), "push".into())));
+        assert_eq!(notice(r#"{"type":"hook","hook":"hook1","event":"repo:push"}"#), Some(("project1".into(), "push".into())));
+        assert_eq!(notice(r#"{"type":"hook","hook":"hook1","event":"Merge Request Hook"}"#), Some(("project1".into(), "Merge Request Hook".into())));
         assert_eq!(notice(r#"{"type":"online","peer":{}}"#), None);
         assert_eq!(notice("not json"), None);
+    }
+
+    #[test]
+    fn a_refusal_says_what_the_host_wants() {
+        let said = |kind: &str, text: &str| refused(kind, Error::Http(text.into())).to_string();
+        assert_eq!(said("gitlab", "GitLab 403 Forbidden: 403 Forbidden"), "Needs the Maintainer role on the GitLab project");
+        assert_eq!(said("gitea", "Gitea 404 Not Found: not found"), "Needs admin rights on the Gitea repository");
+        assert!(said("bitbucket", "Bitbucket 403 Forbidden: Your credentials lack one or more required privilege scopes.").contains("Sign in to Bitbucket again"));
+        assert_eq!(said("github", "GitHub 404: Not Found"), "Needs admin rights on the GitHub repository");
+        assert_eq!(said("gitlab", "GitLab 422: Invalid url given"), "http error: GitLab 422: Invalid url given");
     }
 }

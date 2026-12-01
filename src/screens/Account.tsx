@@ -2,13 +2,13 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { renderSVG } from "uqr";
 
-import { useAction, useConfig } from "../api/hooks";
+import { useAction, useConfig, useTemplates } from "../api/hooks";
 import { isLocal, openExternal, rpc } from "../api/transport";
-import type { Project } from "../api/types";
+import type { Project, Template } from "../api/types";
 import { Icon } from "../components/Icon";
 import { MenuChoice } from "../components/AgentPicker";
 import { day } from "../components/Charts";
-import { SheetBox, SheetGrid, SheetLabel, SheetLink, SheetRow, SheetSwitch } from "../components/Sheet";
+import { SheetBox, SheetGrid, SheetKey, SheetLabel, SheetLink, SheetRow, SheetSwitch } from "../components/Sheet";
 import { ago, Confirm, ErrorBox, Loading, Modal, Seg } from "../components/ui";
 import { bytes, plural } from "../lib/format";
 import { useIdle } from "../lib/motion";
@@ -61,6 +61,8 @@ interface EnterpriseView {
   onList: string[];
   waiting: { userId: string; login: string; publicKey: string; fingerprint: string; keysCreatedAt: string }[];
   policies: Policies;
+  /** The templates it shares, used before each member's own on its projects. */
+  templates: Template[];
   seats: number;
   billing: { plan: string; status: string | null };
   keyEpoch: number;
@@ -612,6 +614,7 @@ export function EnterprisePage({ id, project, back, open }: { id: string; projec
         </SheetBox>
 
         {e.hasKey && <PoliciesBox id={id} policies={e.policies} admin={admin} project={project} />}
+        {e.hasKey && <TeamTemplatesBox id={id} shared={e.templates ?? []} admin={admin} />}
 
         {admin && !!e.waiting.length && (
           <SheetBox className="conn-box" title="Waiting for the key" sub={`${e.waiting.length}`}>
@@ -726,9 +729,52 @@ function PoliciesBox({ id, policies: p, admin, project }: { id: string; policies
   );
 }
 
+/** The templates the enterprise shares: each member's Gitnetix uses them before their own on the list's projects. Admins share theirs. */
+function TeamTemplatesBox({ id, shared, admin }: { id: string; shared: Template[]; admin: boolean }) {
+  const q = useTemplates();
+  const save = useAction("account.setTeamTemplates", { invalidate: [["enterprise", id], ["accountSync"]], success: "Shared: each member's Gitnetix uses them from its next sync" });
+  const own = q.data?.templates ?? [];
+  const ids = shared.map((t) => t.id);
+  const kind = (t: Template) => q.data?.kinds.find((k) => k.id === t.kind)?.label ?? t.kind;
+  const share = (next: string[]) => save.mutate({ enterpriseId: id, ids: next });
+  // Another admin's shared templates aren't on this computer: listed too, so they can be turned off.
+  const rows = admin ? [...own, ...shared.filter((s) => !own.some((t) => t.id === s.id))] : shared;
+  const edited = (s: Template) => {
+    const t = own.find((o) => o.id === s.id);
+    return !!t && (t.name !== s.name || t.body !== s.body || t.isDefault !== s.isDefault || (t.model ?? null) !== (s.model ?? null) || JSON.stringify(t.rules) !== JSON.stringify(s.rules));
+  };
+  const off = !admin || save.isPending;
+  return (
+    <SheetBox
+      className="conn-box"
+      title="Templates"
+      sub={ids.length ? `${ids.length} shared` : "None"}
+      aside={admin && shared.some(edited) && <button className="btn btn-sm" disabled={off} onClick={() => share(ids)}>Share your edits</button>}
+    >
+      <div className="sheet-col">
+        <p className="hint">Each member's Gitnetix writes with these before their own templates on this list's projects. {admin ? "Turn on the templates of yours to share." : "Admins share them."}</p>
+        {rows.map((t) =>
+          admin ? (
+            <label key={t.id} className="sheet-row">
+              <SheetKey label={t.name} />
+              <span className="sheet-v">{kind(t)}</span>
+              <input type="checkbox" role="switch" className="switch" aria-label={`Share ${t.name}`} checked={ids.includes(t.id)} disabled={off} onChange={() => share(ids.includes(t.id) ? ids.filter((x) => x !== t.id) : [...ids, t.id])} />
+            </label>
+          ) : (
+            <SheetRow key={t.id} label={t.name}>
+              <span className="sheet-v">{kind(t)}</span>
+            </SheetRow>
+          ),
+        )}
+        {!rows.length && <p className="hint">None shared.</p>}
+      </div>
+    </SheetBox>
+  );
+}
+
 interface Live { on: boolean; connected: boolean; projects: { id: string; name: string; live: boolean; error: string | null }[] }
 
-/** Live updates: GitHub webhooks for this computer's projects, brought by the relay. Off until turned on: it adds webhooks on GitHub. */
+/** Live updates: webhooks on GitHub, GitLab, Bitbucket and Gitea for this computer's projects, brought by the relay. Off until turned on: it adds the webhooks. */
 function LiveBox() {
   const q = useQuery({ queryKey: ["live"], queryFn: () => rpc<Live>("account.live") });
   const set = useAction<Live>("account.setLive", { invalidate: [["live"]], success: (r) => (r.on ? "Live updates on" : "Live updates off: the webhooks are removed") });
@@ -738,12 +784,12 @@ function LiveBox() {
       <div className="sheet-col">
         <SheetSwitch
           label="Live updates"
-          tip="Pull requests, checks and pushes show as they happen, without waiting for the next check. Gitnetix adds a webhook to each GitHub repository you administer, and removes them when you turn this off"
+          tip="Pull requests, checks and pushes show as they happen, without waiting for the next check. Gitnetix adds a webhook to each GitHub, GitLab, Bitbucket and Gitea repository you administer, and removes them when you turn this off"
           on={!!l?.on}
           disabled={!l || set.isPending}
           flip={() => set.mutate({ on: !l?.on })}
         />
-        {set.isPending && <p className="hint">Adding webhooks on GitHub…</p>}
+        {set.isPending && <p className="hint">Adding webhooks…</p>}
         {l?.on &&
           l.projects.map((p) => (
             <SheetRow key={p.id} label={p.name} tip={p.error ?? "A webhook brings its changes"}>
@@ -1007,6 +1053,8 @@ const AUDIT: Record<string, string> = {
   project_saved: "Saved a project",
   project_removed: "Removed a project",
 };
+/** An enterprise's settings each member's Gitnetix follows, by config key. */
+const SHARED: Record<string, string> = { policies: "Changed the policies", templates: "Changed the shared templates" };
 
 /** A log, newest first, 100 at a time: the account's own (security), or an enterprise's for its admins. */
 export function AuditPage({ enterpriseId }: { enterpriseId?: string }) {
@@ -1021,15 +1069,15 @@ export function AuditPage({ enterpriseId }: { enterpriseId?: string }) {
   if (q.isPending) return <Loading />;
   if (q.error) return <ErrorBox error={q.error} />;
   const names = new Map((ent.data?.projects ?? []).filter((p) => p.name).map((p) => [p.id, p.name!]));
-  const policies = (e: AuditEntry) => e.type === "config_saved" && e.target === "policies";
-  const what = (e: AuditEntry) => (policies(e) ? undefined : e.type.startsWith("project_") ? (names.get(e.target ?? "") ?? "a project no longer listed") : e.target);
+  const shared = (e: AuditEntry) => (e.type === "config_saved" ? SHARED[e.target ?? ""] : undefined);
+  const what = (e: AuditEntry) => (shared(e) ? undefined : e.type.startsWith("project_") ? (names.get(e.target ?? "") ?? "a project no longer listed") : e.target);
   const all = q.data.pages.flat();
   return (
     <div className="conn-grid">
       <SheetBox className="conn-box" title={enterpriseId ? "Log" : "Security log"} sub="kept a year">
         <div className="sheet-col">
           {all.map((e, i) => (
-            <SheetRow key={i} label={policies(e) ? "Changed the policies" : (AUDIT[e.type] ?? e.type)} tip={new Date(e.at).toLocaleString("en-US")}>
+            <SheetRow key={i} label={shared(e) ?? AUDIT[e.type] ?? e.type} tip={new Date(e.at).toLocaleString("en-US")}>
               <span className="sheet-v">{[enterpriseId && e.actorLogin && `@${e.actorLogin}`, what(e), e.ip, ago(e.at)].filter(Boolean).join(" · ")}</span>
             </SheetRow>
           ))}

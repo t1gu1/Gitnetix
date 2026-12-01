@@ -22,7 +22,7 @@ export function TemplatesPanes({ sub, open, back }: { sub?: string; open: (id: s
   const setDef = useAction("templates.setDefault", { invalidate: inv });
   if (!q.data) return <Loading />;
   if (sub) return <TemplateEditor key={sub} id={sub} open={open} back={back} />;
-  const { templates: list, kinds } = q.data;
+  const { templates: list, kinds, team = [] } = q.data;
   const unaffected = new Intl.ListFormat("en", { type: "conjunction" }).format(kinds.filter((k) => k.id !== "global" && !k.globals).map((k) => k.label));
   const scope = (t: Template) => (t.scope === "all" ? "All projects" : (cfg?.projects.find((p) => p.id === t.scope)?.name ?? "One project"));
   const edit = (t: Template) => open(`templates:${t.id}`, t.name);
@@ -74,12 +74,27 @@ export function TemplatesPanes({ sub, open, back }: { sub?: string; open: (id: s
     );
   };
   const half = Math.ceil(kinds.length / 2);
+  // An enterprise's templates are its admins' to change: shown, not edited.
+  const shared = team.map((s) => (
+    <SheetBox key={s.by} title={`From ${s.by}`} sub={<span className="ais-tipped" data-tip={s.projects.length ? `Used before yours on ${new Intl.ListFormat("en", { type: "conjunction" }).format(s.projects)}` : "Used before yours on its projects, none on this computer"} tabIndex={0}>used first on its projects</span>}>
+      <div className="sheet-col">
+        {s.templates.map((t) => (
+          <SheetRow key={t.id} label={t.name}>
+            <span className="sheet-v">{kinds.find((k) => k.id === t.kind)?.label ?? t.kind}</span>
+          </SheetRow>
+        ))}
+      </div>
+    </SheetBox>
+  ));
   return (
     <div className="tpl-grid">
       <PageTools>
         <span className="hint">{plural(list.length, "template")}</span>
       </PageTools>
-      <div className="tpl-stack">{kinds.slice(0, half).map(box)}</div>
+      <div className="tpl-stack">
+        {shared}
+        {kinds.slice(0, half).map(box)}
+      </div>
       <div className="tpl-stack">
         {kinds.slice(half).map(box)}
         <p className="hint">

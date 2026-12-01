@@ -10,7 +10,7 @@ use crate::error::{Error, Result};
 
 /// The Gitnetix OAuth consumer in a Bitbucket workspace, baked in at build time so the secret
 /// stays out of the repo, as for Jira. Its callback URL must be exactly `REDIRECT`; permissions:
-/// Account read, Repositories read, Pull requests write.
+/// Account read, Repositories read, Pull requests write, Webhooks read and write (live updates).
 const CLIENT_ID: Option<&str> = option_env!("GITNETIX_BITBUCKET_CLIENT_ID");
 const CLIENT_SECRET: Option<&str> = option_env!("GITNETIX_BITBUCKET_CLIENT_SECRET");
 
@@ -305,6 +305,32 @@ impl Bitbucket {
             _ => "merge_commit",
         };
         self.send(reqwest::Method::POST, &format!("{}/merge", self.pr(number)), json!({ "merge_strategy": strategy })).await
+    }
+
+    /// A webhook posting pushes, build statuses, pull requests and their comments to `url`, and Bitbucket's id for it
+    /// (a `{uuid}`). Needs admin rights on the repository, and a sign-in allowed to manage webhooks.
+    pub async fn create_hook(&self, url: &str) -> Result<String> {
+        let events = [
+            "repo:push",
+            "repo:commit_status_created",
+            "repo:commit_status_updated",
+            "pullrequest:created",
+            "pullrequest:updated",
+            "pullrequest:approved",
+            "pullrequest:unapproved",
+            "pullrequest:fulfilled",
+            "pullrequest:rejected",
+            "pullrequest:comment_created",
+            "pullrequest:comment_updated",
+            "pullrequest:comment_deleted",
+        ];
+        let body = json!({ "description": "Gitnetix live updates", "url": url, "active": true, "events": events });
+        let v = self.req(reqwest::Method::POST, &format!("{}/hooks", self.rp()), Some(body)).await?;
+        v["uuid"].as_str().map(String::from).ok_or_else(|| Error::Http("Bitbucket made no webhook".into()))
+    }
+
+    pub async fn delete_hook(&self, id: &str) -> Result<()> {
+        self.req(reqwest::Method::DELETE, &format!("{}/hooks/{id}", self.rp()), None).await.map(|_| ())
     }
 
     pub async fn set_closed(&self, number: u64, closed: bool) -> Result<()> {

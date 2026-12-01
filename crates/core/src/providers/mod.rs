@@ -158,6 +158,26 @@ impl PrHost {
         }
     }
 
+    /// A webhook posting the repository's pushes, pull requests and checks to `url`, and the host's id for it. GitHub's
+    /// are made by [`github::GitHub::create_hook`]; Azure DevOps has none.
+    pub async fn create_hook(&self, url: &str) -> Result<String> {
+        match self {
+            PrHost::GitLab(h) => h.create_hook(url).await,
+            PrHost::Bitbucket(h) => h.create_hook(url).await,
+            PrHost::Gitea(h) => h.create_hook(url).await,
+            PrHost::GitHub(_) | PrHost::Azure(_) => Err(Error::Unsupported(format!("webhooks on {}", self.provider()))),
+        }
+    }
+
+    pub async fn delete_hook(&self, id: &str) -> Result<()> {
+        match self {
+            PrHost::GitLab(h) => h.delete_hook(id).await,
+            PrHost::Bitbucket(h) => h.delete_hook(id).await,
+            PrHost::Gitea(h) => h.delete_hook(id).await,
+            PrHost::GitHub(_) | PrHost::Azure(_) => Err(Error::Unsupported(format!("webhooks on {}", self.provider()))),
+        }
+    }
+
     pub async fn list(&self) -> Result<Vec<github::PrSummary>> {
         each!(self, h => h.list().await)
     }

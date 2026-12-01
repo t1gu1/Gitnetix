@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Template {
     pub id: String,
@@ -37,7 +37,7 @@ impl Default for Template {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Rule {
     /// Stable key, also usable as {key} in the body.
@@ -136,6 +136,23 @@ pub const CONFLICT_EDITS: &str = "In each conflict, the lines after <<<<<<< come
 /// could change quotes and dashes the code needs. Dictation: it keeps the speaker's own words. Branch: a slug has no
 /// prose to write, and the name is asked again as the description is typed.
 pub const NO_GLOBALS: &[&str] = &["conflict", "dictation", "branch"];
+
+/// Template `id`, else the default (or first) of `kind` for `project_id`, with the global skills of both lists in front:
+/// the `team` ones (what the enterprises whose list has the project share) before the user's `own`, since an admin
+/// chose them for the project. A picked `id` is looked up in `own` first.
+pub fn find(team: &[Template], own: &[Template], kind: &str, id: Option<&str>, project_id: Option<&str>) -> Option<Template> {
+    let ok_scope = |t: &&Template| t.scope == "all" || Some(t.scope.as_str()) == project_id;
+    let pick = |list: &[Template]| list.iter().filter(|t| t.kind == kind).filter(ok_scope).find(|t| t.is_default).or_else(|| list.iter().filter(|t| t.kind == kind).find(ok_scope)).cloned();
+    let found = match id {
+        Some(id) => own.iter().chain(team).find(|t| t.id == id).cloned(),
+        None => pick(team).or_else(|| pick(own)),
+    };
+    found.map(|mut t| {
+        let all: Vec<Template> = team.iter().chain(own).cloned().collect();
+        apply_globals(&mut t, &all, project_id);
+        t
+    })
+}
 
 /// Puts the global skills of `all` that are on for `project_id` in front of `t`'s body, in list order,
 /// unless `t` is a global skill itself or one of [`NO_GLOBALS`].
@@ -626,6 +643,21 @@ pub fn default_templates() -> Vec<Template> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_team_template_comes_before_your_own_default() {
+        let t = |id: &str, kind: &str, is_default: bool| Template { id: id.into(), kind: kind.into(), name: id.into(), is_default, body: id.into(), ..Default::default() };
+        let own = vec![t("mine", "commit", true), t("my-pr", "pr", true), t("my-skill", GLOBAL, true)];
+        let team = vec![t("theirs", "commit", false), t("their-skill", GLOBAL, true)];
+        let found = find(&team, &own, "commit", None, Some("p1")).unwrap();
+        assert_eq!(found.id, "theirs");
+        assert_eq!(found.body, "their-skill\n\nmy-skill\n\n---\n\ntheirs", "both lists' skills, the team's first");
+        // A job the team shares nothing for, and a template picked by id, stay yours.
+        assert_eq!(find(&team, &own, "pr", None, Some("p1")).unwrap().id, "my-pr");
+        assert_eq!(find(&team, &own, "", Some("mine"), Some("p1")).unwrap().id, "mine");
+        // Off the team's list, nothing of the team's.
+        assert_eq!(find(&[], &own, "commit", None, Some("p2")).unwrap().body, "my-skill\n\n---\n\nmine");
+    }
 
     #[test]
     fn ticket_update_and_criteria_check_fill_every_placeholder() {

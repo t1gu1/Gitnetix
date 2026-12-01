@@ -3202,32 +3202,21 @@ impl Gitnetix {
         index
     }
 
-    /// Template `id`, else the `kind` one for `project_id`, with the global skills on for
-    /// `project_id` in front of its body.
+    /// Template `id`, else the `kind` one for `project_id`, with the global skills on for `project_id` in front of its
+    /// body. On a project of an enterprise's list, the templates it shares come first (`templates::find`).
     fn template(&self, kind: &str, id: Option<&str>, project_id: Option<&str>) -> Result<Template> {
-        self.store.read(|c| {
-            let ok_scope = |t: &&Template| t.scope == "all" || Some(t.scope.as_str()) == project_id;
-            let found = match id {
-                Some(id) => c.templates.iter().find(|t| t.id == id),
-                None => c
-                    .templates
-                    .iter()
-                    .filter(|t| t.kind == kind)
-                    .filter(ok_scope)
-                    .find(|t| t.is_default)
-                    .or_else(|| c.templates.iter().filter(|t| t.kind == kind).find(ok_scope)),
-            };
-            found.cloned().map(|mut t| {
-                templates::apply_globals(&mut t, &c.templates, project_id);
-                t
-            })
-        })
-        .ok_or_else(|| Error::NotFound(format!("{kind} template")))
+        self.store
+            .read(|c| templates::find(&project_id.map(|p| c.account.templates_for(p)).unwrap_or_default(), &c.templates, kind, id, project_id))
+            .ok_or_else(|| Error::NotFound(format!("{kind} template")))
     }
 
-    /// `t`, a prompt built here rather than stored, with the global skills on for `project_id` in front.
+    /// `t`, a prompt built here rather than stored, with the global skills on for `project_id` in front: the ones its
+    /// enterprises share, then the user's.
     fn with_globals(&self, mut t: Template, project_id: &str) -> Template {
-        self.store.read(|c| templates::apply_globals(&mut t, &c.templates, Some(project_id)));
+        self.store.read(|c| {
+            let all: Vec<Template> = c.account.templates_for(project_id).into_iter().chain(c.templates.iter().cloned()).collect();
+            templates::apply_globals(&mut t, &all, Some(project_id))
+        });
         t
     }
 

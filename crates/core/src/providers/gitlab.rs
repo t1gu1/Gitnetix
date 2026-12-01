@@ -377,6 +377,18 @@ impl GitLab {
         self.send(reqwest::Method::PUT, &format!("{}/merge", self.mr(number)), json!({ "squash": method == "squash" })).await
     }
 
+    /// A webhook posting pushes, tags, merge requests, their comments and pipelines to `url`, and GitLab's id for it.
+    /// Needs the Maintainer role on the project.
+    pub async fn create_hook(&self, url: &str) -> Result<String> {
+        let body = json!({ "url": url, "push_events": true, "tag_push_events": true, "merge_requests_events": true, "note_events": true, "pipeline_events": true, "enable_ssl_verification": true });
+        let v = self.req(reqwest::Method::POST, &format!("{}/hooks", self.rp()), Some(body)).await?;
+        v["id"].as_u64().map(|id| id.to_string()).ok_or_else(|| Error::Http("GitLab made no webhook".into()))
+    }
+
+    pub async fn delete_hook(&self, id: &str) -> Result<()> {
+        self.req(reqwest::Method::DELETE, &format!("{}/hooks/{id}", self.rp()), None).await.map(|_| ())
+    }
+
     pub async fn set_closed(&self, number: u64, closed: bool) -> Result<()> {
         let event = if closed { "close" } else { "reopen" };
         self.send(reqwest::Method::PUT, &self.mr(number), json!({ "state_event": event })).await

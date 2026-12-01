@@ -178,7 +178,7 @@ export function useEngineEvents() {
             qc.setQueryData<boolean | null>(["githubSignedOut"], (v) => v !== false);
             break;
           case "remoteChanged":
-            // A GitHub webhook fired (live updates): its pull requests and checks again, and on a push, origin's branches.
+            // A webhook fired (live updates): its pull requests and checks again, and on a push, origin's branches.
             qc.invalidateQueries({ queryKey: ["prs", e.projectId] });
             qc.invalidateQueries({ queryKey: ["pr", e.projectId] });
             if (e.event === "push") rpc("branches.autoFetch", { projectId: e.projectId, back: true }).catch(() => {});
@@ -666,9 +666,12 @@ export const useTemplates = () =>
   useQuery({
     queryKey: ["templates"],
     queryFn: () =>
-      rpc<{ templates: Template[]; kinds: { id: string; label: string; globals: boolean; variables: { name: string; hint: string }[] }[] }>(
-        "templates.list",
-      ),
+      rpc<{
+        templates: Template[];
+        kinds: { id: string; label: string; globals: boolean; variables: { name: string; hint: string }[] }[];
+        /** What enterprises share: used before your own on `projects` (their names), the projects of their lists here. */
+        team: { by: string; projects: string[]; templates: Template[] }[];
+      }>("templates.list"),
   });
 
 export const usePrs = (projectId?: string) =>

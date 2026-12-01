@@ -34,7 +34,7 @@ const PLANS: Plan[] = [
     items: [
       ['Sync across computers', 'Your project list and settings follow you to every computer you sign in on.'],
       ['Encrypted backups', "Your settings, templates, AI setup, agent sessions and project list, with each project's name and folder but none of its files. Never your tokens. Once a day when something changed, or when you ask. The newest 100 are kept, up to 25 MB."],
-      ['Live updates', 'Pull requests, checks and pushes on the GitHub repositories you administer show up within seconds, not at the next check.'],
+      ['Live updates', 'Pull requests, checks and pushes on the GitHub, GitLab, Bitbucket and Gitea repositories you administer show up within seconds, not at the next check.'],
       ['End-to-end encrypted', "Your devices encrypt your lists, settings and backups, so the Gitnetix server can't read them."],
       ['Your phone from anywhere', <>Code and manage agents from your phone on any network. Photograph a QR code and the app opens in its browser. Your phone says when an agent needs you, and a message you send while your computer is off reaches the agent when it is back.<span className="plan-note">Works with the PWA <a className="u" href="https://app.gitnetix.app/">app.gitnetix.app</a></span><span className="plan-note">iOS, Android<span className="vtag">Coming soon</span></span></>, 'phone'],
     ],
@@ -54,6 +54,7 @@ const PLANS: Plan[] = [
       ['Twice the backup space', "Each member keeps up to 50 MB of backups, instead of Pro's 25 MB."],
       ['Roles and invitations', 'Owner, admin, member and viewer. Invite by GitHub login or email.'],
       ['Policies', "Protected branches, signed commits, the branch types allowed and which agents may run. Each member's Gitnetix follows them."],
+      ['Shared templates', "Admins share their AI templates for commit messages, pull requests, release notes and the rest. Each member's Gitnetix writes with them first on the enterprise's projects."],
       ["The enterprise's log", 'Members, roles, keys, policies and projects, for admins, kept a year.'],
       ['Billing for a company', 'Seats, card and invoices in the billing portal, with your company tax ID on invoices.'],
     ],
@@ -61,7 +62,7 @@ const PLANS: Plan[] = [
 ];
 
 /** What the back-end stores and can't open, and what it reads (gitnetix-back-end README, "What the server still sees"). */
-const HIDDEN = ['Your project list and the addresses of your repositories', 'Your settings, templates and AI setup', 'Your backups', "Your enterprise's project list and policies", 'Which branches your team works on'];
+const HIDDEN = ['Your project list and the addresses of your repositories', 'Your settings, templates and AI setup', 'Your backups', "Your enterprise's project list, policies and templates", 'Which branches your team works on'];
 const SEEN = ['Your GitHub login, email and plan', 'Enterprise names, members, roles and invitations', 'Device names and when they are online', 'When your computers share team activity', 'How many projects you sync, their sizes and when they changed', 'Sign-in IP addresses, in your security log'];
 
 const FAQ: [string, string][] = [
@@ -71,8 +72,8 @@ const FAQ: [string, string][] = [
   ['How do I pay? Is tax included?', "Through Stripe. Checkout shows the tax for your billing address before you pay, and takes a company tax ID. Your card, invoices, seats and cancelling are in Stripe's billing portal. Open it from Gitnetix, in Settings, Gitnetix account, Billing, Manage, or from your account page on this site."],
   ['How do Team seats work?', 'Each member and each pending invitation takes a seat, and you buy at least as many seats as members. Every member gets the Pro features through the enterprise, so nobody needs their own Pro. Admins change the seat count in the billing portal.'],
   ["What's in a backup?", "Gitnetix's own files, not your repositories. A backup holds your project list with each project's name, folder and settings, your profiles, templates and AI setup, and your agent sessions with their chats. Your code stays in Git and on your Git host. Your tokens stay in each computer's keychain. Your computer compresses and encrypts each backup before sending it, and a backup is usually under 1 MB. Pro keeps up to 25 MB of backups, and Team up to 50 MB for each member. When a new backup doesn't fit, the oldest ones are deleted to make room. A restore replaces this computer's settings and keeps the current ones in a folder next to them."],
-  ['Can the Gitnetix server read my code?', "No. Your code never goes to it. The account's GitHub sign-in asks only for your profile and email, so the server holds no token that opens a repository. For live updates, GitHub tells the server that a repository changed, and your Gitnetix reads what changed with its own sign-in."],
-  ['Do I need GitHub?', 'Yes, to sign in. The account uses Sign in with GitHub. Your projects can be on any Git host, and sync and backups work with all of them. Live updates need a GitHub repository you administer.'],
+  ['Can the Gitnetix server read my code?', "No. Your code never goes to it. The account's GitHub sign-in asks only for your profile and email, so the server holds no token that opens a repository. For live updates, your Git host tells the server that a repository changed, and your Gitnetix reads what changed with its own sign-in."],
+  ['Do I need GitHub?', 'Yes, to sign in. The account uses Sign in with GitHub. Your projects can be on any Git host, and sync and backups work with all of them. Live updates need a repository you administer on GitHub, GitLab, Bitbucket or Gitea.'],
 ];
 
 const h2 = { fontSize: 'clamp(36px, 4.6vw, 56px)' };

@@ -1150,7 +1150,11 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
                 .iter()
                 .map(|(id, label)| json!({ "id": id, "label": label, "globals": *id != templates::GLOBAL && !templates::NO_GLOBALS.contains(id), "variables": templates::variables(id).into_iter().map(|(n, h)| json!({"name": n, "hint": h})).collect::<Vec<_>>() }))
                 .collect();
-            to(json!({ "templates": k.store.read(|c| c.templates.clone()), "kinds": kinds }))
+            // What enterprises share, shown apart: their templates come first on the projects of their lists.
+            let team: Vec<Value> = k.store.read(|c| {
+                c.account.team_templates.values().map(|t| json!({ "by": t.by, "projects": c.projects.iter().filter(|p| t.projects.contains(&p.id)).map(|p| &p.name).collect::<Vec<_>>(), "templates": t.templates })).collect()
+            });
+            to(json!({ "templates": k.store.read(|c| c.templates.clone()), "kinds": kinds, "team": team }))
         }
         "templates.save" => {
             let mut t: Template = serde_json::from_value(p.get("template").cloned().unwrap_or_default())?;
@@ -1726,6 +1730,11 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
         "account.enterpriseAudit" => account::api(Method::GET, &format!("/v1/enterprises/{}/audit{}", account::hex_id(&s(&p, "enterpriseId")?)?, before(&p)), None).await,
         "account.setPolicies" => {
             account::set_policies(&s(&p, "enterpriseId")?, &p["policies"]).await?;
+            ok()
+        }
+        "account.setTeamTemplates" => {
+            let ids: Vec<String> = serde_json::from_value(p.get("ids").cloned().unwrap_or(json!([])))?;
+            account::set_team_templates(k, &s(&p, "enterpriseId")?, &ids).await?;
             ok()
         }
         "account.removeTeamProject" => {

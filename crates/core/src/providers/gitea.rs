@@ -329,6 +329,19 @@ impl Gitea {
         self.req(reqwest::Method::POST, &format!("{}/pulls/{number}/merge", self.rp()), Some(json!({ "Do": how }))).await.map(|_| ())
     }
 
+    /// A webhook posting pushes, pull requests and commit statuses to `url`, and Gitea's id for it. Needs admin rights
+    /// on the repository. Forgejo takes it the same way.
+    pub async fn create_hook(&self, url: &str) -> Result<String> {
+        // `pull_request` turns on every pull request event: new commits, reviews, comments.
+        let body = json!({ "type": "gitea", "active": true, "events": ["push", "pull_request", "status"], "config": { "url": url, "content_type": "json" } });
+        let v = self.req(reqwest::Method::POST, &format!("{}/hooks", self.rp()), Some(body)).await?;
+        v["id"].as_u64().map(|id| id.to_string()).ok_or_else(|| Error::Http("Gitea made no webhook".into()))
+    }
+
+    pub async fn delete_hook(&self, id: &str) -> Result<()> {
+        self.req(reqwest::Method::DELETE, &format!("{}/hooks/{id}", self.rp()), None).await.map(|_| ())
+    }
+
     pub async fn set_closed(&self, number: u64, closed: bool) -> Result<()> {
         let state = if closed { "closed" } else { "open" };
         self.req(reqwest::Method::PATCH, &format!("{}/pulls/{number}", self.rp()), Some(json!({ "state": state }))).await.map(|_| ())

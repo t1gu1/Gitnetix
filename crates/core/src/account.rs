@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use reqwest::Method;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, to_value, Value};
 use sha2::{Digest, Sha256};
@@ -15,6 +16,7 @@ use crate::error::{Error, Result};
 use crate::git::Git;
 use crate::providers::github_auth::{DeviceCode, Poll};
 use crate::store::{Config, Project};
+use crate::templates::Template;
 use crate::vault::{self, DataKey, Keys};
 use crate::{secrets, Gitnetix};
 
@@ -50,6 +52,8 @@ pub struct SyncState {
     pub settings: [String; 2],
     /// By project id: the policies of the enterprises whose list has the project. Enforced by the engine (app.rs).
     pub policies: BTreeMap<String, Policies>,
+    /// By enterprise id: the templates it shares, for this computer's projects on its list.
+    pub team_templates: BTreeMap<String, TeamTemplates>,
     /// Live updates on this computer (live.rs), and by project id the webhook made for it.
     pub live: bool,
     /// Paired phones may reach this computer through the relay (phone.rs).
@@ -63,6 +67,24 @@ pub struct SyncState {
     /// When this computer's copy last changed, as syncs saw it, by repository key and "settings": its hash, then Unix
     /// seconds. Tells which side of a conflict is newer.
     pub changed: BTreeMap<String, (String, i64)>,
+}
+
+impl SyncState {
+    /// The templates the enterprises whose list has `project` share, used before the user's own (`templates::find`).
+    pub fn templates_for(&self, project: &str) -> Vec<Template> {
+        self.team_templates.values().filter(|t| t.projects.iter().any(|p| p == project)).flat_map(|t| t.templates.iter().cloned()).collect()
+    }
+}
+
+/// Templates an enterprise's admins share with its members, for the projects of its list.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct TeamTemplates {
+    /// The enterprise's name, for the Templates page.
+    pub by: String,
+    /// This computer's projects on its list.
+    pub projects: Vec<String>,
+    pub templates: Vec<Template>,
 }
 
 /// What an enterprise asks of every computer working on a project of its list. All off until an admin turns one on.
@@ -696,6 +718,7 @@ pub async fn sync(k: &Gitnetix) -> Result<Value> {
 
     // Each enterprise's policies, on the projects of its list that this computer has, and where their team activity goes.
     let mut rules: HashMap<String, Policies> = HashMap::new();
+    let mut shared = BTreeMap::new();
     let mut teams: HashMap<String, Vec<crate::team::Team>> = HashMap::new();
     let me = call(Method::GET, "/v1/me", None).await?;
     for e in me["enterprises"].as_array().cloned().unwrap_or_default() {
@@ -709,7 +732,12 @@ pub async fn sync(k: &Gitnetix) -> Result<Value> {
             }
         }
         let Ok(cfg) = call(Method::GET, &format!("/v1/enterprises/{id}/config"), None).await else { continue };
-        let Ok(policies) = read_policies(id, &keys, &cfg) else { continue };
+        let templates: Vec<Template> = read_config(id, &keys, &cfg, "templates").unwrap_or_default();
+        if !templates.is_empty() {
+            let here = projects.iter().filter(|p| remotes.get(&p.id).is_some_and(|r| listed.iter().any(|(l, _)| *l == vault::normalize_remote(r)))).map(|p| p.id.clone()).collect();
+            shared.insert(id.to_string(), TeamTemplates { by: name.into(), projects: here, templates });
+        }
+        let Ok(policies) = read_config::<Policies>(id, &keys, &cfg, "policies") else { continue };
         if !policies.any() {
             continue;
         }
@@ -723,6 +751,7 @@ pub async fn sync(k: &Gitnetix) -> Result<Value> {
         }
     }
     state.policies = projects.iter().filter_map(|p| Some((p.id.clone(), rules.get(&vault::normalize_remote(remotes.get(&p.id)?))?.clone()))).collect();
+    state.team_templates = shared;
     crate::team::set(k, &user, projects.iter().filter_map(|p| Some((p.id.clone(), teams.get(&vault::normalize_remote(remotes.get(&p.id)?))?.clone()))).collect());
     // A branch types policy is the project's list of types: the new branch dialogs offer those, and release.
     let typed: Vec<(String, Vec<String>)> = state
@@ -854,12 +883,12 @@ pub async fn mix(k: &Gitnetix, c: &Value) -> Result<Value> {
     Ok(v)
 }
 
-/// An enterprise's policies from its config (all off when it set none), opened with the key of their epoch.
-fn read_policies(enterprise: &str, keys: &BTreeMap<u64, Vec<u8>>, cfg: &Value) -> Result<Policies> {
-    let entry = &cfg["policies"];
+/// An enterprise's config value `name` from its config (the default when it set none), opened with the key of its epoch.
+fn read_config<T: DeserializeOwned + Default>(enterprise: &str, keys: &BTreeMap<u64, Vec<u8>>, cfg: &Value, name: &str) -> Result<T> {
+    let entry = &cfg[name];
     match (entry["epoch"].as_u64().and_then(|e| keys.get(&e)), entry["data"].as_str()) {
-        (Some(root), Some(data)) => Ok(serde_json::from_slice(&DataKey::derive(root).open(&format!("{enterprise}/config/policies"), data)?)?),
-        _ => Ok(Policies::default()),
+        (Some(root), Some(data)) => Ok(serde_json::from_slice(&DataKey::derive(root).open(&format!("{enterprise}/config/{name}"), data)?)?),
+        _ => Ok(T::default()),
     }
 }
 
@@ -879,18 +908,35 @@ async fn team_remotes(enterprise: &str, keys: &BTreeMap<u64, Vec<u8>>) -> Result
         .collect())
 }
 
-/// Admin: the enterprise's policies, encrypted with its key like the rest of its config. Members' apps take them in at
-/// their next sync.
-pub async fn set_policies(enterprise: &str, policies: &Value) -> Result<()> {
-    let id = hex_id(enterprise)?;
-    let mut p: Policies = serde_json::from_value(policies.clone())?;
-    p.by.clear();
+/// Admin: the enterprise's config value `name`, encrypted with its key. Members' apps take it in at their next sync.
+async fn put_config(id: &str, name: &str, value: &impl Serialize) -> Result<()> {
     let (_, account) = unlocked().await?;
     let (epoch, keys, _) = team_keys(id, &account).await?;
     let key = DataKey::derive(keys.get(&epoch).ok_or_else(|| Error::NotConnected("this enterprise's key: another admin shares it with you first".into()))?);
-    let data = key.seal(&format!("{id}/config/policies"), serde_json::to_string(&p)?.as_bytes());
-    call(Method::PUT, &format!("/v1/enterprises/{id}/config/policies"), Some(json!({ "data": data, "epoch": epoch }))).await?;
+    let data = key.seal(&format!("{id}/config/{name}"), serde_json::to_string(value)?.as_bytes());
+    call(Method::PUT, &format!("/v1/enterprises/{id}/config/{name}"), Some(json!({ "data": data, "epoch": epoch }))).await?;
     Ok(())
+}
+
+/// Admin: the enterprise's policies.
+pub async fn set_policies(enterprise: &str, policies: &Value) -> Result<()> {
+    let mut p: Policies = serde_json::from_value(policies.clone())?;
+    p.by.clear();
+    put_config(hex_id(enterprise)?, "policies", &p).await
+}
+
+/// Admin: the templates `ids` shared with the enterprise's members, for the projects of its list; none stops sharing.
+/// Each is this computer's copy when it has one, else the copy shared now (another admin's), so sharing again sends
+/// your edits.
+pub async fn set_team_templates(k: &Gitnetix, enterprise: &str, ids: &[String]) -> Result<()> {
+    let id = hex_id(enterprise)?;
+    let (_, account) = unlocked().await?;
+    let (_, keys, _) = team_keys(id, &account).await?;
+    let now: Vec<Template> = read_config(id, &keys, &call(Method::GET, &format!("/v1/enterprises/{id}/config"), None).await?, "templates")?;
+    let own = k.store.read(|c| c.templates.clone());
+    // On members' computers a template applies to the list's projects, which have other ids there.
+    let shared: Vec<Template> = ids.iter().filter_map(|i| own.iter().chain(&now).find(|t| t.id == *i)).map(|t| Template { scope: "all".into(), ..t.clone() }).collect();
+    put_config(id, "templates", &shared).await
 }
 
 /// The enterprise key of each epoch this account holds, and what the server said about them.
@@ -937,7 +983,9 @@ pub async fn enterprise(k: &Gitnetix, id: &str) -> Result<Value> {
     info["onList"] = json!(local.iter().filter(|(_, u)| listed.contains(&vault::normalize_remote(u))).map(|(id, _)| id).collect::<Vec<_>>());
     info["projects"] = json!(projects);
     info["hasKey"] = json!(keys.contains_key(&epoch));
-    info["policies"] = to_value(read_policies(id, &keys, &call(Method::GET, &format!("/v1/enterprises/{id}/config"), None).await?).unwrap_or_default())?;
+    let cfg = call(Method::GET, &format!("/v1/enterprises/{id}/config"), None).await?;
+    info["policies"] = to_value(read_config::<Policies>(id, &keys, &cfg, "policies").unwrap_or_default())?;
+    info["templates"] = to_value(read_config::<Vec<Template>>(id, &keys, &cfg, "templates").unwrap_or_default())?;
     info["waiting"] = json!(kv["waiting"].as_array().into_iter().flatten().map(|w| {
         let mut w = w.clone();
         w["fingerprint"] = json!(vault::fingerprint(w["publicKey"].as_str().unwrap_or_default()));
