@@ -929,7 +929,7 @@ function ProPhoneCard({ login, open }: { login?: string; open: (id: string) => v
         <div className="phone-qr phone-qr-wait">{link.error ? <Icon name="alert" size={18} /> : <Loading />}</div>
       )}
       <div className="col" style={{ gap: 12, minWidth: 0 }}>
-        <PhoneHead tag={p.connected ? "On" : "Connecting"}>Open the phone page on your phone, press Take a photo of the QR code and photograph this code. Then sign in with GitHub{login ? ` as @${login}` : ""}.</PhoneHead>
+        <PhoneHead tag={p.connected ? "On" : "Connecting"}>Point your phone's camera at this code and open its link. The phone page pairs. Then sign in with GitHub{login ? ` as @${login}` : ""}.</PhoneHead>
         <div className="phone-kv">
           <span>Page</span>
           <PhonePageLink className="mono ellipsis" />
@@ -971,13 +971,13 @@ function PhoneBox({ login }: { login?: string }) {
         />
         {p?.on && (
           <>
-            <SheetRow label="Phone page" tip="Open it in your phone's browser, then pair it with Show QR code. To keep it on the home screen, add it there first and pair from that copy: on iPhone, it doesn't share the browser's pairing">
+            <SheetRow label="Phone page" tip="Show QR code opens it on your phone and pairs. On iPhone, a copy on the home screen doesn't share the browser's pairing: pair that copy with its Take a photo of the QR code button">
               <PhonePageLink className="sheet-v mono" />
               <button className="btn btn-sm btn-ghost" aria-label="Copy link" data-tip="Copy link" onClick={() => copyToClipboard(PHONE_PAGE)}>
                 <Icon name="copy" size={12} />
               </button>
             </SheetRow>
-            <SheetRow label="Pair a phone" tip="A QR code to photograph from app.gitnetix.app on your phone">
+            <SheetRow label="Pair a phone" tip="A QR code for your phone's camera">
               <button className="btn btn-sm btn-primary" onClick={() => setPairing(true)}>Show QR code</button>
             </SheetRow>
           </>
@@ -1012,8 +1012,8 @@ function PairPhone({ login, onClose }: { login?: string; onClose: () => void }) 
             <Loading />
           )}
           <ol className="steps" style={{ flex: 1, minWidth: 200 }}>
-            <li><span>On your phone, open <PhonePageLink /> in the browser. To keep it on the home screen, add it there first and continue from that copy.</span></li>
-            <li><span>Press <b>Take a photo of the QR code</b> and photograph this code. If the page already shows a computer, press More, then Scan pairing QR code first.</span></li>
+            <li><span>Point your phone's camera at this code and open its link. <PhonePageLink /> opens in the browser and pairs.</span></li>
+            <li><span>On an iPhone, a copy of the page on the Home Screen doesn't share the browser's pairing. Open that copy and press <b>Take a photo of the QR code</b> (More, then Scan pairing QR code once it shows a computer).</span></li>
             <li><span>Sign in with GitHub{login ? ` as @${login}` : ""}, the account this computer uses.</span></li>
           </ol>
         </div>

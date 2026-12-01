@@ -5,14 +5,20 @@ import { queryClient } from "../api/hooks";
 import { Icon } from "../components/Icon";
 import { Logo } from "../components/Logo";
 import { Busy, ErrorBox } from "../components/ui";
-import { copyToClipboard, writeClipboard } from "../lib/toast";
+import { CheckAndUpdate } from "../components/UpdatePrompt";
+import { copyToClipboard, Toasts, writeClipboard } from "../lib/toast";
 import zxingWasm from "zxing-wasm/reader/zxing_reader.wasm?url";
 
 // Serve the decoder from this app, not the library's default CDN: the companion may have no internet.
 const zxingFiles = { locateFile: () => zxingWasm };
 
-/** A computer's pairing QR code (gitnetix-relay's `Link`). */
-const ANYWHERE = "gitnetix://pair#";
+/** A computer's pairing QR code (gitnetix-relay's `Link`): the phone page's address with the link after `#pair&`, or
+ * the older `gitnetix://pair#` form. */
+const isPairLink = (s: string) => s.startsWith("gitnetix://pair#") || s.includes("#pair&");
+
+/** The phone page opened by the camera from the QR code: its link, kept out of history and screenshots. */
+export const openedWith = !isTauri && location.hash.startsWith("#pair&") ? location.href : null;
+if (openedWith) history.replaceState(null, "", location.pathname + location.search);
 
 /** A browser on the computer itself (the companion's page, or `bun run dev`): it pairs with the companion's address and token. */
 const onComputer = !isTauri && !isPhoneApp;
@@ -34,9 +40,10 @@ async function relay<T>(cmd: string, args: Record<string, unknown>): Promise<T> 
 
 /**
  * Mobile / browser: connect to a desktop running Gitnetix.
- * `scan`: open the camera right away (More › Scan pairing QR code). `onBack`: opened over the app, which it can return to.
+ * `scan`: open the camera right away (More › Scan pairing QR code). `link`: pair with it right away (`openedWith`).
+ * `onBack`: opened over the app, which it can return to.
  */
-export function Pair({ onPaired, error, scan, onBack }: { onPaired: () => void; error?: string; scan?: boolean; onBack?: () => void }) {
+export function Pair({ onPaired, error, scan, link, onBack }: { onPaired: () => void; error?: string; scan?: boolean; link?: string; onBack?: () => void }) {
   const [url, setUrl] = useState("");
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
@@ -121,7 +128,7 @@ export function Pair({ onPaired, error, scan, onBack }: { onPaired: () => void; 
   }, [signIn]);
 
   const pairFromQr = async (content: string) => {
-    if (!content.startsWith(ANYWHERE)) throw new Error("This QR code is not a Gitnetix pairing code. On your computer, open Settings and use the code under Gitnetix on your phone.");
+    if (!isPairLink(content)) throw new Error("This QR code is not a Gitnetix pairing code. On your computer, open Settings and use the code under Gitnetix on your phone.");
     await pairAnywhere(content);
   };
 
@@ -163,9 +170,10 @@ export function Pair({ onPaired, error, scan, onBack }: { onPaired: () => void; 
   // Only the app scans without a tap: a browser opens the photo picker from the button's own click.
   const started = useRef(false);
   useEffect(() => {
-    if (!scan || !isTauri || started.current) return;
-    started.current = true; // StrictMode runs this twice in dev: one scanner only
-    scanQr();
+    if (started.current) return;
+    if (link) pairFromQr(link).catch((e) => setErr(e instanceof Error ? e.message : String(e)));
+    else if (scan && isTauri) scanQr();
+    started.current = true; // StrictMode runs this twice in dev: one scanner, one pairing only
   }, []);
 
   const stopScan = () => {
@@ -282,8 +290,16 @@ export function Pair({ onPaired, error, scan, onBack }: { onPaired: () => void; 
             }}
           />
           {!onComputer && <p className="hint">It goes through the Gitnetix relay, encrypted end to end with a key only this phone and your computer hold.</p>}
+          {/* A page saved to the home screen has no reload button of its own. */}
+          {isPhoneApp && (
+            <div className="row" style={{ justifyContent: "center" }}>
+              <CheckAndUpdate />
+            </div>
+          )}
         </form>
       </main>
+      {/* Before pairing, the app and its toasts are not there yet: the update button's answer shows here. */}
+      <Toasts />
     </div>
   );
 }

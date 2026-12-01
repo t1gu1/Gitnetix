@@ -64,6 +64,7 @@ test("the link reads what the computer writes", () => {
   const k = "A".repeat(43);
   const link = `gitnetix://pair#api=https%3A%2F%2Fapi.gitnetix.app&host=0123456789abcdef01234567&name=Guy%27s+PC+%26+co&code=ABCD2345&key=${k}&psk=${k}`;
   expect(parseLink(link)).toMatchObject({ api: "https://api.gitnetix.app", host: "0123456789abcdef01234567", name: "Guy's PC & co", code: "ABCD2345" });
+  expect(parseLink(link.replace("gitnetix://pair#", "https://app.gitnetix.app/#pair&"))).toEqual(parseLink(link));
   expect(parseLink(link.replace("host=0123", "host=zz23"))).toBeNull();
   expect(parseLink(link.replace("api=https", "api=file"))).toBeNull();
   expect(parseLink("https://192.168.1.2:7421/#token=abc")).toBeNull();

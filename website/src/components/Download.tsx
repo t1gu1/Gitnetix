@@ -71,7 +71,7 @@ export default function Download({ latest, notes }: Props) {
     <div className="feat-head"><h3 style={{ flex: '1' }}>Pair your phone</h3><span className="vtag">Pro</span></div>
     <ol className="prose">
     <li>On your computer, open Settings from your profile picture, top right. On the <b>Gitnetix on your phone</b> card, press <b>Turn on</b>. The card then shows a QR code.</li>
-    <li>On your phone, open <a href="https://app.gitnetix.app">app.gitnetix.app</a>, press <b>Take a photo of the QR code</b> and photograph the code on your screen.</li>
+    <li>Point your phone's camera at the code and open its link. <a href="https://app.gitnetix.app">app.gitnetix.app</a> opens and pairs. On an iPhone, to pair a copy on the Home Screen, open that copy and press <b>Take a photo of the QR code</b>.</li>
     <li>The first time, sign in with the GitHub account your computer uses, then authorize Gitnetix.</li>
     </ol>
     <p className="note">Needs the <a className="u" href={u('pricing/')}>Pro plan</a>. The page reaches your computer through the Gitnetix relay, encrypted end to end with a key from the QR code. The server never gets the key, so it can't read what passes or send commands of its own. Each code works once. A paired phone can do everything the desktop window can, so remove a phone you lose in Settings, Gitnetix account.</p>

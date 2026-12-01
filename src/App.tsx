@@ -26,7 +26,7 @@ import { Analytics } from "./screens/Analytics";
 import { Menu } from "./screens/Menu";
 import { NewItem } from "./screens/NewItem";
 import { AgentSetup, agentReady, Onboarding } from "./screens/Onboarding";
-import { Pair } from "./screens/Pair";
+import { openedWith, Pair } from "./screens/Pair";
 import { RebaseRuns } from "./screens/RebaseRun";
 import { PullRequests } from "./screens/PullRequests";
 import { ReleaseNotes } from "./screens/ReleaseNotes";
@@ -38,8 +38,9 @@ import { StartSession, Worktrees } from "./screens/Worktrees";
 import { useAccountSync } from "./screens/Account";
 
 export function App() {
-  const [paired, setPaired] = useState(isLocal || !!currentRemote() || currentRelay() !== null);
-  if (!paired) return <Pair onPaired={() => setPaired(true)} />;
+  // Opened from a QR code, it pairs with that computer, even when this page shows another one: Back returns to it.
+  const [paired, setPaired] = useState((isLocal || !!currentRemote() || currentRelay() !== null) && !openedWith);
+  if (!paired) return <Pair link={openedWith ?? undefined} onBack={openedWith && currentRelay() !== null ? () => setPaired(true) : undefined} onPaired={() => setPaired(true)} />;
   return <Engine onUnpair={() => setPaired(false)} />;
 }
 

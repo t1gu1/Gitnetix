@@ -229,10 +229,12 @@ export interface Link {
 
 export const LINK = "gitnetix://pair#";
 
+/** The QR code: the phone page's address with the link after `#pair&` (Link in crates/relay), or the older `LINK` form. */
 export function parseLink(s: string): Link | null {
   const t = s.trim();
-  if (!t.startsWith(LINK)) return null;
-  const q = new URLSearchParams(t.slice(LINK.length));
+  const at = t.indexOf("#pair&");
+  if (!t.startsWith(LINK) && at < 0) return null;
+  const q = new URLSearchParams(t.startsWith(LINK) ? t.slice(LINK.length) : t.slice(at + "#pair&".length));
   const [api, host, code] = [q.get("api") ?? "", q.get("host") ?? "", q.get("code") ?? ""];
   const [k, psk] = [key(q.get("key") ?? ""), key(q.get("psk") ?? "")];
   if (!/^https?:\/\//.test(api) || !unhex(host) || !code || !k || !psk) return null;

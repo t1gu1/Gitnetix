@@ -310,7 +310,8 @@ impl Flow {
 
 /// The pairing QR code: the server the computer's account is on, the computer there, the single-use code a phone of
 /// the same account redeems, the computer's Noise key, and the secret that keeps the relay out of the handshake.
-/// After `#`, so a browser that opens it never sends it anywhere.
+/// The phone page's address, so a phone's camera opens it and the page pairs; the rest after `#`, which a browser never
+/// sends anywhere.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Link {
     pub api: String,
@@ -321,11 +322,15 @@ pub struct Link {
     pub psk: [u8; 32],
 }
 
+/// The codes computers showed before the phone page opened them (the app's scanner still reads those).
 const LINK: &str = "gitnetix://pair#";
+const PAGE: &str = "https://app.gitnetix.app/#pair&";
 
 impl Link {
     pub fn parse(s: &str) -> Option<Link> {
-        let m: HashMap<String, String> = url::form_urlencoded::parse(s.trim().strip_prefix(LINK)?.as_bytes()).into_owned().collect();
+        let s = s.trim();
+        let q = s.strip_prefix(LINK).or_else(|| s.split_once("#pair&").map(|(_, q)| q))?;
+        let m: HashMap<String, String> = url::form_urlencoded::parse(q.as_bytes()).into_owned().collect();
         let get = |k: &str| m.get(k).filter(|v| !v.is_empty()).cloned();
         let api = get("api").filter(|a| a.starts_with("https://") || a.starts_with("http://"))?;
         Some(Link { api, host: get("host").filter(|h| unhex(h).is_some())?, name: get("name").unwrap_or_default(), code: get("code")?, key: key(&get("key")?)?, psk: key(&get("psk")?)? })
@@ -342,7 +347,7 @@ impl std::fmt::Display for Link {
             .append_pair("key", &b64(&self.key))
             .append_pair("psk", &b64(&self.psk))
             .finish();
-        write!(f, "{LINK}{q}")
+        write!(f, "{PAGE}{q}")
     }
 }
 
@@ -403,8 +408,9 @@ mod tests {
     fn the_link_reads_back_what_it_wrote() {
         let l = Link { api: "https://api.gitnetix.app".into(), host: "0123456789abcdef01234567".into(), name: "Guy's PC & co".into(), code: "ABCD2345".into(), key: random32(), psk: random32() };
         let text = l.to_string();
-        assert!(text.starts_with("gitnetix://pair#api=https%3A%2F%2Fapi.gitnetix.app&host="));
+        assert!(text.starts_with("https://app.gitnetix.app/#pair&api=https%3A%2F%2Fapi.gitnetix.app&host="));
         assert_eq!(Link::parse(&text), Some(l.clone()));
+        assert_eq!(Link::parse(&text.replace(PAGE, LINK)), Some(l.clone()));
         assert_eq!(Link::parse(&text.replace("host=0123", "host=zz23")), None);
         assert_eq!(Link::parse("https://192.168.1.2:7421/#token=abc"), None);
         assert_eq!(Link::parse(&text.replace("api=https", "api=file")), None);

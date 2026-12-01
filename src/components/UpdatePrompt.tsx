@@ -3,10 +3,11 @@ import { useQuery } from "@tanstack/react-query";
 import type { Update } from "@tauri-apps/plugin-updater";
 
 import { queryClient } from "../api/hooks";
-import { isLocal, openExternal } from "../api/transport";
+import { isLocal, isPhoneApp, openExternal } from "../api/transport";
 import { plural } from "../lib/format";
 import { useIdle } from "../lib/motion";
 import { notes, releasesBetween, type ReleaseNote } from "../lib/releaseNotes";
+import { toast } from "../lib/toast";
 import { Icon } from "./Icon";
 import { ErrorBox, Markdown, Modal } from "./ui";
 
@@ -41,6 +42,39 @@ export async function checkUpdate(): Promise<Update | null> {
 
 /** The newer release {@link UpdatePrompt} found, for the dots on the settings gear and the menu's update button. */
 export const useNewerRelease = () => useQuery({ queryKey: NEWER, queryFn: newer, enabled: false }).data;
+
+/** The phone page (app.gitnetix.app) has no updater, and one saved to the home screen can stay open for days on an old
+ * build. Each build renames its script: reloads when the site's index.html names another one. False when it is the same. */
+export async function updatePage(): Promise<boolean> {
+  // no-cache: asks the site past GitHub Pages' 10 minutes of max-age, and stores the answer for the reload below.
+  const res = await fetch("/", { cache: "no-cache" });
+  const src = (d: Document) => d.querySelector('script[type="module"][src]')?.getAttribute("src");
+  const next = res.ok ? src(new DOMParser().parseFromString(await res.text(), "text/html")) : null;
+  // A Wi-Fi sign-in page answers too: never reload onto a page that is not this app.
+  if (!next) throw new Error(`the site answered ${res.status} without the app`);
+  if (next === src(document)) return false;
+  location.reload();
+  return true;
+}
+
+/** Settings' update button: the app's updater on the desktop, the newest build of the page on the phone. */
+export function CheckAndUpdate() {
+  const [checking, setChecking] = useState(false);
+  const newer = useNewerRelease();
+  const check = () => {
+    setChecking(true);
+    (isPhoneApp ? updatePage() : checkUpdate())
+      .then((u) => !u && toast("Gitnetix is up to date", "ok"))
+      .catch((e) => toast(`Could not check for updates: ${e}`, "error"))
+      .finally(() => setChecking(false));
+  };
+  return (
+    <button type="button" className="btn btn-ghost btn-sm" disabled={checking} onClick={check} data-tip={newer ? `Gitnetix ${newer.version} is available` : undefined}>
+      {newer && !checking && <span className="update-dot" aria-hidden />}
+      {checking ? "Checking…" : "Check and update"}
+    </button>
+  );
+}
 
 /** On launch, asks to install a newer release published on GitHub; `checkUpdate` asks again on demand.
  *  Then checks again every 15 minutes, only the dots telling of a find. */

@@ -99,7 +99,8 @@ PRs and tickets. The layout switches to single-pane with a bottom tab bar under 
 With Pro, a phone pairs from anywhere through the Gitnetix relay:
 
 1. Desktop: Settings › **Gitnetix on your phone** → **Turn on**. The card then shows a QR code.
-2. Phone: open https://app.gitnetix.app (or the mobile build), photograph the QR code, sign in with GitHub.
+2. Phone: point the camera at the QR code and open its link (https://app.gitnetix.app), then sign in with GitHub.
+   The mobile build, or a copy of the page on an iPhone's Home Screen, photographs the code from its own pairing screen.
 
 The companion API listens on 127.0.0.1 only. It also serves the UI to a browser on the same computer, which pairs
 with its address and token (Settings › Companion & MCP). In dev (`bun run app`) it serves `dist/`: `bun run app` builds it when missing, and `bun run build` refreshes it after UI changes.

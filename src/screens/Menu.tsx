@@ -2,12 +2,12 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from "re
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useAction, useConfig, useProjectPrefs } from "../api/hooks";
-import { command, currentRelay, currentRemote, isLocal, isTauri, saveRelay, saveRemote } from "../api/transport";
+import { command, currentRelay, currentRemote, isLocal, isPhoneApp, isTauri, saveRelay, saveRemote } from "../api/transport";
 import type { Config, DialogPrefs, Project, UserProfile } from "../api/types";
 import { BranchTypesPage } from "../components/BranchTypes";
 import { Icon } from "../components/Icon";
 import { PageToolsSlot, SheetBox, SheetChoice, SheetLabel, SheetLink, SheetSwitch } from "../components/Sheet";
-import { checkUpdate, devVersion, useNewerRelease } from "../components/UpdatePrompt";
+import { CheckAndUpdate, devVersion } from "../components/UpdatePrompt";
 import { DeleteProfile, ProfileAvatar, ProfileDialog, useProfiles } from "../components/Profiles";
 import { plural } from "../lib/format";
 import { useTermDefault } from "../components/Shell";
@@ -57,15 +57,6 @@ export function Menu({ onUnpair }: { onUnpair: () => void }) {
     if (!isTauri || devVersion) return;
     import("@tauri-apps/api/app").then(({ getVersion }) => getVersion()).then(setVersion, () => {});
   }, []);
-  const [checking, setChecking] = useState(false);
-  const newer = useNewerRelease();
-  const check = () => {
-    setChecking(true);
-    checkUpdate()
-      .then((u) => !u && toast("Gitnetix is up to date", "ok"))
-      .catch((e) => toast(`Could not check for updates: ${e}`, "error"))
-      .finally(() => setChecking(false));
-  };
   // Slide out before unmounting; skip the animation when it is off or the user prefers reduced motion.
   const close = useCallback(() => {
     if (!animates("menu")) nav.closeMenu();
@@ -118,12 +109,9 @@ export function Menu({ onUnpair }: { onUnpair: () => void }) {
             )}
           </div>
           {view && <div className="hdr-tools" ref={setTools} />}
-          {!view && isLocal && (
+          {!view && (isLocal || isPhoneApp) && (
             <div className="hdr-tools">
-              <button className="btn btn-ghost btn-sm" disabled={checking} onClick={check} data-tip={newer ? `Gitnetix ${newer.version} is available` : undefined}>
-                {newer && !checking && <span className="update-dot" aria-hidden />}
-                {checking ? "Checking…" : "Check and update"}
-              </button>
+              <CheckAndUpdate />
             </div>
           )}
         </header>
