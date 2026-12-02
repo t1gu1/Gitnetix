@@ -3492,7 +3492,8 @@ button.map-card-key:hover {
   .map-card-files {
     display: none;
   }
-  /* Out of the map's way: above it, not over it. The card comes after the map for keyboards and screen readers. */
+  /* Out of the map's way: above it, not over it, and short to leave the map its height. The card comes after the map for
+     keyboards and screen readers. */
   .map-card {
     position: relative;
     top: auto;
@@ -3503,19 +3504,66 @@ button.map-card-key:hover {
     width: auto;
     max-width: none;
     max-height: 52%;
-    gap: 12px;
-    padding: 12px 14px;
+    gap: 10px;
+    padding: 10px 12px;
+  }
+  /* Its kind, name and tags on one line, wrapping when the name is long; the fold button stays at the top right. */
+  .map-card-head {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    padding-right: 30px;
+  }
+  .map-card-tags {
+    display: contents;
+  }
+  .map-card-tags > .map-kind {
+    margin-right: -2px;
+  }
+  .map-card-head > h3 {
+    order: 1;
+  }
+  .map-card-tags > .tag {
+    order: 2;
+  }
+  /* Centred on the first line (19px tall), whatever the button's height: taller on touch screens. */
+  .map-card-fold,
+  .map-card-tags:not(:empty) ~ .map-card-fold {
+    position: absolute;
+    top: 9.5px;
+    right: -6px;
+    margin: 0;
+    translate: 0 -50%;
+  }
+  /* The numerals inline with their labels, on one line when they fit. */
+  .map-big {
+    flex-wrap: wrap;
+    gap: 4px 14px;
+  }
+  .map-big > div {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 5px;
   }
   .map-big b {
-    font-size: 32px;
+    margin: 0;
+    font-size: 24px;
+  }
+  .map-status {
+    gap: 4px 16px;
   }
   /* Taller than its room, the card scrolls under its suggested action, which stays in view. */
   .map-card-acts {
     position: sticky;
-    bottom: -12px;
-    margin: 0 -14px -12px;
-    padding: 10px 14px 12px;
+    bottom: -10px;
+    margin: 0 -12px -10px;
+    padding: 4px 12px 10px;
     background: var(--panel);
+  }
+  .map-card[data-folded] > .map-card-acts {
+    margin-top: 0;
   }
 }
 /* The pull requests' and tickets' toolbars wrap instead, the search on a row of its own under the filters. */
