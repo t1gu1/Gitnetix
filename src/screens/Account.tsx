@@ -351,7 +351,7 @@ function SyncBox({ locked }: { locked: boolean }) {
       <div className="sheet-col">
         {locked && <p className="hint">Sync keeps your projects' settings and your Gitnetix settings the same on each of your computers. It starts once encryption is on here.</p>}
         {q.error && <ErrorBox error={q.error} />}
-        <SheetRow label="What syncs" tip="Your profiles, and in each one its projects with an origin and their settings, the Git identity, theme and language, AI templates and routing, worktree paths. Never tokens: each computer signs in to its Git hosts itself">
+        <SheetRow label="What syncs" tip="Your profiles, and in each one its projects with an origin and their settings, the Git identity, theme and language, keyboard shortcuts, AI templates and routing, worktree paths. Never tokens: each computer signs in to its Git hosts itself">
           <span className="sheet-v">Profiles, projects, settings</span>
         </SheetRow>
         {!locked && (

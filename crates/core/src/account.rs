@@ -558,13 +558,36 @@ fn apply_project(p: &mut Project, settings: &Value) -> Result<()> {
     Ok(())
 }
 
-/// The settings that follow the account: look, AI prompts and routing, worktree paths, the Git identity. Not window
-/// sizes, not the companion's token, not connections, whose tokens stay in each computer's keychain, not the signing
-/// key's path.
+/// A keyboard shortcut's id on the Shortcuts page, from its `ui.view` key (`src/lib/keys.ts` `storeKey`).
+fn shortcut_id(view_key: &str) -> Option<&str> {
+    if view_key == "gnx.dictation.keys" { Some("dictation") } else { view_key.strip_prefix("gnx.keys.") }
+}
+
+/// A shortcut with Ctrl and ⌘ (Meta) swapped, its modifiers in the order the app compares them in. The account holds
+/// shortcuts as set on Windows and Linux, so a Mac swaps them going out and coming in: ⌘K there is Ctrl+K on the others.
+fn swap_ctrl_meta(keys: &str) -> String {
+    let mut parts: Vec<&str> = keys.split('+').collect();
+    let code = parts.pop().unwrap_or_default();
+    let has = |m: &str| parts.contains(&match m { "Ctrl" => "Meta", "Meta" => "Ctrl", m => m });
+    let mut out: Vec<&str> = ["Ctrl", "Alt", "Shift", "Meta"].into_iter().filter(|m| has(m)).collect();
+    out.push(code);
+    out.join("+")
+}
+
+/// A shortcut as the account holds it, or back as this computer holds it.
+fn shortcut_across(keys: &str) -> String {
+    if cfg!(target_os = "macos") { swap_ctrl_meta(keys) } else { keys.into() }
+}
+
+/// The settings that follow the account: look, keyboard shortcuts, AI prompts and routing, worktree paths, the Git
+/// identity. Not window sizes, not the companion's token, not connections, whose tokens stay in each computer's
+/// keychain, not the signing key's path. Shortcuts left at their default stay out, so each computer keeps its own.
 fn settings_payload(c: &Config) -> Value {
     let git = c.profiles.first().cloned().unwrap_or_default();
+    let shortcuts: BTreeMap<&str, String> = c.ui.view.iter().filter(|(_, v)| !v.is_empty()).filter_map(|(k, v)| Some((shortcut_id(k)?, shortcut_across(v)))).collect();
     json!({
         "git": { "name": git.name, "email": git.email, "sign": git.sign },
+        "shortcuts": shortcuts,
         "ui": { "language": c.ui.language, "theme": c.ui.theme, "animationsOff": c.ui.animations_off, "dictationPolish": c.ui.dictation_polish },
         "templates": c.templates,
         "ai": { "defaultProvider": c.ai.default_provider, "routing": c.ai.routing },
@@ -594,6 +617,15 @@ fn apply_settings(c: &mut Config, v: &Value) -> Result<()> {
     take(&v["ai"]["routing"], &mut c.ai.routing)?;
     take(&v["worktreeFiles"], &mut c.worktree_files)?;
     take(&v["worktreeLinks"], &mut c.worktree_links)?;
+    // Absent from older versions' copies: the shortcuts stay. Otherwise they become the account's, so a reset there resets here.
+    if let Some(keys) = v["shortcuts"].as_object() {
+        c.ui.view.retain(|k, _| shortcut_id(k).is_none());
+        for (id, keys) in keys {
+            let id = id.as_str();
+            let view_key = if id == "dictation" { "gnx.dictation.keys".into() } else { format!("gnx.keys.{id}") };
+            c.ui.view.insert(view_key, shortcut_across(keys.as_str().unwrap_or_default()));
+        }
+    }
     // Absent from older versions' copies: the identity stays.
     if v["git"].is_object() {
         let mut g = c.profiles.first().cloned().unwrap_or_default();
@@ -1738,6 +1770,34 @@ mod tests {
         older.as_object_mut().unwrap().remove("git");
         apply_settings(&mut c, &older).unwrap();
         assert_eq!(c.profiles[0].name, "Ann", "an older version's copy leaves it");
+    }
+
+    #[test]
+    fn shortcuts_travel_by_id_with_ctrl_and_cmd_swapped_on_a_mac() {
+        assert_eq!(swap_ctrl_meta("Meta+KeyK"), "Ctrl+KeyK");
+        assert_eq!(swap_ctrl_meta("Ctrl+Shift+ArrowRight"), "Shift+Meta+ArrowRight", "modifiers kept in the app's order");
+        assert_eq!(swap_ctrl_meta("Alt+Shift+Meta+ArrowLeft"), "Ctrl+Alt+Shift+ArrowLeft");
+        assert_eq!(swap_ctrl_meta("Ctrl+Meta+Equal"), "Ctrl+Meta+Equal");
+        for k in ["Alt+Meta+ArrowRight", "Ctrl+KeyW", "Ctrl+Alt+Shift+Meta+Digit1"] {
+            assert_eq!(swap_ctrl_meta(&swap_ctrl_meta(k)), k);
+        }
+
+        let view = |pairs: &[(&str, &str)]| pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<BTreeMap<_, _>>();
+        let mut c = Config::default();
+        c.ui.view = view(&[("gnx.keys.newBranch", "Ctrl+Alt+KeyB"), ("gnx.dictation.keys", "Ctrl+KeyM"), ("gnx.keys.find", ""), ("pane.width", "300")]);
+        let v = settings_payload(&c);
+        assert_eq!(v["shortcuts"], json!({ "newBranch": shortcut_across("Ctrl+Alt+KeyB"), "dictation": shortcut_across("Ctrl+KeyM") }), "defaults and screen state stay out");
+
+        let mut other = Config::default();
+        other.ui.view = view(&[("gnx.keys.zoomIn", "Ctrl+KeyI"), ("pane.width", "500")]);
+        apply_settings(&mut other, &v).unwrap();
+        assert_eq!(other.ui.view, view(&[("gnx.keys.newBranch", "Ctrl+Alt+KeyB"), ("gnx.dictation.keys", "Ctrl+KeyM"), ("pane.width", "500")]), "reset there resets here, screen state stays");
+        assert_eq!(settings_payload(&other), v);
+
+        let mut older = v.clone();
+        older.as_object_mut().unwrap().remove("shortcuts");
+        apply_settings(&mut other, &older).unwrap();
+        assert_eq!(other.ui.view["gnx.keys.newBranch"], "Ctrl+Alt+KeyB", "an older version's copy leaves them");
     }
 
 }
