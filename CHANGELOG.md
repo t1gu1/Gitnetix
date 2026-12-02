@@ -14,6 +14,8 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+## [0.40.4] - 2026-12-01
+
 ### Added (App)
 - Profiles sync with the Gitnetix account. Each profile keeps its own projects and settings on the account, and the profile list syncs across computers.
 - Tickets and pull requests appear in their list as "Creating" or "Opening" rows while the request runs, and the new item opens when the tracker returns it. A ticket the tracker refuses reopens the New ticket dialog with the draft kept.
