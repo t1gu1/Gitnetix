@@ -14,7 +14,7 @@ export type Block = { at?: number } & (
   | { kind: "steps"; lines: LogLine[] }
   | { kind: "files"; from: string; to: string; files: Changed[]; more: number }
   | { kind: "note" | "ok" | "err" | "wait" | "limit"; text: string }
-  | { kind: "agent"; id: string; info: SubInfo; lines: LogLine[]; end?: "done" | "failed" | "stopped" }
+  | { kind: "agent"; id: string; info: SubInfo; lines: LogLine[]; end?: "done" | "failed" | "stopped" | "limited" }
 );
 
 export type SubBlock = Extract<Block, { kind: "agent" }>;
@@ -61,7 +61,8 @@ function group(lines: LogLine[], memo: WeakMap<LogLine[], Block[]>, inner: boole
         out.push(b);
       }
       if (l.kind === "agent") b.info = subInfo(l.text);
-      else if (l.kind === "task") b.end = l.text.startsWith("✓") ? "done" : l.text.startsWith("✕") ? "failed" : "stopped";
+      // "◷": a usage limit stopped it (agents.rs task_ended).
+      else if (l.kind === "task") b.end = l.text.startsWith("✓") ? "done" : l.text.startsWith("✕") ? "failed" : l.text.startsWith("◷") ? "limited" : "stopped";
       else b.lines.push(l);
       continue;
     }
@@ -161,7 +162,7 @@ export function withYours(b: SubBlock, lines: LogLine[]): LogLine[] {
 }
 
 /** Where subagent `b` is: ended, else still at work while its run is (`working`) and has it going (in `tasks` when it went to the background). */
-export function subState(b: SubBlock, working: boolean, tasks: AgentTask[]): "running" | "done" | "failed" | "stopped" {
+export function subState(b: SubBlock, working: boolean, tasks: AgentTask[]): "running" | "done" | "failed" | "stopped" | "limited" {
   if (b.end) return b.end;
   return working && (!b.info.background || tasks.some((t) => t.id === b.id)) ? "running" : "stopped";
 }

@@ -712,7 +712,11 @@ const SUB_STATE: Record<SubShown, [label: string, cls: string]> = {
   done: ["Done", "faint"],
   failed: ["Failed", "c-del"],
   stopped: ["Stopped", "faint"],
+  limited: ["Limit hit", "c-warn"],
 };
+
+/** Subagent state `s`'s label and colour: one a usage limit stopped waits for the reset while that limit holds its agent (`held`). */
+const subLabel = (s: SubShown, held?: boolean): [string, string] => (s === "limited" && held ? ["Limit hit · Waiting for the reset", "c-warn"] : SUB_STATE[s]);
 
 /** A subagent's steps, its own tool calls. */
 const subSteps = (b: SubBlock) => b.lines.filter((l) => l.kind === "run" || l.kind === "dim");
@@ -764,6 +768,7 @@ function problem(b: SubBlock, state: SubShown): { failed: boolean; title: string
   const errs = b.lines.filter((l) => l.kind === "err");
   const last = (kind: string) => b.lines.filter((l) => l.kind === kind).at(-1)?.text.replace(/^[✦✕] /, "");
   if (state === "failed") return { failed: true, title: "It failed", text: last("ai") ?? last("err") ?? "Its CLI gave no reason." };
+  if (state === "limited") return { failed: false, title: "A usage limit stopped it", text: last("ai") ?? last("err") ?? "" };
   if (errs.length) return { failed: false, title: `${plural(errs.length, "error")} on the way`, text: `Last: ${errText(last("err") ?? "")}` };
 }
 
@@ -774,7 +779,7 @@ type Inline = { n?: number; parent?: string; onParent?: () => void; actions?: Re
 /** Subagent or command `v` of agent `v.session`'s run, in a view of its own like an agent's. A subagent: what it was asked, its work as
  *  it goes, the actions it waits on you to allow, what went wrong, and a box to message it, which the agent passes on. A command: what
  *  it runs and what it prints, as it prints it, and how it ended. `task`: it, while it works in the background. */
-function TaskView({ v, lines, sub, task, working, tasks, asks, over, onClose, inline }: { v: Viewed; lines: LogLine[]; sub?: SubBlock; task?: AgentTask; working: boolean; tasks: AgentTask[]; asks: AgentAsk[]; over: boolean; onClose?: () => void; inline?: Inline }) {
+function TaskView({ v, lines, sub, task, working, held, tasks, asks, over, onClose, inline }: { v: Viewed; lines: LogLine[]; sub?: SubBlock; task?: AgentTask; working: boolean; held?: boolean; tasks: AgentTask[]; asks: AgentAsk[]; over: boolean; onClose?: () => void; inline?: Inline }) {
   const now = useNow(task ? 1000 : 0);
   const stop = useAction<unknown, { id: string; task: string }>("agents.stopTask");
   const send = useAction<unknown, { id: string; text: string }>("agents.message", { invalidate: [["agents"]] });
@@ -791,7 +796,7 @@ function TaskView({ v, lines, sub, task, working, tasks, asks, over, onClose, in
     retry: false,
   });
   const ended = out.data?.status;
-  const [label, cls] = state ? SUB_STATE[state] : task ? ["Running", "glow-working"] : ended === "failed" ? ["Failed", "c-del"] : ended === "stopped" ? ["Stopped", "faint"] : ["Ended", "faint"];
+  const [label, cls] = state ? subLabel(state, held) : task ? ["Running", "glow-working"] : ended === "failed" ? ["Failed", "c-del"] : ended === "stopped" ? ["Stopped", "faint"] : ["Ended", "faint"];
   const own = useMemo(() => (sub ? withYours(sub, lines) : []), [sub, lines]);
   const trouble = sub && state ? problem(sub, state) : ended === "failed" ? { failed: true, title: "It failed", text: out.data?.summary ?? "" } : undefined;
   // Its last words ask something: the box says you can answer.
@@ -931,14 +936,14 @@ export function SubagentView({ s, id, ...inline }: { s: AgentSession; id: string
   const sub = list.find((b): b is SubBlock => b.kind === "agent" && b.id === id);
   const tasks = s.tasks ?? [];
   const v: Viewed = { id, kind: "agent", description: sub?.info.description ?? "", session: s.id };
-  return <TaskView v={v} lines={s.lines} sub={sub} task={tasks.find((t) => t.id === id)} working={s.status === "running" || s.status === "paused"} tasks={tasks} asks={s.asks ?? []} over={lastOwn(list)?.kind === "wait"} inline={inline} />;
+  return <TaskView v={v} lines={s.lines} sub={sub} task={tasks.find((t) => t.id === id)} working={s.status === "running" || s.status === "paused"} held={!!s.limit} tasks={tasks} asks={s.asks ?? []} over={lastOwn(list)?.kind === "wait"} inline={inline} />;
 }
 
 /** A subagent the agent started, as one row where it started: what it does and how far it got; opened, its work. `onView` opens its own view. */
-function Subagent({ b, n, state, session, onView }: { b: SubBlock; n?: number; state: SubShown; session?: string; onView?: () => void }) {
+function Subagent({ b, n, state, held, session, onView }: { b: SubBlock; n?: number; state: SubShown; held: boolean; session?: string; onView?: () => void }) {
   const [open, setOpen] = useState(false);
   const steps = subSteps(b);
-  const [label, cls] = SUB_STATE[state];
+  const [label, cls] = subLabel(state, held);
   const live = state === "running" || state === "asking";
   const meta = [b.info.type, b.info.worktree && "own worktree", plural(steps.length, "step")].filter(Boolean).join(" · ");
   return (
@@ -1100,7 +1105,8 @@ export function AgentLog({ lines, empty, picks, onPicks, actions, thinking, work
   useEffect(() => {
     if (live.length !== picks.length) onPicks(live);
   });
-  const fold = useMemo(() => folds(list, !!working), [list, working]);
+  // A turn a usage limit holds isn't over: it goes on after the reset, its subagents in view meanwhile.
+  const fold = useMemo(() => folds(list, !!working || held), [list, working, held]);
   // The folds you opened, in this session's log.
   const [unfolded, setUnfolded] = useState({ session, at: NO_FOLDS });
   const opened = unfolded.session === session ? unfolded.at : NO_FOLDS;
@@ -1301,7 +1307,7 @@ export function AgentLog({ lines, empty, picks, onPicks, actions, thinking, work
           return held && i === list.length - 1 ? null : <div key={i} className="ag-note ag-limited">{errText(b.text)}</div>;
         case "agent": {
           const state = asks.some((a) => a.agent === b.id) ? "asking" : subState(b, !!working, tasks);
-          return <Subagent key={i} b={b} n={subagents(lines).get(b.id)?.n} state={state} session={session} onView={session ? () => setViewed({ id: b.id, kind: "agent", description: b.info.description, session }) : undefined} />;
+          return <Subagent key={i} b={b} n={subagents(lines).get(b.id)?.n} state={state} held={held} session={session} onView={session ? () => setViewed({ id: b.id, kind: "agent", description: b.info.description, session }) : undefined} />;
         }
         default:
           return <div key={i} className="ag-note">{b.text}</div>;
@@ -1401,7 +1407,7 @@ export function AgentLog({ lines, empty, picks, onPicks, actions, thinking, work
         {session && asks.map((a) => <AskCard key={a.id} session={session} ask={a} by={a.agent ? (subs.get(a.agent)?.info.description ?? "") : undefined} />)}
         {session && servers.map((x) => <McpSignInCard key={x} session={session} server={x} />)}
         {working && tasks.length > 0 && <TasksCard tasks={tasks} session={session} subs={subs} over={over} asks={asks} onView={(t) => session && setViewed({ id: t.id, kind: t.kind, description: t.description, session })} />}
-        {viewed && viewed.session === session && <TaskView v={viewed} lines={lines} sub={subs.get(viewed.id)} task={tasks.find((t) => t.id === viewed.id)} working={!!working} tasks={tasks} asks={asks} over={over} onClose={() => setViewed(undefined)} />}
+        {viewed && viewed.session === session && <TaskView v={viewed} lines={lines} sub={subs.get(viewed.id)} task={tasks.find((t) => t.id === viewed.id)} working={!!working} held={held} tasks={tasks} asks={asks} over={over} onClose={() => setViewed(undefined)} />}
         {thinking && !asks.length && !over && (
           <div className="ag-act" role="status" aria-label="Agent is thinking">
             {fresh && mark}

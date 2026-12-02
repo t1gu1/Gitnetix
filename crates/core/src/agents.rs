@@ -336,7 +336,7 @@ const QUEUED_NOTE: &str = "(I sent this while you were still working, before you
 const SEND_NOW_NOTE: &str = "(I stopped you to send this. Take it into account and carry on with the task.)";
 
 /// Closes what a Claude Code run that a usage limit stopped picks its conversation back up with.
-const LIMIT_NOTE: &str = "(A usage limit stopped you before you finished. Continue the task where you left off.)";
+const LIMIT_NOTE: &str = "(A usage limit stopped you before you finished. Continue the task where you left off, and start again the subagents it stopped that you still need.)";
 
 /// Closes the task asked again of another agent, which can't pick that conversation up, after a usage limit stopped it.
 const LIMIT_TASK_NOTE: &str = "(A usage limit stopped the agent working on this before it finished. Its changes so far are in the working tree: check them, then finish the task.)";
@@ -969,7 +969,7 @@ sign_ins: Vec::new(),
     /// only shows its changes; one Send now killed sends the queue.
     fn end_run(&self, id: &str, run: u64, failed: bool, files: Option<LogLine>, r: &Resolved) {
         let _turn = self.turn.lock().unwrap();
-        let (ours, now, seen, stopped) = {
+        let (ours, now, mut seen, stopped) = {
             let mut g = self.inner.lock().unwrap();
             let ours = g.kills.get(id).is_some_and(|(n, _)| *n == run);
             if ours {
@@ -995,8 +995,10 @@ sign_ins: Vec::new(),
             }
             return;
         }
+        // A usage limit stopped it, even when a subagent's end after it brought the CLI one more result, an empty success.
+        let hit = seen.as_mut().and_then(|x| Some((x.hit.take()?, x.told)));
         // Its results, as one line: work left in the background sends one more for each turn it brings.
-        if let (false, Some(Seen { done: Some((turns, cost)), .. })) = (failed, &seen) {
+        if let (false, None, Some(Seen { done: Some((turns, cost)), .. })) = (failed, &hit, &seen) {
             let cost = cost.map(|c| format!(" · ${c:.2}")).unwrap_or_default();
             self.push(id, LogLine::new("ok", format!("✓ Finished · {turns} turns{cost}")));
         }
@@ -1012,10 +1014,10 @@ sign_ins: Vec::new(),
             self.push(id, LogLine::new("dim", "  ■ Stopped to send your message"));
             return self.send_queued(&s, r, SEND_NOW_NOTE);
         }
+        if let Some((hit, told)) = hit {
+            return self.hold(&s, r, hit, told);
+        }
         if failed {
-            if let Some(Seen { hit: Some(hit), told, .. }) = seen {
-                return self.hold(&s, r, hit, told);
-            }
             self.push(id, LogLine::new("err", "✕ Agent run failed"));
         }
         // Quitting, nothing new starts: the saved queue goes out after the resumed run.
@@ -1770,6 +1772,10 @@ sign_ins: Vec::new(),
                     if turns == 0 && std::mem::take(&mut seen.cut_off) {
                         return None;
                     }
+                    // A turn that worked: the limit it hit before is behind it (credits added, or its reset passed).
+                    if turns > 0 {
+                        seen.hit = None;
+                    }
                     let n = seen.done.map_or(0, |d| d.0);
                     seen.done = Some((n + turns, v["total_cost_usd"].as_f64()));
                     g.idle.insert(id.into(), false);
@@ -2223,6 +2229,7 @@ sign_ins: Vec::new(),
     /// end with its report and that line.
     fn task_ended(&self, id: &str, v: &Value) {
         let tid = v["task_id"].as_str().unwrap_or_default();
+        let summary = v["summary"].as_str().unwrap_or_default().trim();
         let (t, report) = {
             let mut g = self.inner.lock().unwrap();
             let s = g.sessions.get(id);
@@ -2232,7 +2239,6 @@ sign_ins: Vec::new(),
             let named = started.and_then(|l| serde_json::from_str::<Value>(&l.text).ok()).map(|i| i["description"].as_str().unwrap_or_default().to_string());
             // Its report, unless its last words were it: one the agent waited for sends them only here. Stopped, it has none.
             let said = s.and_then(|s| s.lines.iter().rev().find(|l| l.kind == "ai" && l.agent.as_deref() == Some(tid)));
-            let summary = v["summary"].as_str().unwrap_or_default().trim();
             let report = (started.is_some() && v["status"] != "stopped" && !summary.is_empty() && said.is_none_or(|l| l.text.trim_start_matches("✦ ") != summary)).then(|| format!("✦ {summary}"));
             // Ended by itself after the turn: the CLI runs another, which tells the agent.
             if v["status"] != "stopped" {
@@ -2256,6 +2262,8 @@ sign_ins: Vec::new(),
         let agents = t.agents.map(|[_, n]| format!(" · {n} agents")).unwrap_or_default();
         let line = match v["status"].as_str() {
             Some("completed") => format!("✓ {what} done · {}{agents}", t.description),
+            // Its run waits for the reset with the agent's (`agentLog.ts` reads the mark).
+            Some("failed") if limits::kind(summary).is_some() => format!("◷ {what} stopped at the usage limit · {}", t.description),
             Some("failed") => format!("✕ {what} failed · {}", t.description),
             _ => format!("{what} stopped · {}", t.description),
         };
@@ -4067,6 +4075,36 @@ last_prompt: Some("the full task".into()), limit: None, asks: vec![], tasks: vec
         assert_eq!(said, ["› also the docs", "› and the tests"]);
         assert!(s.queued.is_empty() && s.limit.is_none());
         assert_eq!(s.status, AgentStatus::Failed);
+    }
+
+    #[test]
+    fn a_limit_still_holds_the_run_when_a_subagent_end_brings_one_more_empty_result() {
+        let dir = tempfile::tempdir().unwrap();
+        let m = AgentManager::new(broadcast::channel(64).0, dir.path());
+        let r = cli("none");
+        let art = SubTask { id: "t1".into(), kind: "agent".into(), description: "Art".into(), at: 0, doing: String::new(), agents: None, rows: HashMap::new() };
+        m.inner.lock().unwrap().sessions.insert("a".into(), AgentSession { tasks: vec![art], ..working("a", &r) });
+        let reset = chrono::Utc::now().timestamp() + 3 * 3600;
+        let limit = "You've hit your 5-hour limit · resets 4:20am (America/Toronto) · out of usage credits";
+        m.handle_stream_json("a", &format!(r#"{{"type":"assistant","is_api_error_message":true,"error":"rate_limit","api_error":"usage_limit_reached","api_error_params":{{"rate_limit_info":{{"status":"rejected","resetsAt":{reset}}}}},"message":{{"content":[{{"type":"text","text":"{limit}"}}]}}}}"#));
+        m.handle_stream_json("a", &format!(r#"{{"type":"result","subtype":"success","is_error":true,"result":"{limit}"}}"#));
+        // Its subagent stopped on the same limit; the CLI's turn on that news costs nothing and ends well.
+        let summary = format!("Agent \"Art\" failed: Agent terminated early due to an API error: {limit}");
+        m.handle_stream_json("a", &serde_json::json!({ "type": "system", "subtype": "task_notification", "task_id": "t1", "status": "failed", "summary": summary }).to_string());
+        assert_eq!(m.handle_stream_json("a", r#"{"type":"result","subtype":"success","is_error":false,"num_turns":0,"total_cost_usd":42.03}"#), Some(true));
+        ended(&m, "a", false, &r);
+        let s = m.get("a").unwrap();
+        assert_eq!((s.status, s.limit.as_ref().and_then(|l| l.resets_at)), (AgentStatus::Waiting, Some(reset * 1000)));
+        let lines: Vec<(&str, &str)> = s.lines.iter().map(|l| (l.kind.as_str(), l.text.as_str())).collect();
+        assert_eq!(lines, [("task", "◷ Subagent stopped at the usage limit · Art"), ("limit", limit)]);
+
+        // A turn that worked after the refusal: the limit is behind it, the run ends as usual.
+        m.inner.lock().unwrap().sessions.insert("b".into(), working("b", &r));
+        m.handle_stream_json("b", &format!(r#"{{"type":"result","subtype":"success","is_error":true,"result":"{limit}"}}"#));
+        m.handle_stream_json("b", r#"{"type":"result","subtype":"success","is_error":false,"num_turns":2}"#);
+        ended(&m, "b", false, &r);
+        let s = m.get("b").unwrap();
+        assert_eq!((s.status, s.limit.is_none(), s.lines[0].text.as_str()), (AgentStatus::Waiting, true, "✓ Finished · 2 turns"));
     }
 
     #[test]

@@ -43,7 +43,7 @@ interface Row {
 }
 
 /** A subagent's row: its agent session, its task id and number, its name without the "Test:" that marks a test, and where it is. */
-type Child = { session: AgentSession; parent?: string; id: string; n: number; test: boolean; name: string; state: "running" | "asking" | "done" | "failed" | "stopped"; at?: number; doing?: string };
+type Child = { session: AgentSession; parent?: string; id: string; n: number; test: boolean; name: string; state: "running" | "asking" | "done" | "failed" | "stopped" | "limited"; at?: number; doing?: string };
 
 /** What a subagent's row says, its colour, and the status it is filtered by: whether it works, waits for you, or what is left of
  *  it once its agent is done too. */
@@ -51,6 +51,7 @@ function childWord(c: Child, wt: WorktreeView | undefined): [string, string, Row
   if (c.state === "running") return ["Working", "c-acc", "running"];
   if (c.state === "asking") return ["Waiting for you", "c-warn", "waiting"];
   if (c.state === "failed") return ["Failed", "c-del", "failed"];
+  if (c.state === "limited") return c.session.limit ? ["Limit hit · Waiting for the reset", "c-warn", "limited"] : ["Limit hit", "c-warn", "stopped"];
   const ended = c.state === "stopped" ? "Stopped" : "Done";
   // Its agent may still use, rename or delete its worktree.
   if (c.session.status === "running" || c.session.status === "paused") return [ended, "faint", "stopped"];

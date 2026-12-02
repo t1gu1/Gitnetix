@@ -6,7 +6,7 @@
 import { expect, test } from "bun:test";
 
 import type { AgentSession, LogLine } from "../api/types";
-import { lastWorkIn, questions, shownStatus, signInLinks, signInsNamed } from "./agentLog";
+import { lastWorkIn, questions, shownStatus, signInLinks, signInsNamed, subagents, subState } from "./agentLog";
 
 // A turn that ended on `reply`.
 const turn = (reply: string): LogLine[] => [
@@ -144,4 +144,16 @@ test("lastWorkIn finds the agent's last call working in a folder", () => {
   // Any worktree named after the project (the tab glows): the last call in one of them; the main checkout alone is not one.
   expect(lastWorkIn(lines, `${app}.`, true)).toEqual({ by: "a2", at: 5 });
   expect(lastWorkIn(lines.slice(0, 1).map((l) => ({ ...l, text: `  Bash cd ${app} && git status` })), `${app}.`, true)).toBeNull();
+});
+
+test("a subagent a usage limit stopped shows as limited, not failed", () => {
+  const start = (id: string, description: string): LogLine => ({ kind: "agent", agent: id, text: JSON.stringify({ description, background: true }), at: 1 });
+  const lines: LogLine[] = [
+    start("a", "Art: monsters"),
+    start("b", "Audio"),
+    { kind: "task", agent: "a", text: "◷ Subagent stopped at the usage limit · Art: monsters", at: 2 },
+    { kind: "task", agent: "b", text: "✕ Subagent failed · Audio", at: 3 },
+  ];
+  const state = (id: string) => subState(subagents(lines).get(id)!.b, false, []);
+  expect([state("a"), state("b")]).toEqual(["limited", "failed"]);
 });
