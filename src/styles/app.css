@@ -11508,7 +11508,7 @@ label.sheet-row {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding: 12px 16px 12px 20px;
+  padding: 16px 16px 16px 20px;
   border-top: 1px solid var(--line);
 }
 .modal-hint {
