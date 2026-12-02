@@ -859,7 +859,7 @@ function TaskView({ v, lines, sub, task, working, held, tasks, asks, over, onClo
   );
   const body = (
     <FileRoot.Provider value={files}>
-      {viewing && pid && <LocalFile pid={pid} path={viewing} onClose={() => setViewing(undefined)} />}
+      {viewing && pid && <LocalFile pid={pid} session={v.session} path={viewing} onClose={() => setViewing(undefined)} />}
       {trouble && (
         <div className="ag-view-problem" role="alert" data-failed={trouble.failed || undefined}>
           <Icon name="alert" size={16} />
@@ -1385,7 +1385,7 @@ export function AgentLog({ lines, empty, picks, onPicks, actions, thinking, work
         )}
         {lines.length === 0 && <div className="ag-empty">{empty ?? "No output yet."}</div>}
         <FileRoot.Provider value={fileRoot}>{history}</FileRoot.Provider>
-        {viewing && projectId && <LocalFile pid={projectId} path={viewing} onClose={() => setViewing(undefined)} />}
+        {viewing && projectId && session && <LocalFile pid={projectId} session={session} path={viewing} onClose={() => setViewing(undefined)} />}
         {over && (
           <div className="ag-wait">
             <span className="ag-wait-chip">Your turn!</span>
@@ -1617,13 +1617,15 @@ export async function peek(file: Attachment): Promise<Peeked> {
   }
 }
 
-/** A file on this computer that an agent's reply or step names and no file list has, at absolute `path`: an image, which
- *  opens full screen to zoom into, a Markdown file rendered, its pictures read next to it, or another text file's text (desktop only). */
-function LocalFile({ pid, path, onClose }: { pid: string; path: string; onClose: () => void }) {
+/** A file on this computer that agent `session`'s reply or step names and no file list has, at absolute `path`: an image, which
+ *  opens full screen to zoom into, a sound in a player, a Markdown file rendered, its pictures read next to it, or another text file's text (desktop only). */
+function LocalFile({ pid, session, path, onClose }: { pid: string; session: string; path: string; onClose: () => void }) {
   const name = nameOf(path);
+  const sound = isAudio(path);
   const [p, setP] = useState<Peeked>();
   const [full, setFull] = useState(false);
   useEffect(() => {
+    if (sound) return;
     let live = true;
     let url = "";
     peek(path).then(
@@ -1664,7 +1666,9 @@ function LocalFile({ pid, path, onClose }: { pid: string; path: string; onClose:
         </button>
       }
     >
-      {!p ? (
+      {sound ? (
+        <AudioPlayer session={session} path={path} />
+      ) : !p ? (
         <div className="ag-shot"><span className="spinner" /></div>
       ) : src ? (
         <div className="ag-shot">

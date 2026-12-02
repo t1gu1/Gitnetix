@@ -166,13 +166,16 @@ mod desktop {
     }
 
     /// An image dropped or pasted on the window, by its path, for its thumbnail in a message box. Not SVG: an `<img>` needs its type to show it.
+    /// Also a picture or a sound an agent names outside its attachments folder (a subagent's in /tmp), to show or play in its log.
     #[tauri::command]
     pub async fn local_image(path: String) -> Result<tauri::ipc::Response, String> {
         let p = std::path::Path::new(&path);
         let ext = p.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
+        // Sounds: the ones AudioPlayer.tsx plays.
+        let known = ["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "ico", "wav", "mp3", "ogg", "oga", "opus", "flac", "m4a", "aac"];
         // The message box's upload cap (AgentLog.tsx): a bigger file is never sent.
-        if !["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "ico"].contains(&ext.as_str()) || p.metadata().map_err(|e| e.to_string())?.len() > 25 << 20 {
-            return Err("Not an image to preview".into());
+        if !known.contains(&ext.as_str()) || p.metadata().map_err(|e| e.to_string())?.len() > 25 << 20 {
+            return Err("Not an image or a sound to preview".into());
         }
         std::fs::read(p).map(tauri::ipc::Response::new).map_err(|e| e.to_string())
     }

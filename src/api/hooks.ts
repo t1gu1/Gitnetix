@@ -518,7 +518,7 @@ export const useFileHistory = (projectId?: string, branch?: string, path?: strin
   });
 
 /** A file sent to agent `id`, base64 (image previews in its log); saved once, it never changes. On the desktop, a picture
- * its replies show from outside its attachments folder (a subagent's in /tmp), which the engine won't serve, reads from disk. */
+ * or a sound its replies show from outside its attachments folder (a subagent's in /tmp), which the engine won't serve, reads from disk. */
 export const useAgentFile = (id?: string, path?: string, enabled = true) =>
   useQuery({
     queryKey: ["agentFile", id, path],
