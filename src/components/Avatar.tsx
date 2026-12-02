@@ -72,7 +72,7 @@ export function Avatar({ name, email, size = 16, decorative }: { name: string; e
       {...(decorative ? { "aria-hidden": true } : { "data-tip": name, "aria-label": name, role: "img" })}
       style={{ width: size, height: size, fontSize: f.fontSize }}
     >
-      {pic ? <img src={pic} alt="" width={size} height={size} onError={failed} /> : f.text}
+      {pic ? <img src={pic} alt="" width={size} height={size} onError={failed} /> : <span>{f.text}</span>}
     </span>
   );
 }

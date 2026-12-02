@@ -3873,7 +3873,10 @@ button.map-card-key:hover {
   font-weight: 600;
   line-height: 1;
   user-select: none;
-  /* Center the capitals themselves, not the line box, whose room for descenders lifts them. */
+}
+/* Center the capitals themselves, not the line box, whose room for descenders lifts them.
+   On the initials' span: the disc is a flex container, which text-box-trim skips. */
+.user-avatar > span {
   text-box: trim-both cap alphabetic;
 }
 @supports not (text-box: trim-both cap alphabetic) {

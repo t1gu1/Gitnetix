@@ -65,7 +65,7 @@ export function Avatar({ name, size = 16, decorative }: { name: string; size?: n
       {...(decorative ? { 'aria-hidden': true } : { role: 'img', 'aria-label': name, title: name })}
       style={{ width: size, height: size, fontSize: two ? Math.max(11, Math.round(size * 0.42)) : Math.min(11, size - 3) }}
     >
-      {two ? initials(name) : initials(name)[0]}
+      <span>{two ? initials(name) : initials(name)[0]}</span>
     </span>
   );
 }
