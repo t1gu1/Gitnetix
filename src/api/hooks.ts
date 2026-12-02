@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { QueryClient, useMutation, useMutationState, useQueries, useQuery, useQueryClient, type MutateOptions } from "@tanstack/react-query";
 
-import { command, isLocal, rpc, subscribe } from "./transport";
+import { base64, command, isLocal, localImage, rpc, subscribe } from "./transport";
 import type {
   AgentSession,
   AiCatalog,
@@ -517,11 +517,12 @@ export const useFileHistory = (projectId?: string, branch?: string, path?: strin
     placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[2] === branch && prevQuery?.queryKey[3] === path ? prev : undefined),
   });
 
-/** A file sent to agent `id`, base64 (image previews in its log); saved once, it never changes. */
+/** A file sent to agent `id`, base64 (image previews in its log); saved once, it never changes. On the desktop, a picture
+ * its replies show from outside its attachments folder (a subagent's in /tmp), which the engine won't serve, reads from disk. */
 export const useAgentFile = (id?: string, path?: string, enabled = true) =>
   useQuery({
     queryKey: ["agentFile", id, path],
-    queryFn: () => rpc<string>("agents.file", { id, path }),
+    queryFn: () => rpc<string>("agents.file", { id, path }).catch(async (e) => (isLocal && /^([A-Za-z]:)?[\\/]/.test(path!) ? base64(await localImage(path!)) : Promise.reject(e))),
     enabled: enabled && !!id && !!path,
     staleTime: Infinity,
   });

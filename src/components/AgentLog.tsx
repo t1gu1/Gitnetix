@@ -3,13 +3,13 @@ import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useAction, useAgentBlobs, useAgentDiff, useAgentFile, useAiCatalog, useConfig, useSkills } from "../api/hooks";
-import { captureArtifact, clipboardFiles, copyAgentFile, downloadAgentFile, isLocal, localHead, localImage, onPathDrop, openArtifact, openExternal, revealPath, rpc } from "../api/transport";
+import { base64, captureArtifact, clipboardFiles, copyAgentFile, copyImage, downloadAgentFile, downloadDataUrl, isLocal, localHead, localImage, onPathDrop, openArtifact, openExternal, revealPath, rpc } from "../api/transport";
 import type { AgentAsk, AgentLimit, AgentSession, AgentTask, Blobs, Hunk, LogLine, PromptCache, Skill, TaskOutput } from "../api/types";
 import { askFields, askReply, blocks, errText, folds, lastOwn, lastReply, outputFile, questions, said, serverLabel, signInLinks, signInsNamed, stepsLabel, subagents, subBlocks, subName, subState, tasksLabel, toSub, took, withYours, type Block, type Field, type Fold, type Got, type Opt, type Question, type SubBlock } from "../lib/agentLog";
 import { OwnMic } from "../lib/dictation";
 import { bytes, clock, plural } from "../lib/format";
 import { copyToClipboard, toast } from "../lib/toast";
-import { FileRoot } from "./Adf";
+import { FileLink, FileRoot } from "./Adf";
 import { AudioPlayer, isAudio } from "./AudioPlayer";
 import { ProfileAvatar } from "./Profiles";
 import { DiffView, FileModes, type DiffMode } from "./DiffView";
@@ -31,10 +31,12 @@ const Steps = memo(function Steps({ lines, open }: { lines: LogLine[]; open: boo
       <div className="ag-steps-list">
         {lines.map((l, i) => {
           const [name, ...rest] = l.text.trim().split(" ");
+          const detail = rest.join(" ");
           return (
             <div key={i} className={l.kind === "run" ? "ag-step ag-step-run" : "ag-step"}>
               <span className="ag-step-name">{name}</span>
-              <span className="ag-step-detail" title={rest.join(" ")}>{rest.join(" ")}</span>
+              {/* The file a Read, Write or Edit step names opens, under a `FileRoot`. */}
+              <span className="ag-step-detail" title={detail}>{l.kind === "run" ? detail : <FileLink to={detail} code>{detail}</FileLink>}</span>
             </div>
           );
         })}
@@ -778,9 +780,13 @@ type Inline = { n?: number; parent?: string; onParent?: () => void; actions?: Re
 
 /** Subagent or command `v` of agent `v.session`'s run, in a view of its own like an agent's. A subagent: what it was asked, its work as
  *  it goes, the actions it waits on you to allow, what went wrong, and a box to message it, which the agent passes on. A command: what
- *  it runs and what it prints, as it prints it, and how it ended. `task`: it, while it works in the background. */
-function TaskView({ v, lines, sub, task, working, held, tasks, asks, over, onClose, inline }: { v: Viewed; lines: LogLine[]; sub?: SubBlock; task?: AgentTask; working: boolean; held?: boolean; tasks: AgentTask[]; asks: AgentAsk[]; over: boolean; onClose?: () => void; inline?: Inline }) {
+ *  it runs and what it prints, as it prints it, and how it ended. `task`: it, while it works in the background.
+ *  The files its steps and words name, from the agent's folder `cwd`, preview over it as project `pid`'s (desktop only). */
+function TaskView({ v, lines, sub, task, working, held, tasks, asks, over, onClose, inline, cwd, pid }: { v: Viewed; lines: LogLine[]; sub?: SubBlock; task?: AgentTask; working: boolean; held?: boolean; tasks: AgentTask[]; asks: AgentAsk[]; over: boolean; onClose?: () => void; inline?: Inline; cwd?: string; pid?: string }) {
   const now = useNow(task ? 1000 : 0);
+  const [viewing, setViewing] = useState<string>();
+  // No `open`: a file opened in the project would show under this view.
+  const files = useMemo(() => (cwd && pid ? { root: cwd, view: setViewing } : null), [cwd, pid]);
   const stop = useAction<unknown, { id: string; task: string }>("agents.stopTask");
   const send = useAction<unknown, { id: string; text: string }>("agents.message", { invalidate: [["agents"]] });
   const [text, setText] = useState("");
@@ -852,7 +858,8 @@ function TaskView({ v, lines, sub, task, working, held, tasks, asks, over, onClo
     </div>
   );
   const body = (
-    <>
+    <FileRoot.Provider value={files}>
+      {viewing && pid && <LocalFile pid={pid} path={viewing} onClose={() => setViewing(undefined)} />}
       {trouble && (
         <div className="ag-view-problem" role="alert" data-failed={trouble.failed || undefined}>
           <Icon name="alert" size={16} />
@@ -888,7 +895,7 @@ function TaskView({ v, lines, sub, task, working, held, tasks, asks, over, onClo
         </>
       )}
       {!sub && !shell && <span className="ag-sub-none">{task?.doing || "This task shows no work of its own."}</span>}
-    </>
+    </FileRoot.Provider>
   );
   if (inline) {
     const { test, name } = subName(v.description);
@@ -936,7 +943,7 @@ export function SubagentView({ s, id, ...inline }: { s: AgentSession; id: string
   const sub = list.find((b): b is SubBlock => b.kind === "agent" && b.id === id);
   const tasks = s.tasks ?? [];
   const v: Viewed = { id, kind: "agent", description: sub?.info.description ?? "", session: s.id };
-  return <TaskView v={v} lines={s.lines} sub={sub} task={tasks.find((t) => t.id === id)} working={s.status === "running" || s.status === "paused"} held={!!s.limit} tasks={tasks} asks={s.asks ?? []} over={lastOwn(list)?.kind === "wait"} inline={inline} />;
+  return <TaskView v={v} lines={s.lines} sub={sub} task={tasks.find((t) => t.id === id)} working={s.status === "running" || s.status === "paused"} held={!!s.limit} tasks={tasks} asks={s.asks ?? []} over={lastOwn(list)?.kind === "wait"} inline={inline} cwd={s.cwd} pid={s.projectId} />;
 }
 
 /** A subagent the agent started, as one row where it started: what it does and how far it got; opened, its work. `onView` opens its own view. */
@@ -1407,7 +1414,7 @@ export function AgentLog({ lines, empty, picks, onPicks, actions, thinking, work
         {session && asks.map((a) => <AskCard key={a.id} session={session} ask={a} by={a.agent ? (subs.get(a.agent)?.info.description ?? "") : undefined} />)}
         {session && servers.map((x) => <McpSignInCard key={x} session={session} server={x} />)}
         {working && tasks.length > 0 && <TasksCard tasks={tasks} session={session} subs={subs} over={over} asks={asks} onView={(t) => session && setViewed({ id: t.id, kind: t.kind, description: t.description, session })} />}
-        {viewed && viewed.session === session && <TaskView v={viewed} lines={lines} sub={subs.get(viewed.id)} task={tasks.find((t) => t.id === viewed.id)} working={!!working} held={held} tasks={tasks} asks={asks} over={over} onClose={() => setViewed(undefined)} />}
+        {viewed && viewed.session === session && <TaskView v={viewed} lines={lines} sub={subs.get(viewed.id)} task={tasks.find((t) => t.id === viewed.id)} working={!!working} held={held} tasks={tasks} asks={asks} over={over} onClose={() => setViewed(undefined)} cwd={cwd} pid={projectId} />}
         {thinking && !asks.length && !over && (
           <div className="ag-act" role="status" aria-label="Agent is thinking">
             {fresh && mark}
@@ -1468,15 +1475,6 @@ export type Upload = { name: string; data?: string; path?: string };
 // Files travel base64 in the request, which the companion server caps at 48 MB.
 const MAX_UPLOAD = 25 * 1024 * 1024;
 const nameOf = (a: Attachment) => (typeof a === "string" ? (a.split(/[\\/]/).pop() ?? a) : a.name);
-
-export function base64(f: Blob) {
-  return new Promise<string>((ok, fail) => {
-    const r = new FileReader();
-    r.onload = () => ok(String(r.result).split(",")[1] ?? "");
-    r.onerror = () => fail(r.error);
-    r.readAsDataURL(f);
-  });
-}
 
 /** `files` as `agents.message`, `agents.start` and `items.create` take them. */
 export const uploads = (files: Attachment[]) =>
@@ -1544,8 +1542,11 @@ function Gallery({ session, paths, at, onClose }: { session: string; paths: stri
   useAgentFile(session, paths[(i + 1) % n]);
   useAgentFile(session, paths[(i - 1 + n) % n]);
   useArrows(n, step);
-  const copy = () => copyAgentFile(session, path).then(() => toast("Copied", "ok"), (e) => toast(`Could not copy ${name}: ${e}`, "error"));
-  const download = () => downloadAgentFile(session, path).then((to) => toast(`Saved to ${to}`, "ok"), (e) => toast(`Could not save ${name}: ${e}`, "error"));
+  // One outside its attachments folder, read from disk (`useAgentFile`), which the window's own copy won't take: the picture shown goes.
+  const shown = useAgentFile(session, path).data;
+  const or = <T,>(e: unknown, go: (url: string) => Promise<T>) => (shown ? go(dataUrl(path, shown)) : Promise.reject(e));
+  const copy = () => copyAgentFile(session, path).catch((e) => or(e, copyImage)).then(() => toast("Copied", "ok"), (e) => toast(`Could not copy ${name}: ${e}`, "error"));
+  const download = () => downloadAgentFile(session, path).catch((e) => or(e, (url) => downloadDataUrl(name, url))).then((to) => toast(`Saved to ${to}`, "ok"), (e) => toast(`Could not save ${name}: ${e}`, "error"));
   return (
     <Modal
       title={name}
@@ -1616,8 +1617,8 @@ export async function peek(file: Attachment): Promise<Peeked> {
   }
 }
 
-/** A file on this computer that an agent's reply names and no file list has, at absolute `path`: an image, which opens
- *  full screen to zoom into, or a Markdown file rendered, its pictures read next to it (desktop only). */
+/** A file on this computer that an agent's reply or step names and no file list has, at absolute `path`: an image, which
+ *  opens full screen to zoom into, a Markdown file rendered, its pictures read next to it, or another text file's text (desktop only). */
 function LocalFile({ pid, path, onClose }: { pid: string; path: string; onClose: () => void }) {
   const name = nameOf(path);
   const [p, setP] = useState<Peeked>();
@@ -1673,6 +1674,8 @@ function LocalFile({ pid, path, onClose }: { pid: string; path: string; onClose:
         </div>
       ) : "text" in p && MARKDOWN.test(path) ? (
         <MarkdownDoc pid={pid} id={`local:${path}`} text={p.text} load={load} />
+      ) : "text" in p ? (
+        <pre className="ag-peek-text">{p.text}</pre>
       ) : (
         <div className="ag-shot"><span className="faint">{"none" in p ? p.none : "No preview"}</span></div>
       )}

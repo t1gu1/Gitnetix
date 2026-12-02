@@ -181,14 +181,15 @@ export function swipeProps(onSwipe: (dir: 1 | -1) => void) {
 export function Modal({ title, sub, route, hint, onClose, onDismiss, children, footer, width, height, actions, minimize, sheet, ref }: { title: ReactNode; sub?: ReactNode; route?: ReactNode; hint?: ReactNode; onClose?: () => void; onDismiss?: () => void; children: ReactNode; footer?: ReactNode; width?: number; height?: number; actions?: ReactNode; minimize?: boolean; sheet?: boolean; ref?: Ref<HTMLDivElement> }) {
   // Usage statistics: the dialog's title, as it first showed, without the user's data.
   useEffect(() => trackDialog(title), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const scrim = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    // A menu open over it closes alone.
-    const k = (e: KeyboardEvent) => e.key === "Escape" && !document.querySelector("[role=menu]") && (onDismiss ?? onClose)?.();
+    // A menu open over it closes alone, and so does a dialog open over it (a file previewed over a subagent's view).
+    const k = (e: KeyboardEvent) => e.key === "Escape" && !document.querySelector("[role=menu]") && [...document.querySelectorAll(".modal-scrim:not(.fly-scrim)")].at(-1) === scrim.current && (onDismiss ?? onClose)?.();
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, [onClose, onDismiss]);
   return createPortal(
-    <div className="modal-scrim" onMouseDown={(e) => e.target === e.currentTarget && (onDismiss ?? onClose)?.()}>
+    <div ref={scrim} className="modal-scrim" onMouseDown={(e) => e.target === e.currentTarget && (onDismiss ?? onClose)?.()}>
       <div
         ref={ref}
         className={sheet ? "modal modal-sheet" : "modal"}

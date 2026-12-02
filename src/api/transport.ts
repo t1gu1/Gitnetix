@@ -262,6 +262,16 @@ export async function captureArtifact() {
   return invoke<string>("artifact_capture");
 }
 
+/** `f`'s bytes as base64. */
+export function base64(f: Blob) {
+  return new Promise<string>((ok, fail) => {
+    const r = new FileReader();
+    r.onload = () => ok(String(r.result).split(",")[1] ?? "");
+    r.onerror = () => fail(r.error);
+    r.readAsDataURL(f);
+  });
+}
+
 /** An image file on this computer, dropped or pasted on the window, for its thumbnail (desktop only). */
 export async function localImage(path: string) {
   const { invoke } = await import("@tauri-apps/api/core");

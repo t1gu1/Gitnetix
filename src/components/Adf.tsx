@@ -3,7 +3,6 @@ import { createContext, Fragment, type ReactNode, useContext } from "react";
 import { isLocal, openExternal, revealPath } from "../api/transport";
 import { toast } from "../lib/toast";
 import { Icon } from "./Icon";
-import { MARKDOWN, isImage } from "./ImageDiff";
 import { Linked, Picture, PictureSource } from "./Picture";
 
 /** A node of Atlassian Document Format, the shape of a Jira description. */
@@ -29,7 +28,7 @@ export const link = (href: unknown, body: ReactNode) => {
 
 /** The folder an agent works in, and how its replies open a file in it (`open` takes the path from `root`, false when nothing
  * lists it). In its replies, links to files and `path/to/file.ts:12` code open there, or show in the file manager when outside.
- * `view` shows an image or Markdown file no list has in the app instead (desktop only), from its absolute path. */
+ * `view` shows a file no list has in the app instead (desktop only), from its absolute path. */
 export const FileRoot = createContext<{ root: string; open?: (path: string) => Promise<boolean>; view?: (path: string) => void } | null>(null);
 
 // A file named in code: at least one folder, then a name with an extension, maybe with :line or :line:col.
@@ -67,8 +66,8 @@ export function inside(root: string, p: string) {
   return out.length ? out.join("/") : null;
 }
 
-/** A file an agent names, as a link: one in its folder opens in the app, any other shows in the file manager (desktop only),
- * or in the app's viewer when it is an image or Markdown.
+/** A file an agent names, as a link: one in its folder opens in the app, any other shows in the app's viewer (desktop only),
+ * or a folder in the file manager.
  * `code`: from a code span, so only when it looks like a path. Outside an agent's reply, `children` as they are. */
 export function FileLink({ to, code, children }: { to: string; code?: boolean; children: ReactNode }) {
   const at = useContext(FileRoot);
@@ -79,7 +78,8 @@ export function FileLink({ to, code, children }: { to: string; code?: boolean; c
   const p = filePath(to);
   const rel = open ? inside(root, p) : null;
   if (!rel && !isLocal) return children;
-  const viewable = isLocal && !!view && (isImage(p) || MARKDOWN.test(p));
+  // A name with an extension is a file the viewer can show (image, Markdown, text); a folder shows in the file manager.
+  const viewable = isLocal && !!view && /\.[^\\/.]+$/.test(p);
   const abs = async () => {
     const { homeDir, resolve } = await import("@tauri-apps/api/path");
     // Relative to the agent's folder; `resolve` keeps an absolute path and drops `..`.

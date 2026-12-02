@@ -1,8 +1,7 @@
 import { type CSSProperties, type Ref, type RefObject, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { useConfig } from "../api/hooks";
-import { isLocal, rpc } from "../api/transport";
-import { base64 } from "../components/AgentLog";
+import { base64, isLocal, rpc } from "../api/transport";
 import { Icon } from "../components/Icon";
 import { comboOf, showKeys, useKeys } from "./keys";
 import { animates } from "./motion";
