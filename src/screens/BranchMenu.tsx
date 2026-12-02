@@ -1,6 +1,6 @@
 import { useMemo, useState, type MouseEvent } from "react";
 
-import { committed, droppedWorktree, patchOverview, patchWip, pushed, queryClient, settle, switchedOverview, useAction, useAgents, useAiOn, useOverview, usePendingBranches, useProjectPrefs, useTagV } from "../api/hooks";
+import { committed, droppedWorktree, patchOverview, patchWip, pushed, queryClient, settle, switchedOverview, useAction, useAgents, useAiOn, useBranchWork, useOverview, usePendingBranches, useProjectPrefs, useTagV } from "../api/hooks";
 import { RpcError } from "../api/transport";
 import type { BranchView, MergeResult, Overview, PrFork, PrSummary, RenameResult, Stash, StashApplied } from "../api/types";
 import { ContextMenu, type MenuItem } from "../components/ContextMenu";
@@ -46,6 +46,30 @@ interface BranchMutation {
 
 /** After a target change: offer to rebase onto the new target (only checked-out work branches get rebased; a worktree's branch catches up by merging). */
 export const offersRebase = (v?: BranchView) => !!v && v.role === "branch" && v.checkedOut && !v.worktree;
+
+/** Each git action on a branch, by method, as its locked box says it while it runs ("Pushing…"). */
+const WORK: Readonly<Record<string, string>> = {
+  "workspace.switch": "Switching",
+  "worktrees.create": "Adding a worktree",
+  "worktrees.remove": "Deleting its worktree",
+  "branches.pull": "Pulling",
+  "workspace.push": "Pushing",
+  "branches.reset": "Resetting",
+  "branches.sync": "Syncing",
+  "branches.stash": "Stashing",
+  "stashes.apply": "Applying a stash",
+  "prs.create": "Opening a PR",
+  "changelog.update": "Writing the changelog",
+  "changelog.release": "Writing the changelog",
+  "changelog.latest": "Writing the changelog",
+  "branches.rename": "Renaming",
+  "workspace.commit": "Committing",
+  "branches.merge": "Merging",
+  "branches.delete": "Deleting",
+  "branches.publish": "Publishing",
+  "workspace.rebase": "Rebasing",
+  "workspace.rebaseContinue": "Rebasing",
+};
 
 /** Origin and local each have commits the other lacks (e.g. rebased): origin only takes it forced. */
 const isDiverged = (v: BranchView) => !!v.upstream && v.upstreamAhead > 0 && v.upstreamBehind > 0;
@@ -145,13 +169,13 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
   // Worktrees whose agent is still at work: finishing them would pull the folder out from under it.
   const working = useAgents((l) => l.filter((a) => a.status === "running" || a.status === "paused").map((a) => a.cwd)).data;
 
-  const mutations = [sw, wt, pull, push, reset, sync, stash, unstash, pr, changelog, stampChangelog, latestChangelog, follow];
-  // Started elsewhere counts too: the commit box's auto push spins the branch's Push button, and so do merges, deletes and rebases running in the background.
-  const elsewhere = usePendingBranches(["workspace.commit", "workspace.push", "workspace.switch", "worktrees.remove", "branches.merge", "branches.delete", "branches.publish", "workspace.rebase", "workspace.rebaseContinue"], pid);
+  // Every git action running on a branch, wherever it was started (the commit box's auto push, merges and deletes in the
+  // background), with what it reads as: it locks the branch's box on the map, spins its buttons and empties its menu.
+  const busy = useBranchWork(pid, WORK);
   // A switch rewrites the main checkout: the branch it leaves waits for git too.
   const switching = usePendingBranches("workspace.switch", pid);
   const leaving = switching.length ? ov?.currentBranch : undefined;
-  const busy = new Set([...mutations.flatMap((m) => (m.isPending && m.variables?.branch ? [m.variables.branch] : [])), ...elsewhere, ...(leaving ? [leaving] : [])]);
+  if (leaving && !busy.has(leaving)) busy.set(leaving, WORK["workspace.switch"]);
   // Its worktree going or its checkout switching ("Continue on branch"): nothing else touches it until git is done.
   const moving = new Set([...usePendingBranches("worktrees.remove", pid), ...switching, leaving]);
   // Branches AI is rebasing: nothing else touches them, or their checkout, until it is done. Nor the branches they go onto.
@@ -542,7 +566,7 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
     if (!v.exists) return [a.delete];
     // Nothing that would touch it until AI is done rebasing it, or rebasing a branch onto it; the run's window offers the abort.
     if (locks.has(v.name)) return [a.progress, "sep", a.copy];
-    if (moving.has(v.name)) return [a.copy];
+    if (moving.has(v.name) || busy.has(v.name)) return [a.copy];
     const list: MenuItem[] = t.extra?.length ? [...t.extra, "sep"] : [];
     // The conflict dialog carries a rebase on; other operations are finished from the WIP files.
     if (v.conflict && v.inProgress === "rebase") list.push(a.conflicts);

@@ -916,6 +916,21 @@ export function usePendingBranches(method: string | string[], projectId: string)
   return vars.flatMap((v) => (v?.projectId === projectId && v.branch ? [v.branch] : []));
 }
 
+/** Branches of a project something in `verbs` is running on right now, wherever it was started, each with what it reads as
+ *  (`verbs[method]`). The branch a merge goes `into` counts too: git writes there. */
+export function useBranchWork(projectId: string, verbs: Readonly<Record<string, string>>): Map<string, string> {
+  const vars = useMutationState({
+    filters: { status: "pending", predicate: (m) => Object.hasOwn(verbs, m.options.mutationKey?.[0] as string) },
+    select: (m) => {
+      const v = m.state.variables as { projectId?: string; branch?: string; into?: string } | undefined;
+      return { method: m.options.mutationKey?.[0] as string, projectId: v?.projectId, branch: v?.branch, into: v?.into };
+    },
+  });
+  const work = new Map<string, string>();
+  for (const v of vars) if (v.projectId === projectId) for (const b of [v.branch, v.into]) if (b && !work.has(b)) work.set(b, verbs[v.method]);
+  return work;
+}
+
 /** Branches this window is still merging into `into`; a merge whose target the engine works out counts too. */
 export function usePendingMerges(projectId: string, into: string): string[] {
   const vars = useMutationState({

@@ -998,7 +998,7 @@ export function BranchMap({
   const [moving, setMoving] = useState<{ from: string; to?: string } | null>(null);
   const movingChip = useRef<HTMLDivElement>(null);
   const movingAt = useRef("");
-  const movable = (b?: BranchView) => !!b && b.exists && b.local && b.name !== o.defaultBranch && !actions.locks.has(b.name);
+  const movable = (b?: BranchView) => !!b && b.exists && b.local && b.name !== o.defaultBranch && !actions.locks.has(b.name) && !actions.busy.has(b.name);
   // Not on itself, nor on a branch under it: that would loop the tree.
   const droppable = (from: string, to?: string) => !!to && !!byName.get(to)?.exists && !lineageOf(layout, to).includes(from);
   const endPan = (e: PointerEvent<HTMLDivElement>) => {
@@ -1673,6 +1673,8 @@ function TileView({
   const { b } = t;
   const current = b.name === o.currentBranch;
   const lock = actions.locks.get(b.name);
+  // A git action running on it (push, merge, switch…): locked until git is done, its veil says which.
+  const work = lock ? undefined : actions.busy.get(b.name);
   const parent = b.parent ?? "";
   const own = ownCommits(b);
   const trunk = isRoot(b);
@@ -1777,7 +1779,7 @@ function TileView({
       data-stale={flags.stale || undefined}
       data-far={(b.remote && !b.local) || undefined}
       data-gone={!b.exists || undefined}
-      data-locked={lock ? "" : undefined}
+      data-locked={lock || work ? "" : undefined}
       data-hit={hitAt || undefined}
       data-find-at={hitAt || undefined}
       data-branch={b.name}
@@ -1835,6 +1837,15 @@ function TileView({
           <span className="lock-badge">
             <Icon name="lock" size={12} />
             Locked
+          </span>
+        </span>
+      )}
+      {work && (
+        <span className="lock-veil" data-tip={`${work}: ${labelOf(b.name)} stays locked until git is done`} aria-busy onClick={() => onSelect(b.name)} onDoubleClick={(e) => e.stopPropagation()}>
+          <span className="lock-badge">
+            <Icon name="lock" size={12} />
+            {work}…
+            <span className="spinner" />
           </span>
         </span>
       )}
