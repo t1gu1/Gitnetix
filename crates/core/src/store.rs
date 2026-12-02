@@ -628,12 +628,36 @@ pub struct Profiles {
     /// The profile Gitnetix opens on.
     pub active: String,
     pub list: Vec<UserProfile>,
+    /// How the profiles pair with the Gitnetix account's ([`crate::account::sync`]).
+    pub sync: ProfileSync,
 }
 
 impl Default for Profiles {
     fn default() -> Self {
-        Profiles { active: FIRST_PROFILE.into(), list: vec![UserProfile { id: FIRST_PROFILE.into(), name: "Default".into(), ..Default::default() }] }
+        Profiles { active: FIRST_PROFILE.into(), list: vec![UserProfile { id: FIRST_PROFILE.into(), name: "Default".into(), ..Default::default() }], sync: ProfileSync::default() }
     }
+}
+
+/// The profiles as the Gitnetix account keeps them, by the key each has there: its id differs on each computer.
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ProfileSync {
+    /// The account these keys are with: another account pairs the profiles again.
+    pub user: String,
+    /// Account key by profile id.
+    pub keys: BTreeMap<String, String>,
+    /// The account's list after the last sync: tells a profile deleted here from one added on another computer.
+    pub known: Vec<SyncedProfile>,
+}
+
+/// A profile on the Gitnetix account: its key there, and what shows of it on every computer.
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct SyncedProfile {
+    pub key: String,
+    pub name: String,
+    pub avatar: String,
+    pub hue: Option<u16>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
@@ -941,7 +965,36 @@ impl Store {
 
     /// Mutate and persist, on top of what another instance saved meanwhile. Saved under the lock: concurrent saves would share the temp file.
     pub fn write<R>(&self, f: impl FnOnce(&mut Config) -> Result<R>) -> Result<R> {
-        let mut g = self.data.write().expect("config lock");
+        let g = self.data.write().expect("config lock");
+        self.write_active(g, f)
+    }
+
+    /// [`Store::write`] on profile `id`'s settings, loaded or not.
+    pub fn write_profile<R>(&self, id: &str, f: impl FnOnce(&mut Config) -> Result<R>) -> Result<R> {
+        let g = self.data.write().expect("config lock");
+        if id == self.active() {
+            return self.write_active(g, f);
+        }
+        if !load_profiles(&self.dir).list.iter().any(|p| p.id == id) {
+            return Err(Error::NotFound(format!("profile {id}")));
+        }
+        let path = profile_path(&self.dir, id);
+        let mut cfg = read_config(&path)?;
+        let r = f(&mut cfg)?;
+        save(&path, &cfg)?;
+        Ok(r)
+    }
+
+    /// Change how the profiles pair with the account.
+    pub fn write_profile_sync(&self, f: impl FnOnce(&mut ProfileSync)) -> Result<()> {
+        let _g = self.data.write().expect("config lock");
+        let mut profiles = load_profiles(&self.dir);
+        f(&mut profiles.sync);
+        save(&self.dir.join("profiles.json"), &profiles)?;
+        Ok(())
+    }
+
+    fn write_active<R>(&self, mut g: std::sync::RwLockWriteGuard<'_, Config>, f: impl FnOnce(&mut Config) -> Result<R>) -> Result<R> {
         self.take_in(&mut g);
         let r = f(&mut g)?;
         let saved = save(&self.path(), &*g)?;

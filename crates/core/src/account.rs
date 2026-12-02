@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 use crate::error::{Error, Result};
 use crate::git::Git;
 use crate::providers::github_auth::{DeviceCode, Poll};
-use crate::store::{Config, Project};
+use crate::store::{new_id, Config, Project, ProfileSync, SyncedProfile, UserProfile, FIRST_PROFILE};
 use crate::templates::Template;
 use crate::vault::{self, DataKey, Keys};
 use crate::{secrets, Gitnetix};
@@ -79,6 +79,9 @@ pub struct SyncState {
     /// When this computer's copy last changed, as syncs saw it, by repository key and "settings": its hash, then Unix
     /// seconds. Tells which side of a conflict is newer.
     pub changed: BTreeMap<String, (String, i64)>,
+    /// "here" or "server": the side the next sync takes on every item that differs, kept by the user when this
+    /// profile first paired with the account's (`settle_profiles`).
+    pub prefer: String,
 }
 
 impl SyncState {
@@ -192,7 +195,17 @@ fn now() -> i64 {
 }
 
 fn saved() -> Option<Tokens> {
-    secrets::get(&item(TOKENS)).ok().flatten().and_then(|s| serde_json::from_str(&s).ok())
+    let read = || secrets::get(&item(TOKENS)).ok().flatten().and_then(|s| serde_json::from_str(&s).ok());
+    read().or_else(|| {
+        // Each profile signed in on its own before one sign-in held them all: the profile in use hands its own over,
+        // with the install key the account key was sealed to.
+        if !secrets::adopt(&item(TOKENS)).ok()? {
+            return None;
+        }
+        let _ = secrets::adopt(&item(PIN));
+        let _ = secrets::adopt(INSTALL);
+        read()
+    })
 }
 
 fn keep(v: &Value) -> Result<String> {
@@ -518,15 +531,20 @@ fn hash(v: &Value) -> String {
     format!("{:x}", Sha256::digest(v.to_string().as_bytes()))
 }
 
-/// A project as the account keeps it: its name, its origin, and the settings that mean the same on every computer.
-fn project_payload(p: &Project, remote: &str) -> Value {
+/// A project as the account keeps it: its name, its origin, the settings that mean the same on every computer, and
+/// the account key of its profile, when not the first one's.
+fn project_payload(p: &Project, remote: &str, pk: &str) -> Value {
     let mut settings = serde_json::to_value(p).unwrap_or_default();
     if let Value::Object(m) = &mut settings {
         for k in LOCAL_ONLY {
             m.remove(*k);
         }
     }
-    json!({ "name": p.name, "remote": vault::clean_remote(remote), "settings": settings })
+    let mut v = json!({ "name": p.name, "remote": vault::clean_remote(remote), "settings": settings });
+    if pk != FIRST_KEY {
+        v["profile"] = pk.into();
+    }
+    v
 }
 
 fn apply_project(p: &mut Project, settings: &Value) -> Result<()> {
@@ -540,10 +558,13 @@ fn apply_project(p: &mut Project, settings: &Value) -> Result<()> {
     Ok(())
 }
 
-/// The settings that follow the account: look, AI prompts and routing, worktree paths. Not window sizes, not the
-/// companion's token, not connections, whose tokens stay in each computer's keychain.
+/// The settings that follow the account: look, AI prompts and routing, worktree paths, the Git identity. Not window
+/// sizes, not the companion's token, not connections, whose tokens stay in each computer's keychain, not the signing
+/// key's path.
 fn settings_payload(c: &Config) -> Value {
+    let git = c.profiles.first().cloned().unwrap_or_default();
     json!({
+        "git": { "name": git.name, "email": git.email, "sign": git.sign },
         "ui": { "language": c.ui.language, "theme": c.ui.theme, "animationsOff": c.ui.animations_off, "dictationPolish": c.ui.dictation_polish },
         "templates": c.templates,
         "ai": { "defaultProvider": c.ai.default_provider, "routing": c.ai.routing },
@@ -572,7 +593,15 @@ fn apply_settings(c: &mut Config, v: &Value) -> Result<()> {
     }
     take(&v["ai"]["routing"], &mut c.ai.routing)?;
     take(&v["worktreeFiles"], &mut c.worktree_files)?;
-    take(&v["worktreeLinks"], &mut c.worktree_links)
+    take(&v["worktreeLinks"], &mut c.worktree_links)?;
+    // Absent from older versions' copies: the identity stays.
+    if v["git"].is_object() {
+        let mut g = c.profiles.first().cloned().unwrap_or_default();
+        (g.name, g.email, g.sign) = (v["git"]["name"].as_str().unwrap_or_default().into(), v["git"]["email"].as_str().unwrap_or_default().into(), v["git"]["sign"].as_bool().unwrap_or(false));
+        // All empty leaves it to the Git config, as the profile dialog saves it.
+        c.profiles = if g.name.is_empty() && g.email.is_empty() && !g.sign { Vec::new() } else { vec![g] };
+    }
+    Ok(())
 }
 
 /// Each project's origin, by project id: projects without one have nothing to sync.
@@ -587,7 +616,7 @@ async fn origins(projects: &[Project]) -> HashMap<String, String> {
 }
 
 /// What a sync does with a project's settings or the app's.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 enum Step {
     Keep,
     Pull,
@@ -632,42 +661,267 @@ fn later(saved: &mut String, at: &Value) {
     }
 }
 
-/// Two-way sync of the project list and the settings with the account. The side that changed since the last sync
-/// wins; on a first sync here the account wins, so a new computer takes your settings. When both sides changed, the
-/// item stays as it is on each until the user picks (`settle`). Returns the account's projects that aren't on this
-/// computer, to clone, those conflicts, and when the account's copy was last saved.
-pub async fn sync(k: &Gitnetix) -> Result<Value> {
-    let (user, account) = unlocked().await?;
-    let key = DataKey::derive(&account.secret());
-    let mut state = k.store.read(|c| c.account.clone());
-    if state.user != user {
-        state = SyncState { user: user.clone(), ..Default::default() };
-    }
-    let before = state.clone();
-    let slot = |kind: &str, name: &str| format!("{user}/{kind}/{name}");
-    let (mut conflicts, mut saved) = (Vec::new(), String::new());
+/// The account key of the profile that synced before profiles did: its settings keep the account's `settings` and its
+/// projects their keys.
+const FIRST_KEY: &str = "default";
 
-    let mut theirs: HashMap<String, (String, Value, Value)> = HashMap::new();
-    for r in call(Method::GET, "/v1/me/projects", None).await?.as_array().cloned().unwrap_or_default() {
-        let (Some(id), Some(rk), Some(data)) = (r["id"].as_str(), r["key"].as_str(), r["data"].as_str()) else { continue };
-        if let Some(v) = key.open(&slot("project", rk), data).ok().and_then(|p| serde_json::from_slice::<Value>(&p).ok()) {
-            later(&mut saved, &r["updatedAt"]);
-            theirs.insert(rk.into(), (id.into(), v, r["updatedAt"].clone()));
+/// The account's config key, and seal slot name, of the settings of the profile with account key `pk`.
+fn settings_key(pk: &str) -> String {
+    if pk == FIRST_KEY { "settings".into() } else { format!("settings.{pk}") }
+}
+
+/// A repository's key on the account within profile `pk`: the same repository in two profiles keeps two sets of settings.
+fn profile_repo_key(dk: &DataKey, remote: &str, pk: &str) -> String {
+    if pk == FIRST_KEY { dk.repo_key(remote) } else { dk.repo_key(&format!("{}#{pk}", vault::normalize_remote(remote))) }
+}
+
+/// The account key of the profile in use.
+fn active_key(k: &Gitnetix) -> String {
+    let p = k.store.profiles();
+    p.sync.keys.get(&p.active).cloned().unwrap_or_else(|| FIRST_KEY.into())
+}
+
+/// `s`, or the side the user kept for every item when the profiles first paired (`settle_profiles`).
+fn preferred(s: Step, prefer: &str, account_copy: bool) -> Step {
+    match (prefer, s) {
+        (_, Step::Keep) => Step::Keep,
+        ("here", _) => Step::Push,
+        ("server", _) if account_copy => Step::Pull,
+        _ => s,
+    }
+}
+
+fn meta(p: &UserProfile, key: &str) -> SyncedProfile {
+    SyncedProfile { key: key.into(), name: p.name.clone(), avatar: p.avatar.clone(), hue: p.hue }
+}
+
+fn same_name(a: &str, b: &str) -> bool {
+    a.trim().to_lowercase() == b.trim().to_lowercase()
+}
+
+/// Profiles here and on the account with the same name, ignoring case: account key by profile id. Then the ids of
+/// those only here, and the keys of those only on the account.
+fn pair_by_name(here: &[UserProfile], account: &[SyncedProfile]) -> (BTreeMap<String, String>, Vec<String>, Vec<String>) {
+    let mut keys = BTreeMap::new();
+    let mut here_only = Vec::new();
+    for p in here {
+        match account.iter().find(|t| same_name(&t.name, &p.name) && !keys.values().any(|k| *k == t.key)) {
+            Some(t) => {
+                keys.insert(p.id.clone(), t.key.clone());
+            }
+            None => here_only.push(p.id.clone()),
         }
     }
+    let account_only = account.iter().filter(|t| !keys.values().any(|k| *k == t.key)).map(|t| t.key.clone()).collect();
+    (keys, here_only, account_only)
+}
 
-    let projects = k.store.read(|c| c.projects.clone());
-    let remotes = origins(&projects).await;
-    let (mut mine, mut pulled, mut pushed) = (HashSet::new(), Vec::new(), 0);
-    for p in &projects {
-        let Some(remote) = remotes.get(&p.id) else { continue };
-        let rk = key.repo_key(remote);
+/// What a sync does with the profile list.
+#[derive(Debug, Default, PartialEq)]
+struct ProfilePlan {
+    /// The list the account gets, when it changes.
+    push: Option<Vec<SyncedProfile>>,
+    /// Profiles made on another computer, to make here.
+    create: Vec<SyncedProfile>,
+    /// Ids of the profiles deleted on another computer, to delete here.
+    delete: Vec<String>,
+    /// Profiles here, by id, renamed or given another avatar or color on another computer.
+    update: Vec<(String, SyncedProfile)>,
+    /// Account keys of the profiles deleted here: the account drops their settings and projects.
+    forget: Vec<String>,
+    /// Account key by profile id, new profiles here given theirs.
+    keys: BTreeMap<String, String>,
+}
+
+/// The profile list's sync, from the profiles here, their account keys, the account's list, and that list as the last
+/// sync left it. The side that changed since wins; the profile in use is never deleted under the user, it goes back on
+/// the account instead.
+fn plan_profiles(here: &[UserProfile], active: &str, keys: &BTreeMap<String, String>, account: &[SyncedProfile], known: &[SyncedProfile], mut new_key: impl FnMut() -> String) -> ProfilePlan {
+    let mut plan = ProfilePlan { keys: keys.iter().filter(|(id, _)| here.iter().any(|p| p.id == **id)).map(|(a, b)| (a.clone(), b.clone())).collect(), ..Default::default() };
+    let known_of = |k: &str| known.iter().find(|x| x.key == k);
+    let mut list = account.to_vec();
+    let mut changed = false;
+    for t in account {
+        if plan.keys.values().any(|k| *k == t.key) {
+            continue;
+        }
+        if known_of(&t.key).is_some() {
+            plan.forget.push(t.key.clone());
+            list.retain(|x| x.key != t.key);
+            changed = true;
+        } else {
+            plan.create.push(t.clone());
+        }
+    }
+    for p in here {
+        let Some(k) = plan.keys.get(&p.id).cloned() else {
+            let k = new_key();
+            plan.keys.insert(p.id.clone(), k.clone());
+            list.push(meta(p, &k));
+            changed = true;
+            continue;
+        };
+        let mine = meta(p, &k);
+        match account.iter().find(|t| t.key == k) {
+            Some(t) if *t == mine => {}
+            Some(t) if known_of(&k) == Some(&mine) => plan.update.push((p.id.clone(), t.clone())),
+            Some(_) => {
+                if let Some(x) = list.iter_mut().find(|x| x.key == k) {
+                    *x = mine;
+                }
+                changed = true;
+            }
+            None if known_of(&k).is_some() && p.id != active => plan.delete.push(p.id.clone()),
+            None => {
+                list.push(mine);
+                changed = true;
+            }
+        }
+    }
+    for id in &plan.delete {
+        plan.keys.remove(id);
+    }
+    plan.push = changed.then_some(list);
+    plan
+}
+
+/// The account's profile list and its version (0: none yet). Empty when it can't be opened, as after a key reset.
+fn account_profiles(user: &str, dk: &DataKey, cfg: &Value) -> (Vec<SyncedProfile>, u64) {
+    let entry = &cfg["profiles"];
+    let list = entry["data"]
+        .as_str()
+        .and_then(|d| dk.open(&format!("{user}/config/profiles"), d).ok())
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+        .and_then(|v| serde_json::from_value(v["list"].clone()).ok())
+        .unwrap_or_default();
+    (list, entry["version"].as_u64().unwrap_or(0))
+}
+
+/// The profile whose settings take the account's `settings` on the account's first list: the one that synced before
+/// profiles did, else the first profile.
+fn first_synced(k: &Gitnetix, user: &str, here: &[UserProfile]) -> String {
+    let synced = here.iter().find(|p| k.store.profile_config(&p.id).is_ok_and(|c| c.account.user == user));
+    synced.or_else(|| here.iter().find(|p| p.id == FIRST_PROFILE)).or(here.first()).map(|p| p.id.clone()).unwrap_or_else(|| FIRST_PROFILE.into())
+}
+
+/// Drops a deleted profile's settings and projects from the account.
+async fn forget_profile(pk: &str, theirs: &HashMap<String, (String, Value, Value)>) -> Result<()> {
+    let gone = |r: Result<Value>| match r {
+        Ok(_) | Err(Error::NotFound(_)) => Ok(()),
+        Err(e) => Err(e),
+    };
+    gone(call(Method::DELETE, &format!("/v1/me/config/{}", settings_key(pk)), None).await)?;
+    for (id, _, _) in theirs.values().filter(|(_, v, _)| v["profile"].as_str().unwrap_or(FIRST_KEY) == pk) {
+        gone(call(Method::DELETE, &format!("/v1/me/projects/{}", hex_id(id)?), None).await)?;
+    }
+    Ok(())
+}
+
+/// What the profile list's sync did, or the question it waits on.
+#[derive(Default)]
+struct ProfilesSynced {
+    /// The profiles here and on the account, when they differ on the first sync with this account.
+    ask: Option<Value>,
+    added: Vec<String>,
+    removed: Vec<String>,
+}
+
+/// Two-way sync of the profile list. On the first sync with an account whose list has other names than the profiles
+/// here, nothing happens until the user picks (`settle_profiles`).
+async fn sync_profiles(k: &Gitnetix, user: &str, dk: &DataKey, cfg: &Value, theirs: &HashMap<String, (String, Value, Value)>) -> Result<ProfilesSynced> {
+    let (account, version) = account_profiles(user, dk, cfg);
+    let all = k.store.profiles();
+    let mut st = all.sync.clone();
+    let first = st.user != user;
+    if first {
+        st = if account.is_empty() {
+            let first = first_synced(k, user, &all.list);
+            ProfileSync { user: user.into(), keys: all.list.iter().map(|p| (p.id.clone(), if p.id == first { FIRST_KEY.into() } else { new_id() })).collect(), known: Vec::new() }
+        } else {
+            let (keys, here_only, account_only) = pair_by_name(&all.list, &account);
+            if !here_only.is_empty() || !account_only.is_empty() {
+                let show = |p: &SyncedProfile| json!({ "name": p.name, "avatar": p.avatar, "hue": p.hue });
+                let here: Vec<Value> = all.list.iter().map(|p| show(&meta(p, ""))).collect();
+                return Ok(ProfilesSynced { ask: Some(json!({ "here": here, "account": account.iter().map(show).collect::<Vec<_>>() })), ..Default::default() });
+            }
+            // Known as they are here: where the names' case, avatars or colors differ, the account's come in.
+            ProfileSync { user: user.into(), known: all.list.iter().filter_map(|p| Some(meta(p, keys.get(&p.id)?))).collect(), keys }
+        };
+    }
+    let plan = plan_profiles(&all.list, &all.active, &st.keys, &account, &st.known, new_id);
+    let mut out = ProfilesSynced::default();
+    let mut keys = plan.keys;
+    for t in &plan.create {
+        let p = UserProfile { id: new_id(), name: t.name.clone(), avatar: t.avatar.clone(), hue: t.hue };
+        k.store.add_profile(p.clone(), Config::default())?;
+        keys.insert(p.id, t.key.clone());
+        out.added.push(t.name.clone());
+    }
+    for (id, t) in &plan.update {
+        k.store.update_profile(UserProfile { id: id.clone(), name: t.name.clone(), avatar: t.avatar.clone(), hue: t.hue })?;
+    }
+    for id in &plan.delete {
+        out.removed.extend(all.list.iter().find(|p| p.id == *id).map(|p| p.name.clone()));
+        k.delete_profile(id)?;
+    }
+    for pk in &plan.forget {
+        forget_profile(pk, theirs).await?;
+    }
+    let mut known = account;
+    if let Some(list) = plan.push {
+        let body = json!({ "data": dk.seal(&format!("{user}/config/profiles"), json!({ "list": list }).to_string().as_bytes()), "version": version });
+        match call(Method::PUT, "/v1/me/config/profiles", Some(body)).await {
+            Ok(_) => known = list,
+            // Another computer made the account's first list meanwhile: the next sync pairs with it by name.
+            Err(Error::Conflict { .. }) if first => return Ok(out),
+            // Another computer wrote in between: the next sync compares with theirs.
+            Err(Error::Conflict { .. }) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    k.store.write_profile_sync(|s| *s = ProfileSync { user: user.into(), keys, known })?;
+    if !plan.create.is_empty() || !plan.update.is_empty() {
+        k.config_changed();
+    }
+    Ok(out)
+}
+
+/// What syncing one profile's projects and settings did.
+#[derive(Default)]
+struct ProfileSynced {
+    conflicts: Vec<Value>,
+    missing: Vec<Value>,
+    pushed: usize,
+    pulled: usize,
+    settings_pulled: bool,
+    saved: String,
+    remotes: HashMap<String, String>,
+}
+
+/// Two-way sync of profile `id`'s projects and settings, with account key `pk`. The side that changed since the last
+/// sync wins; on a first sync the account wins, so a new computer takes your settings. When both sides changed, the item
+/// stays as it is on each until the user picks (`settle`).
+async fn sync_profile(k: &Gitnetix, id: &str, pk: &str, user: &str, key: &DataKey, cfg: &Value, theirs: &HashMap<String, (String, Value, Value)>) -> Result<ProfileSynced> {
+    let here = k.store.profile_config(id)?;
+    let mut state = here.account.clone();
+    if state.user != user {
+        state = SyncState { user: user.into(), ..Default::default() };
+    }
+    let before = state.clone();
+    let prefer = std::mem::take(&mut state.prefer);
+    let slot = |kind: &str, name: &str| format!("{user}/{kind}/{name}");
+    let mut out = ProfileSynced { remotes: origins(&here.projects).await, ..Default::default() };
+
+    let (mut mine, mut pulled) = (HashSet::new(), Vec::new());
+    for p in &here.projects {
+        let Some(remote) = out.remotes.get(&p.id) else { continue };
+        let rk = profile_repo_key(key, remote, pk);
         mine.insert(rk.clone());
-        let local = project_payload(p, remote);
+        let local = project_payload(p, remote, pk);
         let lh = hash(&local);
         let at = changed_at(&mut state, &rk, &lh);
         let account_copy = theirs.get(&rk);
-        let mut s = step(&lh, account_copy.map(|(_, r, _)| hash(r)).as_deref(), state.projects.get(&rk));
+        let mut s = preferred(step(&lh, account_copy.map(|(_, r, _)| hash(r)).as_deref(), state.projects.get(&rk)), &prefer, account_copy.is_some());
         // Both changed the same way: nothing to ask.
         if s == Step::Conflict && account_copy.is_some_and(|(_, r, _)| r["settings"] == local["settings"]) {
             s = Step::Pull;
@@ -677,50 +931,49 @@ pub async fn sync(k: &Gitnetix) -> Result<Value> {
             (Step::Pull, Some((_, r, _))) => {
                 let mut updated = p.clone();
                 apply_project(&mut updated, &r["settings"])?;
-                state.projects.insert(rk, [hash(&project_payload(&updated, remote)), hash(r)]);
+                state.projects.insert(rk, [hash(&project_payload(&updated, remote, pk)), hash(r)]);
                 pulled.push(updated);
             }
             (Step::Conflict, Some((_, r, r_at))) => {
-                conflicts.push(json!({ "key": p.id, "name": p.name, "here": local["settings"], "hereAt": iso(at), "server": r["settings"], "serverAt": r_at }));
+                out.conflicts.push(json!({ "key": p.id, "name": p.name, "here": local["settings"], "hereAt": iso(at), "server": r["settings"], "serverAt": r_at }));
             }
             _ => {
                 let data = key.seal(&slot("project", &rk), local.to_string().as_bytes());
-                later(&mut saved, &call(Method::POST, "/v1/me/projects", Some(json!({ "key": rk, "data": data }))).await?["updatedAt"]);
+                later(&mut out.saved, &call(Method::POST, "/v1/me/projects", Some(json!({ "key": rk, "data": data }))).await?["updatedAt"]);
                 state.projects.insert(rk, [lh.clone(), lh]);
-                pushed += 1;
+                out.pushed += 1;
             }
         }
     }
-    let missing: Vec<Value> = theirs.iter().filter(|(rk, _)| !mine.contains(*rk)).map(|(_, (id, v, _))| json!({ "id": id, "name": v["name"], "remote": v["remote"] })).collect();
+    out.missing = theirs
+        .iter()
+        .filter(|(rk, (_, v, _))| !mine.contains(*rk) && v["profile"].as_str().unwrap_or(FIRST_KEY) == pk)
+        .map(|(_, (id, v, _))| json!({ "id": id, "name": v["name"], "remote": v["remote"] }))
+        .collect();
 
-    let remote_cfg = call(Method::GET, "/v1/me/config", None).await?;
-    let entry = &remote_cfg["settings"];
-    later(&mut saved, &entry["updatedAt"]);
-    let remote_settings = entry["data"].as_str().and_then(|d| key.open(&slot("config", "settings"), d).ok()).and_then(|p| serde_json::from_slice::<Value>(&p).ok());
-    let local = k.store.read(settings_payload);
+    let name = settings_key(pk);
+    let entry = &cfg[&name];
+    let remote_settings = entry["data"].as_str().and_then(|d| key.open(&slot("config", &name), d).ok()).and_then(|p| serde_json::from_slice::<Value>(&p).ok());
+    let local = settings_payload(&here);
     let lh = hash(&local);
     let at = changed_at(&mut state, "settings", &lh);
     let last = (!state.settings[0].is_empty()).then(|| state.settings.clone());
-    let mut s = step(&lh, remote_settings.as_ref().map(hash).as_deref(), last.as_ref());
+    let mut s = preferred(step(&lh, remote_settings.as_ref().map(hash).as_deref(), last.as_ref()), &prefer, remote_settings.is_some());
     if s == Step::Conflict && remote_settings.as_ref() == Some(&local) {
         s = Step::Pull;
     }
-    let mut settings_pulled = false;
+    let mut settings_in = None;
     match (s, remote_settings) {
         (Step::Keep, _) => {}
-        (Step::Pull, Some(r)) => {
-            k.store.write(|c| apply_settings(c, &r))?;
-            state.settings = [hash(&k.store.read(settings_payload)), hash(&r)];
-            settings_pulled = true;
-        }
+        (Step::Pull, Some(r)) => settings_in = Some(r),
         (Step::Conflict, Some(r)) => {
-            conflicts.push(json!({ "key": "settings", "name": "Gitnetix settings", "here": local, "hereAt": iso(at), "server": r, "serverAt": entry["updatedAt"] }));
+            out.conflicts.push(json!({ "key": "settings", "name": "Gitnetix settings", "here": local, "hereAt": iso(at), "server": r, "serverAt": entry["updatedAt"] }));
         }
         _ => {
-            let body = json!({ "data": key.seal(&slot("config", "settings"), local.to_string().as_bytes()), "version": entry["version"].as_u64().unwrap_or(0) });
-            match call(Method::PUT, "/v1/me/config/settings", Some(body)).await {
+            let body = json!({ "data": key.seal(&slot("config", &name), local.to_string().as_bytes()), "version": entry["version"].as_u64().unwrap_or(0) });
+            match call(Method::PUT, &format!("/v1/me/config/{name}"), Some(body)).await {
                 Ok(v) => {
-                    later(&mut saved, &v["updatedAt"]);
+                    later(&mut out.saved, &v["updatedAt"]);
                     state.settings = [lh.clone(), lh];
                 }
                 // Another computer wrote in between: the next sync compares with theirs.
@@ -729,6 +982,89 @@ pub async fn sync(k: &Gitnetix) -> Result<Value> {
             }
         }
     }
+
+    out.pulled = pulled.len();
+    out.settings_pulled = settings_in.is_some();
+    if !pulled.is_empty() || settings_in.is_some() || state != before || !prefer.is_empty() {
+        k.store.write_profile(id, |c| {
+            for updated in &pulled {
+                if let Some(p) = c.projects.iter_mut().find(|p| p.id == updated.id) {
+                    *p = updated.clone();
+                }
+            }
+            if let Some(r) = &settings_in {
+                apply_settings(c, r)?;
+                state.settings = [hash(&settings_payload(c)), hash(r)];
+            }
+            if c.account.user != user {
+                c.account = SyncState { user: user.into(), ..Default::default() };
+            }
+            c.account.projects = state.projects.clone();
+            c.account.settings = state.settings.clone();
+            c.account.changed = state.changed.clone();
+            c.account.prefer.clear();
+            Ok(())
+        })?;
+    }
+    Ok(out)
+}
+
+/// Two-way sync of the profiles, and of each one's projects and settings, with the account. Returns, for the profile in
+/// use, the account's projects that aren't on this computer, to clone, and the conflicts the user picks a side of;
+/// the question on the profiles when they differ from the account's; and when the account's copy was last saved.
+pub async fn sync(k: &Gitnetix) -> Result<Value> {
+    let _turn = SYNCING.lock().await;
+    sync_now(k).await
+}
+
+/// One sync, settle or profiles answer at a time: two at once would each make the profile the account added.
+static SYNCING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+async fn sync_now(k: &Gitnetix) -> Result<Value> {
+    let (user, account) = unlocked().await?;
+    let key = DataKey::derive(&account.secret());
+    let slot = |kind: &str, name: &str| format!("{user}/{kind}/{name}");
+    let mut saved = String::new();
+
+    let mut theirs: HashMap<String, (String, Value, Value)> = HashMap::new();
+    for r in call(Method::GET, "/v1/me/projects", None).await?.as_array().cloned().unwrap_or_default() {
+        let (Some(id), Some(rk), Some(data)) = (r["id"].as_str(), r["key"].as_str(), r["data"].as_str()) else { continue };
+        if let Some(v) = key.open(&slot("project", rk), data).ok().and_then(|p| serde_json::from_slice::<Value>(&p).ok()) {
+            later(&mut saved, &r["updatedAt"]);
+            theirs.insert(rk.into(), (id.into(), v, r["updatedAt"].clone()));
+        }
+    }
+    let cfg = call(Method::GET, "/v1/me/config", None).await?;
+    for entry in cfg.as_object().into_iter().flat_map(|m| m.values()) {
+        later(&mut saved, &entry["updatedAt"]);
+    }
+
+    let profiles = sync_profiles(k, &user, &key, &cfg, &theirs).await?;
+    let (mut conflicts, mut missing, mut pushed, mut pulled, mut settings_pulled, mut remotes) = (Vec::new(), Vec::new(), 0, 0, false, None);
+    if profiles.ask.is_none() {
+        let all = k.store.profiles();
+        for p in &all.list {
+            let Some(pk) = all.sync.keys.get(&p.id) else { continue };
+            let r = sync_profile(k, &p.id, pk, &user, &key, &cfg, &theirs).await?;
+            later(&mut saved, &json!(r.saved));
+            (pushed, pulled) = (pushed + r.pushed, pulled + r.pulled);
+            // Another profile's conflicts and projects to clone show once the user is in it.
+            if p.id == all.active {
+                (conflicts, missing, settings_pulled, remotes) = (r.conflicts, r.missing, r.settings_pulled, Some(r.remotes));
+            }
+        }
+    }
+
+    let mut state = k.store.read(|c| c.account.clone());
+    if state.user != user {
+        state = SyncState { user: user.clone(), ..Default::default() };
+    }
+    let before = state.clone();
+    let projects = k.store.read(|c| c.projects.clone());
+    let remotes = match remotes {
+        Some(r) => r,
+        None => origins(&projects).await,
+    };
 
     // Each enterprise's policies, on the projects of its list that this computer has, and where their team activity goes.
     let mut rules: HashMap<String, Policies> = HashMap::new();
@@ -776,13 +1112,8 @@ pub async fn sync(k: &Gitnetix) -> Result<Value> {
         .filter(|(id, types)| projects.iter().any(|p| p.id == *id && p.branch_types.list.iter().map(|t| &t.id).ne(types.iter())))
         .collect();
 
-    if !pulled.is_empty() || !typed.is_empty() || state != before {
+    if !typed.is_empty() || state != before {
         k.store.write(|c| {
-            for updated in &pulled {
-                if let Some(p) = c.projects.iter_mut().find(|p| p.id == updated.id) {
-                    *p = updated.clone();
-                }
-            }
             for (id, types) in &typed {
                 if let Some(p) = c.projects.iter_mut().find(|p| p.id == *id) {
                     p.branch_types.list = types.iter().map(|t| crate::store::BranchType { id: t.clone(), pinned: false }).collect();
@@ -801,7 +1132,17 @@ pub async fn sync(k: &Gitnetix) -> Result<Value> {
             crate::log::error(format!("Daily backup: {e}"));
         }
     }
-    Ok(json!({ "missing": missing, "pushed": pushed, "pulled": pulled.len(), "settingsPulled": settings_pulled, "conflicts": conflicts, "savedAt": (!saved.is_empty()).then_some(saved) }))
+    Ok(json!({
+        "missing": missing,
+        "pushed": pushed,
+        "pulled": pulled,
+        "settingsPulled": settings_pulled,
+        "conflicts": conflicts,
+        "profiles": profiles.ask,
+        "profilesAdded": profiles.added,
+        "profilesRemoved": profiles.removed,
+        "savedAt": (!saved.is_empty()).then_some(saved),
+    }))
 }
 
 /// Ends a conflict `sync` left on `key`, "settings" or a project id: this computer's copy goes to the account
@@ -810,15 +1151,18 @@ pub async fn settle(k: &Gitnetix, key: &str, keep: &str, mixed: Option<&Value>) 
     if !matches!(keep, "here" | "server" | "mixed") || (keep == "mixed") != mixed.is_some() {
         return Err(Error::Invalid(format!("Keep what: {keep}")));
     }
+    let _turn = SYNCING.lock().await;
     let (user, account) = unlocked().await?;
     let dk = DataKey::derive(&account.secret());
     let slot = |kind: &str, name: &str| format!("{user}/{kind}/{name}");
     let gone = || Error::NotFound("The server's copy is gone: sync again".into());
+    let pk = active_key(k);
+    let name = settings_key(&pk);
 
     if key == "settings" {
-        let entry = call(Method::GET, "/v1/me/config", None).await?["settings"].clone();
+        let entry = call(Method::GET, "/v1/me/config", None).await?[&name].clone();
         if keep == "server" {
-            let r = entry["data"].as_str().and_then(|d| dk.open(&slot("config", "settings"), d).ok()).and_then(|p| serde_json::from_slice::<Value>(&p).ok()).ok_or_else(gone)?;
+            let r = entry["data"].as_str().and_then(|d| dk.open(&slot("config", &name), d).ok()).and_then(|p| serde_json::from_slice::<Value>(&p).ok()).ok_or_else(gone)?;
             return k.store.write(|c| {
                 apply_settings(c, &r)?;
                 c.account.settings = [hash(&settings_payload(c)), hash(&r)];
@@ -829,8 +1173,8 @@ pub async fn settle(k: &Gitnetix, key: &str, keep: &str, mixed: Option<&Value>) 
             k.store.write(|c| apply_settings(c, v))?;
         }
         let local = k.store.read(settings_payload);
-        let body = json!({ "data": dk.seal(&slot("config", "settings"), local.to_string().as_bytes()), "version": entry["version"].as_u64().unwrap_or(0) });
-        let saved = call(Method::PUT, "/v1/me/config/settings", Some(body)).await?;
+        let body = json!({ "data": dk.seal(&slot("config", &name), local.to_string().as_bytes()), "version": entry["version"].as_u64().unwrap_or(0) });
+        let saved = call(Method::PUT, &format!("/v1/me/config/{name}"), Some(body)).await?;
         let h = hash(&local);
         k.store.write(|c| {
             c.account.settings = [h.clone(), h];
@@ -841,7 +1185,7 @@ pub async fn settle(k: &Gitnetix, key: &str, keep: &str, mixed: Option<&Value>) 
 
     let p = k.store.project(key)?;
     let remote = Git::new(&p.path).remote_url("origin").await?.ok_or_else(|| Error::Invalid(format!("{} has no origin to sync by", p.name)))?;
-    let rk = dk.repo_key(&remote);
+    let rk = profile_repo_key(&dk, &remote, &pk);
     if keep == "server" {
         let list = call(Method::GET, "/v1/me/projects", None).await?;
         let found = list.as_array().into_iter().flatten().find(|x| x["key"].as_str() == Some(rk.as_str())).ok_or_else(gone)?;
@@ -849,7 +1193,7 @@ pub async fn settle(k: &Gitnetix, key: &str, keep: &str, mixed: Option<&Value>) 
         return k.store.write(|c| {
             let q = c.projects.iter_mut().find(|q| q.id == key).ok_or_else(|| Error::NotFound(format!("project {key}")))?;
             apply_project(q, &r["settings"])?;
-            let h = hash(&project_payload(q, &remote));
+            let h = hash(&project_payload(q, &remote, &pk));
             c.account.projects.insert(rk.clone(), [h, hash(&r)]);
             Ok(found["updatedAt"].clone())
         });
@@ -857,7 +1201,7 @@ pub async fn settle(k: &Gitnetix, key: &str, keep: &str, mixed: Option<&Value>) 
     if let Some(v) = mixed {
         k.store.write(|c| apply_project(c.projects.iter_mut().find(|q| q.id == key).ok_or_else(|| Error::NotFound(format!("project {key}")))?, v))?;
     }
-    let local = project_payload(&k.store.project(key)?, &remote);
+    let local = project_payload(&k.store.project(key)?, &remote, &pk);
     let data = dk.seal(&slot("project", &rk), local.to_string().as_bytes());
     let saved = call(Method::POST, "/v1/me/projects", Some(json!({ "key": rk, "data": data }))).await?;
     let h = hash(&local);
@@ -866,6 +1210,62 @@ pub async fn settle(k: &Gitnetix, key: &str, keep: &str, mixed: Option<&Value>) 
         Ok(())
     })?;
     Ok(saved["updatedAt"].clone())
+}
+
+/// Answers the question `sync` asks when this computer's profiles and the account's have other names, then syncs.
+/// Same-name profiles pair either way. "merge": every profile ends up on both, and the same-name ones take the
+/// account's settings, as on any first sync. "server": the account's list wins: profiles only here are deleted with
+/// their settings and saved tokens (their repositories stay on disk). "here": this computer's list wins: the account
+/// and the other computers drop the profiles only they have. With either, the same-name profiles take that side's
+/// settings and projects.
+pub async fn settle_profiles(k: &Gitnetix, keep: &str) -> Result<Value> {
+    if !matches!(keep, "merge" | "here" | "server") {
+        return Err(Error::Invalid(format!("Keep what: {keep}")));
+    }
+    let _turn = SYNCING.lock().await;
+    let (user, account) = unlocked().await?;
+    let dk = DataKey::derive(&account.secret());
+    let (list, _) = account_profiles(&user, &dk, &call(Method::GET, "/v1/me/config", None).await?);
+    let all = k.store.profiles();
+    let (mut keys, here_only, account_only) = pair_by_name(&all.list, &list);
+    let paired: Vec<String> = keys.keys().cloned().collect();
+    // Known as they are here, the account's names, avatars and colors come in; known as the account has them, this
+    // computer's go out, and the account's other profiles read as deleted here.
+    let mut known: Vec<SyncedProfile> = all.list.iter().filter_map(|p| Some(meta(p, keys.get(&p.id)?))).collect();
+    if keep == "here" {
+        known = list.clone();
+    }
+    if keep == "server" {
+        for t in list.iter().filter(|t| account_only.contains(&t.key)) {
+            let p = UserProfile { id: new_id(), name: t.name.clone(), avatar: t.avatar.clone(), hue: t.hue };
+            k.store.add_profile(p.clone(), Config::default())?;
+            keys.insert(p.id, t.key.clone());
+        }
+        if here_only.contains(&all.active) {
+            let to = k.store.profiles().list.into_iter().find(|p| keys.contains_key(&p.id)).ok_or_else(|| Error::Invalid("The account has no profiles".into()))?;
+            k.switch_profile(&to.id)?;
+        }
+        for id in &here_only {
+            k.delete_profile(id)?;
+        }
+    }
+    if keep != "merge" {
+        for id in &paired {
+            k.store.write_profile(id, |c| {
+                if c.account.user != user {
+                    c.account = SyncState { user: user.clone(), ..Default::default() };
+                }
+                c.account.prefer = keep.into();
+                Ok(())
+            })?;
+        }
+    }
+    k.store.write_profile_sync(|s| *s = ProfileSync { user: user.clone(), keys, known })?;
+    k.config_changed();
+    let mut out = sync_now(k).await?;
+    let active = k.store.profiles();
+    out["active"] = to_value(active.list.into_iter().find(|p| p.id == active.active))?;
+    Ok(out)
 }
 
 /// One copy made from both sides of a conflict `sync` found, by AI on the "conflict" route, for the user to look over
@@ -1188,7 +1588,9 @@ mod tests {
     #[test]
     fn only_portable_project_settings_travel() {
         let p = Project { id: "local-id".into(), name: "api".into(), path: "/home/me/api".into(), hidden: true, ..Default::default() };
-        let v = project_payload(&p, "https://x:ghp_token@github.com/acme/api.git");
+        let v = project_payload(&p, "https://x:ghp_token@github.com/acme/api.git", FIRST_KEY);
+        assert!(v.get("profile").is_none(), "the first profile's projects keep their payload");
+        assert_eq!(project_payload(&p, "git@github.com:acme/api.git", "w1")["profile"], "w1");
         assert_eq!(v["remote"], "https://github.com/acme/api.git");
         assert_eq!(v["name"], "api");
         for k in LOCAL_ONLY {
@@ -1246,4 +1648,96 @@ mod tests {
         assert_eq!(other.ui.theme, "nord");
         assert_eq!(other.ui.last_project.as_deref(), Some("theirs"));
     }
+
+    fn prof(id: &str, name: &str) -> UserProfile {
+        UserProfile { id: id.into(), name: name.into(), ..Default::default() }
+    }
+
+    fn synced(key: &str, name: &str) -> SyncedProfile {
+        SyncedProfile { key: key.into(), name: name.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn profiles_pair_by_name_whatever_the_case() {
+        let here = [prof("default", "Personal"), prof("a1", " work "), prof("a2", "Side")];
+        let account = [synced("default", "personal"), synced("k1", "Work"), synced("k2", "Job")];
+        let (keys, here_only, account_only) = pair_by_name(&here, &account);
+        assert_eq!(keys, BTreeMap::from([("default".to_string(), "default".to_string()), ("a1".into(), "k1".into())]));
+        assert_eq!((here_only, account_only), (vec!["a2".to_string()], vec!["k2".to_string()]));
+        // Two profiles of one name pair one each.
+        let (keys, here_only, _) = pair_by_name(&[prof("x", "Work"), prof("y", "Work")], &[synced("k1", "Work")]);
+        assert_eq!((keys.len(), here_only), (1, vec!["y".to_string()]));
+    }
+
+    #[test]
+    fn the_profile_list_takes_the_side_that_changed() {
+        let keys = BTreeMap::from([("default".to_string(), "default".to_string()), ("w".into(), "k1".into()), ("s".into(), "k2".into())]);
+        let known = [synced("default", "Personal"), synced("k1", "Work"), synced("k2", "Side")];
+        let here = [prof("default", "Personal"), prof("w", "Work"), prof("s", "Side")];
+        let none = || -> String { panic!("no new profile") };
+        assert_eq!(plan_profiles(&here, "default", &keys, &known, &known, none), ProfilePlan { keys: keys.clone(), ..Default::default() }, "nothing changed");
+
+        // Renamed on another computer: renamed here. Renamed here: the account gets it.
+        let account = [synced("default", "Personal"), synced("k1", "Job"), synced("k2", "Side")];
+        let plan = plan_profiles(&here, "default", &keys, &account, &known, none);
+        assert_eq!((plan.update, plan.push), (vec![("w".to_string(), synced("k1", "Job"))], None));
+        let renamed = [prof("default", "Personal"), prof("w", "Office"), prof("s", "Side")];
+        let plan = plan_profiles(&renamed, "default", &keys, &known, &known, none);
+        assert_eq!(plan.push.unwrap()[1], synced("k1", "Office"));
+
+        // Made on another computer: made here. Made here: the account gets it with a new key.
+        let account = [synced("default", "Personal"), synced("k1", "Work"), synced("k2", "Side"), synced("k3", "Club")];
+        let plan = plan_profiles(&here, "default", &keys, &account, &known, none);
+        assert_eq!((plan.create, plan.push), (vec![synced("k3", "Club")], None));
+        let more = [prof("default", "Personal"), prof("w", "Work"), prof("s", "Side"), prof("n", "New")];
+        let plan = plan_profiles(&more, "default", &keys, &known, &known, || "k9".into());
+        assert_eq!((plan.keys["n"].as_str(), plan.push.unwrap().last().unwrap()), ("k9", &synced("k9", "New")));
+
+        // Deleted here: the account forgets it. Deleted on another computer: deleted here, unless it's in use here.
+        let plan = plan_profiles(&here[..2], "default", &keys, &known, &known, none);
+        assert_eq!((plan.forget, plan.push.unwrap().len()), (vec!["k2".to_string()], 2));
+        let plan = plan_profiles(&here, "default", &keys, &known[..2], &known, none);
+        assert_eq!((plan.delete, plan.push, plan.keys.contains_key("s")), (vec!["s".to_string()], None, false));
+        let plan = plan_profiles(&here, "s", &keys, &known[..2], &known, none);
+        assert_eq!((plan.delete.len(), plan.push.unwrap().len()), (0, 3), "in use here: back on the account");
+    }
+
+    #[test]
+    fn a_kept_side_wins_every_item_that_differs() {
+        assert_eq!(preferred(Step::Conflict, "here", true), Step::Push);
+        assert_eq!(preferred(Step::Pull, "here", true), Step::Push);
+        assert_eq!(preferred(Step::Push, "server", true), Step::Pull);
+        assert_eq!(preferred(Step::Push, "server", false), Step::Push, "nothing on the account to take");
+        assert_eq!(preferred(Step::Keep, "here", true), Step::Keep);
+        assert_eq!(preferred(Step::Conflict, "", true), Step::Conflict);
+    }
+
+    #[test]
+    fn each_profile_keeps_its_own_settings_and_projects_on_the_account() {
+        assert_eq!((settings_key(FIRST_KEY), settings_key("k1")), ("settings".to_string(), "settings.k1".to_string()));
+        let dk = DataKey::derive(&[7; 32]);
+        let remote = "git@github.com:acme/api.git";
+        assert_eq!(profile_repo_key(&dk, remote, FIRST_KEY), dk.repo_key(remote), "the first profile keeps its keys");
+        assert_ne!(profile_repo_key(&dk, remote, "k1"), profile_repo_key(&dk, remote, FIRST_KEY));
+        assert_eq!(profile_repo_key(&dk, remote, "k1"), profile_repo_key(&dk, "https://github.com/acme/api", "k1"));
+    }
+
+    #[test]
+    fn the_git_identity_travels_without_the_signing_keys_path() {
+        let mut c = Config::default();
+        c.profiles = vec![crate::store::GitProfile { name: "Ann".into(), email: "ann@work.com".into(), sign: true, signing_key: Some("/home/ann/.ssh/id.pub".into()) }];
+        let v = settings_payload(&c);
+        assert!(!v.to_string().contains("id.pub"));
+        let mut other = Config::default();
+        other.profiles = vec![crate::store::GitProfile { signing_key: Some("C:/keys/me.pub".into()), ..Default::default() }];
+        apply_settings(&mut other, &v).unwrap();
+        assert_eq!((other.profiles[0].email.as_str(), other.profiles[0].sign, other.profiles[0].signing_key.as_deref()), ("ann@work.com", true, Some("C:/keys/me.pub")));
+        apply_settings(&mut other, &settings_payload(&Config::default())).unwrap();
+        assert!(other.profiles.is_empty(), "none set there: the Git config decides here too");
+        let mut older = settings_payload(&c);
+        older.as_object_mut().unwrap().remove("git");
+        apply_settings(&mut c, &older).unwrap();
+        assert_eq!(c.profiles[0].name, "Ann", "an older version's copy leaves it");
+    }
+
 }

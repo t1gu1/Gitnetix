@@ -1753,6 +1753,7 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
         "account.sync" => account::sync(k).await,
         "account.settleSync" => account::settle(k, &s(&p, "key")?, &s(&p, "keep")?, p.get("value").filter(|v| !v.is_null())).await,
         "account.mixSync" => account::mix(k, &p).await,
+        "account.settleProfiles" => account::settle_profiles(k, &s(&p, "keep")?).await,
         "account.forgetProject" => account::api(Method::DELETE, &format!("/v1/me/projects/{}", account::hex_id(&s(&p, "id")?)?), None).await,
         "account.checkout" => account::api(Method::POST, "/v1/billing/checkout", Some(p.clone())).await,
         "account.portal" => account::api(Method::POST, "/v1/billing/portal", Some(p.clone())).await,

@@ -279,7 +279,7 @@ export default function Home({ version, demo, agents, phone }: { version: string
     <div style={{ flex: '1 1 360px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
     <p className="eyebrow" style={{ margin: '0' }}>Pro and Team · 7 days free</p>
     <h2 id="plans-h" className="display" style={{ fontSize: 'clamp(28px, 3vw, 36px)' }}>Your Gitnetix on every computer.</h2>
-    <p style={{ margin: '0', color: 'var(--muted)', fontSize: '16px', textWrap: 'pretty' }}>The app stays free, with no account. Pro adds one: your projects and settings on every computer you sign in on, encrypted backups, and live updates from your Git host. Team shares a project list and rules with your company, and shows who works on which branch.</p>
+    <p style={{ margin: '0', color: 'var(--muted)', fontSize: '16px', textWrap: 'pretty' }}>The app stays free, with no account. Pro adds one: your profiles, projects and settings on every computer you sign in on, encrypted backups, and live updates from your Git host. Team shares a project list and rules with your company, and shows who works on which branch.</p>
     </div>
     <div style={{ flex: '1 1 300px', display: 'flex', flexDirection: 'column', gap: '18px', alignItems: 'flex-start' }}>
     <dl style={{ margin: '0', width: '100%', borderTop: '1px solid var(--line)' }}>

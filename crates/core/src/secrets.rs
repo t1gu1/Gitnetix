@@ -589,8 +589,29 @@ pub fn use_profile(id: &str) {
     *SCOPE.write().unwrap() = scope_of(id);
 }
 
+/// The Gitnetix account's sign-in, its install key and the account key it trusts: one account holds every profile
+/// (account.rs), so these are the app's, not a profile's. `item` adds the server after them.
+fn app_wide(key: &str) -> bool {
+    key.starts_with("gitnetix.account") || key.starts_with("gitnetix.install")
+}
+
 fn scoped(key: &str) -> String {
+    if app_wide(key) {
+        return key.into();
+    }
     format!("{}{key}", SCOPE.read().unwrap())
+}
+
+/// Moves app-wide `key` from where the profile in use kept it before it was app-wide. Returns whether there was one.
+pub fn adopt(key: &str) -> Result<bool> {
+    let old = format!("{}{key}", SCOPE.read().unwrap());
+    if old == key {
+        return Ok(false);
+    }
+    let Some(v) = read(&old)? else { return Ok(false) };
+    write(key, &v)?;
+    erase(&old)?;
+    Ok(true)
 }
 
 pub fn get(key: &str) -> Result<Option<String>> {
@@ -635,4 +656,29 @@ pub fn require(key: &str, what: &str) -> Result<String> {
 /// Keychain key names, one per provider or integration.
 pub fn ai_key(provider: &str) -> String {
     format!("ai.{provider}")
+}
+
+#[cfg(test)]
+mod scope_tests {
+    use super::*;
+
+    #[test]
+    fn every_profile_shares_the_account_sign_in_and_takes_over_one_it_kept_itself() {
+        let _turn = test_turn();
+        use_profile("work");
+        set("ai.claude", "work-key").unwrap();
+        // Signed in on its own before one sign-in held every profile.
+        write("profile.work.gitnetix.account@http://x", "work-tokens").unwrap();
+        assert_eq!(get("gitnetix.account@http://x").unwrap(), None);
+        assert!(adopt("gitnetix.account@http://x").unwrap());
+        assert!(!adopt("gitnetix.account@http://x").unwrap(), "moved once");
+        set("gitnetix.install", "install-key").unwrap();
+        use_profile(crate::store::FIRST_PROFILE);
+        assert_eq!(get("gitnetix.account@http://x").unwrap().as_deref(), Some("work-tokens"));
+        assert_eq!(get("gitnetix.install").unwrap().as_deref(), Some("install-key"));
+        assert_eq!(get("ai.claude").unwrap(), None, "the rest stays the profile's");
+        for k in ["gitnetix.account@http://x", "gitnetix.install", "profile.work.ai.claude"] {
+            erase(k).unwrap();
+        }
+    }
 }

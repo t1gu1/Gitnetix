@@ -4,9 +4,10 @@ import { renderSVG } from "uqr";
 
 import { useAction, useConfig, useTemplates } from "../api/hooks";
 import { isLocal, openExternal, rpc } from "../api/transport";
-import type { GitHubRepo, Project, Template } from "../api/types";
+import type { GitHubRepo, Project, Template, UserProfile } from "../api/types";
 import { Icon } from "../components/Icon";
 import { MenuChoice } from "../components/AgentPicker";
+import { ProfileAvatar, useProfiles } from "../components/Profiles";
 import { day } from "../components/Charts";
 import { SheetBox, SheetGrid, SheetKey, SheetLabel, SheetLink, SheetRow, SheetSwitch } from "../components/Sheet";
 import { ago, Confirm, ErrorBox, Loading, Modal, Seg } from "../components/ui";
@@ -40,7 +41,18 @@ export interface AccountStatus {
 const paid = (s?: AccountStatus) => (s?.plan?.id ?? "free") !== "free";
 /** Changed here and on the server since the last sync: sync leaves it on both until the user picks (crates/core/src/account.rs `settle`). */
 interface SyncConflict { key: string; name: string; here: unknown; hereAt: string; server: unknown; serverAt: string | null }
-export interface Synced { missing: { id: string; name: string; remote: string }[]; conflicts: SyncConflict[]; savedAt: string | null }
+export interface Synced {
+  missing: { id: string; name: string; remote: string }[];
+  conflicts: SyncConflict[];
+  /** The profiles here and on the account, when their names differ on the first sync with the account: sync waits for the pick. */
+  profiles: ProfilesAsk | null;
+  /** Profile names made or deleted here by this sync, from another computer. */
+  profilesAdded: string[];
+  profilesRemoved: string[];
+  savedAt: string | null;
+}
+type ProfileCard = Pick<UserProfile, "name" | "avatar" | "hue">;
+interface ProfilesAsk { here: ProfileCard[]; account: ProfileCard[] }
 interface Invitation { id: string; enterpriseId: string; enterpriseName: string; role: Role }
 interface Member { userId: string; login: string; name: string | null; role: Role; publicKey?: string }
 /** What the enterprise asks of each member's Gitnetix on its projects (crates/core/src/account.rs `Policies`). All off by default. */
@@ -108,10 +120,25 @@ export function useAccountSync() {
     if (fresh.length) toast(`${fresh.map((c) => c.name).join(", ")} changed here and on another computer. Pick the copy to keep in Settings, Gitnetix account, Sync.`, "info", 15_000);
     told = new Set(conflicts.map((c) => c.key));
   }, [conflicts]);
+  const ask = !!q.data?.profiles;
+  useEffect(() => {
+    if (ask && !toldProfiles) toast("Your profiles here and on your account have other names. Merge them or keep one side in Settings, Gitnetix account, Sync.", "info", 15_000);
+    toldProfiles = ask;
+  }, [ask]);
+  useEffect(() => {
+    const d = q.data;
+    if (!d || q.dataUpdatedAt <= toldAt) return;
+    toldAt = q.dataUpdatedAt;
+    const names = (l: string[]) => l.join(", ");
+    if (d.profilesAdded?.length) toast(`${names(d.profilesAdded)} came from your account`);
+    if (d.profilesRemoved?.length) toast(`${names(d.profilesRemoved)} ${d.profilesRemoved.length > 1 ? "were" : "was"} deleted on another computer`);
+  }, [q.data, q.dataUpdatedAt]);
   return q;
 }
-// The conflicts already told about, shared by the app's and the Sync box's hook: each sync finds them again until the user picks.
+// What the app's and the Sync box's hooks already told: each sync finds a conflict or the profiles question again until the user picks.
 let told = new Set<string>();
+let toldProfiles = false;
+let toldAt = 0;
 
 /** The server's address without its scheme, as the row shows it. */
 const host = (url: string) => url.replace(/^https?:\/\//, "");
@@ -128,7 +155,7 @@ export function AccountPage({ open }: { open: (id: string, title?: string) => vo
     return (
       <>
         <p className="hint conn-intro">
-          Gitnetix works without an account. With Pro, an account keeps your project list and settings on every computer, backs up your data, and lets your phone reach this computer from anywhere. Team adds
+          Gitnetix works without an account. With Pro, an account keeps your profiles, project lists and settings on every computer, backs up your data, and lets your phone reach this computer from anywhere. Team adds
           a shared project list for your company. Your lists, settings and backups are encrypted on your devices, so the Gitnetix server can't read them. A first subscription starts with 7 free days.
         </p>
         <DeviceSignIn method="account" name="GitHub" site="GitHub" onDone={() => qc.invalidateQueries({ queryKey: ["account"] })} />
@@ -296,7 +323,7 @@ function KeysBox({ s }: { s: AccountStatus }) {
           onBack={() => setResetting(false)}
           onConfirm={() => reset.mutate({}, { onSuccess: (r) => { setResetting(false); setShown(r.recoveryKey); } })}
         >
-          Your synced project list and settings are deleted from the account, since nothing can open them any more. Your enterprises' admins give you their keys again. Projects on this computer stay.
+          Your synced profiles, project lists and settings are deleted from the account, since nothing can open them any more. Your enterprises' admins give you their keys again. Projects on this computer stay.
         </Confirm>
       )}
     </SheetBox>
@@ -309,25 +336,32 @@ function SyncBox({ locked }: { locked: boolean }) {
   const projects = useConfig().data?.projects ?? [];
   const [cloning, setCloning] = useState<string | null>(null);
   const [settling, setSettling] = useState<SyncConflict | null>(null);
+  const [pairing, setPairing] = useState(false);
   const forget = useAction("account.forgetProject", { invalidate: [["accountSync"]] });
   const missing = q.data?.missing ?? [];
   const conflicts = q.data?.conflicts ?? [];
+  const ask = q.data?.profiles;
   return (
     <SheetBox
       className="conn-box"
       title="Sync"
-      sub={locked ? "Needs encryption" : q.isFetching ? "Syncing…" : q.error ? "Failed" : conflicts.length ? "Waiting for you" : "On"}
+      sub={locked ? "Needs encryption" : q.isFetching ? "Syncing…" : q.error ? "Failed" : conflicts.length || ask ? "Waiting for you" : "On"}
       aside={<button className="btn btn-sm" disabled={locked || q.isFetching} title={locked ? "Turn on encryption first" : undefined} onClick={() => q.refetch()}>Sync now</button>}
     >
       <div className="sheet-col">
         {locked && <p className="hint">Sync keeps your projects' settings and your Gitnetix settings the same on each of your computers. It starts once encryption is on here.</p>}
         {q.error && <ErrorBox error={q.error} />}
-        <SheetRow label="What syncs" tip="Every project with an origin and its settings, your theme and language, AI templates and routing, worktree paths. Never tokens: each computer signs in to its Git hosts itself">
-          <span className="sheet-v">Projects, settings</span>
+        <SheetRow label="What syncs" tip="Your profiles, and in each one its projects with an origin and their settings, the Git identity, theme and language, AI templates and routing, worktree paths. Never tokens: each computer signs in to its Git hosts itself">
+          <span className="sheet-v">Profiles, projects, settings</span>
         </SheetRow>
         {!locked && (
           <SheetRow label="Last saved" tip="When the server's copy of your projects and settings last changed, from any of your computers">
             <span className="sheet-v">{q.data ? (q.data.savedAt ? when(q.data.savedAt) : "Never") : "…"}</span>
+          </SheetRow>
+        )}
+        {ask && (
+          <SheetRow label="Profiles" tip="This computer's profiles and your account's have other names. Their sync waits until you merge them or keep one side">
+            <button className="btn btn-sm btn-primary" onClick={() => setPairing(true)}>Choose</button>
           </SheetRow>
         )}
         {!!conflicts.length && <SheetLabel tip="Changed here and on another computer since the last sync. Sync leaves both copies as they are until you pick">Conflicts</SheetLabel>}
@@ -346,7 +380,95 @@ function SyncBox({ locked }: { locked: boolean }) {
       </div>
       {cloning && <CloneModal base={projects[0]?.path.replace(/[\\/][^\\/]+$/, "") || "~"} url={cloning} onClose={() => setCloning(null)} onDone={() => { setCloning(null); q.refetch(); }} />}
       {settling && <ConflictModal c={settling} onClose={() => setSettling(null)} />}
+      {pairing && ask && <ProfilesModal ask={ask} onClose={() => setPairing(false)} />}
     </SheetBox>
+  );
+}
+
+const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** This computer's profiles beside the account's, one row per name, and the pick: both, or one side whose list wins. */
+function ProfilesModal({ ask, onClose }: { ask: ProfilesAsk; onClose: () => void }) {
+  const { active, arrive } = useProfiles();
+  const settle = useAction<{ active?: UserProfile }>("account.settleProfiles", { invalidate: [["accountSync"], ["config"]], success: "Profiles: both sides now match" });
+  const [sure, setSure] = useState<"here" | "server" | null>(null);
+  const rows: [ProfileCard | undefined, ProfileCard | undefined][] = [
+    ...ask.here.map((h): [ProfileCard, ProfileCard | undefined] => [h, ask.account.find((a) => sameName(a.name, h.name))]),
+    ...ask.account.filter((a) => !ask.here.some((h) => sameName(h.name, a.name))).map((a): [undefined, ProfileCard] => [undefined, a]),
+  ];
+  const hereOnly = rows.filter(([h, a]) => h && !a).map(([h]) => h!.name);
+  const accountOnly = rows.filter(([h, a]) => a && !h).map(([, a]) => a!.name);
+  const keep = (keep: "merge" | "here" | "server") =>
+    settle.mutate({ keep }, {
+      onSuccess: (r) => {
+        onClose();
+        // Keeping the account's deleted the profile in use: the app moved to one of the account's.
+        if (r.active && r.active.id !== active?.id) void arrive(r.active);
+      },
+    });
+  const pick = (side: "here" | "server") => ((side === "server" ? hereOnly : accountOnly).length ? setSure(side) : keep(side));
+  const card = (p?: ProfileCard) =>
+    p ? (
+      <span className="sync-prof">
+        <ProfileAvatar profile={p} size={22} />
+        {p.name}
+      </span>
+    ) : (
+      <span className="sync-prof faint">Not there</span>
+    );
+  const names = (l: string[]) => l.join(", ");
+  if (sure)
+    return (
+      <Confirm
+        title={sure === "server" ? `Delete ${names(hereOnly)} from this computer?` : `Delete ${names(accountOnly)} from your account?`}
+        action={sure === "server" ? "Delete and keep the account's" : "Delete and keep this computer's"}
+        busy={settle.isPending}
+        onBack={() => setSure(null)}
+        onConfirm={() => keep(sure)}
+      >
+        {sure === "server"
+          ? "Their settings and saved sign-ins are deleted here. Their repositories stay on disk. The profiles on both sides take the account's settings."
+          : "Your other computers delete them too at their next sync, with their settings and saved sign-ins. Their repositories stay on disk. The profiles on both sides take this computer's settings."}
+      </Confirm>
+    );
+  const busy = settle.isPending;
+  return (
+    <Modal
+      title="Your profiles differ here and on your account"
+      sub="Their sync waits until you pick"
+      width={620}
+      onClose={() => !busy && onClose()}
+      footer={
+        <>
+          <button className="btn btn-md" disabled={busy} title="This computer gets the account's profiles. The ones only here are deleted" onClick={() => pick("server")}>Keep the account's</button>
+          <button className="btn btn-md" disabled={busy} title="The account gets this computer's profiles. The ones only on the account are deleted there and on your other computers" onClick={() => pick("here")}>Keep this computer's</button>
+          <button className="btn btn-md btn-primary" disabled={busy} title="Every profile on both sides. Profiles with the same name take the account's settings" onClick={() => keep("merge")}>
+            {busy && <span className="spinner" />}
+            Merge
+          </button>
+        </>
+      }
+    >
+      <table className="table sync-diff">
+        <thead>
+          <tr>
+            <th>This computer</th>
+            <th>Your account</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([h, a]) => (
+            <tr key={(h ?? a)!.name}>
+              <td>{card(h)}</td>
+              <td>{card(a)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="hint" style={{ marginTop: 12 }}>
+        Profiles with the same name pair up. Merge keeps every profile on both sides, and the paired ones take the account's settings.
+      </p>
+    </Modal>
   );
 }
 

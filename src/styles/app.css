@@ -12174,6 +12174,14 @@ label.sheet-row {
   vertical-align: top;
   overflow-wrap: anywhere;
 }
+/* A profile in the profiles question (Account.tsx ProfilesModal). */
+.sync-prof {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  /* The avatar's height, so "Not there" lines up with a name beside it. */
+  min-height: 22px;
+}
 
 /* ---------- analytics: a rail of things to pick, each row its own bar, and the pick beside it ---------- */
 .ana {

@@ -32,7 +32,7 @@ const PLANS: Plan[] = [
     href: u('account/'),
     lead: 'Everything in Free, plus',
     items: [
-      ['Sync across computers', 'Your project list and settings follow you to every computer you sign in on.'],
+      ['Sync across computers', 'Your profiles, project lists and settings follow you to every computer you sign in on.'],
       ['Encrypted backups', "Your settings, templates, AI setup, agent sessions and project list, with each project's name and folder but none of its files. Never your tokens. Once a day when something changed, or when you ask. The newest 100 are kept, up to 25 MB."],
       ['Live updates', 'Pull requests, checks and pushes on the GitHub, GitLab, Bitbucket and Gitea repositories you administer show up within seconds, not at the next check.'],
       ['End-to-end encrypted', "Your devices encrypt your lists, settings and backups, so the Gitnetix server can't read them."],

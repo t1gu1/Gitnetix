@@ -2925,7 +2925,7 @@ impl Gitnetix {
         let _ = self.events.send(Event::ProjectChanged { project_id: project_id.into() });
     }
 
-    fn config_changed(&self) {
+    pub(crate) fn config_changed(&self) {
         let _ = self.events.send(Event::ConfigChanged {});
     }
 
