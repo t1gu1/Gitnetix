@@ -14,6 +14,8 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+## [0.40.6] - 2026-12-02
+
 ### Added (App)
 - Sound files that a log entry references outside its attachments folder now play in an audio player in the log.
 
