@@ -14,6 +14,8 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+## [0.40.5] - 2026-12-02
+
 ### Added (App)
 - Files named in a reply or a step can now open in the viewer, including from a subagent's view. Images outside the attachments folder, such as files in /tmp, load from disk on the desktop.
 
