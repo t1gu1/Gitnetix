@@ -2763,15 +2763,8 @@ body.resizing .term {
   display: inline-flex;
   flex: none;
   align-items: center;
-  padding: 0;
-  border: 0;
-  background: transparent;
   color: var(--muted);
   font: 500 12px/18px var(--mono);
-  cursor: pointer;
-}
-.map-pr:hover {
-  color: var(--fg);
 }
 /* A dot in the tone of a pull request's status: green, amber or red for ready, changes and failing, filled neutral for
    pending, hollow for draft. */

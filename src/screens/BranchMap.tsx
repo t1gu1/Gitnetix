@@ -1669,7 +1669,6 @@ function TileView({
   quietAdd: boolean;
   shippedTip?: string;
 }) {
-  const nav = useNav();
   const { b } = t;
   const current = b.name === o.currentBranch;
   const lock = actions.locks.get(b.name);
@@ -1734,10 +1733,10 @@ function TileView({
   if (b.role === "branch") {
     if (b.worktree && (!agent || agent.away) && !current)
       info.push(
-        <button key="wt" className="map-info-btn" data-tip={`${b.worktree}. Click to open it in Worktrees & agents.`} onClick={() => nav.go({ name: "worktrees", key: b.worktree! })}>
+        <span key="wt">
           <Icon name="layers" size={12} />
           worktree
-        </button>,
+        </span>,
       );
     if (!b.exists) info.push(<span key="gone" className="c-del">deleted</span>);
     if (flags.stale) {
@@ -1819,10 +1818,12 @@ function TileView({
             ))}
           </span>
           {pr && (
-            <button className="map-pr" data-tip={`PR #${pr.number}, ${PR_TONE_LABEL[pr.tone]}. Click to open it.`} aria-label={`Open PR #${pr.number}, ${PR_TONE_LABEL[pr.tone]}`} onClick={() => nav.go({ name: "prs", number: pr.number })}>
+            // Not a link here: a click on the tile selects the branch, its card on the right opens the PR.
+            <span className="map-pr">
               <i className="pr-dot" data-tone={pr.tone} />
               PR #{pr.number}
-            </button>
+              <span className="sr-only">, {PR_TONE_LABEL[pr.tone]}</span>
+            </span>
           )}
         </span>
       </div>
