@@ -14,6 +14,13 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Added (App)
+- Files named in a reply or a step can now open in the viewer, including from a subagent's view. Images outside the attachments folder, such as files in /tmp, load from disk on the desktop.
+
+### Fixed (App)
+- A usage limit that stops a subagent now shows as "Limit hit" instead of "Failed", and the run waits for the reset like any other limit.
+- A turn that works after a refused request now clears the held limit, so the run ends as usual.
+
 ## [0.40.4] - 2026-12-01
 
 ### Added (App)
