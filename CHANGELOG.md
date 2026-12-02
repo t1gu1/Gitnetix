@@ -14,6 +14,19 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Added (App)
+- Profiles sync with the Gitnetix account. Each profile keeps its own projects and settings on the account, and the profile list syncs across computers.
+- Tickets and pull requests appear in their list as "Creating" or "Opening" rows while the request runs, and the new item opens when the tracker returns it. A ticket the tracker refuses reopens the New ticket dialog with the draft kept.
+- Branches with a running git action, such as push, merge or switch, show a locked veil with the action name on the map, and the branch menu empties until the action ends.
+- Keyboard shortcuts sync across computers, and a Mac swaps Ctrl and Cmd so ⌘K and Ctrl+K stay the same action.
+
+### Changed (App)
+- One account sign-in now serves every profile, and sign-ins saved under the old per-profile keychain entries move over on first use.
+- The compact map card layout is tighter on mobile.
+
+### Fixed (App)
+- Modal footers have more vertical padding.
+
 ## [0.40.3] - 2026-12-01
 
 ### Changed (App)
