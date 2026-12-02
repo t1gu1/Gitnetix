@@ -474,7 +474,11 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
         hint: !openPr && diverged ? "force push first" : undefined,
         // Origin has a different history: the PR would show it, and pushing first is refused.
         disabled: !openPr && (!t.base || diverged),
-        run: () => (openPr ? nav.go({ name: "prs", number: openPr.number }) : pr.mutate({ projectId: pid, branch: b }, { onSuccess: (r) => nav.go({ name: "prs", number: r.number }) })),
+        // A new one shows opening on the Pull requests page, which picks it once open.
+        run: () => {
+          if (!openPr) pr.mutate({ projectId: pid, branch: b });
+          nav.go({ name: "prs", number: openPr?.number });
+        },
       },
       // An open release takes new work as a feature or fix in it; any other branch just starts one off itself.
       create: {

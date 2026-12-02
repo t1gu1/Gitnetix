@@ -46,7 +46,7 @@ export function NewTicket() {
   return <TicketForm key={`${ask.projectId}:${ask.branch ?? ""}:${ask.study?.id ?? ""}`} {...ask} />;
 }
 
-function TicketForm({ projectId, branch, study }: TicketAsk) {
+function TicketForm({ projectId, branch, study, draft: kept }: TicketAsk) {
   const nav = useNav();
   const cfg = useConfig().data;
   const project = cfg?.projects.find((p) => p.id === projectId);
@@ -58,25 +58,36 @@ function TicketForm({ projectId, branch, study }: TicketAsk) {
   const [lastPlace, setLastPlace] = useStored(`ticket.place.${projectId}`, "");
   const [template, setTemplate] = useState(study?.to.template ?? "");
   const tpl = templates.find((t) => t.id === template) ?? templates.find((t) => t.isDefault) ?? templates[0];
-  const [picked, setPicked] = useState(study ? placeKey({ source: study.to.source, conn: study.to.conn, id: study.to.place }) : "");
+  const [picked, setPicked] = useState(kept?.place ?? (study ? placeKey({ source: study.to.source, conn: study.to.conn, id: study.to.place }) : ""));
   const place = list.find((p) => placeKey(p) === (picked || lastPlace)) ?? list[0];
   // Null until picked by hand: the kind follows the template meanwhile.
-  const [kindPicked, setKind] = useState<string | null>(study ? (study.to.kind ?? "") : null);
+  const [kindPicked, setKind] = useState<string | null>(kept ? kept.kind : study ? (study.to.kind ?? "") : null);
   const kind = kindPicked ?? kindFor(tpl?.name ?? "", place);
   const [request, setRequest] = useState("");
   const [studyOn, setStudyOn] = useState(true);
   const [more, setMore] = useState<string[]>([]);
   const [lang, setLangHere] = useState(project?.genLang.ticket ?? "en");
-  const [step, setStep] = useState<"form" | "draft">(study ? "draft" : "form");
-  const [title, setTitle] = useState(study?.title ?? "");
-  const [body, setBody] = useState(study?.body ?? "");
+  const [step, setStep] = useState<"form" | "draft">(study || kept ? "draft" : "form");
+  const [title, setTitle] = useState(kept?.title ?? study?.title ?? "");
+  const [body, setBody] = useState(kept?.body ?? study?.body ?? "");
   const [view, setView] = useState<"write" | "preview">("write");
   const saveLang = useAction("projects.setGenLang", { invalidate: [["config"], ["projects"]] });
   const draft = useAction<{ title: string; body: string }>("tickets.draft");
   const start = useAction<AgentSession>("tickets.study", { invalidate: [["agents"], ["worktrees"]] });
-  const create = useAction<{ key: string; id: string; url: string }>("tickets.create", { invalidate: [["tickets", projectId], ["overview", projectId], ["agents"], ["worktrees"]] });
+  // Runs after the dialog closed (the Tickets page shows it being created): a refused ticket opens the dialog back on it.
+  const create = useAction<
+    { key: string; id: string; url: string },
+    { projectId: string; source: string; conn: string; place: string; kind: string; title: string; body: string; affectsVersion: string; branch?: string; study?: string }
+  >("tickets.create", {
+    invalidate: [["tickets", projectId], ["overview", projectId], ["agents"], ["worktrees"]],
+    success: (r, v) => (v.branch ? `Created ${r.key} and linked it to ${v.branch}` : `Created ${r.key}`),
+    onError: (_, v) => {
+      openNewTicket({ projectId, branch, study, draft: { title: v.title, body: v.body, place: placeKey({ source: v.source, conn: v.conn, id: v.place }), kind: v.kind, version: v.affectsVersion } });
+      return false;
+    },
+  });
   // Jira only, at the review step: some workflows refuse a ticket without its Affects version.
-  const [version, setVersion] = useState("");
+  const [version, setVersion] = useState(kept?.version ?? "");
   const versions = (useFixVersions(step === "draft" && place?.source === "jira" ? { source: place.source, conn: place.conn, key: place.id } : undefined).data ?? []).filter((v) => !v.archived);
   const busy = draft.isPending || start.isPending || create.isPending;
   const fromText = !branch && !study;
@@ -120,20 +131,14 @@ function TicketForm({ projectId, branch, study }: TicketAsk) {
         },
       },
     );
-  const submit = () =>
-    place &&
-    create.mutate(
-      { projectId, source: place.source, conn: place.conn, place: place.id, kind, title, body, affectsVersion: version, branch, study: study?.id },
-      {
-        onSuccess: (r) => {
-          closeNewTicket();
-          toast(branch ? `Created ${r.key} and linked it to ${branch}` : `Created ${r.key}`, "ok");
-          if (branch) return;
-          if (nav.projectId !== projectId) nav.setProject(projectId);
-          nav.go({ name: "tickets", key: r.key });
-        },
-      },
-    );
+  // The Tickets page shows it being created, then opens it.
+  const submit = () => {
+    if (!place) return;
+    create.mutate({ projectId, source: place.source, conn: place.conn, place: place.id, kind, title, body, affectsVersion: version, branch, study: study?.id });
+    closeNewTicket();
+    if (nav.projectId !== projectId) nav.setProject(projectId);
+    nav.go({ name: "tickets" });
+  };
 
   const heading = study ? "Review ticket" : branch ? "New ticket from branch" : "New ticket";
   const sub = study ? (
@@ -239,7 +244,7 @@ function TicketForm({ projectId, branch, study }: TicketAsk) {
     step === "form" ? (
       <button className="btn btn-primary btn-md" disabled={!placeOk || !tpl || (fromText && !request.trim()) || busy} onClick={studying ? startStudy : write}>
         {busy ? <span className="spinner" /> : <Icon name="sparkle" size={12} />}
-        {studying ? "Start study" : "Write ticket"}
+        {studying ? (start.isPending ? "Starting study…" : "Start study") : draft.isPending ? "Writing ticket…" : "Write ticket"}
       </button>
     ) : (
       <>
@@ -249,7 +254,6 @@ function TicketForm({ projectId, branch, study }: TicketAsk) {
           </button>
         )}
         <button className="btn btn-primary btn-md" disabled={!placeOk || !title.trim() || busy} onClick={submit}>
-          {create.isPending && <span className="spinner" />}
           Create ticket
         </button>
       </>

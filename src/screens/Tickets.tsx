@@ -1,7 +1,7 @@
 import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 
-import { useAction, useFixVersions, useOverview, useProjectPrefs, useProjects, useTagV, useTicketActivity, useTicketAssignees, useTicketChoices, useTicketComments, useTicketFields, useTicketStatuses, useTicket, useTickets } from "../api/hooks";
+import { useAction, useFixVersions, useOverview, useProjectPrefs, useProjects, useTagV, useTicketActivity, useTicketAssignees, useTicketChoices, useTicketComments, useTicketFields, useTicketStatuses, useTicket, useTickets, useRuns } from "../api/hooks";
 import { openExternal, rpc } from "../api/transport";
 import type { BranchView, Choice, FieldOption, PrSummary, Suggestion, Ticket } from "../api/types";
 import { MenuChoice } from "../components/AgentPicker";
@@ -97,6 +97,9 @@ export function Tickets({ initial }: { initial?: string }) {
   const [search, setSearch] = useStored("gnx.tickets.search", "");
   const [sel, setSel] = useState<string | undefined>(initial);
   const [pane, setPane] = useState<"list" | "detail">(initial ? "detail" : "list");
+  // Tickets being created from the New ticket dialog: each a row, then opened once its tracker has it.
+  const { runs, shown: run, show } = useRuns<{ title: string; source: string; branch?: string }, { key: string }>("tickets.create", pid, !!initial, () => setPane("detail"));
+  const making = runs.filter((r) => r.status === "pending");
   const listW = usePaneWidth("gnx.pane.tickets", 400, 280, 720);
   const [suggestions, setSuggestions] = useState<Record<string, Suggestion>>({});
   const setRel = useAction<unknown, { projectId: string; key: string; release: string }>("tickets.setRelease", {
@@ -124,9 +127,10 @@ export function Tickets({ initial }: { initial?: string }) {
     .map((g) => ({ ...g, items: visible.filter((t) => (group === "release" ? (open.some((r) => r.version === t.release) ? t.release : "") === g.id : t.status === g.id)) }))
     .filter((g) => g.items.length);
   // A ticket opened from elsewhere (a branch's key) may sit outside the filtered list: fetch it on its own.
-  const listed = all.find((x) => x.key === sel);
-  const alone = useTicket(pid, listed ? undefined : sel);
-  const t = listed ?? alone.data ?? (alone.isLoading ? undefined : visible[0]);
+  const key = run?.status === "pending" ? undefined : (run?.data?.key ?? sel);
+  const listed = all.find((x) => x.key === key);
+  const alone = useTicket(pid, listed ? undefined : key);
+  const t = run?.status === "pending" ? undefined : (listed ?? alone.data ?? (alone.isLoading ? undefined : visible[0]));
   const unplanned = visible.filter((x) => !x.release && x.status !== "done").length;
   // Linear calls its sprints cycles; a Linear team with cycles off has none, so no toggle for it.
   const jira = q.data?.sources.includes("jira");
@@ -268,6 +272,23 @@ export function Tickets({ initial }: { initial?: string }) {
           <div className="body split">
             <section className="master" style={{ "--master-w": `${listW.width}px`, "--key-w": `${keyW}ch` } as CSSProperties} data-pane data-active={pane === "list"} aria-label="Ticket list">
               <div className="scroll tk-list">
+                {making.length > 0 && (
+                  <div>
+                    <div className="group-head">
+                      <span>Creating</span>
+                      <span className="mono">{making.length}</span>
+                    </div>
+                    <div className="col" style={{ gap: 1 }}>
+                      {making.map((r) => (
+                        <button key={r.id} className="item-btn tk-row" aria-pressed={r.id === run?.id} onClick={() => { show(r.id); setPane("detail"); }}>
+                          <span className="spinner" aria-hidden="true" />
+                          <span className="mono tk-row-key faint">New</span>
+                          <span className="tk-row-title">{r.vars.title}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 {grouped.map((g) => (
                   <div key={g.id || "none"}>
                     <div className="group-head">
@@ -285,6 +306,7 @@ export function Tickets({ initial }: { initial?: string }) {
                           suggested={!!suggestions[x.key] && !x.release}
                           onPick={() => {
                             setSel(x.key);
+                            show(undefined);
                             setPane("detail");
                           }}
                         />
@@ -293,6 +315,7 @@ export function Tickets({ initial }: { initial?: string }) {
                   </div>
                 ))}
                 {grouped.length === 0 &&
+                  !making.length &&
                   (all.length ? (
                     <div className="tk-none">
                       <strong>{term ? `No tickets match “${search.trim()}”.` : "No tickets match these filters."}</strong>
@@ -320,7 +343,14 @@ export function Tickets({ initial }: { initial?: string }) {
             </section>
             <Resizer pane={listW} label="Resize ticket list" />
             <main className="detail tk-detail" data-pane data-active={pane === "detail"} {...swipeProps((dir) => dir < 0 && setPane("list"))}>
-              {t ? (
+              {run?.status === "pending" ? (
+                <EmptyState busy icon="ticket" title="Creating ticket">
+                  <strong>{run.vars.title}</strong>
+                  <br />
+                  Gitnetix sends it to {SRC[run.vars.source as keyof typeof SRC] ?? run.vars.source}
+                  {run.vars.branch && <> and links it to <span className="mono">{run.vars.branch}</span></>}. It opens here once created.
+                </EmptyState>
+              ) : t ? (
                 <TicketDetail
                   t={t}
                   home={home(t)}

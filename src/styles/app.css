@@ -1662,6 +1662,11 @@ html.scanning body {
   background: var(--raised);
   color: var(--muted);
 }
+.empty-state-icon > .spinner {
+  width: 20px;
+  height: 20px;
+  border-width: 2px;
+}
 /* A detail pane's placeholder sits in its middle. */
 .detail > .empty-state {
   min-height: 100%;
@@ -9259,7 +9264,7 @@ main.detail.tk-detail {
 .pr-row[aria-pressed="true"] {
   box-shadow: inset 0 0 0 1px var(--fg);
 }
-.pr-row > .pr-ring {
+.pr-row > :is(.pr-ring, .spinner) {
   margin-top: 4px;
 }
 /* Open: an ink ring; draft: dashed; merged: filled, like a station on the route; closed: faint. */

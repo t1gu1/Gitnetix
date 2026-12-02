@@ -1,7 +1,7 @@
 import { useMutationState, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
-import { useAction, useCommits, useOverview, usePendingBranches, usePr, usePrDiff, usePrFiles, useProjectPrefs, usePrs } from "../api/hooks";
+import { useAction, useCommits, useOverview, usePendingBranches, usePr, usePrDiff, usePrFiles, useProjectPrefs, usePrs, useRuns } from "../api/hooks";
 import { openExternal, rpc, RpcError } from "../api/transport";
 import type { BranchView, FileChange, Overview, PrDetail, PrFork, PrSummary, PrThread } from "../api/types";
 import { MenuChoice } from "../components/AgentPicker";
@@ -54,6 +54,9 @@ export function PullRequests({ initial }: { initial?: number }) {
   const [search, setSearch] = useStored("gnx.prs.search", "");
   const [sel, setSel] = useState<number | undefined>(initial);
   const [pane, setPane] = useState<"list" | "detail">(initial ? "detail" : "list");
+  // Pull requests opening here, from the New pull request button or a branch's menu: each a row, then picked once open.
+  const { runs, shown, show } = useRuns<{ branch: string; base?: string }, PrSummary>("prs.create", pid, !!initial, () => setPane("detail"));
+  const opening = runs.filter((r) => r.status === "pending");
   const listW = usePaneWidth("gnx.pane.prs", 380, 280, 720);
   const all = prs.data?.items ?? [];
   const fork = prs.data?.fork ?? undefined;
@@ -72,7 +75,7 @@ export function PullRequests({ initial }: { initial?: number }) {
       { projectId: pid, prRepo: { origin: fork.origin, to } },
       {
         onSuccess: () => {
-          setSel(undefined);
+          choose(undefined);
           qc.resetQueries({ queryKey: ["prs", pid] });
         },
       },
@@ -83,12 +86,16 @@ export function PullRequests({ initial }: { initial?: number }) {
       ? p.reviewRequested && p.state !== "merged" && p.state !== "closed"
       : (who === "all" || p.mine === (who === "mine")) && (t === "closed" ? p.state === "merged" || p.state === "closed" : p.state === "open" || p.state === "draft");
   const list = items.filter((p) => inTab(p, tab));
-  const current = sel ?? list[0]?.number;
+  const current = shown?.status === "pending" ? undefined : (shown?.data?.number ?? sel ?? list[0]?.number);
   const errCode = prs.error instanceof RpcError ? prs.error.code : undefined;
   const repo = prs.data && `${prs.data.repo.owner}/${prs.data.repo.repo}`;
   const host = HOSTS[prs.data?.provider ?? ""] ?? "GitHub";
-  const opened = (n: number) => {
+  const choose = (n?: number) => {
     setSel(n);
+    show(undefined);
+  };
+  const opened = (n: number) => {
+    choose(n);
     setPane("detail");
   };
 
@@ -113,7 +120,7 @@ export function PullRequests({ initial }: { initial?: number }) {
             <Seg<Tab>
               label="Filter"
               value={tab}
-              onChange={(t) => { setTab(t); setSel(undefined); }}
+              onChange={(t) => { setTab(t); choose(undefined); }}
               options={(["open", "review", "closed"] as Tab[]).map((t) => ({
                 value: t,
                 label: <>{t === "open" ? "Open" : t === "review" ? "To review" : "Closed"} <span className="faint">{items.filter((p) => inTab(p, t)).length}</span></>,
@@ -123,7 +130,7 @@ export function PullRequests({ initial }: { initial?: number }) {
               <Seg<Who>
                 label="Author"
                 value={who}
-                onChange={(w) => { setWho(w); setSel(undefined); }}
+                onChange={(w) => { setWho(w); choose(undefined); }}
                 options={[{ value: "mine", label: "Mine" }, { value: "others", label: "Others" }, { value: "all", label: "All" }]}
               />
             )}
@@ -147,7 +154,32 @@ export function PullRequests({ initial }: { initial?: number }) {
               )}
               <div className="scroll pr-list">
                 {(prs.isLoading || pick.isPending) && <Loading />}
-                {!prs.isLoading && !pick.isPending && list.length === 0 && <Empty>{term && all.length ? "No pull requests match this search." : "Nothing here."}</Empty>}
+                {opening.length > 0 && (
+                  <div>
+                    <div className="group-head">
+                      <span>Opening</span>
+                      <span className="mono">{opening.length}</span>
+                    </div>
+                    <div className="col" style={{ gap: 2 }}>
+                      {opening.map((r) => (
+                        <button key={r.id} className="item-btn pr-row" aria-pressed={r.id === shown?.id} onClick={() => { show(r.id); setPane("detail"); }}>
+                          <span className="spinner" aria-hidden="true" />
+                          <span className="pr-row-text">
+                            <span className="pr-row-title">Opening pull request…</span>
+                            <span className="pr-row-meta">
+                              <span>You</span>
+                              <span className="mono pr-row-route">
+                                {r.vars.branch}
+                                {r.vars.base && <> <span className="pr-arrow">→</span> {r.vars.base}</>}
+                              </span>
+                            </span>
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {!prs.isLoading && !pick.isPending && list.length === 0 && !opening.length && <Empty>{term && all.length ? "No pull requests match this search." : "Nothing here."}</Empty>}
                 {GROUPS.map((s) => ({ s, items: list.filter((p) => p.state === s) }))
                   .filter((g) => g.items.length)
                   .map(({ s, items }) => (
@@ -175,7 +207,16 @@ export function PullRequests({ initial }: { initial?: number }) {
             </section>
             <Resizer pane={listW} label="Resize pull request list" />
             <main className="detail" data-pane data-active={pane === "detail"} {...swipeProps((dir) => dir < 0 && setPane("list"))}>
-              {current ? <Detail key={current} pid={pid} number={current} /> : <EmptyState icon="pr" title="No pull request selected">Pick one from the list to read its description, checks and reviews.</EmptyState>}
+              {shown?.status === "pending" ? (
+                <EmptyState busy icon="pr" title="Opening pull request">
+                  <span className="mono">
+                    {shown.vars.branch}
+                    {shown.vars.base && ` → ${shown.vars.base}`}
+                  </span>
+                  <br />
+                  Gitnetix pushes the branch, then AI writes the title and description from its commits. It shows here once {host} has it.
+                </EmptyState>
+              ) : current ? <Detail key={current} pid={pid} number={current} /> : <EmptyState icon="pr" title="No pull request selected">Pick one from the list to read its description, checks and reviews.</EmptyState>}
             </main>
           </div>
         </>
@@ -262,7 +303,7 @@ function NewPr({ pid, repo, fork, onOpened }: { pid: string; repo?: string; fork
           }}
           onCreate={(args) => {
             setAsking(false);
-            create.mutate({ projectId: pid, ...args }, { onSuccess: (r) => onOpened(r.number) });
+            create.mutate({ projectId: pid, ...args });
           }}
         />
       )}

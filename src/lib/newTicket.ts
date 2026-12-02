@@ -8,6 +8,8 @@ export interface TicketAsk {
   projectId: string;
   branch?: string;
   study?: { id: string; to: TicketStudy; title: string; body: string };
+  /** A ticket its tracker refused: the dialog opens back on its review step with it. `place` as the dialog keys places. */
+  draft?: { title: string; body: string; place: string; kind: string; version: string };
 }
 
 let ask: TicketAsk | null = null;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { QueryClient, useMutation, useMutationState, useQueries, useQuery, useQueryClient, type MutateOptions } from "@tanstack/react-query";
 
 import { command, isLocal, rpc, subscribe } from "./transport";
@@ -929,6 +929,28 @@ export function useBranchWork(projectId: string, verbs: Readonly<Record<string, 
   const work = new Map<string, string>();
   for (const v of vars) if (v.projectId === projectId) for (const b of [v.branch, v.into]) if (b && !work.has(b)) work.set(b, verbs[v.method]);
   return work;
+}
+
+/**
+ * The runs of `method` on a project (a pull request opening, a ticket being created), wherever started, oldest first, with
+ * their answer once done; a finished one stays a few minutes. `shown` is the one the page shows: the newest running when
+ * the page opened (unless `skip`, the page opened on something else), then each one started while it shows, which also
+ * calls `onStart`. `show` picks one, or none.
+ */
+export function useRuns<V, T>(method: string, projectId: string, skip: boolean, onStart: () => void) {
+  const runs = useMutationState({
+    filters: { mutationKey: [method], predicate: (m) => (m.state.variables as { projectId?: string } | undefined)?.projectId === projectId },
+    select: (m) => ({ id: m.mutationId, status: m.state.status, vars: m.state.variables as V, data: m.state.data as T | undefined }),
+  });
+  const last = runs.at(-1)?.id ?? 0;
+  const [seen, setSeen] = useState(last);
+  const [shown, show] = useState(skip ? undefined : runs.filter((r) => r.status === "pending").at(-1)?.id);
+  if (last > seen) {
+    setSeen(last);
+    show(last);
+    onStart();
+  }
+  return { runs, shown: runs.find((r) => r.id === shown), show };
 }
 
 /** Branches this window is still merging into `into`; a merge whose target the engine works out counts too. */

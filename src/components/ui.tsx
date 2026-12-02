@@ -433,11 +433,12 @@ export function Empty({ children }: { children: ReactNode }) {
 }
 
 /** A whole pane with nothing to show yet: icon, title, a line of help and the action that fills it. */
-export function EmptyState({ icon, title, children, action }: { icon: string; title: ReactNode; children?: ReactNode; action?: ReactNode }) {
+/** A page's placeholder; `busy` while what it waits for is being made (a pull request opening), a spinner in place of the icon. */
+export function EmptyState({ icon, title, children, action, busy }: { icon: string; title: ReactNode; children?: ReactNode; action?: ReactNode; busy?: boolean }) {
   return (
-    <div className="empty-state">
+    <div className="empty-state" aria-busy={busy || undefined}>
       <span className="empty-state-icon" aria-hidden="true">
-        <Icon name={icon} size={22} />
+        {busy ? <span className="spinner" /> : <Icon name={icon} size={22} />}
       </span>
       <h2>{title}</h2>
       {children && <p>{children}</p>}
