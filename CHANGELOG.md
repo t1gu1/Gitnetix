@@ -14,13 +14,13 @@ the in-app update prompt.
 
 ## [Unreleased]
 
-### Changed (App)
-
-- Toasts show at the bottom center of the window instead of the bottom right.
-
 ### Added (App)
 
 - Show a dot on the Pull requests and Tickets tabs when something new comes in, and pop a system notification while the window is in the background. That means a new pull request by someone else, one of your pull requests becoming ready to merge (approved, checks passed, no conflict), or a new ticket in your Tickets list. Gitnetix checks every open project once a minute, and the dot goes away when you open the page.
+
+### Changed (App)
+
+- Toasts show at the bottom center of the window instead of the bottom right.
 
 ### Fixed (App)
 
