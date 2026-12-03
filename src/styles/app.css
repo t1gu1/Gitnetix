@@ -7595,15 +7595,13 @@ button.picker-act {
   border-color: var(--add-fg);
   background: var(--add-fg);
 }
-/* Its box centered across, set high: a check's weight sits at its bottom corner. */
+/* The check icon's path as a mask over the ring's inside: a check drawn from rotated borders sat a pixel high on 1x screens.
+   Half a unit above the icon's own path, so the check's weight, at its bottom corner, sits on the center. */
 .tk-ring[data-status="done"]::after {
-  inset: 0 auto auto 2.5px;
-  width: 2.5px;
-  height: 5px;
-  border: solid var(--bg);
-  border-width: 0 1.5px 1.5px 0;
-  border-radius: 0;
-  transform: rotate(45deg);
+  inset: 0;
+  background: var(--bg);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8l3 3 7-7' fill='none' stroke='%23000' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8l3 3 7-7' fill='none' stroke='%23000' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% no-repeat;
 }
 /* First load: what it waits for, then grey bars where the rows will be. */
 .tk-sync {
