@@ -221,6 +221,7 @@ impl Bitbucket {
             state: state.into(),
             mine: v["author"]["uuid"].as_str() == Some(me.uuid.as_str()),
             author: v["author"]["display_name"].as_str().unwrap_or("").into(),
+            author_avatar: v["author"]["links"]["avatar"]["href"].as_str().unwrap_or("").into(),
             review_requested: v["reviewers"].as_array().is_some_and(|a| a.iter().any(|r| r["uuid"].as_str() == Some(me.uuid.as_str()))),
             updated_at: v["updated_on"].as_str().unwrap_or("").into(),
             url: v["links"]["html"]["href"].as_str().unwrap_or("").into(),

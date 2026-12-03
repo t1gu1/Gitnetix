@@ -158,6 +158,7 @@ impl Gitea {
             review_requested: author != me && v["requested_reviewers"].as_array().is_some_and(|a| a.iter().any(|r| r["login"].as_str() == Some(me))),
             mine: author == me,
             author,
+            author_avatar: v["user"]["avatar_url"].as_str().unwrap_or("").into(),
             updated_at: v["updated_at"].as_str().unwrap_or("").into(),
             url: v["html_url"].as_str().unwrap_or("").into(),
         }

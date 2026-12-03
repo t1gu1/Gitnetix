@@ -30,6 +30,9 @@ pub struct PrSummary {
     /// open | draft | merged | closed
     pub state: String,
     pub author: String,
+    /// The author's picture on the host, when it gives one: shown before their Gravatar or initials.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub author_avatar: String,
     pub mine: bool,
     pub review_requested: bool,
     pub updated_at: String,
@@ -625,6 +628,7 @@ impl GitHub {
             state: state.into(),
             mine: author == me,
             author,
+            author_avatar: v["user"]["avatar_url"].as_str().unwrap_or("").into(),
             review_requested,
             updated_at: v["updated_at"].as_str().unwrap_or("").into(),
             url: v["html_url"].as_str().unwrap_or("").into(),
@@ -894,8 +898,9 @@ mod tests {
 
     #[test]
     fn tells_a_pull_request_from_a_fork() {
-        let on = |head: Value, origin| GitHub::summary(&json!({ "number": 1, "title": "T", "head": { "ref": "release/2.5", "repo": head }, "base": { "ref": "main", "repo": { "full_name": "us/r" } }, "user": { "login": "x" }, "state": "open" }), "me", origin);
+        let on = |head: Value, origin| GitHub::summary(&json!({ "number": 1, "title": "T", "head": { "ref": "release/2.5", "repo": head }, "base": { "ref": "main", "repo": { "full_name": "us/r" } }, "user": { "login": "x", "avatar_url": "https://avatars.example/x" }, "state": "open" }), "me", origin);
         let pr = |head| on(head, None);
+        assert_eq!(pr(Value::Null).author_avatar, "https://avatars.example/x");
         assert!(!pr(json!({ "full_name": "us/r" })).fork);
         assert!(pr(json!({ "full_name": "them/r" })).fork);
         // Its fork deleted since: still not origin's branch.

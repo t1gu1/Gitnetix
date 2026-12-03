@@ -860,6 +860,8 @@ export interface PrSummary {
   base: string;
   state: "open" | "draft" | "merged" | "closed";
   author: string;
+  /** The author's picture on the host, when it gives one. */
+  authorAvatar?: string;
   mine: boolean;
   reviewRequested: boolean;
   updatedAt: string;

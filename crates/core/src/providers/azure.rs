@@ -253,6 +253,8 @@ impl Azure {
             base: branch(&v["targetRefName"]),
             state: state.into(),
             author: v["createdBy"]["displayName"].as_str().unwrap_or("").into(),
+            // shortcut: Azure's `imageUrl` needs the token, which an <img> can't send, so initials; fetch it with the token if wanted.
+            author_avatar: String::new(),
             mine: v["createdBy"]["id"].as_str() == Some(me),
             review_requested: reviewers.clone().any(|r| r["id"].as_str() == Some(me) && vote(r) == "pending"),
             updated_at: v["closedDate"].as_str().or(v["creationDate"].as_str()).unwrap_or("").into(),

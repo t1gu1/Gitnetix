@@ -7495,12 +7495,14 @@ button.picker-act {
 .tk-row-name {
   display: none;
 }
-/* With Everyone, who has the tickets below: avatar, name and count, the avatar over the rows' status rings and the name
-   over their keys. By person's group headings line up the same way. */
-.tk-list .group-head[data-who] {
+/* With Everyone, who has the tickets below (with Others or All, who opened the pull requests below): avatar, name and
+   count, the avatar over the rows' status rings and the name over their keys. By person's group headings line up the same way. */
+.tk-list .group-head[data-who],
+.pr-list .group-head[data-who] {
   padding-left: 17px;
 }
-.tk-who-head {
+.tk-who-head,
+.pr-who-head {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -7508,7 +7510,7 @@ button.picker-act {
   font-size: 12px;
   color: var(--muted);
 }
-.tk-who-head > .mono {
+:is(.tk-who-head, .pr-who-head) > .mono {
   margin-left: auto;
   font-size: 11px;
   color: var(--faint);
@@ -9146,6 +9148,16 @@ main.detail.tk-detail {
   height: 28px;
   padding-left: 28px;
 }
+/* Past the phone layout, the search gives up width before New pull request wraps to a second row. */
+@media (min-width: 721px) {
+  .pr-bar > .pr-search {
+    flex: 1 1 160px;
+    max-width: 280px;
+  }
+  .pr-bar > .pr-search > .input {
+    width: 100%;
+  }
+}
 .pr-new-btn {
   max-width: 360px;
 }
@@ -9281,7 +9293,7 @@ main.detail.tk-detail {
 .pr-base-pick[aria-expanded="true"] {
   border-color: var(--fg);
 }
-/* List rows: the state as a station ring, the title and age on top, number, author and branch under it. */
+/* List rows: the state as a station ring, the title and age on top, number and branch under it. */
 .pr-row {
   flex-direction: row;
   align-items: flex-start;

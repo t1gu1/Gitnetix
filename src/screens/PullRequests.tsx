@@ -51,6 +51,7 @@ export function PullRequests({ initial }: { initial?: number }) {
   const ov = useOverview(pid).data;
   const [tab, setTab] = useState<Tab>("open");
   const [who, setWho] = useStored<Who>("gnx.prs.who", "mine", (s) => (s === "others" || s === "all" ? s : "mine"), String);
+  const [group, setGroup] = useStored<"status" | "person">("gnx.prs.group", "status");
   const [search, setSearch] = useStored("gnx.prs.search", "");
   const [sel, setSel] = useState<number | undefined>(initial);
   const [pane, setPane] = useState<"list" | "detail">(initial ? "detail" : "list");
@@ -86,6 +87,20 @@ export function PullRequests({ initial }: { initial?: number }) {
       ? p.reviewRequested && p.state !== "merged" && p.state !== "closed"
       : (who === "all" || p.mine === (who === "mine")) && (t === "closed" ? p.state === "merged" || p.state === "closed" : p.state === "open" || p.state === "draft");
   const list = items.filter((p) => inTab(p, tab));
+  // By person only when others' pull requests show: Mine is all one person.
+  const onlyMine = tab !== "review" && who === "mine";
+  const by = onlyMine ? "status" : group;
+  const people = [...new Set(list.map((p) => p.author))].sort((a, b) => a.localeCompare(b));
+  // Each person's pull requests in the status groups' order; the sort is stable, so the latest updated stay first within a status.
+  const rows = by === "person" ? [...list].sort((a, b) => GROUPS.indexOf(a.state) - GROUPS.indexOf(b.state)) : list;
+  const grouped = (by === "person" ? people.map((n) => ({ id: n, label: n })) : GROUPS.map((s) => ({ id: s, label: GROUP_LABEL[s] })))
+    .map((g) => {
+      const items = rows.filter((p) => (by === "person" ? p.author : p.state) === g.id);
+      // With others' pull requests, a status group splits by author, in the By person order.
+      const subs = onlyMine || by === "person" ? [{ who: "", items }] : people.map((n) => ({ who: n, items: items.filter((p) => p.author === n) })).filter((s) => s.items.length);
+      return { ...g, items, subs };
+    })
+    .filter((g) => g.items.length);
   const current = shown?.status === "pending" ? undefined : (shown?.data?.number ?? sel ?? list[0]?.number);
   const errCode = prs.error instanceof RpcError ? prs.error.code : undefined;
   const repo = prs.data && `${prs.data.repo.owner}/${prs.data.repo.repo}`;
@@ -135,6 +150,12 @@ export function PullRequests({ initial }: { initial?: number }) {
                 options={[{ value: "mine", label: "Mine" }, { value: "others", label: "Others" }, { value: "all", label: "All" }]}
               />
             )}
+            <Seg
+              label="Group by"
+              value={by}
+              onChange={setGroup}
+              options={[{ value: "status", label: "By status" }, ...(onlyMine ? [] : [{ value: "person" as const, label: "By person" }])]}
+            />
             <span className="grow" />
             <div className="pr-search">
               <Icon name="search" size={13} className="faint" />
@@ -181,21 +202,33 @@ export function PullRequests({ initial }: { initial?: number }) {
                   </div>
                 )}
                 {!prs.isLoading && !pick.isPending && list.length === 0 && !opening.length && <Empty>{term && all.length ? "No pull requests match this search." : "Nothing here."}</Empty>}
-                {GROUPS.map((s) => ({ s, items: list.filter((p) => p.state === s) }))
-                  .filter((g) => g.items.length)
-                  .map(({ s, items }) => (
-                    <div key={s}>
-                      <div className="group-head">
-                        <span>{GROUP_LABEL[s]}</span>
-                        <span className="mono">{items.length}</span>
-                      </div>
-                      <div className="col" style={{ gap: 2 }}>
-                        {items.map((p) => (
-                          <PrRow key={p.number} p={p} base={ov?.defaultBranch} active={p.number === current} onPick={() => opened(p.number)} />
-                        ))}
-                      </div>
+                {grouped.map((g) => (
+                  <div key={g.id}>
+                    <div className="group-head" data-who={by === "person" || undefined}>
+                      <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        {by === "person" && <Avatar name={g.id} picture={g.items[0]?.authorAvatar} size={18} decorative />}
+                        {g.label}
+                      </span>
+                      <span className="mono">{g.items.length}</span>
                     </div>
-                  ))}
+                    <div className="col" style={{ gap: 2 }}>
+                      {g.subs.map((s) => (
+                        <Fragment key={s.who}>
+                          {s.who && (
+                            <div className="pr-who-head">
+                              <Avatar name={s.who} picture={s.items[0]?.authorAvatar} size={18} decorative />
+                              <span className="ellipsis">{s.who}</span>
+                              <span className="mono">{s.items.length}</span>
+                            </div>
+                          )}
+                          {s.items.map((p) => (
+                            <PrRow key={p.number} p={p} base={ov?.defaultBranch} active={p.number === current} onPick={() => opened(p.number)} />
+                          ))}
+                        </Fragment>
+                      ))}
+                    </div>
+                  </div>
+                ))}
               </div>
               <div className="pr-legend" aria-hidden="true">
                 <span className="label">Legend</span>
@@ -244,8 +277,8 @@ function ForkPick({ fork, onPick }: { fork: PrFork; onPick: (to: string) => void
   );
 }
 
-/** A row of the list: its state as a station ring, the title, then number, author and branch (and its base, when it is
- * not the default branch). */
+/** A row of the list: its state as a station ring, the title, then number and branch (and its base, when it is not the
+ * default branch). Who opened it shows in the heading above. */
 function PrRow({ p, base, active, onPick }: { p: PrSummary; base?: string; active: boolean; onPick: () => void }) {
   return (
     <button className="item-btn pr-row" aria-pressed={active} onClick={onPick}>
@@ -254,7 +287,6 @@ function PrRow({ p, base, active, onPick }: { p: PrSummary; base?: string; activ
         <span className="pr-row-title">{p.title}</span>
         <span className="pr-row-meta">
           <span className="mono">#{p.number}</span>
-          <span>{p.mine ? "You" : p.author}</span>
           {p.fork && <span className="tag">Fork</span>}
           <span className="mono pr-row-route">
             {p.head}
@@ -582,7 +614,7 @@ function Detail({ pid, number }: { pid: string; number: number }) {
           <div className="pr-meta">
             <span className="mono faint">#{d.number}</span>
             <span className="pr-meta-by">
-              <Avatar name={d.author} size={16} />
+              <Avatar name={d.author} picture={d.authorAvatar} size={16} />
               {d.mine ? "Opened by you" : `Opened by ${d.author}`} · updated {ago(d.updatedAt)}
             </span>
             {d.fork && <span className="tag" data-tip="Its branch lives in a fork">Fork</span>}

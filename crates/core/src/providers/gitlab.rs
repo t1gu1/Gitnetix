@@ -230,6 +230,7 @@ impl GitLab {
             state: state.into(),
             mine: author == me,
             author,
+            author_avatar: v["author"]["avatar_url"].as_str().unwrap_or("").into(),
             review_requested: v["reviewers"].as_array().is_some_and(|a| a.iter().any(|r| r["username"].as_str() == Some(me))),
             updated_at: v["updated_at"].as_str().unwrap_or("").into(),
             url: v["web_url"].as_str().unwrap_or("").into(),
