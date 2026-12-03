@@ -10723,7 +10723,8 @@ button.pr-status-row:hover > .grow {
   align-items: center;
   gap: 10px;
   min-width: 0;
-  min-height: 30px;
+  min-height: 36px;
+  padding-block: 4px;
   border-bottom: 1px solid var(--line);
 }
 .sheet-col > .sheet-row:last-child {
