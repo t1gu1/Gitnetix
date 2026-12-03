@@ -41,8 +41,8 @@ arboard = { version = "3.6", default-features = false, features = ["wayland-data
 png = "0.18"
 # A ticket's file comes to the window as a data: URL; Download saves its bytes.
 base64 = "0.22"
-# System notifications when an agent waits for you or finishes while the window is behind: Windows toasts, macOS
-# Notification Center, the freedesktop D-Bus service on Linux.
+# System notifications when an agent waits for you or finishes while the window is behind: Windows toasts, the
+# freedesktop D-Bus service on Linux. macOS goes through banner.rs, and through this plugin only outside a .app (dev).
 tauri-plugin-notification = "2"
 
 # A picture of the claude.ai artifact window (artifact.rs), with each platform's webview: the versions wry pins.
@@ -56,7 +56,10 @@ windows = { version = "0.62", features = ["Win32_System_Com", "Win32_UI_Shell"] 
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSData", "NSDictionary", "NSError", "NSString"] }
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSBundle", "NSData", "NSDictionary", "NSError", "NSString", "NSUUID"] }
+# Banners (banner.rs): the plugin's NSUserNotificationCenter path shows nothing on macOS 26.
+objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "block2", "bitflags", "UNUserNotificationCenter", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSound", "UNNotificationTrigger"] }
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSImage", "NSImageRep", "NSBitmapImageRep"] }
 objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "WKWebView", "WKSnapshotConfiguration", "block2", "objc2-app-kit"] }
 

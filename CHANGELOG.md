@@ -14,6 +14,10 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Fixed (App)
+
+- Show "Agent on … is done" and the other agent notifications on macOS 26. They now go through Apple's current notification API, show the Gitnetix icon and ask once for permission, and a click on one brings the window back.
+
 ## [0.41.0] - 2026-12-02
 
 ### Added (App)

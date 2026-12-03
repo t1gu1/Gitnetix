@@ -7,6 +7,8 @@ use tauri::webview::{PermissionKind, PermissionResponse};
 
 #[cfg(desktop)]
 mod artifact;
+#[cfg(target_os = "macos")]
+mod banner;
 #[cfg(desktop)]
 mod mic;
 // Built by desktop tests too, so a desktop build checks it compiles.
@@ -267,6 +269,10 @@ mod desktop {
         if app.get_webview_window("main").is_some_and(|w| w.is_focused().unwrap_or(false)) {
             return Ok(());
         }
+        #[cfg(target_os = "macos")]
+        if crate::banner::show(&title, &body) {
+            return Ok(());
+        }
         app.notification().builder().title(title).body(body).show().map_err(|e| e.to_string())
     }
 
@@ -274,11 +280,18 @@ mod desktop {
     fn focus_on_click(app: &tauri::AppHandle) {
         use tauri_plugin_notification::NotificationExt;
         let handle = app.clone();
-        let _ = app.notification().on_action(move |a| {
-            if let (Some(w), "tap") = (handle.get_webview_window("main"), a.action_id()) {
+        let focus = move || {
+            if let Some(w) = handle.get_webview_window("main") {
                 let _ = w.unminimize();
                 let _ = w.show();
                 let _ = w.set_focus();
+            }
+        };
+        #[cfg(target_os = "macos")]
+        crate::banner::on_click(focus.clone());
+        let _ = app.notification().on_action(move |a| {
+            if a.action_id() == "tap" {
+                focus();
             }
         });
     }
