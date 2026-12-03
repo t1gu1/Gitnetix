@@ -14,6 +14,8 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+## [0.41.0] - 2026-12-02
+
 ### Added (App)
 
 - Group pull requests by person with a new Group by control. By status stays the default, and each author heading shows their avatar and pull request count. Provider avatars show on pull request rows and in the detail header, except for Azure, which falls back to initials.
