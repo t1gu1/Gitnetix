@@ -7647,16 +7647,17 @@ button.picker-act {
   content: "";
   position: absolute;
   left: 5px;
-  top: 11px;
+  top: 50%;
   width: 1px;
-  height: 14px;
+  /* centre of this stop to the centre of the next: one row plus the 14px gap */
+  height: calc(100% + 14px);
   background: var(--line2);
 }
 .tk-mini .tk-stop {
   margin: 0;
 }
 .tk-mini .tk-stop[data-big] {
-  margin-left: -3px;
+  margin: 0 -3px;
 }
 /* The detail reads like a page: a centred column of text, with the ticket's way to a release beside it. Each scrolls on its
    own; a narrow pane stacks the title and fields, the work line, then the text, and scrolls as one. */
