@@ -12531,7 +12531,7 @@ label.sheet-row {
   gap: 2px;
 }
 .ana-sh h2,
-.ana .spr-card-head h2 {
+.spr-card-head h2 {
   margin: 0;
   font: 600 13px/18px var(--sans);
   color: var(--fg);
@@ -12992,6 +12992,8 @@ label.sheet-row {
   gap: 16px;
 }
 .use-keys {
+  /* The buttons' height, so the legend centers on their line. */
+  min-height: 28px;
   gap: 12px;
   margin: 0;
   font-size: 12px;
