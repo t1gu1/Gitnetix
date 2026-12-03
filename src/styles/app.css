@@ -11742,14 +11742,17 @@ label.sheet-row {
 }
 .toasts {
   position: fixed;
-  right: 16px;
+  left: 50%;
   bottom: calc(16px + env(safe-area-inset-bottom));
   /* Over a picture shown full screen (62): its Download says where it saved. */
   z-index: 63;
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: 8px;
+  width: max-content;
   max-width: min(420px, calc(100vw - 32px));
+  translate: -50% 0;
 }
 .toast {
   display: flex;
@@ -11797,13 +11800,13 @@ label.sheet-row {
 @keyframes toast-in {
   from {
     opacity: 0;
-    transform: translateX(8px);
+    transform: translateY(8px);
   }
 }
 @keyframes toast-out {
   to {
     opacity: 0;
-    transform: translateX(18px) scale(0.98);
+    transform: translateY(12px) scale(0.98);
   }
 }
 
