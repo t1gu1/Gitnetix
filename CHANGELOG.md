@@ -18,6 +18,10 @@ the in-app update prompt.
 
 - Toasts show at the bottom center of the window instead of the bottom right.
 
+### Added (App)
+
+- Show a dot on the Pull requests and Tickets tabs when something new comes in, and pop a system notification while the window is in the background. That means a new pull request by someone else, one of your pull requests becoming ready to merge (approved, checks passed, no conflict), or a new ticket in your Tickets list. Gitnetix checks every open project once a minute, and the dot goes away when you open the page.
+
 ### Fixed (App)
 
 - Show "Agent on … is done" and the other agent notifications on macOS 26. They now go through Apple's current notification API, show the Gitnetix icon and ask once for permission, and a click on one brings the window back.

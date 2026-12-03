@@ -19,6 +19,7 @@ import { Dictation } from "./lib/dictation";
 import { useAppKeys } from "./lib/keys";
 import { useApplyAnimations, usePauseWhenIdle } from "./lib/motion";
 import { NavProvider, PAGES, ProjectView, useNav, useVisited, WORKTREES, type Route } from "./lib/nav";
+import { useNews, useUnread } from "./lib/useNews";
 import { Toasts } from "./lib/toast";
 import { trackScreen } from "./lib/usage";
 import { useZoomKeys } from "./lib/zoom";
@@ -104,6 +105,7 @@ function Shell({ onUnpair }: { onUnpair: () => void }) {
   const r = nav.route;
   useAppKeys();
   useOpenRequests();
+  useNews();
   const projects = useProjects().data;
   const cfg = useConfig().data;
   // Asked at launch and on each profile (this remounts with it), not mid-session: a Settings change can't hide the app.
@@ -173,6 +175,7 @@ function MobileTabs() {
   const [more, setMore] = useState<{ x: number; y: number } | null>(null);
   const inMore = MORE_PAGES.some((p) => p.route.name === r.name);
   const tab = inMore ? MOBILE_TABS.length : MOBILE_TABS.findIndex((t) => t.route.name === r.name);
+  const unread: string[] = useUnread(nav.projectId);
   // The bubble behind the current tab's icon, sliding from the previous one; none while the menu is open.
   const bubble = useThumb(bar, nav.menuOpen ? -1 : tab, MOBILE_TABS.length + 1, ":scope > button > span");
   // Off the desktop: re-pair, e.g. once the desktop's address or port changed.
@@ -194,9 +197,15 @@ function MobileTabs() {
     >
       {bubble && <span className="mobile-tabs-bubble" style={bubble} aria-hidden />}
       {MOBILE_TABS.map((t) => (
-        <button key={t.label} aria-pressed={!nav.menuOpen && r.name === t.route.name} onClick={() => nav.go(t.route)}>
+        <button
+          key={t.label}
+          aria-pressed={!nav.menuOpen && r.name === t.route.name}
+          aria-label={unread.includes(t.route.name) ? `${t.label}, something new` : undefined}
+          onClick={() => nav.go(t.route)}
+        >
           <span>
             <Icon name={t.icon} size={18} />
+            {unread.includes(t.route.name) && <span className="update-dot" aria-hidden />}
           </span>
           {t.label}
         </button>

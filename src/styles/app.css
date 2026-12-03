@@ -549,6 +549,7 @@ body.dragging-tab * {
 }
 /* Section tabs: words only (their icons are for the phone's tab bar), muted; the open one ink over a 2px ink rule. */
 .tab-page {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -568,6 +569,12 @@ body.dragging-tab * {
 }
 .tab-page[aria-current="page"] {
   color: var(--fg);
+}
+/* At the label's top-right corner, in the tab's padding: the tab keeps its width, so the underline stays put. */
+.tab-page > .update-dot {
+  position: absolute;
+  top: calc(50% - 10px);
+  right: 4px;
 }
 /* Placed over the current page's tab by TopBar; draws its underline and slides with it. */
 .tabs-ink {
@@ -14227,7 +14234,14 @@ label.sheet-row {
   }
   .mobile-tabs button > span {
     display: flex;
+    position: relative;
     padding: 4px 16px;
+  }
+  .mobile-tabs button > span > .update-dot {
+    position: absolute;
+    top: 2px;
+    right: 12px;
+    box-shadow: 0 0 0 2px var(--panel);
   }
   .mobile-tabs button svg {
     transition: transform var(--t-fast) var(--ease);

@@ -13,6 +13,7 @@ import { lastWorkIn } from "../lib/agentLog";
 import { showKeys, useKeys } from "../lib/keys";
 import { animates } from "../lib/motion";
 import { PAGES, useNav, type Route } from "../lib/nav";
+import { useUnread } from "../lib/useNews";
 import { Icon } from "./Icon";
 import { ProfileButton } from "./Profiles";
 import { useNewerRelease } from "./UpdatePrompt";
@@ -93,6 +94,7 @@ export function TopBar() {
     p.runningAgents > 0 || visited.includes(p.id);
   const keys = useKeys();
   const newer = useNewerRelease();
+  const unread: string[] = useUnread(nav.projectId);
 
   // Tabs are reordered with pointer events: HTML5 drag-and-drop clashes with the webview's folder drop.
   const saveOrder = useReorderProjects();
@@ -373,15 +375,18 @@ export function TopBar() {
         {ink && <span className="tabs-ink" style={ink} aria-hidden />}
         {PAGES.map((p) => {
           const active = nav.route.name === p.route.name;
+          const news = unread.includes(p.route.name);
           return (
             <button
               key={p.label}
               className="tab-page"
               aria-current={active ? "page" : undefined}
+              aria-label={news ? `${p.label}, something new` : undefined}
               onClick={() => nav.go(p.route)}
             >
               <Icon name={p.icon} size={14} />
               <FixedWidth>{p.label}</FixedWidth>
+              {news && <span className="update-dot" aria-hidden />}
             </button>
           );
         })}

@@ -5,12 +5,22 @@ import { useConfig } from "../api/hooks";
 import { rpc } from "../api/transport";
 import type { Config } from "../api/types";
 
+/** Each key's last save: the next one waits for it, since two requests in flight can land in either order. */
+const saving = new Map<string, Promise<void>>();
+
 /** Saves view value `key` (see useStored), seen at once by every screen reading it. Resolves once stored. */
 export function saveView(qc: QueryClient, key: string, s: string) {
   qc.setQueryData<Config>(["config"], (c) => c && { ...c, ui: { ...c.ui, view: { ...c.ui.view, [key]: s } } });
-  return rpc("ui.setView", { key, value: s }).catch(() => {
-    /* view state only: the screen still works, it just won't be restored */
-  });
+  const done = (saving.get(key) ?? Promise.resolve())
+    .then(() => rpc("ui.setView", { key, value: s }))
+    .then(
+      () => {},
+      () => {
+        /* view state only: the screen still works, it just won't be restored */
+      },
+    );
+  saving.set(key, done);
+  return done;
 }
 
 /**

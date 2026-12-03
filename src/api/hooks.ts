@@ -64,16 +64,18 @@ export const queryClient = new QueryClient({
 /** The asks already told (`tell`), as `session:ask`: each status event lists them all, and each is told once. */
 const told = new Set<string>();
 
-/** "Agent on feat/x is done", when a run needs the user: on the desktop a system notification while the window is
- * behind, elsewhere a buzz and a toast while the page is open. */
-function tell(qc: QueryClient, s: AgentSession | undefined, what: string, kind: "info" | "error" = "info") {
-  const text = `Agent${s ? ` on ${s.branch}` : ""} ${what}`;
-  if (isLocal) {
-    const project = qc.getQueryData<ProjectSummary[]>(["projects"])?.find((p) => p.id === s?.projectId)?.name ?? "";
-    return void command("notify", { title: text, body: project }).catch(() => {});
-  }
+/** News for the user: on the desktop a system notification while the window is behind, elsewhere a buzz and a toast
+ * (of `title` only) while the page is open. */
+export function announce(title: string, body: string, kind: "info" | "error" = "info") {
+  if (isLocal) return void command("notify", { title, body }).catch(() => {});
   navigator.vibrate?.([200, 100, 200]);
-  toast(text, kind, kind === "error" ? undefined : 8000);
+  toast(title, kind, kind === "error" ? undefined : 8000);
+}
+
+/** "Agent on feat/x is done", when a run needs the user. */
+function tell(qc: QueryClient, s: AgentSession | undefined, what: string, kind: "info" | "error" = "info") {
+  const project = qc.getQueryData<ProjectSummary[]>(["projects"])?.find((p) => p.id === s?.projectId)?.name ?? "";
+  announce(`Agent${s ? ` on ${s.branch}` : ""} ${what}`, project, kind);
 }
 
 /** Keep the cache in sync with what the engine pushes. */
@@ -701,31 +703,30 @@ export const useTemplates = () =>
 /** A pull request read that failed on the network gets one more try; a missing or unsupported provider fails at once. */
 const retryNetwork = (n: number, e: Error) => n < 1 && e instanceof RpcError && e.code === "http";
 
-export const usePrs = (projectId?: string) =>
-  useQuery({
-    queryKey: ["prs", projectId],
-    queryFn: () => rpc<{ provider: string; repo: { owner: string; repo: string }; items: PrSummary[]; fork?: PrFork | null }>("prs.list", { projectId }),
-    enabled: !!projectId,
-    retry: retryNetwork,
-  });
+/** The `prs.list` query, also read by the news poller (`useNews`). */
+export const prsQuery = (projectId?: string) => ({
+  queryKey: ["prs", projectId],
+  queryFn: () => rpc<{ provider: string; repo: { owner: string; repo: string }; items: PrSummary[]; fork?: PrFork | null }>("prs.list", { projectId }),
+  enabled: !!projectId,
+  retry: retryNetwork,
+});
 
-export const usePr = (projectId?: string, number?: number) =>
-  useQuery({
-    queryKey: ["pr", projectId, number],
-    queryFn: () => rpc<PrDetail>("prs.get", { projectId, number }),
-    enabled: !!projectId && !!number,
-    retry: retryNetwork,
-  });
+export const usePrs = (projectId?: string) => useQuery(prsQuery(projectId));
+
+/** The `prs.get` query, also read by the news poller (`useNews`). */
+export const prQuery = (projectId?: string, number?: number) => ({
+  queryKey: ["pr", projectId, number],
+  queryFn: () => rpc<PrDetail>("prs.get", { projectId, number }),
+  enabled: !!projectId && !!number,
+  retry: retryNetwork,
+});
+
+export const usePr = (projectId?: string, number?: number) => useQuery(prQuery(projectId, number));
 
 /** [`usePr`] of several pull requests (the same queries), by number. */
 export const usePrDetails = (projectId: string | undefined, numbers: number[]) =>
   useQueries({
-    queries: numbers.map((number) => ({
-      queryKey: ["pr", projectId, number],
-      queryFn: () => rpc<PrDetail>("prs.get", { projectId, number }),
-      enabled: !!projectId,
-      retry: retryNetwork,
-    })),
+    queries: numbers.map((number) => prQuery(projectId, number)),
     combine: (rs) => new Map(numbers.map((n, i) => [n, rs[i].data])),
   });
 
@@ -763,15 +764,20 @@ export const useTicket = (projectId?: string, key?: string) =>
     staleTime: 5 * 60_000,
   });
 
+/** The `tickets.list` query, also read by the news poller (`useNews`). */
+export const ticketsQuery = (projectId?: string, mine = false, sprint = false) => ({
+  queryKey: ["tickets", projectId, mine, sprint],
+  queryFn: () => rpc<{ sources: string[]; cycles?: boolean; tickets: Ticket[]; syncedAt?: string }>("tickets.list", { projectId, mine, sprint }),
+  enabled: !!projectId,
+  retry: false,
+  staleTime: 60_000,
+});
+
 export const useTickets = (projectId?: string, mine = false, sprint = false) =>
   useQuery({
-    queryKey: ["tickets", projectId, mine, sprint],
-    queryFn: () => rpc<{ sources: string[]; cycles?: boolean; tickets: Ticket[]; syncedAt?: string }>("tickets.list", { projectId, mine, sprint }),
+    ...ticketsQuery(projectId, mine, sprint),
     // Toggling a filter keeps the list on screen while it refetches.
     placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === projectId ? prev : undefined),
-    enabled: !!projectId,
-    retry: false,
-    staleTime: 60_000,
   });
 
 export const useTicketStatuses = (t?: Ticket) =>
