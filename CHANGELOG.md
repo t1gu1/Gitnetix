@@ -14,6 +14,29 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Added (App)
+
+- Group pull requests by person with a new Group by control. By status stays the default, and each author heading shows their avatar and pull request count. Provider avatars show on pull request rows and in the detail header, except for Azure, which falls back to initials.
+- Edit existing tickets from the ticket detail view. The Edit button opens the ticket dialog, where you can rewrite the title and description and save them to the tracker. The save is refused if the tracker text changed after it was read.
+- Add a group-by-person view to the ticket list.
+
+### Changed (App)
+
+- Show one avatar for everyone, using the person's Gravatar when available and their initials otherwise. Profile avatars use the profile's Git identity, and ticket assignees show the picture set in their tracker.
+- Move the fetch and search buttons in the branch map toolbar next to the title, and move the stashes button into the filter group. Thin separators now divide the toolbar groups.
+- Remove the author name from pull request rows, since the group heading already shows it.
+- Increase the row height and vertical padding in sheets.
+- Make the worktree and pull request labels on branch map tiles non-clickable.
+
+### Fixed (App)
+
+- Keep the last pull request list and detail on screen when a refresh fails, and retry network errors once. Error messages now include the cause, such as DNS, refused connection or timeout.
+- Align the done-state check icon on the ring.
+- Align the top-right corner heading and the key legend.
+- Stop the horizontal scrollbar in the context menu. Long rows are truncated instead.
+- Align the timeline stop connector with the stop rows in the mini ticket view.
+- Center the initials in the avatar.
+
 ## [0.40.6] - 2026-12-02
 
 ### Added (App)
