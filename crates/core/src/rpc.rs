@@ -82,6 +82,7 @@ pub const METHODS: &[(&str, &str, &str)] = &[
     ("releases.commits", "Commits a tag shipped, newest first: those past the latest tag before it in its history (its whole history without one); `limit` defaults to 200", "projectId, tag, limit?"),
     ("releases.counts", "For each tag: how many commits it shipped (see releases.commits) and `since`, the tag before it", "projectId, tags: string[]"),
     ("map.commits", "What the branch map lists, for its search: by branch, the commits its tile lists since `base` (none: the default branch, since its latest tag), and by tag the commits it shipped; sha, subject and tags", "projectId, branches: [{name, base?}], tags: string[]"),
+    ("map.commitBranches", "The branch map's search by a commit's SHA (or its start, 4 hex digits or more): the names of `branches` holding that commit since their `base` (none: all it holds), merged-in commits included; none when no commit, or several, start with it", "projectId, sha, branches: [{name, base?}]"),
     ("items.suggestName", "AI branch name for a feature or fix; the name keeps `kind`, and without it AI picks the type among the project's branch types", "projectId, kind?, description, ticket?"),
     ("items.create", "New feature/fix branch in a release, or off another branch or a tag (release empty, from = branch or tag); at = a commit to start at instead, still merging into the release or from (shipped = a shipped release's commit, marked like a tag start); kind may be a prefix of the user's own (wip), and without it AI picks the type when it names the branch; a prefix not in the project's branch types joins them", "projectId, release?, from?, at?, shipped?, kind?, description, branchName?, ticket?, where: switch|worktree, startAgent?, provider?, model?, effort?, permission?, ultracode?, files?"),
     ("items.attach", "Attach an existing branch to a release", "projectId, branch, release, kind"),
@@ -902,6 +903,10 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
         "map.commits" => {
             let lists: Vec<crate::app::MapList> = serde_json::from_value(p.get("branches").cloned().unwrap_or(json!([])))?;
             to(k.map_commits(&s(&p, "projectId")?, &lists, &strings(&p, "tags")).await?)
+        }
+        "map.commitBranches" => {
+            let lists: Vec<crate::app::MapList> = serde_json::from_value(p.get("branches").cloned().unwrap_or(json!([])))?;
+            to(k.map_commit_branches(&s(&p, "projectId")?, &s(&p, "sha")?, &lists).await?)
         }
         "items.suggestName" => {
             let (name, ai) = k

@@ -4312,6 +4312,23 @@ impl Gitnetix {
         Ok(MapCommits { branches: branches.into_iter().collect(), tags: tags.into_iter().collect() })
     }
 
+    /// Which of `lists` hold the commit `sha` (a SHA or its start, 4 hex digits or more) since their `base` (none: every
+    /// commit it holds), merged-in ones included: the branch map's search finding a branch by a commit's SHA. Local or
+    /// origin's. None of them when no commit, or more than one, starts with `sha`. One rev-parse and one ref listing.
+    pub async fn map_commit_branches(&self, project_id: &str, sha: &str, lists: &[MapList]) -> Result<Vec<String>> {
+        let git = self.git(&self.store.project(project_id)?);
+        let sha = check_sha(sha)?.to_ascii_lowercase();
+        let (ok, out, _) = git.try_run(&["rev-parse", "--verify", "--quiet", &format!("{sha}^{{commit}}")]).await?;
+        let full = out.trim();
+        // A branch or tag named like a SHA resolves too: only a commit starting with it counts.
+        if !ok || !full.starts_with(&sha) {
+            return Ok(Vec::new());
+        }
+        let holders: HashSet<String> = git.branches_containing(full).await?.into_iter().collect();
+        let holds = |n: &str| holders.contains(n) || holders.contains(&format!("origin/{n}"));
+        Ok(lists.iter().filter(|l| holds(&l.name) && !l.base.as_deref().is_some_and(holds)).map(|l| l.name.clone()).collect())
+    }
+
     /// Files one commit changed, against its first parent.
     pub async fn commit_files(&self, project_id: &str, sha: &str) -> Result<Vec<FileChange>> {
         let git = self.git(&self.store.project(project_id)?);

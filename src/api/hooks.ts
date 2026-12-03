@@ -580,6 +580,14 @@ export const useMapCommits = (projectId: string, branches: { name: string; base:
     staleTime: 60_000,
     placeholderData: (prev) => prev,
   });
+/** Which of `branches` (as `useMapCommits` takes them) hold the commit whose SHA starts with `sha`, since their base. */
+export const useCommitBranches = (projectId: string, sha: string, branches: { name: string; base: string | null }[]) =>
+  useQuery({
+    queryKey: ["commits", projectId, "map", "sha", sha, branches],
+    queryFn: () => rpc<string[]>("map.commitBranches", { projectId, sha, branches }),
+    enabled: !!sha && branches.length > 0,
+    staleTime: 60_000,
+  });
 
 const releaseCommits = (projectId: string, tag: string, limit: number) => ({
   queryKey: ["commits", projectId, `tag:${tag}`, limit],

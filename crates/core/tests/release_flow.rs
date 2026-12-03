@@ -1015,6 +1015,19 @@ async fn main_lists_what_each_tag_shipped_and_what_is_unreleased() {
     assert_eq!(found["tags"]["v1.1.0"][0]["tags"], json!(["v1.1.0"]));
     assert_eq!(found["branches"]["feat/x"][0]["subject"], "edit x.txt");
 
+    // Found by a commit's SHA: the branch holding it since its base, not every branch that grew from it.
+    sh(&repo, &["switch", "-q", "-c", "feat/y", "main"]);
+    commit_file(&repo, "y.txt", "y\n");
+    sh(&repo, &["switch", "-q", "feat/x"]);
+    sh(&repo, &["merge", "-q", "--no-ff", "feat/y", "-m", "merge y"]);
+    sh(&repo, &["switch", "-q", "main"]);
+    let lists = json!([{ "name": "main" }, { "name": "feat/x", "base": "main" }, { "name": "feat/y", "base": "feat/x" }]);
+    let by_sha = |sha: String| call(&k, "map.commitBranches", json!({ "projectId": pid, "sha": sha, "branches": lists }));
+    assert_eq!(by_sha(rev(&repo, "feat/x^1")[..7].to_string()).await, json!(["feat/x"]), "its own commit, by its short SHA");
+    assert_eq!(by_sha(rev(&repo, "main~1")).await, json!(["main"]), "on main: the branches off it hold it through their base");
+    assert_eq!(by_sha(rev(&repo, "feat/y").to_uppercase()).await, json!(["feat/x"]), "merged in: the branch it went into");
+    assert_eq!(by_sha("0000000".into()).await, json!([]), "no such commit");
+
     // Tagging main's tip: nothing left to release.
     sh(&repo, &["tag", "v1.2.0"]);
     let ov = call(&k, "workspace.overview", json!({ "projectId": pid })).await;

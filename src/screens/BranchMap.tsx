@@ -3,7 +3,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type M
 import { createPortal } from "react-dom";
 
 import { useCleanupLeft } from "../lib/cleanups";
-import { useAction, useAgents, useCommits, useConfig, useFiles, useMapCommits, useOverviewProgress, usePrDetails, useProjects, usePrs, useReleaseCommitLists, useReleaseCommits, useReleaseCounts, useTagV, useTeamActivity, useTicket } from "../api/hooks";
+import { useAction, useAgents, useCommitBranches, useCommits, useConfig, useFiles, useMapCommits, useOverviewProgress, usePrDetails, useProjects, usePrs, useReleaseCommitLists, useReleaseCommits, useReleaseCounts, useTagV, useTeamActivity, useTicket } from "../api/hooks";
 import { rpc } from "../api/transport";
 import type { BranchView, Commit, MapCommits, Overview, RebaseRun, ReleaseCount, ReleaseView, TeamMate } from "../api/types";
 import { Avatar } from "../components/Avatar";
@@ -416,8 +416,9 @@ const ALL_SHIPPED: ReadonlyMap<string, boolean> = new Map([["shipped:all", true]
  * What the search finds on map `m` as laid out, in reading order: branch and tag names matching `qb`, commits matching `qc`
  * (read in `found`). Only what the filters show: tiles, merged chips, and shipped releases when `shipped`; a faded tile, there
  * for what is under it, by its name alone. Commits are found folded away too: `needs` unfolds them while the search is there.
+ * `holders`: the tiles holding the commit `qc` is the SHA of, found by their box when no list shows it as a row.
  */
-function findHits(m: MapLayout, qb: string, qc: string, found: MapCommits | undefined, shipped: boolean, label: (v: string) => string): Hit[] {
+function findHits(m: MapLayout, qb: string, qc: string, found: MapCommits | undefined, shipped: boolean, label: (v: string) => string, holders?: string[]): Hit[] {
   if (!qb && !qc) return [];
   const out: Hit[] = [];
   const named = (...names: string[]) => !!qb && names.some((n) => n.toLowerCase().includes(qb));
@@ -453,6 +454,9 @@ function findHits(m: MapLayout, qb: string, qc: string, found: MapCommits | unde
       if (named(c.name)) out.push({ key: `m:${c.name}`, commit: false, y: t.y, x: t.x, i: 10_000 + k, b: c, chip: true, needs: k < t.merged.length ? [] : [[`merged:${b.name}`, true]] });
     });
   }
+  // A commit no list shows as a row (folded under a merge, past the rows listed, on the trunk before its latest tag): its branch's box.
+  if (holders?.length && !out.some((h) => h.commit))
+    for (const t of m.tiles) if (holders.includes(t.b.name)) out.push({ key: `s:${t.b.name}`, commit: true, y: t.y, x: t.x, i: 0, b: t.b, needs: [] });
   return out.sort((a, b) => a.y - b.y || a.x - b.x || a.i - b.i);
 }
 
@@ -713,7 +717,13 @@ export function BranchMap({
   const lists = useMemo(() => (qc ? base.tiles.filter((t) => !t.ghost && t.b.exists && ownCommits(t.b) > 0).map((t) => ({ name: t.b.name, base: t.b.parent ?? null })) : []), [!!qc, base]);
   const listedTags = useMemo(() => (qc && prefs.shipped ? base.shippedAll.flatMap((r) => (r.tagName ? [r.tagName] : [])) : []), [!!qc, prefs.shipped, base.shippedAll]);
   const found = useMapCommits(pid, lists, listedTags, !!qc);
-  const hits = useMemo(() => findHits(base, qb, qc, qc ? found.data : undefined, prefs.shipped, label), [base, qb, qc, found.data, prefs.shipped, tagV]);
+  // A SHA, 7 hex digits or more as git shortens them: the branch holding that commit, its row listed or not.
+  const sha = /^[0-9a-f]{7,64}$/.test(qc) ? qc : "";
+  const holders = useCommitBranches(pid, sha, lists);
+  const hits = useMemo(
+    () => findHits(base, qb, qc, qc ? found.data : undefined, prefs.shipped, label, sha ? holders.data : undefined),
+    [base, qb, qc, found.data, prefs.shipped, tagV, sha, holders.data],
+  );
   const atHit = hits.find((h) => h.key === hitKey) ?? hits[0];
   // The map as shown: unfolded where the match the search is on has to be.
   const shownToggles = useMemo(() => (atHit?.needs.length ? new Map([...toggles, ...atHit.needs]) : toggles), [toggles, atHit?.key]);
@@ -1223,7 +1233,7 @@ export function BranchMap({
           filters={
             <span className="map-find-kinds" role="group" aria-label="Search in">
               {findKind("findBranches", "Branches", hits.filter((h) => !h.commit).length)}
-              {findKind("findCommits", "Commits", hits.filter((h) => h.commit).length, !!qc && found.isFetching)}
+              {findKind("findCommits", "Commits", hits.filter((h) => h.commit).length, !!qc && (found.isFetching || holders.isFetching))}
             </span>
           }
         />
