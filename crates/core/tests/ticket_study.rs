@@ -62,7 +62,7 @@ async fn wt10_tickets_from_a_branch_and_from_a_study_of_each_default_branch() {
     std::fs::write(
         &script,
         format!(
-            "#!/bin/sh\n[ \"$1\" = list ] && exit 0\nprompt=$(cat)\nn=$(ls '{p}' | wc -l)\nprintf '%s' \"$prompt\" > '{p}/'$n\ncase \"$prompt\" in\n*'Before you write, study the code'*) printf 'I read report.ts.\\n\\n[[TICKET]]\\nExport the report as CSV\\n\\n## Acceptance criteria\\n- [ ] A CSV downloads\\n[[END]]\\n';;\n*) printf 'Add CSV export\\n\\n## Goal\\nExport rows.\\n\\n## Done when\\n- [ ] A CSV downloads\\n';;\nesac\n",
+            "#!/bin/sh\n[ \"$1\" = list ] && exit 0\nprompt=$(cat)\nn=$(ls '{p}' | wc -l | tr -d ' ')\nprintf '%s' \"$prompt\" > '{p}/'$n\ncase \"$prompt\" in\n*'Before you write, study the code'*) printf 'I read report.ts.\\n\\n[[TICKET]]\\nExport the report as CSV\\n\\n## Acceptance criteria\\n- [ ] A CSV downloads\\n[[END]]\\n';;\n*) printf 'Add CSV export\\n\\n## Goal\\nExport rows.\\n\\n## Done when\\n- [ ] A CSV downloads\\n';;\nesac\n",
             p = prompts.display()
         ),
     )
@@ -141,6 +141,26 @@ async fn wt10_tickets_from_a_branch_and_from_a_study_of_each_default_branch() {
         assert!(p.contains(part), "missing {part:?} in {p}");
     }
     assert!(!p.contains("Reply with the result only"), "an agent explains, then gives the ticket: {p}");
+
+    // Rewriting an existing ticket: no request needed, its title stands in; the study keeps the text it started from.
+    let r = call(
+        &k,
+        "tickets.study",
+        json!({ "projectId": pid, "request": " ", "source": "linear", "key": "ENG-42", "title": "CSV export", "description": "", "language": "en" }),
+    )
+    .await;
+    let rid = r["id"].as_str().unwrap().to_string();
+    assert_eq!((r["study"]["key"].as_str(), r["study"]["oldTitle"].as_str(), r["study"]["oldBody"].as_str()), (Some("ENG-42"), Some("CSV export"), Some("")));
+    let mut waited = 0;
+    while k.agents.get(&rid).unwrap().status == AgentStatus::Running && waited < 100 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        waited += 1;
+    }
+    let p = prompt(2);
+    for part in ["What the user asked for:\nCSV export", "This ticket exists already", "Current title:\nCSV export\n\nCurrent description:\n(empty)"] {
+        assert!(p.contains(part), "missing {part:?} in {p}");
+    }
+    call(&k, "agents.remove", json!({ "id": rid })).await;
 
     // Dismissed: the session and its checkouts go, the user's checkouts stay.
     call(&k, "agents.remove", json!({ "id": id })).await;

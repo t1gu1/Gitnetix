@@ -17,7 +17,7 @@ import { TicketFiles } from "../components/TicketFiles";
 import { ago, Busy, EmptyState, ErrorBox, Header, Markdown, MEDIA, MediaAsk, PICTURES, releaseTagLabel, Seg, swipeProps } from "../components/ui";
 import { lasted, plural } from "../lib/format";
 import { useNav } from "../lib/nav";
-import { openNewTicket } from "../lib/newTicket";
+import { openNewTicket, TRACKERS as SRC } from "../lib/newTicket";
 import { useStored } from "../lib/stored";
 import { toast } from "../lib/toast";
 
@@ -29,7 +29,6 @@ const STATUS: Record<Ticket["status"], string> = {
   todo: "To do",
   done: "Done",
 };
-const SRC = { jira: "Jira", trello: "Trello", asana: "Asana", linear: "Linear", github: "GitHub" };
 const PR_STATE = { open: "Open", draft: "Draft", merged: "Merged", closed: "Closed" };
 const ADD = "\0add";
 const NOBODY = "Unassigned";
@@ -508,12 +507,18 @@ function TicketDetail({
         <div className="tk-col">
           <header className="tk-head">
             <h1>{t.title}</h1>
-            {t.url && (
-              <button className="btn btn-sm tk-open" onClick={() => openExternal(t.url)}>
-                <Icon name="external" size={11} />
-                Open in {SRC[t.source]}
+            <div className="tk-open">
+              <button className="btn btn-sm" data-tip="Rewrite its title and description, with AI or by hand" onClick={() => nav.projectId && openNewTicket({ projectId: nav.projectId, edit: { key: t.key, source: t.source } })}>
+                <Icon name="edit" size={11} />
+                Edit
               </button>
-            )}
+              {t.url && (
+                <button className="btn btn-sm" onClick={() => openExternal(t.url)}>
+                  <Icon name="external" size={11} />
+                  Open in {SRC[t.source]}
+                </button>
+              )}
+            </div>
             <div className="tk-props">
               <span className="mono faint tk-key">{t.key}</span>
               <FieldMenu

@@ -180,13 +180,14 @@ pub const METHODS: &[(&str, &str, &str)] = &[
     ("tickets.get", "One ticket with its full description, by key or by the branch linked to it; null when none. By key, with its release and branch as tickets.list gives them", "projectId, key? | branch?"),
     ("tickets.setRelease", "Plan a ticket into a release", "projectId, key, release"),
     ("tickets.places", "Where a new ticket can go, from each tracker the project's Tickets screen shows: places [{source, conn, id, name, kinds: [{id, name}] it can be filed as (Jira issue types, GitHub issue types or labels, Linear and Trello labels), kindRequired (Jira)}] and errors (one per tracker that failed)", "projectId"),
-    ("tickets.draft", "AI title and description (Markdown, checks as \"- [ ]\" items) for a new ticket, written with a ticket template (its id, else the default one): about request, and with branch, about the work the branch adds over its base", "projectId, template?, branch?, request?, language?"),
+    ("tickets.draft", "AI title and description (Markdown, checks as \"- [ ]\" items) for a new ticket, written with a ticket template (its id, else the default one): about request, and with branch, about the work the branch adds over its base; with title and description (an existing ticket's, from tickets.text), the new version of that ticket", "projectId, template?, branch?, request?, language?, title?, description?"),
+    ("tickets.text", "A ticket's title and description as Markdown (Jira's converted, its pictures and files as [[Picture]] and [[Files]] lines): the oldTitle and oldBody tickets.setText takes", "projectId, key"),
     ("tickets.create", "Create a ticket in a place from tickets.places, filed as one of its kinds: Jira gets the description as rich text with its checks as acceptance criteria, Trello as checklists. With branch, it becomes the branch's ticket; with study (a ticket study's session id), that session and its checkouts are deleted after. With affectsVersion (a Jira version id), the Jira ticket gets that Affects version. Returns key, id, url", "projectId, source, conn, place, kind?, title, body, affectsVersion?, branch?, study?"),
-    ("tickets.study", "Start an agent that studies the code of the projects (projectId first, then projects) in throwaway checkouts of their default branch, running them when it helps, asks what is unclear, then ends its reply with a ticket about request between [[TICKET]] and [[END]] lines; the session's study holds where it goes (source, conn, place, kind) for tickets.create", "projectId, request, template?, projects?, source, conn, place, kind?, language?"),
+    ("tickets.study", "Start an agent that studies the code of the projects (projectId first, then projects) in throwaway checkouts of their default branch, running them when it helps, asks what is unclear, then ends its reply with a ticket about request between [[TICKET]] and [[END]] lines; the session's study holds where it goes (source, conn, place, kind) for tickets.create. With key, title and description (an existing ticket's, from tickets.text), it writes the new version of that ticket, the request optional, and the study keeps them (oldTitle, oldBody) for tickets.setText", "projectId, request, template?, projects?, source, conn, place, kind?, language?, key?, title?, description?"),
     ("tickets.triage", "AI suggestions for unplanned tickets", "projectId"),
     ("tickets.refine", "AI's update of a ticket from the work on its branch (branchProject: the project holding it, when another): title and description (Markdown; Jira's converted, its pictures and files as [[Picture]] and [[Files]] lines), what the ticket leaves for the developer filled in and what the branch does otherwise said, the rest kept; oldTitle and oldBody: the text it started from, for tickets.setText", "projectId, key, branch, branchProject?"),
     ("tickets.check", "AI's quick read of whether a branch meets its ticket's acceptance criteria, from the ticket and the branch's diff (nothing runs): summary, and criteria [{criterion, status: met | partial | missing | unclear, note}] in the ticket's order", "projectId, key, branch, branchProject?"),
-    ("tickets.setText", "Set a ticket's title and description (Markdown; Jira keeps the blocks whose Markdown is unchanged as they were, pictures included), unless it changed since oldTitle and oldBody were read (tickets.refine gives them)", "projectId, key, title, body, oldTitle, oldBody"),
+    ("tickets.setText", "Set a ticket's title and description (Markdown; Jira keeps the blocks whose Markdown is unchanged as they were, pictures included), unless it changed since oldTitle and oldBody were read (tickets.refine and tickets.text give them). With study (a ticket study's session id), that session and its checkouts are deleted after", "projectId, key, title, body, oldTitle, oldBody, study?"),
     ("tickets.statuses", "Statuses a ticket can move to (Jira transitions, Trello lists, Asana sections, Linear workflow states, GitHub project board columns and closed/open)", "source, conn, id"),
     ("tickets.setStatus", "Move a ticket to one of tickets.statuses", "source, conn, id, to"),
     ("tickets.assignees", "People a ticket can be assigned to (id, name): Jira assignable users, Trello board members, Asana workspace users, Linear team members, GitHub assignable users", "source, conn, id"),
@@ -1422,7 +1423,12 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
             to(json!({ "places": places, "errors": errors }))
         }
         "tickets.draft" => {
-            let (title, body) = k.draft_ticket(&s(&p, "projectId")?, os(&p, "template").as_deref(), os(&p, "branch").as_deref(), &os(&p, "request").unwrap_or_default(), os(&p, "language").as_deref()).await?;
+            let current = os(&p, "title").map(|t| (t, os(&p, "description").unwrap_or_default()));
+            let (title, body) = k.draft_ticket(&s(&p, "projectId")?, os(&p, "template").as_deref(), os(&p, "branch").as_deref(), &os(&p, "request").unwrap_or_default(), os(&p, "language").as_deref(), current.as_ref().map(|(t, d)| (t.as_str(), d.as_str()))).await?;
+            to(json!({ "title": title, "body": body }))
+        }
+        "tickets.text" => {
+            let (title, body) = k.ticket_text(&s(&p, "projectId")?, &s(&p, "key")?).await?;
             to(json!({ "title": title, "body": body }))
         }
         "tickets.create" => {
@@ -1430,7 +1436,7 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
             to(k.create_ticket(&s(&p, "projectId")?, &t, os(&p, "branch").as_deref(), os(&p, "study").as_deref()).await?)
         }
         "tickets.study" => {
-            let to_place = crate::agents::TicketStudy { source: s(&p, "source")?, conn: os(&p, "conn").unwrap_or_default(), place: os(&p, "place").unwrap_or_default(), kind: os(&p, "kind").filter(|k| !k.is_empty()), ..Default::default() };
+            let to_place = crate::agents::TicketStudy { source: s(&p, "source")?, conn: os(&p, "conn").unwrap_or_default(), place: os(&p, "place").unwrap_or_default(), kind: os(&p, "kind").filter(|k| !k.is_empty()), key: os(&p, "key").unwrap_or_default(), old_title: os(&p, "title").unwrap_or_default(), old_body: os(&p, "description").unwrap_or_default(), ..Default::default() };
             to(k.start_ticket_study(&s(&p, "projectId")?, &s(&p, "request")?, os(&p, "template").as_deref(), &list(&p, "projects")?, to_place, os(&p, "language").as_deref()).await?)
         }
         "tickets.setRelease" => {
@@ -1442,7 +1448,7 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
         "tickets.check" => to(k.check_ticket(&s(&p, "projectId")?, &s(&p, "key")?, os(&p, "branchProject").as_deref(), &s(&p, "branch")?).await?),
         "tickets.setText" => {
             let (title, body) = (s(&p, "title")?, os(&p, "body").unwrap_or_default());
-            k.set_ticket_text(&s(&p, "projectId")?, &s(&p, "key")?, &title, &body, &os(&p, "oldTitle").unwrap_or_default(), &os(&p, "oldBody").unwrap_or_default()).await?;
+            k.set_ticket_text(&s(&p, "projectId")?, &s(&p, "key")?, &title, &body, &os(&p, "oldTitle").unwrap_or_default(), &os(&p, "oldBody").unwrap_or_default(), os(&p, "study").as_deref()).await?;
             ok()
         }
         "tickets.statuses" => to(k.ticket_status(&s(&p, "source")?, &os(&p, "conn").unwrap_or_default(), &s(&p, "id")?, None).await?),

@@ -692,6 +692,10 @@ export interface TicketStudy {
   kind?: string | null;
   /** Its checkouts, the session's own first. */
   checkouts: { projectId: string; path: string }[];
+  /** The ticket it rewrites instead of writing a new one, and the text it started from, for `tickets.setText`. */
+  key?: string;
+  oldTitle?: string;
+  oldBody?: string;
 }
 
 /** Where a new ticket can go (`tickets.places`): a Jira project, Linear team, GitHub repository, Trello list or Asana project. */

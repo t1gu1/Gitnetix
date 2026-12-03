@@ -6,7 +6,7 @@ import { rpc } from "../api/transport";
 import type { AgentSession, TicketPlace } from "../api/types";
 import { blocks } from "../lib/agentLog";
 import { useNav } from "../lib/nav";
-import { closeNewTicket, openNewTicket, ticketDraft, useTicketAsk, type TicketAsk } from "../lib/newTicket";
+import { closeNewTicket, openNewTicket, ticketDraft, TRACKERS, useTicketAsk, type TicketAsk } from "../lib/newTicket";
 import { useStored } from "../lib/stored";
 import { toast } from "../lib/toast";
 import { MenuChoice } from "./AgentPicker";
@@ -16,8 +16,8 @@ import { Confirm, ErrorBox, LANGS, Loading, Markdown, Modal, Seg } from "./ui";
 const placeKey = (p: { source: string; conn: string; id: string }) => `${p.source}|${p.conn}|${p.id}`;
 
 /** Where a ticket of `projectId` can go. Kept a few minutes: every tracker is asked, some once per board or project. */
-const useTicketPlaces = (projectId: string) =>
-  useQuery({ queryKey: ["ticketPlaces", projectId], queryFn: () => rpc<{ places: TicketPlace[]; errors: string[] }>("tickets.places", { projectId }), staleTime: 5 * 60_000 });
+const useTicketPlaces = (projectId: string, enabled = true) =>
+  useQuery({ queryKey: ["ticketPlaces", projectId], queryFn: () => rpc<{ places: TicketPlace[]; errors: string[] }>("tickets.places", { projectId }), staleTime: 5 * 60_000, enabled });
 
 // A template's name and the tracker kinds its words point to: "Bug / Issue" files as a Jira Bug, "Feature" as a Story.
 const WORDS: [RegExp, RegExp][] = [
@@ -39,21 +39,36 @@ function kindFor(template: string, place: TicketPlace | undefined): string {
   return place?.kindRequired ? (kinds[0]?.id ?? "") : "";
 }
 
-/** The new ticket dialog, opened from a branch's menu, the Tickets screen or a ticket study's draft (see `openNewTicket`). */
+/** The new ticket dialog, opened from a branch's menu, the Tickets screen or a ticket study's draft, and on an existing ticket
+ *  to rewrite it (see `openNewTicket`). */
 export function NewTicket() {
   const ask = useTicketAsk();
   if (!ask) return null;
-  return <TicketForm key={`${ask.projectId}:${ask.branch ?? ""}:${ask.study?.id ?? ""}`} {...ask} />;
+  return <TicketForm key={`${ask.projectId}:${ask.branch ?? ""}:${ask.study?.id ?? ""}:${ask.edit?.key ?? ""}`} {...ask} />;
 }
 
-function TicketForm({ projectId, branch, study, draft: kept }: TicketAsk) {
+function TicketForm({ projectId, branch, study, draft: kept, edit }: TicketAsk) {
   const nav = useNav();
   const cfg = useConfig().data;
   const project = cfg?.projects.find((p) => p.id === projectId);
   const others = (cfg?.projects ?? []).filter((p) => p.id !== projectId && !p.hidden);
   const templateList = useTemplates().data?.templates;
   const templates = (templateList ?? []).filter((t) => t.kind === "ticket" && (t.scope === "all" || t.scope === projectId));
-  const places = useTicketPlaces(projectId);
+  // An existing ticket stays where it is.
+  const places = useTicketPlaces(projectId, !edit);
+  const tracker = edit && TRACKERS[edit.source];
+  // Its text as the tracker has it now (as a study read it, for its draft): what AI rewrites, and what saving checks
+  // nobody changed meanwhile.
+  const old = useQuery({
+    queryKey: ["ticketText", projectId, edit?.key],
+    queryFn: () => rpc<{ title: string; body: string }>("tickets.text", { projectId, key: edit?.key }),
+    enabled: !!edit && !study,
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  const base = edit && study ? { title: study.to.oldTitle ?? "", body: study.to.oldBody ?? "" } : old.data;
   const list = places.data?.places ?? [];
   const [lastPlace, setLastPlace] = useStored(`ticket.place.${projectId}`, "");
   const [template, setTemplate] = useState(study?.to.template ?? "");
@@ -86,13 +101,20 @@ function TicketForm({ projectId, branch, study, draft: kept }: TicketAsk) {
       return false;
     },
   });
+  const save = useAction<unknown, { projectId: string; key: string; title: string; body: string; oldTitle: string; oldBody: string; study?: string }>("tickets.setText", {
+    invalidate: [["tickets", projectId], ["ticket", projectId], ["agents"], ["worktrees"]],
+    success: `Saved in ${tracker}`,
+  });
   // Jira only, at the review step: some workflows refuse a ticket without its Affects version.
   const [version, setVersion] = useState(kept?.version ?? "");
   const versions = (useFixVersions(step === "draft" && place?.source === "jira" ? { source: place.source, conn: place.conn, key: place.id } : undefined).data ?? []).filter((v) => !v.archived);
-  const busy = draft.isPending || start.isPending || create.isPending;
-  const fromText = !branch && !study;
-  const studying = fromText && studyOn;
-  const placeOk = !!place && (!place.kindRequired || !!kind);
+  const busy = draft.isPending || start.isPending || create.isPending || save.isPending;
+  // A request typed in the dialog, for a new ticket or an existing one.
+  const asking = !branch && !study;
+  const fromText = asking && !edit;
+  const studying = asking && studyOn;
+  const placeOk = !!edit || (!!place && (!place.kindRequired || !!kind));
+  const same = !!base && title.trim() === base.title.trim() && body.trim() === base.body.trim();
   const close = () => !busy && closeNewTicket();
   // Something typed would be lost: Escape and a click outside leave it open, the close button still closes.
   const typed = step === "draft" || !!request.trim();
@@ -109,7 +131,7 @@ function TicketForm({ projectId, branch, study, draft: kept }: TicketAsk) {
   };
   const write = () =>
     draft.mutate(
-      { projectId, template: tpl?.id, branch, request, language: lang },
+      { projectId, template: tpl?.id, branch, request, language: lang, ...(base && { title: base.title, description: base.body }) },
       {
         onSuccess: (d) => {
           setTitle(d.title);
@@ -119,10 +141,12 @@ function TicketForm({ projectId, branch, study, draft: kept }: TicketAsk) {
         },
       },
     );
+  // An existing ticket stays in its tracker: the study gets its key and the text it rewrites instead of a place.
+  const to = edit ? base && { source: edit.source, key: edit.key, title: base.title, description: base.body } : place && { source: place.source, conn: place.conn, place: place.id, kind };
   const startStudy = () =>
-    place &&
+    to &&
     start.mutate(
-      { projectId, request, template: tpl?.id, projects: more, source: place.source, conn: place.conn, place: place.id, kind, language: lang },
+      { projectId, request, template: tpl?.id, projects: more, language: lang, ...to },
       {
         onSuccess: (s) => {
           closeNewTicket();
@@ -131,8 +155,25 @@ function TicketForm({ projectId, branch, study, draft: kept }: TicketAsk) {
         },
       },
     );
-  // The Tickets page shows it being created, then opens it.
+  const byHand = () => {
+    if (!base) return;
+    setTitle(base.title);
+    setBody(base.body);
+    setView("write");
+    setStep("draft");
+  };
+  // The Tickets page shows it being created, then opens it. An edit stays open until saved: a refused one keeps the text.
   const submit = () => {
+    if (edit && base) {
+      // From a study, the Tickets page then opens the ticket it rewrote, as it does a created one.
+      const saved = () => {
+        closeNewTicket();
+        if (!study) return;
+        if (nav.projectId !== projectId) nav.setProject(projectId);
+        nav.go({ name: "tickets", key: edit.key });
+      };
+      return save.mutate({ projectId, key: edit.key, title, body, oldTitle: base.title, oldBody: base.body, study: study?.id }, { onSuccess: saved });
+    }
     if (!place) return;
     create.mutate({ projectId, source: place.source, conn: place.conn, place: place.id, kind, title, body, affectsVersion: version, branch, study: study?.id });
     closeNewTicket();
@@ -140,8 +181,10 @@ function TicketForm({ projectId, branch, study, draft: kept }: TicketAsk) {
     nav.go({ name: "tickets" });
   };
 
-  const heading = study ? "Review ticket" : branch ? "New ticket from branch" : "New ticket";
-  const sub = study ? (
+  const heading = edit ? `Edit ${edit.key}` : study ? "Review ticket" : branch ? "New ticket from branch" : "New ticket";
+  const sub = edit ? (
+    study ? "Rewritten by the ticket study. Edit it, then save it" : step === "draft" ? `Check it before it goes to ${tracker}` : "Say what it should ask for. AI rewrites the title, the description and the acceptance criteria from what the ticket says now"
+  ) : study ? (
     "Written by the ticket study. Edit it, then create it"
   ) : branch ? (
     <>AI writes it from the work on <span className="mono">{branch}</span>, and the branch gets it</>
@@ -151,14 +194,14 @@ function TicketForm({ projectId, branch, study, draft: kept }: TicketAsk) {
     "Say what it should ask for. AI writes the title, the description and the acceptance criteria"
   );
 
-  if (!templateList) {
+  if (!templateList || (edit && !base)) {
     return (
       <Modal title={heading} sub={sub} width={640} onClose={close}>
-        <Loading />
+        {old.error ? <ErrorBox error={old.error} /> : <Loading />}
       </Modal>
     );
   }
-  if (places.data && !list.length) {
+  if (!edit && places.data && !list.length) {
     return (
       <Modal
         title={heading}
@@ -242,10 +285,17 @@ function TicketForm({ projectId, branch, study, draft: kept }: TicketAsk) {
 
   const footer =
     step === "form" ? (
-      <button className="btn btn-primary btn-md" disabled={!placeOk || !tpl || (fromText && !request.trim()) || busy} onClick={studying ? startStudy : write}>
-        {busy ? <span className="spinner" /> : <Icon name="sparkle" size={12} />}
-        {studying ? (start.isPending ? "Starting study…" : "Start study") : draft.isPending ? "Writing ticket…" : "Write ticket"}
-      </button>
+      <>
+        {edit && (
+          <button className="btn btn-md" disabled={busy} onClick={byHand}>
+            Edit by hand
+          </button>
+        )}
+        <button className="btn btn-primary btn-md" disabled={!placeOk || !tpl || (fromText && !request.trim()) || busy} onClick={studying ? startStudy : write}>
+          {busy ? <span className="spinner" /> : <Icon name="sparkle" size={12} />}
+          {studying ? (start.isPending ? "Starting study…" : "Start study") : draft.isPending ? "Writing ticket…" : "Write ticket"}
+        </button>
+      </>
     ) : (
       <>
         {!study && (
@@ -253,8 +303,9 @@ function TicketForm({ projectId, branch, study, draft: kept }: TicketAsk) {
             Back
           </button>
         )}
-        <button className="btn btn-primary btn-md" disabled={!placeOk || !title.trim() || busy} onClick={submit}>
-          Create ticket
+        <button className="btn btn-primary btn-md" disabled={!placeOk || !title.trim() || (edit && same) || busy} onClick={submit}>
+          {save.isPending && <span className="spinner" />}
+          {edit ? `Save in ${tracker}` : "Create ticket"}
         </button>
       </>
     );
@@ -267,7 +318,7 @@ function TicketForm({ projectId, branch, study, draft: kept }: TicketAsk) {
             <span className="flabel" id="nt-type">Type</span>
             <Seg grid label="Type" value={tpl?.id ?? ""} onChange={setTemplate} options={templates.map((t) => ({ value: t.id, label: t.name }))} />
           </div>
-          {destination}
+          {!edit && destination}
           {branch ? (
             <div className="field">
               <label htmlFor="nt-request">
@@ -279,14 +330,17 @@ function TicketForm({ projectId, branch, study, draft: kept }: TicketAsk) {
           ) : (
             <>
               <div className="field">
-                <label htmlFor="nt-request">What should the ticket ask for?</label>
+                <label htmlFor="nt-request">
+                  <span>What should the ticket ask for?</span>
+                  {edit && <span className="faint" style={{ fontWeight: 400 }}>optional</span>}
+                </label>
                 <textarea id="nt-request" className="textarea" rows={5} autoFocus placeholder="Let people export the monthly report as CSV from the Reports screen…" value={request} onChange={(e) => setRequest(e.target.value)} />
               </div>
               <label className="check">
                 <input type="checkbox" checked={studyOn} onChange={() => setStudyOn(!studyOn)} />
                 <span>Study the code before writing</span>
               </label>
-              {studyOn && (
+              {studying && (
                 <div className="field">
                   <span className="flabel">Projects to study</span>
                   <div className="col" style={{ gap: 2 }}>
@@ -305,7 +359,7 @@ function TicketForm({ projectId, branch, study, draft: kept }: TicketAsk) {
                   </div>
                   <span className="hint">
                     An agent reads a throwaway checkout of each project's default branch, runs the app or its tests when that helps, and asks you what is unclear. You
-                    review the ticket before it is created. The checkouts are deleted after.
+                    review the ticket before it is {edit ? "saved" : "created"}. The checkouts are deleted after.
                   </span>
                 </div>
               )}
@@ -318,7 +372,7 @@ function TicketForm({ projectId, branch, study, draft: kept }: TicketAsk) {
         </>
       ) : (
         <>
-          {destination}
+          {!edit && destination}
           <div className="field">
             <label htmlFor="nt-title">Title</label>
             <input id="nt-title" className="input" value={title} onChange={(e) => setTitle(e.target.value)} autoFocus />
@@ -334,7 +388,10 @@ function TicketForm({ projectId, branch, study, draft: kept }: TicketAsk) {
             ) : (
               <div className="nt-preview">{body.trim() ? <Markdown text={body} /> : <span className="faint">No description.</span>}</div>
             )}
-            <span className="hint">Markdown. Each "- [ ]" line becomes {place?.source === "trello" ? "a checklist item" : "an acceptance criterion"}.</span>
+            <span className="hint">
+              {edit ? (same ? `Same as in ${tracker}.` : "Markdown.") : `Markdown. Each "- [ ]" line becomes ${place?.source === "trello" ? "a checklist item" : "an acceptance criterion"}.`}
+              {edit && body.includes("[[") && ` Keep each [[Picture]] and [[Files]] line: it stands for what ${tracker} holds there.`}
+            </span>
           </div>
         </>
       )}
@@ -346,7 +403,7 @@ function TicketForm({ projectId, branch, study, draft: kept }: TicketAsk) {
 export function TicketStudyCard({ session: s }: { session: AgentSession }) {
   const st = s.study;
   const cfg = useConfig().data;
-  const places = useTicketPlaces(s.projectId).data?.places;
+  const places = useTicketPlaces(s.projectId, !st?.key).data?.places;
   const remove = useAction("agents.remove", { invalidate: [["agents"], ["worktrees"]], success: "Discarded the ticket study" });
   const [discarding, setDiscarding] = useState(false);
   const draft = useMemo(() => {
@@ -361,7 +418,7 @@ export function TicketStudyCard({ session: s }: { session: AgentSession }) {
     <div className="ag-finish">
       {draft && !running ? (
         <div className="col" style={{ gap: 4 }}>
-          <span className="muted" style={{ fontSize: 12 }}>Ticket ready{where ? ` for ${where}` : ""}</span>
+          <span className="muted" style={{ fontSize: 12 }}>{st.key ? `New version of ${st.key} ready` : `Ticket ready${where ? ` for ${where}` : ""}`}</span>
           <strong style={{ fontWeight: 600, lineHeight: 1.4 }}>{draft.title}</strong>
         </div>
       ) : (
@@ -374,8 +431,12 @@ export function TicketStudyCard({ session: s }: { session: AgentSession }) {
         <button className="btn btn-md btn-danger" disabled={remove.isPending} onClick={() => setDiscarding(true)}>
           Discard study
         </button>
-        <button className="btn btn-md btn-primary" disabled={!draft || running} onClick={() => draft && openNewTicket({ projectId: s.projectId, study: { id: s.id, to: st, ...draft } })}>
-          Review and create…
+        <button
+          className="btn btn-md btn-primary"
+          disabled={!draft || running}
+          onClick={() => draft && openNewTicket({ projectId: s.projectId, study: { id: s.id, to: st, ...draft }, ...(st.key && { edit: { key: st.key, source: st.source } }) })}
+        >
+          {st.key ? "Review and save…" : "Review and create…"}
         </button>
       </div>
       {discarding && (

@@ -1,15 +1,21 @@
 import { useSyncExternalStore } from "react";
 
-import type { TicketStudy } from "../api/types";
+import type { Ticket, TicketStudy } from "../api/types";
 
-/** What the new ticket dialog opens on: a request typed in it, a branch's work (the ticket then becomes the branch's), or
- *  the draft a ticket study wrote, on its review step. */
+/** Each tracker's name, by `Ticket["source"]`. */
+export const TRACKERS: Record<Ticket["source"], string> = { jira: "Jira", trello: "Trello", asana: "Asana", linear: "Linear", github: "GitHub" };
+
+/** What the new ticket dialog opens on: a request typed in it, a branch's work (the ticket then becomes the branch's),
+ *  the draft a ticket study wrote, on its review step, or an existing ticket to rewrite. */
 export interface TicketAsk {
   projectId: string;
   branch?: string;
   study?: { id: string; to: TicketStudy; title: string; body: string };
   /** A ticket its tracker refused: the dialog opens back on its review step with it. `place` as the dialog keys places. */
   draft?: { title: string; body: string; place: string; kind: string; version: string };
+  /** An existing ticket to rewrite, and its tracker: the dialog saves its new title and description there instead. With
+   *  `study`, the draft the ticket study wrote for it. */
+  edit?: { key: string; source: Ticket["source"] };
 }
 
 let ask: TicketAsk | null = null;

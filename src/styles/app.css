@@ -7693,6 +7693,8 @@ main.detail.tk-detail {
   grid-column: 1 / -1;
 }
 .tk-open {
+  display: flex;
+  gap: 6px;
   margin-top: 4px;
 }
 .tk-head h1 {

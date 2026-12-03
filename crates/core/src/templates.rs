@@ -219,6 +219,15 @@ pub const TICKET_FORMAT: &str = "Lay the ticket out like this: its title alone o
 /// Appended to a ticket prompt written from a branch: the work is done, the ticket asks for it.
 pub const TICKET_FROM_BRANCH: &str = "The work on {branch} is done already. Write the ticket that asks for it, as if written before the work: what it brings, why, and how to check it. Never list the commits.";
 
+/// Appended to a ticket prompt that rewrites an existing ticket (`{title}` and `{description}`, its current text).
+pub const TICKET_REWRITE: &str = "This ticket exists already: write its new version. Start from what it says now and keep what the request does not change. Keep each line between [[ and ]] as it is, alone on its line: it stands for a picture or files the ticket keeps.
+
+Current title:
+{title}
+
+Current description:
+{description}";
+
 /// Prompt for an existing ticket brought up to date with the work on its branch. `{description}` is Markdown, Jira's
 /// pictures and files as `[[Picture]]` and `[[Files]]` lines that Gitnetix puts back while they stay. The answer is laid
 /// out as [`split_ticket`] reads it.
@@ -278,6 +287,10 @@ pub fn prepare_ticket(t: &mut Template, vars: &BTreeMap<String, String>) {
     if vars.contains_key("branch") {
         t.body.push_str("\n\n");
         t.body.push_str(TICKET_FROM_BRANCH);
+    }
+    if vars.contains_key("title") {
+        t.body.push_str("\n\n");
+        t.body.push_str(TICKET_REWRITE);
     }
     t.body.push_str("\n\n");
     t.body.push_str(TICKET_FORMAT);
@@ -797,6 +810,14 @@ mod tests {
         assert!(out.contains("What the user asked for:\nExport the report as CSV"), "{out}");
         assert!(out.contains(TICKET_FORMAT) && !out.contains("Commits on") && !out.contains("is done already"), "{out}");
         assert!(out.contains("Write the result in French."), "{out}");
+        assert!(!out.contains("exists already"), "{out}");
+
+        let mut rewrite = BTreeMap::from([("title".to_string(), "CSV export".to_string()), ("description".to_string(), "(empty)".to_string())]);
+        rewrite.extend(v.clone());
+        let mut existing = t.clone();
+        prepare_ticket(&mut existing, &rewrite);
+        let out = render(&existing, &rewrite, "en");
+        assert!(out.contains("This ticket exists already") && out.contains("Current title:\nCSV export\n\nCurrent description:\n(empty)"), "{out}");
 
         v.insert("request".into(), " ".into());
         v.insert("branch".into(), "feat/csv".into());

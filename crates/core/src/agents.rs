@@ -156,6 +156,11 @@ pub struct TicketStudy {
     pub kind: Option<String>,
     /// Its checkouts, the session's own first.
     pub checkouts: Vec<StudyCheckout>,
+    /// With a key, it rewrites that ticket instead: `old_title` and `old_body` are the text it started from, which
+    /// `tickets.setText` checks nobody changed since.
+    pub key: String,
+    pub old_title: String,
+    pub old_body: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

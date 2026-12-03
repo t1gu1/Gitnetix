@@ -1120,6 +1120,12 @@ fn ticket_context(t: &Ticket) -> String {
 /// The language AI writes about a ticket in: the ticket's own.
 const TICKET_LANGUAGE: &str = "the language the ticket is written in";
 
+/// The `{title}` and `{description}` of a ticket prompt that rewrites an existing ticket ([`templates::TICKET_REWRITE`]).
+fn current_ticket(vars: &mut BTreeMap<String, String>, title: &str, body: &str) {
+    vars.insert("title".into(), title.trim().to_string());
+    vars.insert("description".into(), if body.trim().is_empty() { "(empty)".into() } else { body.to_string() });
+}
+
 /// Ticket `t`'s description as Markdown: Jira's rich text converted, see [`tickets::adf_md`].
 fn ticket_markdown(t: &Ticket) -> String {
     if t.source == "jira" { tickets::adf_md(&t.doc) } else { t.description.clone() }
@@ -8506,13 +8512,17 @@ impl Gitnetix {
     }
 
     /// AI's title and description for a new ticket from `template` (the default ticket template when None): about
-    /// `request`, and with `branch`, about the work it adds over its base.
-    pub async fn draft_ticket(&self, project_id: &str, template: Option<&str>, branch: Option<&str>, request: &str, language: Option<&str>) -> Result<(String, String)> {
+    /// `request`, and with `branch`, about the work it adds over its base. With `current` (an existing ticket's title and
+    /// Markdown description, as [`Self::ticket_text`] gives them), the new version of that ticket.
+    pub async fn draft_ticket(&self, project_id: &str, template: Option<&str>, branch: Option<&str>, request: &str, language: Option<&str>, current: Option<(&str, &str)>) -> Result<(String, String)> {
         let p = self.store.project(project_id)?;
         let mut t = self.template("ticket", template.filter(|t| !t.is_empty()), Some(&p.id))?;
         let mut vars = BTreeMap::new();
         vars.insert("project".into(), p.name.clone());
         vars.insert("request".into(), request.trim().to_string());
+        if let Some((title, body)) = current {
+            current_ticket(&mut vars, title, body);
+        }
         if let Some(b) = branch.filter(|b| !b.is_empty()) {
             let (base, diff, commits) = self.branch_work(&p, b, None).await?;
             vars.insert("branch".into(), b.to_string());
@@ -8579,9 +8589,13 @@ impl Gitnetix {
 
     /// Starts an agent that studies the code of `projects` (`project_id` first) in throwaway checkouts of their default
     /// branch, running it when that helps, then writes a ticket about `request` with `template` and ends its reply with
-    /// it. Its session carries where the ticket goes; the checkouts go with it, or once its ticket is created.
+    /// it. Its session carries where the ticket goes; the checkouts go with it, or once its ticket is created. With
+    /// `to.key`, it writes the new version of that ticket from `to.old_title` and `to.old_body`, saved with
+    /// [`Self::set_ticket_text`].
     pub async fn start_ticket_study(&self, project_id: &str, request: &str, template: Option<&str>, projects: &[String], to: TicketStudy, language: Option<&str>) -> Result<AgentSession> {
         let p = self.store.project(project_id)?;
+        // A ticket it rewrites says what it is about when the request says nothing.
+        let request = if request.trim().is_empty() { to.old_title.clone() } else { request.to_string() };
         if request.trim().is_empty() {
             return Err(Error::Invalid("Describe what the ticket is about".into()));
         }
@@ -8615,6 +8629,9 @@ impl Gitnetix {
         let mut vars = BTreeMap::new();
         vars.insert("project".into(), p.name.clone());
         vars.insert("request".into(), request.trim().to_string());
+        if !to.key.is_empty() {
+            current_ticket(&mut vars, &to.old_title, &to.old_body);
+        }
         let mut tt = t.clone();
         templates::prepare_ticket(&mut tt, &vars);
         // "spoken" is the language of the last dictation, as `ask` reads it.
@@ -9194,10 +9211,18 @@ impl Gitnetix {
         criteria_check(&self.ask("criteria", &tpl, vars, TICKET_LANGUAGE, None).await?)
     }
 
+    /// Ticket `key`'s title and description as Markdown (Jira's converted, its pictures and files as `[[Picture]]` and
+    /// `[[Files]]` lines): what [`Self::set_ticket_text`] takes as the old text.
+    pub async fn ticket_text(&self, project_id: &str, key: &str) -> Result<(String, String)> {
+        let t = self.ticket(project_id, key).await?.ok_or_else(|| Error::NotFound(format!("ticket {key}")))?;
+        let body = ticket_markdown(&t);
+        Ok((t.title, body))
+    }
+
     /// Sets ticket `key`'s title and description (Markdown; Jira keeps the blocks it leaves unchanged as they were), unless
     /// the tracker no longer has `old_title` and `old_body`, what AI read ([`TicketRewrite`]): saving would undo
     /// someone's change.
-    pub async fn set_ticket_text(&self, project_id: &str, key: &str, title: &str, body: &str, old_title: &str, old_body: &str) -> Result<()> {
+    pub async fn set_ticket_text(&self, project_id: &str, key: &str, title: &str, body: &str, old_title: &str, old_body: &str, study: Option<&str>) -> Result<()> {
         if title.trim().is_empty() {
             return Err(Error::Invalid("A ticket needs a title".into()));
         }
@@ -9232,6 +9257,12 @@ impl Gitnetix {
             other => return Err(Error::Invalid(format!("Gitnetix can't change {other} tickets"))),
         }
         crate::log::info(format!("Updated the title and description of ticket {key}"));
+        // Saved: a cleanup that fails must not read as a failed save.
+        if let Some(id) = study.filter(|s| !s.is_empty()) {
+            if let Err(e) = self.remove_agent(id).await {
+                crate::log::error(format!("Updated {key}, but could not delete its ticket study: {e}"));
+            }
+        }
         Ok(())
     }
 
