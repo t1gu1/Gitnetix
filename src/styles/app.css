@@ -7522,6 +7522,7 @@ button.picker-act {
 .tk-row > :is(.tk-prio, .tk-row-who, svg) {
   flex: none;
 }
+/* Who has the ticket, on the website demo's rows. */
 .tk-row-who {
   display: inline-flex;
   align-items: center;
@@ -7530,6 +7531,24 @@ button.picker-act {
 /* The first name only shows on a phone, which can't hover the avatar for its tooltip. */
 .tk-row-name {
   display: none;
+}
+/* With Everyone, who has the tickets below: avatar, name and count, the avatar over the rows' status rings and the name
+   over their keys. By person's group headings line up the same way. */
+.tk-list .group-head[data-who] {
+  padding-left: 17px;
+}
+.tk-who-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 20px 4px 17px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.tk-who-head > .mono {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--faint);
 }
 /* Nobody has it: an empty ring the size of an avatar. */
 .tk-nobody {
@@ -8455,7 +8474,7 @@ main.detail.tk-detail {
     padding: 24px 24px 56px;
   }
 }
-/* Touch rows on two lines: the title, then key, priority and who has it. */
+/* Touch rows on two lines: the title, then key, priority and, on the website demo, who has it. */
 @media (max-width: 900px) and (pointer: coarse), (max-width: 480px) {
   .tk-row {
     display: grid;

@@ -1,4 +1,4 @@
-import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { useAction, useFixVersions, useOverview, useProjectPrefs, useProjects, useTagV, useTicketActivity, useTicketAssignees, useTicketChoices, useTicketComments, useTicketFields, useTicketStatuses, useTicket, useTickets, useRuns } from "../api/hooks";
@@ -92,7 +92,9 @@ export function Tickets({ initial }: { initial?: string }) {
   const projects = useProjects().data ?? [];
   const home = (x: Ticket) => projects.find((p) => p.id === x.branchProject)?.name;
   const [place, setPlace] = useStored("gnx.tickets.place", "all");
-  const [group, setGroup] = useStored<"release" | "status">("gnx.tickets.group", "status");
+  const [group, setGroup] = useStored<"release" | "status" | "person">("gnx.tickets.group", "status");
+  // By person only with Everyone: Mine is all one person.
+  const by = mine && group === "person" ? "status" : group;
   const [search, setSearch] = useStored("gnx.tickets.search", "");
   const [sel, setSel] = useState<string | undefined>(initial);
   const [pane, setPane] = useState<"list" | "detail">(initial ? "detail" : "list");
@@ -118,12 +120,25 @@ export function Tickets({ initial }: { initial?: string }) {
   const counted = all.filter((t) => !mine || t.mine);
   const shown = places.includes(place) ? place : "all";
   const visible = base.filter((t) => shown === "all" || t.place === shown);
+  const order = Object.keys(STATUS) as Ticket["status"][];
+  const who = (t: Ticket) => t.assignee || NOBODY;
+  const people = [...new Set(visible.map(who))].sort((a, b) => +(a === NOBODY) - +(b === NOBODY) || a.localeCompare(b));
+  const groupOf = (t: Ticket) => (by === "release" ? (open.some((r) => r.version === t.release) ? t.release : "") : by === "person" ? who(t) : t.status);
   const groups =
-    group === "release"
+    by === "release"
       ? [...open.map((r) => ({ id: r.version, label: `${releaseTagLabel(r.tag)} · ${label(r.version)}` })), { id: "", label: "Unplanned" }]
-      : (Object.keys(STATUS) as Ticket["status"][]).map((s) => ({ id: s, label: STATUS[s] }));
+      : by === "person"
+        ? people.map((n) => ({ id: n, label: n }))
+        : order.map((s) => ({ id: s, label: STATUS[s] }));
+  // Each person's tickets in the status groups' order; the sort is stable, so the tracker's order holds within a status.
+  const rows = by === "person" ? [...visible].sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status)) : visible;
   const grouped = groups
-    .map((g) => ({ ...g, items: visible.filter((t) => (group === "release" ? (open.some((r) => r.version === t.release) ? t.release : "") === g.id : t.status === g.id)) }))
+    .map((g) => {
+      const items = rows.filter((t) => groupOf(t) === g.id);
+      // With Everyone, a status or release group splits by who has each ticket, in the By person order.
+      const subs = mine || by === "person" ? [{ who: "", items }] : people.map((n) => ({ who: n, items: items.filter((t) => who(t) === n) })).filter((s) => s.items.length);
+      return { ...g, items, subs };
+    })
     .filter((g) => g.items.length);
   // A ticket opened from elsewhere (a branch's key) may sit outside the filtered list: fetch it on its own.
   const key = run?.status === "pending" ? undefined : (run?.data?.key ?? sel);
@@ -238,7 +253,12 @@ export function Tickets({ initial }: { initial?: string }) {
                 <span>{jira && cycles ? "Active sprint or cycle" : jira ? "Active sprint" : "Active cycle"}</span>
               </button>
             )}
-            <Seg label="Group by" value={group} onChange={setGroup} options={[{ value: "status", label: "By status" }, { value: "release", label: "By release" }]} />
+            <Seg
+              label="Group by"
+              value={by}
+              onChange={setGroup}
+              options={[{ value: "status", label: "By status" }, { value: "release", label: "By release" }, ...(mine ? [] : [{ value: "person" as const, label: "By person" }])]}
+            />
             <span className="grow" />
             <div className="pr-search">
               <Icon name="search" size={13} className="faint" />
@@ -290,25 +310,38 @@ export function Tickets({ initial }: { initial?: string }) {
                 )}
                 {grouped.map((g) => (
                   <div key={g.id || "none"}>
-                    <div className="group-head">
-                      <span>{g.label}</span>
+                    <div className="group-head" data-who={by === "person" || undefined}>
+                      <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        {by === "person" && <Assignee name={g.id} decorative />}
+                        {g.label}
+                      </span>
                       <span className="mono">{g.items.length}</span>
                     </div>
                     <div className="col" style={{ gap: 1 }}>
-                      {g.items.map((x) => (
-                        <TicketRow
-                          key={x.key}
-                          x={x}
-                          active={x.key === t?.key}
-                          everyone={!mine}
-                          branch={branchOf(x)}
-                          suggested={!!suggestions[x.key] && !x.release}
-                          onPick={() => {
-                            setSel(x.key);
-                            show(undefined);
-                            setPane("detail");
-                          }}
-                        />
+                      {g.subs.map((s) => (
+                        <Fragment key={s.who}>
+                          {s.who && (
+                            <div className="tk-who-head">
+                              <Assignee name={s.who} decorative />
+                              <span className="ellipsis">{s.who}</span>
+                              <span className="mono">{s.items.length}</span>
+                            </div>
+                          )}
+                          {s.items.map((x) => (
+                            <TicketRow
+                              key={x.key}
+                              x={x}
+                              active={x.key === t?.key}
+                              branch={branchOf(x)}
+                              suggested={!!suggestions[x.key] && !x.release}
+                              onPick={() => {
+                                setSel(x.key);
+                                show(undefined);
+                                setPane("detail");
+                              }}
+                            />
+                          ))}
+                        </Fragment>
                       ))}
                     </div>
                   </div>
@@ -376,9 +409,8 @@ export function Tickets({ initial }: { initial?: string }) {
   );
 }
 
-/** A row of the list: status ring, key, title, then priority and, with Everyone, who has it: their avatar, and on a phone,
- * which has no hover for the avatar's tooltip, their first name beside it. */
-function TicketRow({ x, active, everyone, branch, suggested, onPick }: { x: Ticket; active: boolean; everyone: boolean; branch?: BranchView; suggested: boolean; onPick: () => void }) {
+/** A row of the list: status ring, key, title, then priority. Who has it shows in the heading above. */
+function TicketRow({ x, active, branch, suggested, onPick }: { x: Ticket; active: boolean; branch?: BranchView; suggested: boolean; onPick: () => void }) {
   return (
     <button className="item-btn tk-row" aria-pressed={active} onClick={onPick}>
       <TicketRing t={x} />
@@ -390,12 +422,6 @@ function TicketRow({ x, active, everyone, branch, suggested, onPick }: { x: Tick
       <span className="sr-only">{x.statusLabel || STATUS[x.status]}</span>
       {suggested && <Icon name="sparkle" size={11} className="c-acc" />}
       <Prio t={x} bare />
-      {everyone && (
-        <span className="tk-row-who">
-          <Assignee name={x.assignee} />
-          <span className="tk-row-name" aria-hidden="true">{x.assignee.split(/\s+/)[0]}</span>
-        </span>
-      )}
     </button>
   );
 }
