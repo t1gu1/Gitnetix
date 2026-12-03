@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { QueryClient, useMutation, useMutationState, useQueries, useQuery, useQueryClient, type MutateOptions } from "@tanstack/react-query";
 
-import { base64, command, isLocal, localImage, rpc, subscribe } from "./transport";
+import { base64, command, isLocal, localImage, rpc, RpcError, subscribe } from "./transport";
 import type {
   AgentSession,
   AiCatalog,
@@ -693,12 +693,15 @@ export const useTemplates = () =>
       }>("templates.list"),
   });
 
+/** A pull request read that failed on the network gets one more try; a missing or unsupported provider fails at once. */
+const retryNetwork = (n: number, e: Error) => n < 1 && e instanceof RpcError && e.code === "http";
+
 export const usePrs = (projectId?: string) =>
   useQuery({
     queryKey: ["prs", projectId],
     queryFn: () => rpc<{ provider: string; repo: { owner: string; repo: string }; items: PrSummary[]; fork?: PrFork | null }>("prs.list", { projectId }),
     enabled: !!projectId,
-    retry: false,
+    retry: retryNetwork,
   });
 
 export const usePr = (projectId?: string, number?: number) =>
@@ -706,7 +709,7 @@ export const usePr = (projectId?: string, number?: number) =>
     queryKey: ["pr", projectId, number],
     queryFn: () => rpc<PrDetail>("prs.get", { projectId, number }),
     enabled: !!projectId && !!number,
-    retry: false,
+    retry: retryNetwork,
   });
 
 /** [`usePr`] of several pull requests (the same queries), by number. */
@@ -716,7 +719,7 @@ export const usePrDetails = (projectId: string | undefined, numbers: number[]) =
       queryKey: ["pr", projectId, number],
       queryFn: () => rpc<PrDetail>("prs.get", { projectId, number }),
       enabled: !!projectId,
-      retry: false,
+      retry: retryNetwork,
     })),
     combine: (rs) => new Map(numbers.map((n, i) => [n, rs[i].data])),
   });

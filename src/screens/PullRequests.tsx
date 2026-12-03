@@ -102,7 +102,8 @@ export function PullRequests({ initial }: { initial?: number }) {
   return (
     <>
       <Header title="Pull requests" sub={`${ov?.project.name ?? ""}${prs.data ? ` · ${host} ${repo}` : ""}`} hideWide onBack={pane === "detail" ? () => setPane("list") : undefined} />
-      {prs.error ? (
+      {/* A failed refresh keeps the list it already has: the page shows the error only when it has nothing to show. */}
+      {prs.error && !prs.data ? (
         <EmptyState
           icon="pr"
           title={errCode === "unsupported" ? "Git provider not supported" : errCode === "not_connected" ? "No Git provider connected" : "Couldn't load pull requests"}
@@ -512,7 +513,7 @@ function Detail({ pid, number }: { pid: string; number: number }) {
   const files = usePrFiles(pid, q.data);
 
   if (q.isLoading) return <Loading />;
-  if (q.error) return <EmptyState icon="pr" title="Couldn't load pull request">{q.error.message}</EmptyState>;
+  if (q.error && !q.data) return <EmptyState icon="pr" title="Couldn't load pull request">{q.error.message}</EmptyState>;
   const d = q.data!;
   const open = d.state === "open" || d.state === "draft";
   const pending = d.checks.filter((c) => c.status === "run" || c.status === "wait").length;

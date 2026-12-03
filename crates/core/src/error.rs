@@ -41,7 +41,17 @@ pub enum Error {
 
 impl From<reqwest::Error> for Error {
     fn from(e: reqwest::Error) -> Self {
-        Error::Http(e.to_string())
+        // reqwest's own text is only "error sending request for url (…)": the cause (DNS, refused, timed out) is in its sources.
+        let mut msg = e.to_string();
+        let mut cause = std::error::Error::source(&e);
+        while let Some(c) = cause {
+            let s = c.to_string();
+            if !msg.contains(&s) {
+                msg = format!("{msg}: {s}");
+            }
+            cause = c.source();
+        }
+        Error::Http(msg)
     }
 }
 
@@ -109,3 +119,14 @@ impl From<&Error> for ErrorBody {
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
+
+#[cfg(test)]
+mod tests {
+    #[tokio::test]
+    async fn http_error_keeps_its_cause() {
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let e = client.get("http://127.0.0.1:1").send().await.unwrap_err();
+        let msg = super::Error::from(e).to_string();
+        assert!(msg.contains("error sending request") && msg.contains("refused"), "{msg}");
+    }
+}
