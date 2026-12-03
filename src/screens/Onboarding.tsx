@@ -106,9 +106,9 @@ function ProfileStep(s: Steps) {
   // The identity saved here, when Back led to this step again.
   const mine = useConfig().data?.profiles[0];
   // Left empty, the profile keeps its name: Default on a first launch.
-  const f = useProfileForm({ name: "", avatar: active.avatar, hue: active.hue ?? null, git: mine });
+  const f = useProfileForm({ name: "", avatar: active.avatar, git: mine });
   const save = useAction<UserProfile>("userProfiles.save", { invalidate: [["config"]] });
-  const go = () => (f.touched ? save.mutate({ id: active.id, name: f.name || active.name, avatar: f.avatar, hue: f.hue, git: f.git }, { onSuccess: s.next }) : s.next());
+  const go = () => (f.touched ? save.mutate({ id: active.id, name: f.name || active.name, git: f.git }, { onSuccess: s.next }) : s.next());
   return (
     <>
       <Head title="Create your profile">Your commit name and email, projects, connections and settings live in it. Left empty, it stays Default; add others later, for work or a client.</Head>

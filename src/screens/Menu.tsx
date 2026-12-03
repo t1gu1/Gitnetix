@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useAction, useConfig, useProjectPrefs } from "../api/hooks";
@@ -8,7 +8,8 @@ import { BranchTypesPage } from "../components/BranchTypes";
 import { Icon } from "../components/Icon";
 import { PageToolsSlot, SheetBox, SheetChoice, SheetLabel, SheetLink, SheetSwitch } from "../components/Sheet";
 import { CheckAndUpdate, devVersion } from "../components/UpdatePrompt";
-import { DeleteProfile, ProfileAvatar, ProfileDialog, useProfiles } from "../components/Profiles";
+import { Avatar } from "../components/Avatar";
+import { DeleteProfile, ProfileDialog, useProfiles } from "../components/Profiles";
 import { plural } from "../lib/format";
 import { useTermDefault } from "../components/Shell";
 import { Confirm, LANGS, RELEASE_LANGS } from "../components/ui";
@@ -192,8 +193,8 @@ function ProfileCard({ cfg }: { cfg: Config }) {
   const others = list.filter((p) => p.id !== active.id);
   return (
     <>
-      <section className="profile-card" aria-labelledby="menu-profile-name" data-hue={active.hue != null || undefined} style={{ "--p-hue": active.hue ?? undefined } as CSSProperties}>
-        <ProfileAvatar profile={active} size={64} />
+      <section className="profile-card" aria-labelledby="menu-profile-name">
+        <Avatar profile={active} size={64} />
         <div className="profile-card-id">
           <div className="profile-card-name">
             <h2 id="menu-profile-name" className="ellipsis">{active.name}</h2>
@@ -222,7 +223,7 @@ function ProfileCard({ cfg }: { cfg: Config }) {
           {others.map((p) => (
             <div key={p.id} className="profile-chip">
               <button className="profile-chip-open" data-tip={`Switch to ${p.name}`} onClick={() => void switchTo(p, true)}>
-                <ProfileAvatar profile={p} size={22} />
+                <Avatar profile={p} size={22} />
                 <span className="ellipsis">{p.name}</span>
               </button>
               <button className="act" aria-label={`Delete ${p.name}`} data-tip={`Delete ${p.name}`} onClick={() => setDeleting(p)}>

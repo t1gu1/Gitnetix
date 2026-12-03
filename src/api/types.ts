@@ -613,10 +613,10 @@ export interface Config {
 export interface UserProfile {
   id: string;
   name: string;
-  /** An emoji, a photo as an image data URL, "gravatar:" and an email, or "" for the default avatar. */
+  /** What older versions show: an emoji, a photo, "gravatar:" and an email, or "". This one draws the avatar from `git`. */
   avatar: string;
-  /** Hue of its color; none follows the theme's accent. */
-  hue?: number | null;
+  /** Its Git identity, all empty when left to the Git config; in config.get's list only. Its avatar shows this email's Gravatar, else this name's initials. */
+  git?: { name: string; email: string };
 }
 
 export type AgentStatus = "running" | "waiting" | "paused" | "failed" | "done" | "stopped";
@@ -934,6 +934,8 @@ export interface Ticket {
   status: "todo" | "progress" | "review" | "ready" | "done";
   statusLabel: string;
   assignee: string;
+  /** The assignee's picture as set in the tracker, when they set one. */
+  assigneeAvatar?: string;
   mine: boolean;
   description: string;
   /** Jira's description as Atlassian Document Format. */

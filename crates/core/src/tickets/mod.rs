@@ -38,6 +38,9 @@ pub struct Ticket {
     pub status: String,
     pub status_label: String,
     pub assignee: String,
+    /// The assignee's picture as set in the tracker, when they set one: shown before their Gravatar or initials.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub assignee_avatar: String,
     pub mine: bool,
     pub description: String,
     /// Jira's description as Atlassian Document Format, to show it formatted as in Jira.
@@ -443,6 +446,16 @@ async fn jira_search(conf: &JiraConf, token: &str, jql: &str, fields: &[&str], p
 }
 
 /// A Jira issue as returned by search or by `/issue/{key}`, as a `Ticket`.
+/// A Jira user's picture. Atlassian's default is their Gravatar falling back to their initials: asked with no fallback
+/// instead, so Gitnetix draws the initials itself when they have no Gravatar.
+fn jira_avatar(user: &Value) -> String {
+    match user["avatarUrls"]["48x48"].as_str() {
+        Some(u) if u.starts_with("https://secure.gravatar.com/") => format!("{}?s=48&d=404", u.split('?').next().unwrap_or(u)),
+        Some(u) if !u.contains("/initials/") => u.into(),
+        _ => String::new(),
+    }
+}
+
 fn jira_ticket(conf: &JiraConf, i: &Value, my_id: &str) -> Ticket {
     let base = conf.base_url.trim_end_matches('/');
     let f = &i["fields"];
@@ -466,6 +479,7 @@ fn jira_ticket(conf: &JiraConf, i: &Value, my_id: &str) -> Ticket {
         status: status_from_name(st_name, cat).into(),
         status_label: st_name.into(),
         assignee: f["assignee"]["displayName"].as_str().unwrap_or("Unassigned").into(),
+        assignee_avatar: jira_avatar(&f["assignee"]),
         mine: f["assignee"]["accountId"].as_str() == Some(my_id),
         description: desc.trim().into(),
         doc: f["description"].clone(),
@@ -1110,7 +1124,7 @@ pub async fn trello_account(conf: &TrelloConf, token: &str) -> Result<Value> {
 
 pub async fn trello(conf: &TrelloConf, token: &str) -> Result<Vec<Ticket>> {
     let get = |path: String| trello_req(conf, token, reqwest::Method::GET, &path).send();
-    let cards = "cards?list=true&checklists=all&members=true";
+    let cards = "cards?list=true&checklists=all&members=true&member_fields=fullName,avatarUrl";
     // Each picked board's cards, or the cards assigned to the user when none is picked.
     let mut lists = Vec::new();
     for b in conf.boards.iter().filter(|b| !b.is_empty()) {
@@ -1166,6 +1180,8 @@ fn trello_card(conf: &TrelloConf, c: &Value, place: &str) -> Ticket {
         status: status.into(),
         status_label: list.into(),
         assignee: c["members"][0]["fullName"].as_str().unwrap_or("Unassigned").into(),
+        // Trello gives the folder of a member's picture, in several sizes.
+        assignee_avatar: c["members"][0]["avatarUrl"].as_str().map(|u| format!("{u}/50.png")).unwrap_or_default(),
         mine: true,
         description: c["desc"].as_str().unwrap_or("").into(),
         doc: Value::Null,
@@ -1307,7 +1323,7 @@ pub async fn asana_projects(token: &str, workspace: &str) -> Result<Vec<Value>> 
 
 pub async fn asana(conf: &AsanaConf, token: &str) -> Result<Vec<Ticket>> {
     let api = "https://app.asana.com/api/1.0";
-    let fields = "name,notes,completed,permalink_url,assignee.name,memberships.section.name,num_likes,custom_fields.name,custom_fields.display_value";
+    let fields = "name,notes,completed,permalink_url,assignee.name,assignee.photo.image_60x60,memberships.section.name,num_likes,custom_fields.name,custom_fields.display_value";
     // Each picked project's open tasks, or the user's own in the workspace when none is picked.
     let mut urls = Vec::new();
     for p in conf.projects.iter().filter(|p| !p.is_empty()) {
@@ -1369,6 +1385,7 @@ fn asana_tickets(conf: &AsanaConf, lists: &[(Value, String)]) -> Vec<Ticket> {
                 status: status.into(),
                 status_label: if section.is_empty() { "Open".into() } else { section.into() },
                 assignee: t["assignee"]["name"].as_str().unwrap_or("Unassigned").into(),
+                assignee_avatar: t["assignee"]["photo"]["image_60x60"].as_str().unwrap_or("").into(),
                 mine: true,
                 description: t["notes"].as_str().unwrap_or("").into(),
                 doc: Value::Null,
@@ -1503,7 +1520,7 @@ pub async fn linear_me(token: &str) -> Result<Value> {
 }
 
 /// What a Linear issue is read with, for a `Ticket`.
-const LINEAR_FIELDS: &str = "id identifier title description url priority priorityLabel state { name type } assignee { name isMe } team { name } labels(first: 10) { nodes { name color } } parent { identifier title url } project { name url } cycle { number name }";
+const LINEAR_FIELDS: &str = "id identifier title description url priority priorityLabel state { name type } assignee { name isMe avatarUrl } team { name } labels(first: 10) { nodes { name color } } parent { identifier title url } project { name url } cycle { number name }";
 
 /// The issues `filter` finds, last updated first, at most `cap` of them.
 async fn linear_issues(token: &str, fields: &str, filter: Value, cap: usize) -> Result<Vec<Value>> {
@@ -1587,6 +1604,7 @@ fn linear_ticket(conf: &LinearConf, i: &Value) -> Ticket {
         status: status_from_name(state, linear_category(i["state"]["type"].as_str().unwrap_or(""))).into(),
         status_label: state.into(),
         assignee: i["assignee"]["name"].as_str().unwrap_or("Unassigned").into(),
+        assignee_avatar: i["assignee"]["avatarUrl"].as_str().unwrap_or("").into(),
         mine: i["assignee"]["isMe"] == true,
         description: i["description"].as_str().unwrap_or("").into(),
         doc: Value::Null,
@@ -1949,6 +1967,7 @@ pub fn github_ticket(i: &Value, repo: &str, me: &str) -> Ticket {
         status: status.into(),
         status_label: label.into(),
         assignee: github_assignee(i),
+        assignee_avatar: i["assignees"]["nodes"][0]["avatarUrl"].as_str().unwrap_or("").into(),
         mine: !me.is_empty() && i["assignees"]["nodes"].as_array().into_iter().flatten().any(|a| a["login"].as_str() == Some(me)),
         description: i["body"].as_str().unwrap_or("").into(),
         doc: Value::Null,
@@ -3352,6 +3371,17 @@ fn task_lists(md: &str) -> (String, Vec<(String, Vec<Criterion>)>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn jira_pictures_leave_the_initials_to_gitnetix() {
+        let user = |u: &str| json!({ "avatarUrls": { "48x48": u } });
+        let photo = "https://avatar-management--avatars.us-west-2.prod.public.atl-paas.net/5b10/0f1c/48";
+        assert_eq!(jira_avatar(&user(photo)), photo);
+        let default = "https://secure.gravatar.com/avatar/ab12?d=https%3A%2F%2Favatar-management--avatars.us-west-2.prod.public.atl-paas.net%2Finitials%2FGH-4.png";
+        assert_eq!(jira_avatar(&user(default)), "https://secure.gravatar.com/avatar/ab12?s=48&d=404", "their Gravatar or nothing");
+        assert_eq!(jira_avatar(&user("https://avatar-management--avatars.us-west-2.prod.public.atl-paas.net/initials/GH-4.png")), "");
+        assert_eq!(jira_avatar(&Value::Null), "", "unassigned");
+    }
 
     #[test]
     fn finds_uploaded_files_in_text() {

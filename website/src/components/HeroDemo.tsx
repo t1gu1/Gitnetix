@@ -14,7 +14,7 @@ import PullRequests, { openPrOf } from './demo/PullRequests';
 import ReleaseNotes from './demo/ReleaseNotes';
 import Submodules from './demo/Submodules';
 import Tickets from './demo/Tickets';
-import { Avatar, DemoContext, FindBar, FixedWidth, Menu, ProfileAvatar, Seg, useMenu, useThumb, type Demo, type MenuItem } from './demo/ui';
+import { Avatar, DemoContext, FindBar, FixedWidth, Menu, Seg, useMenu, useThumb, type Demo, type MenuItem } from './demo/ui';
 import Worktrees from './demo/Worktrees';
 
 /**
@@ -427,9 +427,9 @@ function BranchTags({ b, head }: { b: Branch; head: string }) {
     </>
   );
 }
-
+/** The demo's other profiles, for the profile menu. */
 /** The demo's other profiles, for the profile menu: name, emoji, hue. */
-const PROFILES: [string, string, number][] = [['Personal', '🦊', 22], ['Open source', '🐙', 270]];
+const PROFILES = ['Personal', 'Open source'];
 
 /** Same as MOBILE_TABS in src/App.tsx: [page, label, icon]. The other pages go under "More". */
 const TABS = [['workspace', 'Releases', 'tag'], ['worktrees', 'Agents', 'layers'], ['prs', 'PRs', 'pr'], ['tickets', 'Tickets', 'ticket']];
@@ -1292,7 +1292,7 @@ export default function HeroDemo({ phone }: { phone?: boolean }) {
             </button>
           )}
           <button className="profile-btn" aria-haspopup="menu" aria-expanded={!!profile.at} aria-label="Profile Work, settings" title={profile.at ? undefined : 'Work'} onClick={(e) => profile.toggle(e, true)}>
-            <ProfileAvatar size={26} />
+            <Avatar profile={{ name: ME }} size={26} />
           </button>
         </span>
       </header>
@@ -1307,7 +1307,7 @@ export default function HeroDemo({ phone }: { phone?: boolean }) {
             {
               heading: (
                 <span className="profile-head">
-                  <ProfileAvatar size={34} />
+                  <Avatar profile={{ name: ME }} size={34} />
                   <span className="col" style={{ gap: 1, minWidth: 0 }}>
                     <strong className="ellipsis">Work</strong>
                     <span>3 projects</span>
@@ -1317,12 +1317,12 @@ export default function HeroDemo({ phone }: { phone?: boolean }) {
             },
             'sep',
             { heading: 'Switch to' },
-            ...PROFILES.map(([name, emoji, hue]) => ({
+            ...PROFILES.map((name) => ({
               id: name,
               icon: null,
               label: (
                 <span className="ctx-profile">
-                  <ProfileAvatar emoji={emoji} hue={hue} size={18} />
+                  <Avatar profile={{ name: ME }} size={18} />
                   <span className="ellipsis">{name}</span>
                 </span>
               ),

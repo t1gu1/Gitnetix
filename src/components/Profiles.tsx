@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 
 import { useAction, useConfig } from "../api/hooks";
 import { rpc, subscribe } from "../api/transport";
@@ -11,70 +11,15 @@ import { useNav } from "../lib/nav";
 import { otherMode, resolveTheme } from "../lib/themes";
 import { saveView, useStoredFlag } from "../lib/stored";
 import { toast } from "../lib/toast";
-import { GRAVATAR_KEY, useGravatar } from "./Avatar";
+import { Avatar, GRAVATAR_KEY, useGitIdentity } from "./Avatar";
 import { ContextMenu, type MenuItem } from "./ContextMenu";
-import { Icon } from "./Icon";
-import { Confirm, Modal, Seg } from "./ui";
+import { Confirm, Modal } from "./ui";
 import { useNewerRelease } from "./UpdatePrompt";
 
-/** Avatars to pick from, after the default one. */
-const EMOJIS = ["🦊", "🐙", "🐼", "🦉", "🐳", "🐝", "🦄", "🐢", "🌵", "🍀", "🌙", "🔥", "⚡", "🚀", "🎨", "🎧", "🧪", "💼", "🏠", "☕", "👾", "🎮", "📚", "🌊"];
-/** Colors to pick from by hue, after the theme's accent. */
-const HUES = [350, 22, 48, 145, 178, 205, 235, 270, 310];
 
-/** A profile's avatar is "gravatar:" and an email, a photo as an image data URL, an emoji, or "" for the default one. */
+/** The avatar older versions saved as "gravatar:" and an email: that email fills an empty identity. */
 const GRAVATAR = "gravatar:";
-const PHOTO = "data:image/";
 const EMAIL = /^\S+@\S+\.\S+$/;
-
-type Look = Pick<UserProfile, "avatar" | "hue">;
-
-/** A profile's round picture: its photo, Gravatar or emoji, else the default silhouette, on its color. */
-export function ProfileAvatar({ profile, size = 24 }: { profile?: Look; size?: number }) {
-  const hue = profile?.hue;
-  const a = profile?.avatar ?? "";
-  const [gravatar, failed] = useGravatar(a.startsWith(GRAVATAR) ? a.slice(GRAVATAR.length) : undefined, size);
-  const src = a.startsWith(PHOTO) ? a : gravatar;
-  return (
-    <span
-      className="profile-avatar"
-      data-hue={hue != null || undefined}
-      style={{ width: size, height: size, fontSize: Math.round(size * 0.55), "--p-hue": hue ?? undefined } as CSSProperties}
-      aria-hidden
-    >
-      {src ? (
-        <img src={src} alt="" width={size} height={size} onError={failed} />
-      ) : a && !a.startsWith(GRAVATAR) ? (
-        a
-      ) : (
-        <svg viewBox="0 0 32 32" width="100%" height="100%">
-          <circle cx="16" cy="12.5" r="5.75" />
-          <path d="M4.5 31c1-6.4 5.6-10.2 11.5-10.2S26.5 24.6 27.5 31V32H4.5z" />
-        </svg>
-      )}
-    </span>
-  );
-}
-
-/** `file` center-cropped to a `px` square JPEG data URL: small enough to keep in profiles.json. */
-async function squarePhoto(file: File, px = 192) {
-  const img = new Image();
-  img.src = URL.createObjectURL(file);
-  try {
-    await img.decode();
-    const side = Math.min(img.naturalWidth, img.naturalHeight);
-    const c = document.createElement("canvas");
-    c.width = c.height = px;
-    const g = c.getContext("2d")!;
-    // JPEG has no transparency: a see-through picture sits on white.
-    g.fillStyle = "#fff";
-    g.fillRect(0, 0, px, px);
-    g.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, px, px);
-    return c.toDataURL("image/jpeg", 0.85);
-  } finally {
-    URL.revokeObjectURL(img.src);
-  }
-}
 
 /** The profile the app opens on after a switch, greeted once by ProfileSplash. `menu`: the settings were open, open them again. */
 let arriving: { profile: UserProfile; menu: boolean } | null = null;
@@ -123,7 +68,7 @@ export function ProfileButton() {
     {
       heading: (
         <span className="profile-head">
-          <ProfileAvatar profile={active} size={34} />
+          <Avatar profile={active} size={34} />
           <span className="col" style={{ gap: 1, minWidth: 0 }}>
             <strong className="ellipsis">{active.name}</strong>
             <span>{plural(cfg?.projects.length ?? 0, "project")}</span>
@@ -140,7 +85,7 @@ export function ProfileButton() {
         text: p.name,
         label: (
           <span className="ctx-profile">
-            <ProfileAvatar profile={p} size={18} />
+            <Avatar profile={p} size={18} />
             <span className="ellipsis">{p.name}</span>
           </span>
         ),
@@ -165,7 +110,7 @@ export function ProfileButton() {
           setMenu({ x: b.right - 6, y: b.bottom + 4 });
         }}
       >
-        <ProfileAvatar profile={active} size={26} />
+        <Avatar profile={active} size={26} />
         {newer && <span className="update-dot" aria-hidden />}
       </button>
       {menu && <ContextMenu {...menu} alignRight label="Profile" items={items} onClose={() => setMenu(null)} />}
@@ -175,16 +120,16 @@ export function ProfileButton() {
 }
 
 /**
- * Name, Git identity, avatar and color fields, starting from `init`, and what they make.
- * `ready`: the email and the chosen kind of avatar are complete. `touched`: something differs from `init`.
+ * Name, Git identity and color fields, starting from `init`, and what they make. The avatar follows the identity.
+ * `ready`: the email is complete. `touched`: something differs from `init`.
  * `authorGravatars`: given, a box beside the avatar to show commit authors' Gravatars, a setting of the profile in use.
  */
-export function useProfileForm(init: { name: string; avatar: string; hue: number | null; git?: GitProfile; authorGravatars?: boolean }) {
+export function useProfileForm(init: { name: string; avatar: string; git?: GitProfile; authorGravatars?: boolean }) {
   const [name, setName] = useState(init.name);
   const [authorGravatars, setAuthorGravatars] = useState(init.authorGravatars);
   const old = init.avatar;
   // What Git already commits with fills an empty identity, so the fields show who the commits are by.
-  const fromGit = useQuery({ queryKey: ["gitIdentity"], queryFn: () => rpc<{ name: string; email: string }>("git.identity"), staleTime: Infinity }).data;
+  const fromGit = useGitIdentity();
   // One email for commits and Gravatar: a Gravatar picked before identities were part of profiles fills it when empty.
   const start = {
     name: init.git?.name || fromGit?.name || "",
@@ -197,20 +142,13 @@ export function useProfileForm(init: { name: string; avatar: string; hue: number
   useEffect(() => {
     if (fromGit) setGit((g) => ({ ...g, name: g.name || fromGit.name, email: g.email || fromGit.email }));
   }, [fromGit]);
-  const [kind, setKind] = useState<"emoji" | "photo" | "gravatar">(old.startsWith(PHOTO) ? "photo" : old.startsWith(GRAVATAR) ? "gravatar" : "emoji");
-  const [emoji, setEmoji] = useState(kind === "emoji" ? old : "");
-  const [photo, setPhoto] = useState(kind === "photo" ? old : "");
-  const chooser = useRef<HTMLInputElement>(null);
   const email = git.email.trim();
-  const avatar = kind === "photo" ? photo : kind === "gravatar" ? GRAVATAR + email : emoji;
-  const pictured = kind === "photo" ? !!photo : kind === "emoji" || EMAIL.test(email);
   const badEmail = !!email && !EMAIL.test(email);
-  const [hue, setHue] = useState(init.hue);
   const fields = (
     <>
       <div className="profile-form-top">
         {/* An email still being typed would ask Gravatar about each keystroke. */}
-        <ProfileAvatar profile={{ avatar: pictured ? avatar : "", hue }} size={72} />
+        <Avatar profile={{ name, git: { name: git.name.trim(), email: EMAIL.test(email) ? email : "" } }} size={72} />
         <div className="field grow">
           <label htmlFor="profile-name">Profile name</label>
           <input id="profile-name" className="input" autoFocus maxLength={40} placeholder="Work, Personal, a client…" value={name} onChange={(e) => setName(e.target.value)} />
@@ -242,50 +180,9 @@ export function useProfileForm(init: { name: string; avatar: string; hue: number
         {/* Agents and the terminal run git themselves: their commits follow the Git config. */}
         <span className="hint">{badEmail ? "Finish the email to save." : "On the commits Gitnetix makes in this profile's projects. Left empty, your Git config decides."}</span>
       </div>
-      {/* One column: the tabs on their own row, the emoji grid the dialog's full width. */}
       <div className="field">
         <span className="flabel">Avatar</span>
-        <Seg
-          label="Avatar"
-          grid
-          value={kind}
-          onChange={setKind}
-          options={[
-            { value: "emoji", label: "Emoji" },
-            { value: "photo", label: "Photo" },
-            { value: "gravatar", label: "Gravatar" },
-          ]}
-        />
-        {kind === "emoji" && (
-          <div className="profile-avatars" role="radiogroup" aria-label="Emoji">
-            {["", ...EMOJIS].map((a) => (
-              <button key={a || "default"} type="button" role="radio" aria-checked={emoji === a} aria-label={a || "Default avatar"} onClick={() => setEmoji(a)}>
-                {a || <ProfileAvatar profile={{ avatar: "", hue }} size={24} />}
-              </button>
-            ))}
-          </div>
-        )}
-        {kind === "photo" && (
-          <div className="profile-photo">
-            <button type="button" className="btn" onClick={() => chooser.current?.click()}>
-              <Icon name="image" size={13} />
-              {photo ? "Choose another photo…" : "Choose a photo…"}
-            </button>
-            <span className="hint">Cropped to a circle, kept on this computer.</span>
-            <input
-              ref={chooser}
-              type="file"
-              accept="image/*"
-              hidden
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                e.target.value = "";
-                if (f) squarePhoto(f).then(setPhoto, () => toast("That file isn't a picture Gitnetix can read", "error"));
-              }}
-            />
-          </div>
-        )}
-        {kind === "gravatar" && <span className="hint">The picture set for the email above on gravatar.com. Without one, the default avatar shows.</span>}
+        <span className="hint">The picture set for the email above on gravatar.com, else the author name's initials.</span>
         {authorGravatars !== undefined && (
           // Wrapped: a label right under .field takes the field-label look.
           <div>
@@ -299,34 +196,14 @@ export function useProfileForm(init: { name: string; avatar: string; hue: number
           </div>
         )}
       </div>
-      <div className="field">
-        <span className="flabel" id="profile-color">Color</span>
-        <div className="profile-hues" role="radiogroup" aria-labelledby="profile-color">
-          {[null, ...HUES].map((h) => (
-            <button
-              key={h ?? "accent"}
-              type="button"
-              role="radio"
-              aria-checked={hue === h}
-              aria-label={h === null ? "Theme accent" : `Hue ${h}`}
-              data-tip={h === null ? "Theme accent" : undefined}
-              data-hue={h !== null || undefined}
-              style={{ "--p-hue": h ?? undefined } as CSSProperties}
-              onClick={() => setHue(h)}
-            />
-          ))}
-        </div>
-      </div>
     </>
   );
   return {
     name: name.trim(),
-    avatar,
-    hue,
     git: { name: git.name.trim(), email, sign: git.sign, signingKey: git.signingKey.trim() || null },
     authorGravatars,
-    ready: pictured && !badEmail,
-    touched: name !== init.name || avatar !== old || hue !== init.hue || authorGravatars !== init.authorGravatars || JSON.stringify(git) !== JSON.stringify(start),
+    ready: !badEmail,
+    touched: name !== init.name || authorGravatars !== init.authorGravatars || JSON.stringify(git) !== JSON.stringify(start),
     fields,
   };
 }
@@ -344,8 +221,6 @@ export function ProfileDialog({ profile, from, menu, onClose }: { profile?: User
   const f = useProfileForm({
     name: profile?.name ?? (source ? `${source.name} copy` : ""),
     avatar: profile?.avatar ?? "",
-    // A new profile gets a color no other one has.
-    hue: profile ? (profile.hue ?? null) : (HUES.find((h) => !list.some((p) => p.hue === h)) ?? null),
     // Editing or copying the profile in use: its identity, the only one loaded. A new profile starts without.
     git: (profile?.id ?? from) === cfg?.activeProfile ? cfg?.profiles[0] : undefined,
     // Only edited for the profile in use, whose settings these are: a new one keeps those it starts with.
@@ -357,7 +232,7 @@ export function ProfileDialog({ profile, from, menu, onClose }: { profile?: User
     e.preventDefault();
     if (!f.name || !f.ready) return;
     save.mutate(
-      { id: profile?.id, name: f.name, avatar: f.avatar, hue: f.hue, git: f.git, from: profile ? undefined : start || undefined },
+      { id: profile?.id, name: f.name, git: f.git, from: profile ? undefined : start || undefined },
       {
         onSuccess: (p) => {
           // The config refetched for the profile is already on its way without it: refetch once it is stored.
@@ -395,7 +270,7 @@ export function ProfileDialog({ profile, from, menu, onClose }: { profile?: User
               {[undefined, ...list].map((p) => (
                 <button key={p?.id ?? ""} type="button" className="radio-card" role="radio" aria-checked={start === (p?.id ?? "")} style={{ alignItems: "center" }} onClick={() => setStart(p?.id ?? "")}>
                   <span className="radio-dot" />
-                  {p && <ProfileAvatar profile={p} size={22} />}
+                  {p && <Avatar profile={p} size={22} />}
                   <span className="col" style={{ gap: 2, minWidth: 0 }}>
                     <span className="ellipsis" style={{ fontWeight: 500 }}>{p ? `A copy of ${p.name}` : "A fresh start"}</span>
                     <span className="hint">{p ? "Its projects, connections and tokens, AI setup and settings" : "No projects or connections yet, a short setup follows"}</span>
@@ -456,6 +331,7 @@ export function ProfileSplash() {
   );
   const [shown] = useState(() => arriving);
   const [on, setOn] = useState(!!shown);
+  const list = useConfig().data?.userProfiles;
   useEffect(() => {
     arriving = null;
     if (!shown) return;
@@ -464,10 +340,11 @@ export function ProfileSplash() {
     return () => clearTimeout(t);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   if (!on || !shown) return null;
-  const p = shown.profile;
+  // As listed, with the Git identity its avatar shows: a switch from another window sends the profile without it.
+  const p = list?.find((x) => x.id === shown.profile.id) ?? shown.profile;
   return createPortal(
-    <div className="profile-splash" role="status" data-hue={p.hue != null || undefined} style={{ "--p-hue": p.hue ?? undefined } as CSSProperties}>
-      <ProfileAvatar profile={p} size={88} />
+    <div className="profile-splash" role="status">
+      <Avatar profile={p} size={88} />
       <strong>{p.name}</strong>
       <span>Profile switched</span>
     </div>,

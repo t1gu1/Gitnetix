@@ -4,7 +4,7 @@ import type { Branch, Commit } from '../HeroDemo';
 import type { Ai, Agents } from './agents';
 
 /**
- * The demo's copies of src/components/ui.tsx, Avatar.tsx, ProfileAvatar in Profiles.tsx, ContextMenu.tsx and MenuChoice in AgentPicker.tsx:
+ * The demo's copies of src/components/ui.tsx, Avatar.tsx, ContextMenu.tsx and MenuChoice in AgentPicker.tsx:
  * the app's own pull in its server API. Same markup and class names, so the app's own rules (demo.css) draw them.
  */
 
@@ -52,38 +52,27 @@ export function useLater() {
   return (ms: number, f: () => void) => void timers.current.push(window.setTimeout(f, ms));
 }
 
-// Same as src/components/Avatar.tsx: initials on a neutral disc, two from 22px, else the first alone at the 11px floor.
+// Same as src/components/Avatar.tsx, without Gravatars: two initials, at the 11px floor from 22px, at half a smaller disc.
+// One neutral disc for a `name` or a `profile`.
 function initials(name: string) {
   const w = name.trim().split(/\s+/);
   return (w.length > 1 ? w[0][0] + w[w.length - 1][0] : w[0].slice(0, 2)).toUpperCase();
 }
-export function Avatar({ name, size = 16, decorative }: { name: string; size?: number; decorative?: boolean }) {
-  const two = size >= 22;
+export function Avatar({ name, profile, size = 16, decorative }: { name?: string; profile?: { name: string }; size?: number; decorative?: boolean }) {
+  const who = profile?.name ?? name ?? '';
   return (
     <span
       className="user-avatar"
-      {...(decorative ? { 'aria-hidden': true } : { role: 'img', 'aria-label': name, title: name })}
-      style={{ width: size, height: size, fontSize: two ? Math.max(11, Math.round(size * 0.42)) : Math.min(11, size - 3) }}
+      {...(decorative || profile ? { 'aria-hidden': true } : { role: 'img', 'aria-label': who, title: who })}
+      style={{ width: size, height: size, fontSize: Math.max(Math.round(size * 0.42), Math.min(11, size / 2)) }}
     >
-      <span>{two ? initials(name) : initials(name)[0]}</span>
+      <span>{initials(who)}</span>
     </span>
   );
 }
 
 /** Reserves the width of the bold rendering, like FixedWidth in src/components/ui.tsx. */
-/** A profile's round picture: its emoji, else the default silhouette, on its color. */
-export function ProfileAvatar({ emoji, hue, size = 24 }: { emoji?: string; hue?: number; size?: number }) {
-  return (
-    <span className="profile-avatar" data-hue={hue != null || undefined} style={{ width: size, height: size, fontSize: Math.round(size * 0.55), '--p-hue': hue } as CSSProperties} aria-hidden="true">
-      {emoji ?? (
-        <svg viewBox="0 0 32 32" width="100%" height="100%">
-          <circle cx="16" cy="12.5" r="5.75" />
-          <path d="M4.5 31c1-6.4 5.6-10.2 11.5-10.2S26.5 24.6 27.5 31V32H4.5z" />
-        </svg>
-      )}
-    </span>
-  );
-}
+
 
 /** A find bar: the text, which match of how many, previous / next and close. Enter steps forward, Shift+Enter back, Escape closes. */
 export function FindBar({ className, label, query, onQuery, hits, onStep, onClose, icon }: { className: string; label: string; query: string; onQuery: (q: string) => void; hits: { i: number; n: number }; onStep: (back: boolean) => void; onClose: () => void; icon?: ReactNode }) {

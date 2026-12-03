@@ -418,48 +418,12 @@ a:hover {
 .ctx-menu .update-dot {
   margin-left: 6px;
 }
-/* Hover shows a ring only: scaling the avatar to a fractional size knocks its emoji off center in WebKit. */
-.profile-btn > .profile-avatar {
+/* Hover shows a ring only: scaling the avatar to a fractional size knocks its initials off center in WebKit. */
+.profile-btn > .user-avatar {
   transition: box-shadow var(--t-fast) var(--ease);
 }
-.profile-btn:is(:hover, [aria-expanded="true"]) > .profile-avatar {
+.profile-btn:is(:hover, [aria-expanded="true"]) > .user-avatar {
   box-shadow: inset 0 0 0 1px var(--fg);
-}
-
-/* A profile's picture (Profiles.tsx): its emoji, or the default silhouette, on a disc of its color. */
-:is(.profile-avatar, .profile-card, .profile-splash, .profile-hues > button) {
-  --p-color: var(--accent);
-}
-:is(.profile-avatar, .profile-card, .profile-splash, .profile-hues > button)[data-hue] {
-  --p-color: hsl(var(--p-hue) 68% 62%);
-}
-[data-theme="light"] :is(.profile-avatar, .profile-card, .profile-splash, .profile-hues > button)[data-hue] {
-  --p-color: hsl(var(--p-hue) 58% 50%);
-}
-.profile-avatar {
-  flex: none;
-  display: inline-grid;
-  place-items: center;
-  overflow: hidden;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--p-color) 26%, var(--raised));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--p-color) 50%, transparent);
-  color: color-mix(in srgb, var(--p-color) 88%, #fff);
-  line-height: 1;
-  user-select: none;
-}
-[data-theme="light"] .profile-avatar {
-  background: color-mix(in srgb, var(--p-color) 24%, var(--panel));
-  color: color-mix(in srgb, var(--p-color) 72%, #000);
-}
-.profile-avatar > svg {
-  fill: currentColor;
-}
-.profile-avatar > img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
 }
 .tabs-projects {
   display: flex;
@@ -3855,8 +3819,7 @@ button.map-card-key:hover {
     display: none;
   }
 }
-/* Author's initial or picture, round; see Avatar.tsx.
-   A flat disc tinted with the author's colour. */
+/* A person's initials or picture, round, everywhere in the app; see Avatar.tsx. */
 .user-avatar {
   flex: none;
   display: inline-flex;
@@ -3864,7 +3827,7 @@ button.map-card-key:hover {
   justify-content: center;
   overflow: hidden;
   border-radius: 50%;
-  /* One neutral disc for everyone, as names carry no hue; a person's picture covers it. */
+  /* One neutral disc for everyone, profiles included, as names carry no hue; a person's picture covers it. */
   background: var(--line2);
   letter-spacing: -0.02em;
   color: var(--fg);
@@ -10897,9 +10860,6 @@ label.sheet-row {
   border-radius: var(--r);
   background: var(--panel);
 }
-.profile-card > .profile-avatar {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--p-color) 50%, transparent);
-}
 .profile-card-id {
   display: flex;
   flex-direction: column;
@@ -11010,72 +10970,6 @@ label.sheet-row {
   grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
   gap: 8px;
 }
-.profile-photo {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-}
-.profile-form-top > .profile-avatar {
-  box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--p-color) 50%, transparent),
-    0 8px 22px -8px color-mix(in srgb, var(--p-color) 60%, transparent);
-  transition: background var(--t) var(--ease);
-}
-.profile-avatars {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(38px, 1fr));
-  gap: 4px;
-}
-.profile-avatars > button {
-  display: grid;
-  place-items: center;
-  aspect-ratio: 1;
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: var(--r);
-  background: transparent;
-  font-size: 19px;
-  line-height: 1;
-  transition:
-    background-color var(--t-fast) var(--ease),
-    border-color var(--t-fast) var(--ease),
-    transform var(--t-fast) var(--ease);
-}
-.profile-avatars > button:hover {
-  background: var(--raised);
-  transform: scale(1.1);
-}
-.profile-avatars > button[aria-checked="true"] {
-  border-color: var(--fg);
-  background: var(--raised);
-}
-.profile-hues {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  padding: 2px;
-}
-.profile-hues > button {
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: var(--p-color);
-  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.15);
-  transition:
-    transform var(--t-fast) var(--ease),
-    box-shadow var(--t-fast) var(--ease);
-}
-.profile-hues > button:hover {
-  transform: scale(1.12);
-}
-.profile-hues > button[aria-checked="true"] {
-  box-shadow:
-    0 0 0 2px var(--panel),
-    0 0 0 4px var(--p-color);
-}
 
 /* Right after a profile switch (Profiles.tsx): its avatar pops and its name rises, a moment, then all fades off the app it opened on. */
 .profile-splash {
@@ -11091,9 +10985,8 @@ label.sheet-row {
   background: color-mix(in srgb, var(--bg) 80%, transparent);
   animation: profile-splash 1.4s var(--ease) forwards;
 }
-.profile-splash > .profile-avatar {
+.profile-splash > .user-avatar {
   margin-bottom: 10px;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--p-color) 50%, transparent);
   animation: profile-pop 0.2s var(--ease) both;
 }
 .profile-splash > strong {

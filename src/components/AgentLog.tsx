@@ -11,7 +11,7 @@ import { bytes, clock, plural } from "../lib/format";
 import { copyToClipboard, toast } from "../lib/toast";
 import { FileLink, FileRoot } from "./Adf";
 import { AudioPlayer, isAudio } from "./AudioPlayer";
-import { ProfileAvatar } from "./Profiles";
+import { Avatar } from "./Avatar";
 import { DiffView, FileModes, type DiffMode } from "./DiffView";
 import { Icon } from "./Icon";
 import { ImageDiff, MARKDOWN, comparable, dataUrl, decodeText, isImage, useImageMode } from "./ImageDiff";
@@ -1261,7 +1261,7 @@ export function AgentLog({ lines, empty, picks, onPicks, actions, thinking, work
           return (
             <div key={i} ref={b === task ? first : undefined} className="ag-you">
               <div className="ag-you-row">
-                <ProfileAvatar profile={me} size={22} />
+                <Avatar profile={me} size={22} />
                 <div className="ag-bubble">
                   <Said b={b} session={session} open={hits.has(i)} />
                 </div>
@@ -1370,7 +1370,7 @@ export function AgentLog({ lines, empty, picks, onPicks, actions, thinking, work
           <div className="ag-task">
             <div className="ag-task-card">
               <button type="button" className="ag-task-bar" aria-expanded={peek} data-tip={peek ? "Fold" : "Read the whole task"} onClick={() => setPeek(!peek)}>
-                <ProfileAvatar profile={me} size={18} />
+                <Avatar profile={me} size={18} />
                 <span className="ag-task-label">Task</span>
                 <span className="ellipsis grow">{!peek && (task.text || task.files.join(", "))}</span>
                 <Icon name={peek ? "chevronUp" : "chevronDown"} size={12} />
@@ -1426,7 +1426,7 @@ export function AgentLog({ lines, empty, picks, onPicks, actions, thinking, work
         {queued.map((t, i) => (
           <div key={i} className="ag-you ag-queued">
             <div className="ag-you-row">
-              <ProfileAvatar profile={me} size={22} />
+              <Avatar profile={me} size={22} />
               <div className="ag-bubble">
                 <Said b={said(t)} session={session} />
               </div>

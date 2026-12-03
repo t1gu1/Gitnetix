@@ -51,6 +51,7 @@ pub const METHODS: &[(&str, &str, &str)] = &[
     ("workspace.blobs", "Old and new contents of one file, base64 (image previews); same picking as workspace.diff", "projectId, branch, mode, path, staged?, commit?"),
     ("workspace.commits", "Commits a branch has that its base does not (a trunk: recent history), newest first; once all are listed, the last one, flagged `base`, is where the branch left its base; `limit` (default 200 for a trunk, 500 for a branch) is raised to reach older ones; `unreleased`: the default branch lists only its commits since its latest tag, the tagged commit as `base`; `base`: the branch it is filed under, when the caller knows it already", "projectId, branch, limit?, unreleased?, base?"),
     ("workspace.blame", "Who last changed each line of one file on the new side of its diff (the old side with old: true, for removed lines), sides picked like workspace.diff: lines, runs [sha, line count] in file order, and their commits (the all-zero sha is uncommitted work)", "projectId, branch, mode, path, commit?, staged?, old?"),
+    ("project.authors", "Everyone who committed to the project over the last year, on any branch: name and email, once each", "projectId"),
     ("workspace.fileHistory", "Commits of a branch that changed one file, newest first, following renames: each with the file's path there, from (its old path, on a rename), status and line counts; `limit` (default 200) is raised to reach older ones", "projectId, branch, path, limit?"),
     ("commits.revert", "Revert a commit with a new commit on its branch", "projectId, branch, sha"),
     ("commits.cherryPick", "Copy a commit onto a checked-out branch", "projectId, onto, sha"),
@@ -454,7 +455,7 @@ fn avatars_are_an_emoji_a_photo_or_a_gravatar_email() {
 static OPEN: std::sync::Mutex<Option<(std::time::Instant, Value)>> = std::sync::Mutex::new(None);
 
 /// Reads polled all the time: logged only when they fail.
-const QUIET: &[&str] = &[".info", ".linkedLines", ".get", ".list", ".overview", ".files", ".diff", ".blobs", ".commits", ".counts", ".catalog", ".statuses", ".versions", ".projects", ".refs", ".range", ".preview", ".clear", "analytics.day", "analytics.sprints", "analytics.weekly", "shell.write", "shell.resize", "shell.scripts", "ui.setView", "agents.wait", "agents.attach", "agents.detach", "app.takeOpen", "usage.track", "usage.stats", "github.signInPoll", "azure.signInPoll", "account.status", "account.signInPoll", "account.sync", "account.enterprise", "account.invitations", "account.live", "account.audit", "account.enterpriseAudit", "account.backups", "team.activity", "phones.status", "phones.pair", "gitlab.signInPoll", "github.repos", "gitlab.repos", "bitbucket.repos", "gitea.repos"];
+const QUIET: &[&str] = &[".info", ".linkedLines", ".get", ".list", ".overview", ".files", ".diff", ".blobs", ".commits", ".counts", ".catalog", ".statuses", ".versions", ".projects", ".refs", ".range", ".preview", ".clear", ".authors", "analytics.day", "analytics.sprints", "analytics.weekly", "shell.write", "shell.resize", "shell.scripts", "ui.setView", "agents.wait", "agents.attach", "agents.detach", "app.takeOpen", "usage.track", "usage.stats", "github.signInPoll", "azure.signInPoll", "account.status", "account.signInPoll", "account.sync", "account.enterprise", "account.invitations", "account.live", "account.audit", "account.enterpriseAudit", "account.backups", "team.activity", "phones.status", "phones.pair", "gitlab.signInPoll", "github.repos", "gitlab.repos", "bitbucket.repos", "gitea.repos"];
 
 /// Actions in flight.
 static BUSY: std::sync::Mutex<usize> = std::sync::Mutex::new(0);
@@ -603,7 +604,13 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
         "config.get" => {
             let mut c = to(k.store.snapshot())?;
             let profiles = k.store.profiles();
-            c["userProfiles"] = to(profiles.list)?;
+            let mut list = to(&profiles.list)?;
+            // Each profile's Git identity, for its avatar: that email's Gravatar, else that name's initials.
+            for (v, p) in list.as_array_mut().into_iter().flatten().zip(&profiles.list) {
+                let g = k.store.profile_config(&p.id).ok().and_then(|c| c.profiles.into_iter().next()).unwrap_or_default();
+                v["git"] = json!({ "name": g.name, "email": g.email });
+            }
+            c["userProfiles"] = list;
             c["activeProfile"] = profiles.active.into();
             Ok(c)
         }
@@ -826,6 +833,7 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
         },
         "workspace.commits" => to(k.commits(&s(&p, "projectId")?, &s(&p, "branch")?, p.get("limit").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok()), b(&p, "unreleased"), os(&p, "base").as_deref()).await?),
         "workspace.blame" => to(k.blame(&s(&p, "projectId")?, &s(&p, "branch")?, mode(&p)?, &s(&p, "path")?, os(&p, "commit").as_deref(), p.get("staged").and_then(Value::as_bool), b(&p, "old")).await?),
+        "project.authors" => to(k.authors(&s(&p, "projectId")?).await?),
         "workspace.fileHistory" => to(k.file_history(&s(&p, "projectId")?, &s(&p, "branch")?, &s(&p, "path")?, p.get("limit").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok())).await?),
         "commits.revert" => to(json!({ "sha": k.revert_commit(&s(&p, "projectId")?, &s(&p, "branch")?, &s(&p, "sha")?).await? })),
         "commits.cherryPick" => to(json!({ "sha": k.cherry_pick(&s(&p, "projectId")?, &s(&p, "onto")?, &s(&p, "sha")?).await? })),

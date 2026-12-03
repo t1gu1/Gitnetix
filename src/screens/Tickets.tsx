@@ -66,11 +66,11 @@ const PrioOption = ({ name }: { name: string }) => (
     <PrioMark rank={rankOf(name)} />
   </span>
 );
-/** Who has the ticket: their avatar, the full name in its tooltip; a dashed empty ring for nobody. `decorative`: the name
- * shows beside it, so no tooltip. */
-const Assignee = ({ name, decorative }: { name: string; decorative?: boolean }) =>
+/** Who has the ticket: their avatar (`picture`: the one they set in the tracker), the full name in its tooltip; a dashed
+ * empty ring for nobody. `decorative`: the name shows beside it, so no tooltip. */
+const Assignee = ({ name, picture, decorative }: { name: string; picture?: string; decorative?: boolean }) =>
   name && name !== NOBODY ? (
-    <Avatar name={name} size={18} decorative={decorative} />
+    <Avatar name={name} picture={picture} size={18} decorative={decorative} />
   ) : (
     <span className="tk-nobody" {...(decorative ? { "aria-hidden": true } : { role: "img", "aria-label": NOBODY, "data-tip": NOBODY })} />
   );
@@ -312,7 +312,7 @@ export function Tickets({ initial }: { initial?: string }) {
                   <div key={g.id || "none"}>
                     <div className="group-head" data-who={by === "person" || undefined}>
                       <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                        {by === "person" && <Assignee name={g.id} decorative />}
+                        {by === "person" && <Assignee name={g.id} picture={g.items[0]?.assigneeAvatar} decorative />}
                         {g.label}
                       </span>
                       <span className="mono">{g.items.length}</span>
@@ -322,7 +322,7 @@ export function Tickets({ initial }: { initial?: string }) {
                         <Fragment key={s.who}>
                           {s.who && (
                             <div className="tk-who-head">
-                              <Assignee name={s.who} decorative />
+                              <Assignee name={s.who} picture={s.items[0]?.assigneeAvatar} decorative />
                               <span className="ellipsis">{s.who}</span>
                               <span className="mono">{s.items.length}</span>
                             </div>
@@ -584,7 +584,7 @@ function TicketDetail({
               <FieldMenu
                 id="tk-assignee"
                 label="Assignee"
-                lead={<Assignee name={t.assignee} decorative />}
+                lead={<Assignee name={t.assignee} picture={t.assigneeAvatar} decorative />}
                 mark={(o) => <Assignee name={o.name} decorative />}
                 current={t.assignee || NOBODY}
                 options={[...(assignees.data ?? []), { id: UNASSIGN, name: NOBODY }]}

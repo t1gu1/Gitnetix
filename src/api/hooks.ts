@@ -656,6 +656,11 @@ export const useWorktrees = () => {
 export const useTeamActivity = (projectId?: string) =>
   useQuery({ queryKey: ["team", projectId], queryFn: () => rpc<TeamMate[]>("team.activity", { projectId }), enabled: !!projectId, refetchInterval: 60_000, staleTime: 30_000, retry: false });
 
+/** Commit authors' emails by lowercased name, the newest email of each name: to find the Gravatar of a person known by name only. */
+const byName = (l: { name: string; email: string }[]) => new Map([...l].reverse().map((a) => [a.name.trim().toLowerCase(), a.email]));
+export const useAuthors = (projectId: string | undefined, enabled: boolean) =>
+  useQuery({ queryKey: ["authors", projectId], queryFn: () => rpc<{ name: string; email: string }[]>("project.authors", { projectId }), enabled: enabled && !!projectId, staleTime: 10 * 60_000, select: byName }).data;
+
 export const useSubmodules = (projectId?: string) =>
   useQuery({
     queryKey: ["submodules", projectId],

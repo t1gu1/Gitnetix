@@ -54,9 +54,21 @@ async fn projects_commit_with_the_profile_identity() {
     call(&k, "userProfiles.save", json!({ "id": "default", "name": "Work", "git": { "name": "", "email": "" } })).await;
     assert_eq!(commit(&k, &pid, &repo, "4").await, "Repo <repo@example.com>", "all empty: the repository's again");
 
+    // Each profile's identity, for its avatar: the other profiles' read from their own settings.
+    let list = call(&k, "config.get", json!({})).await["userProfiles"].clone();
+    let identity = |name: &str| list.as_array().unwrap().iter().find(|p| p["name"] == name).unwrap()["git"].clone();
+    assert_eq!(identity("Home"), json!({ "name": "Me", "email": "me@home.org" }));
+    assert_eq!(identity("Work"), json!({ "name": "", "email": "" }), "left to the Git config");
+
     call(&k, "userProfiles.switch", json!({ "id": home["id"] })).await;
     let pid = add(&k, &repo).await;
     assert_eq!(commit(&k, &pid, &repo, "5").await, "Me <me@home.org>");
+
+    // Who committed, once each: how a ticket's assignee, known by name, finds an email and its Gravatar.
+    let authors = call(&k, "project.authors", json!({ "projectId": pid })).await;
+    let mut who: Vec<(&str, &str)> = authors.as_array().unwrap().iter().map(|a| (a["name"].as_str().unwrap(), a["email"].as_str().unwrap())).collect();
+    who.sort();
+    assert_eq!(who, [("Me", "me@home.org"), ("Pro", "pro@work.com"), ("Repo", "repo@example.com")]);
 }
 
 /// Whether profile `id`'s screens open on the setup.

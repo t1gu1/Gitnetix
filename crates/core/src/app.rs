@@ -4372,6 +4372,16 @@ impl Gitnetix {
         git.blame(Side::Rev(&rev), path).await
     }
 
+    /// Everyone who committed to the project over the last year on any branch, by name and email as `.mailmap` gives
+    /// them, once each: to find the email, and so the Gravatar, of a person known only by name (a ticket's assignee).
+    pub async fn authors(&self, project_id: &str) -> Result<Vec<serde_json::Value>> {
+        let git = self.git(&self.store.project(project_id)?);
+        // shortcut: the last 20,000 commits of the year at most, raise it if busy repositories miss people.
+        let (_, out, _) = git.try_run(&["log", "--all", "--since=1.year", "-n", "20000", "--format=%aN%x09%aE"]).await?;
+        let mut seen = std::collections::BTreeSet::new();
+        Ok(out.lines().filter_map(|l| l.split_once('\t')).filter(|p| seen.insert(*p)).map(|(name, email)| serde_json::json!({ "name": name, "email": email })).collect())
+    }
+
     /// Commits of `branch` that changed `path`, newest first, following its renames. `limit` (200 when not
     /// given) is raised to reach older ones.
     pub async fn file_history(&self, project_id: &str, branch: &str, path: &str, limit: Option<u32>) -> Result<Vec<FileCommit>> {

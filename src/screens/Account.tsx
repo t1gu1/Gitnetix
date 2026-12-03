@@ -7,7 +7,8 @@ import { isLocal, openExternal, rpc } from "../api/transport";
 import type { GitHubRepo, Project, Template, UserProfile } from "../api/types";
 import { Icon } from "../components/Icon";
 import { MenuChoice } from "../components/AgentPicker";
-import { ProfileAvatar, useProfiles } from "../components/Profiles";
+import { Avatar } from "../components/Avatar";
+import { useProfiles } from "../components/Profiles";
 import { day } from "../components/Charts";
 import { SheetBox, SheetGrid, SheetKey, SheetLabel, SheetLink, SheetRow, SheetSwitch } from "../components/Sheet";
 import { ago, Confirm, ErrorBox, Loading, Modal, Seg } from "../components/ui";
@@ -51,7 +52,7 @@ export interface Synced {
   profilesRemoved: string[];
   savedAt: string | null;
 }
-type ProfileCard = Pick<UserProfile, "name" | "avatar" | "hue">;
+type ProfileCard = Pick<UserProfile, "name" | "avatar">;
 interface ProfilesAsk { here: ProfileCard[]; account: ProfileCard[] }
 interface Invitation { id: string; enterpriseId: string; enterpriseName: string; role: Role }
 interface Member { userId: string; login: string; name: string | null; role: Role; publicKey?: string }
@@ -410,7 +411,7 @@ function ProfilesModal({ ask, onClose }: { ask: ProfilesAsk; onClose: () => void
   const card = (p?: ProfileCard) =>
     p ? (
       <span className="sync-prof">
-        <ProfileAvatar profile={p} size={22} />
+        <Avatar profile={p} size={22} />
         {p.name}
       </span>
     ) : (
