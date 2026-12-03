@@ -1142,6 +1142,15 @@ export function BranchMap({
       {bar && createPortal(
       <div className="map-bar">
         <h2 className="map-title">Branch map</h2>
+        <span className="map-acts">
+          <button className="btn btn-sm btn-icon" aria-label="Fetch origin" data-tip="Fetch origin" disabled={fetchOrigin.isPending || !o.remote} onClick={() => fetchOrigin.mutate({ projectId: pid })}>
+            {fetchOrigin.isPending ? <span className="spinner" /> : <Icon name="refresh" size={14} />}
+          </button>
+          <button className="btn btn-sm btn-icon" aria-label="Search the map" data-tip={`Search branches, tags and commits (${showKeys(keys.find)})`} onClick={openFind}>
+            <Icon name="search" size={14} />
+          </button>
+        </span>
+        <span className="map-sep" aria-hidden />
         <Seg<Who>
           label="Branches by person"
           value={prefs.who}
@@ -1164,22 +1173,17 @@ export function BranchMap({
           )}
           {toggleBtn("shipped", "Shipped", layout.shippedAll.length)}
         </div>
-        {!building && <MapUpdating pid={pid} />}
-        <span className="grow" />
-        <span className="map-acts">
-          <button className="btn btn-sm btn-icon" aria-label="Search the map" data-tip={`Search branches, tags and commits (${showKeys(keys.find)})`} onClick={openFind}>
-            <Icon name="search" size={14} />
-          </button>
-          {o.stashes.length > 0 && (
+        {o.stashes.length > 0 && (
+          <>
+            <span className="map-sep" aria-hidden />
             <button className="btn btn-sm" aria-label={`Show ${stashCount(o.stashes.length)}`} data-tip={`${stashCount(o.stashes.length)} set aside`} onClick={() => onStashes()}>
               <Icon name="stash" size={14} />
               {stashCount(o.stashes.length)}
             </button>
-          )}
-          <button className="btn btn-sm btn-icon" aria-label="Fetch origin" data-tip="Fetch origin" disabled={fetchOrigin.isPending || !o.remote} onClick={() => fetchOrigin.mutate({ projectId: pid })}>
-            {fetchOrigin.isPending ? <span className="spinner" /> : <Icon name="refresh" size={14} />}
-          </button>
-        </span>
+          </>
+        )}
+        {!building && <MapUpdating pid={pid} />}
+        <span className="grow" />
         <div className="map-group map-zoom" role="group" aria-label="Zoom">
           <button className="btn btn-ghost btn-sm btn-icon" aria-label="Zoom out" disabled={zoom <= 0.4} onClick={() => setZoom(zoom - 0.1)}>
             <Icon name="minus" size={13} />

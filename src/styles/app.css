@@ -2006,7 +2006,7 @@ body.resizing .term {
   background: var(--bg);
   animation: fade-in var(--t) var(--ease);
 }
-/* The toolbar: the screen's title, the filters, then search, stashes, fetch and zoom on the right. */
+/* The toolbar: the screen's title, fetch and search, the filters, the stashes, then zoom on the right. */
 .map-bar {
   flex: none;
   display: flex;
@@ -2061,6 +2061,21 @@ body.resizing .term {
 }
 .map-acts {
   gap: 6px;
+}
+/* Fetch and search right after the title: against it and close to each other. */
+.map-title:has(+ .map-acts) {
+  margin-right: -6px;
+}
+.map-title + .map-acts {
+  gap: 2px;
+}
+/* A thin vertical line between toolbar groups. */
+.map-sep {
+  flex: none;
+  width: 1px;
+  height: 18px;
+  margin: 0 2px;
+  background: var(--line2);
 }
 /* Check toggles: a set shown on the map or not; a 12px box before the label, filled ink while on. */
 .map-toggle {
