@@ -72,6 +72,7 @@ Gitnetix sends:
 
 - a random ID, made when Gitnetix first starts and saved as `usageId` in its `config.json`
 - the name of your operating system, such as macOS
+- the version of Gitnetix
 - when Gitnetix opens and closes
 - the screens and dialogs you open, and the labels of the buttons, links and tabs you click, each with its time
 

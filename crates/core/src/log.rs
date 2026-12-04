@@ -77,14 +77,21 @@ impl LogFile {
     }
 }
 
+/// This build's version ("0.43.0"), or "dev" for a debug build.
+pub fn version() -> &'static str {
+    if cfg!(debug_assertions) {
+        return "dev";
+    }
+    // The release workflow sets the tag: Cargo.toml keeps 0.1.0, the bundle gets its version from `tauri build --config`.
+    option_env!("GITNETIX_VERSION").unwrap_or(env!("CARGO_PKG_VERSION")).trim_start_matches('v')
+}
+
 /// The first line of a run: the version, and for a dev build the release it starts from, its branch and commit.
 pub fn started() {
     static LINE: LazyLock<String> = LazyLock::new(|| {
         let os = std::env::consts::OS;
         if !cfg!(debug_assertions) {
-            // The release workflow sets the tag: Cargo.toml keeps 0.1.0, the bundle gets its version from `tauri build --config`.
-            let version = option_env!("GITNETIX_VERSION").unwrap_or(env!("CARGO_PKG_VERSION")).trim_start_matches('v');
-            return format!("Started Gitnetix {version} on {os}");
+            return format!("Started Gitnetix {} on {os}", version());
         }
         // shortcut: reads the source tree when the app starts, not when it was built; fine while dev builds rebuild on every change.
         let git = |args: &[&str]| {

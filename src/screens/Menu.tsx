@@ -451,7 +451,7 @@ function AppSettings({ cfg, open }: { cfg?: Config; open: (id: string) => void }
           <SheetLabel>Privacy</SheetLabel>
           <SheetSwitch
             label="Usage statistics"
-            tip="Sends the screens, dialogs and buttons you use, and the errors you meet, to the Gitnetix server, with a random ID and your OS: never a name, a branch, a file or code. Off, Gitnetix only says when it starts"
+            tip="Sends the screens, dialogs and buttons you use, and the errors you meet, to the Gitnetix server, with a random ID, your OS and the Gitnetix version: never a name, a branch, a file or code. Off, Gitnetix only says when it starts"
             on={cfg?.ui.usageStats ?? true}
             flip={() => setUi.mutate({ usageStats: !(cfg?.ui.usageStats ?? true) })}
           />

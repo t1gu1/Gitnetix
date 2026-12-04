@@ -691,8 +691,9 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
         }
         "usage.stats" => {
             let mut q = vec![("days", p.get("days").and_then(Value::as_u64).unwrap_or(30).to_string())];
-            q.extend(os(&p, "tz").map(|v| ("tz", v)));
-            q.extend(os(&p, "id").map(|v| ("id", v)));
+            for k in ["tz", "id", "os", "view", "by"] {
+                q.extend(os(&p, k).map(|v| (k, v)));
+            }
             // Encoded by Url: a time zone like Etc/GMT+5 has a plus.
             let url = reqwest::Url::parse_with_params("http://server/v1/usage/stats", &q).expect("a fixed base");
             account::api(Method::GET, &format!("{}?{}", url.path(), url.query().unwrap_or_default()), None).await

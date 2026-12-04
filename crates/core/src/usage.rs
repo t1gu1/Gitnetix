@@ -1,5 +1,5 @@
 //! Anonymous usage statistics, sent to the Gitnetix server (`POST /v1/usage`) to count who uses the app and how.
-//! Each event is this install's random id (`Config::usage_id`), the OS, when, an action and where the user was (`view`).
+//! Each event is this install's random id (`Config::usage_id`), the OS, the app's version, when, an action and where the user was (`view`).
 //! An `error` event also has the error's message, scrubbed of the user's data by the window (`src/lib/usage.ts`).
 //! With Usage statistics off (`UiPrefs::usage_stats`), only `open-app` still goes.
 
@@ -74,7 +74,7 @@ async fn send(k: &Gitnetix) {
             return;
         }
         let Ok(id) = install_id(k) else { return put_back(k, batch) };
-        let body = json!({ "id": id, "os": std::env::consts::OS, "events": batch });
+        let body = json!({ "id": id, "os": std::env::consts::OS, "version": crate::log::version(), "events": batch });
         let res = crate::net::client().post(format!("{}/v1/usage", crate::account::server())).timeout(Duration::from_secs(10)).json(&body).send().await;
         match res.map(|r| r.status()) {
             Ok(s) if s.is_success() => {}

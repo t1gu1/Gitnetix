@@ -13027,6 +13027,121 @@ label.sheet-row {
 .use-events td:last-child {
   white-space: normal;
 }
+/* The filters above the charts, and above the errors' table. */
+.use-bar {
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+}
+.spr-card .use-bar {
+  margin-bottom: 12px;
+}
+.use-pick {
+  height: 28px;
+  min-width: 140px;
+  max-width: 260px;
+}
+.use-find {
+  flex: 1 1 200px;
+  max-width: 320px;
+  height: 28px;
+}
+/* An error per row: its count first, large enough to rank by eye. */
+.use-errs td {
+  vertical-align: top;
+}
+.use-err-n {
+  width: 1%;
+  font-size: 14px;
+  font-weight: 600;
+}
+.use-err-msg {
+  white-space: normal;
+}
+.use-err-open {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.use-err-open > svg {
+  flex: none;
+  color: var(--faint);
+}
+.use-err-open .hint {
+  display: block;
+  margin-top: 2px;
+}
+.use-new {
+  margin-left: 8px;
+}
+.use-errs tr[data-open] > td {
+  border-bottom-color: transparent;
+}
+/* One error opened: its days, its breakdowns, its latest events. */
+.use-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 0 0 6px 17px;
+}
+.use-spark {
+  display: flex;
+  align-items: flex-end;
+  gap: 1px;
+  height: 40px;
+  border-bottom: 1px solid var(--line);
+}
+.use-spark > span {
+  flex: 1 1 0;
+  min-height: 1px;
+  border-radius: 1px 1px 0 0;
+  background: var(--s2);
+}
+.use-spark > span:hover {
+  background: var(--s1);
+}
+.use-break {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 16px;
+}
+.use-detail h3 {
+  margin: 0 0 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.use-break ul {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+.use-break li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.use-detail .table th,
+.use-detail .table td {
+  padding: 6px 8px;
+}
+.spr-table-wrap .use-detail .table :is(th, td):first-child {
+  padding-left: 0;
+}
 
 /* ---------- sprint board (analytics, Jira tab) ---------- */
 /* Series: steps of ink, no hue (the Meaning Rule), so every theme's own text colour carries them. Text never wears them. */
