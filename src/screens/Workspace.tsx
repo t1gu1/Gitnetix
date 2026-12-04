@@ -1625,6 +1625,7 @@ function MapFiles({
   const [discarding, setDiscarding] = useState<{ staged: boolean; paths: string[] } | null>(null);
   const [asTree, setAsTree] = useStoredFlag("gnx.files.tree");
   const [fold, toggleFold] = useFold(mode);
+  const root = useCheckoutPath(pid, b.name);
   return (
     <section className="map-files" aria-label={`Files of ${b.name}`}>
       <div className="map-files-head">
@@ -1667,7 +1668,18 @@ function MapFiles({
             current={current}
             tree={asTree}
             fold={fold}
-            menu={(t) => [{ id: "copy", label: "Copy path", icon: "copy", run: () => copyToClipboard(t.path) }]}
+            menu={(t) => [
+              { id: "copy", label: "Copy path", icon: "copy", run: () => copyToClipboard(t.path) },
+              ...(isLocal && root
+                ? [{
+                    id: "reveal",
+                    label: "Open in file explorer",
+                    icon: "folder" as const,
+                    disabled: t.files.every((f) => f.status === "D"),
+                    run: () => revealPath(`${root}/${t.path}`).catch((e) => toast(String(e), "error")),
+                  }]
+                : []),
+            ]}
             onPick={onOpen}
             onMoved={(f) => open === fileKey(f) && onOpen({ ...f, staged: !f.staged })}
             onDiscard={(staged, paths) => setDiscarding({ staged, paths })}
