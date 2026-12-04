@@ -14,6 +14,8 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+## [0.43.1] - 2026-12-04
+
 ### Added (App)
 
 - The Markdown preview in the docs now shows the project's diff hunks.
