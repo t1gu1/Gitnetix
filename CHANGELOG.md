@@ -14,15 +14,12 @@ the in-app update prompt.
 
 ## [Unreleased]
 
-### Added (App)
-
-- Preview MP4, MOV and WebM videos in the log. The AppImage bundles the GStreamer plugins that decode H.264, VP8 and VP9.
-
 ## [0.43.0] - 2026-12-04
 
 ### Added (App)
 
 - Add a Docs screen that reads Markdown files, with zoom controls in the toolbar. The text size is saved for the whole app, between 70% and 200%, and the reader column is wider (1100px).
+- Preview MP4, MOV and WebM videos in the log. The AppImage bundles the GStreamer plugins that decode H.264, VP8 and VP9.
 - Search on the branch map accepts a commit SHA and highlights the branch that holds that commit, including commits that were merged into another branch.
 
 ### Changed (App)
