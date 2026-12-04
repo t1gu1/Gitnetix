@@ -686,7 +686,7 @@ export function MarkdownDoc({ pid, id, text, load, hunks }: { pid: string; id: s
   const diff = useMemo(() => mdDiff(hunks), [hunks]);
   // Relative: the notches of removed text line up in its left padding.
   return (
-    <article style={{ position: "relative", maxWidth: 760, margin: "0 auto", padding: "24px 24px 48px", fontFamily: "var(--sans)", fontSize: 14, lineHeight: 1.6 }}>
+    <article style={{ position: "relative", maxWidth: "var(--md-width, 760px)", margin: "0 auto", padding: "24px 24px 48px", fontFamily: "var(--sans)", fontSize: 14, lineHeight: 1.6 }}>
       {!prefs.dialogs.prMedia && ANY_PICTURE.test(text) && <MediaAsk html={false} onShow={() => prefs.setDialogs({ prMedia: true })} />}
       <PictureSource.Provider value={pictures}>
         <Markdown text={text} html diff={diff} />

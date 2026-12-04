@@ -6,8 +6,17 @@ import { Icon } from "../components/Icon";
 import { Empty, ErrorBox, Loading } from "../components/ui";
 import { docGroups, outline } from "../lib/docs";
 import { plural } from "../lib/format";
+import { useStored } from "../lib/stored";
 import { copyToClipboard } from "../lib/toast";
 import { MarkdownPreview, RevealFile, useCheckoutPath } from "./Workspace";
+
+const ZOOM_MIN = 0.7;
+const ZOOM_MAX = 2;
+/** A saved text zoom, or 100% when it is not a number in range. */
+const parseZoom = (s: string) => {
+  const z = Number(s);
+  return z >= ZOOM_MIN && z <= ZOOM_MAX ? z : 1;
+};
 
 /** Every Markdown file of `branch` as it is there (with the uncommitted changes when it is checked out): the list on the
  * left, READMEs first; the open file rendered in the middle; its headings and what the branch changed in it on the right. */
@@ -29,6 +38,9 @@ export function Docs({ pid, branch, onClose }: { pid: string; branch: string; on
   const diffOf = (p: string) => changed?.find((f) => f.path === p && f.additions + f.deletions > 0);
   const diff = path ? diffOf(path) : undefined;
   const reader = useRef<HTMLElement>(null);
+  // The text size of every project's docs: one app-wide value.
+  const [zoom, setZoom] = useStored("gnx.docs.zoom", 1, parseZoom, String);
+  const zoomBy = (d: number) => setZoom(Math.round((zoom + d) * 10) / 10);
 
   // Escape goes back to the map, as from a branch full screen; outside a field, a dialog or a menu.
   const back = useRef(onClose);
@@ -115,6 +127,15 @@ export function Docs({ pid, branch, onClose }: { pid: string; branch: string; on
               <span className="mono">{path}</span>
               {typeof text === "string" && <span className="faint">{plural(text.replace(/\n$/, "").split("\n").length, "line")}</span>}
               <span className="grow" />
+              <div className="map-group map-zoom" role="group" aria-label="Text size">
+                <button className="btn btn-ghost btn-sm btn-icon" aria-label="Smaller text" data-tip="Smaller text" disabled={zoom <= ZOOM_MIN} onClick={() => zoomBy(-0.1)}>
+                  <Icon name="minus" size={13} />
+                </button>
+                <span aria-live="polite">{Math.round(zoom * 100)}%</span>
+                <button className="btn btn-ghost btn-sm btn-icon" aria-label="Larger text" data-tip="Larger text" disabled={zoom >= ZOOM_MAX} onClick={() => zoomBy(0.1)}>
+                  <Icon name="plus" size={13} />
+                </button>
+              </div>
               <RevealFile root={root} path={path} />
               <button className="btn btn-sm btn-icon" aria-label="Copy path" data-tip="Copy path" onClick={() => copyToClipboard(path)}>
                 <Icon name="copy" size={12} />
@@ -124,7 +145,11 @@ export function Docs({ pid, branch, onClose }: { pid: string; branch: string; on
           {path && blobs.isLoading && <Loading />}
           <ErrorBox error={blobs.error} />
           {text === null && <Empty>Not a text file.</Empty>}
-          {path && typeof text === "string" && <MarkdownPreview pid={pid} branch={branch} mode="project" path={path} text={text} />}
+          {path && typeof text === "string" && (
+            <div style={{ zoom }}>
+              <MarkdownPreview pid={pid} branch={branch} mode="project" path={path} text={text} />
+            </div>
+          )}
         </section>
         <aside className="docs-toc" aria-label="On this page">
           {heads.length > 0 && (
