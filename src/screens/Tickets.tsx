@@ -144,7 +144,10 @@ export function Tickets({ initial }: { initial?: string }) {
   const key = run?.status === "pending" ? undefined : (run?.data?.key ?? sel);
   const listed = all.find((x) => x.key === key);
   const alone = useTicket(pid, listed ? undefined : key);
-  const t = run?.status === "pending" ? undefined : (listed ?? alone.data ?? (alone.isLoading ? undefined : visible[0]));
+  // No tracker has it (a key read from a branch name can name nothing): say so rather than show another ticket.
+  const missing = !!key && !listed && alone.data === null;
+  const missingFrom = missing ? ov?.branches.find((b) => b.ticket === key && b.role === "branch" && b.local) : undefined;
+  const t = run?.status === "pending" || missing ? undefined : (listed ?? alone.data ?? (alone.isLoading ? undefined : visible[0]));
   const unplanned = visible.filter((x) => !x.release && x.status !== "done").length;
   // Linear calls its sprints cycles; a Linear team with cycles off has none, so no toggle for it.
   const jira = q.data?.sources.includes("jira");
@@ -381,6 +384,22 @@ export function Tickets({ initial }: { initial?: string }) {
                   <br />
                   Gitnetix sends it to {SRC[run.vars.source as keyof typeof SRC] ?? run.vars.source}
                   {run.vars.branch && <> and links it to <span className="mono">{run.vars.branch}</span></>}. It opens here once created.
+                </EmptyState>
+              ) : missing ? (
+                <EmptyState
+                  icon="ticket"
+                  title={<>Ticket <span className="mono">{key}</span> doesn't exist</>}
+                  action={
+                    <button className="btn btn-primary btn-md" onClick={() => openNewTicket({ projectId: pid, branch: missingFrom?.name })}>
+                      {missingFrom ? "Create ticket from branch…" : "New ticket…"}
+                    </button>
+                  }
+                >
+                  {missingFrom ? (
+                    <>The ticket you tried to open is in none of your trackers, yet <span className="mono">{missingFrom.name}</span> points to it. Want to create a ticket for this branch?</>
+                  ) : (
+                    <>The ticket you tried to open is in none of your trackers. Want to create one?</>
+                  )}
                 </EmptyState>
               ) : t ? (
                 <TicketDetail

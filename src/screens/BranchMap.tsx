@@ -3,7 +3,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type M
 import { createPortal } from "react-dom";
 
 import { useCleanupLeft } from "../lib/cleanups";
-import { useAction, useAgents, useCommitBranches, useCommits, useConfig, useFiles, useMapCommits, useOverviewProgress, usePrDetails, useProjects, usePrs, useReleaseCommitLists, useReleaseCommits, useReleaseCounts, useTagV, useTeamActivity, useTicket } from "../api/hooks";
+import { useAction, useAgents, useCommitBranches, useCommits, useConfig, useFiles, useMapCommits, useOverviewProgress, usePrDetails, useProjects, usePrs, useReleaseCommitLists, useReleaseCommits, useReleaseCounts, useTagV, useTeamActivity } from "../api/hooks";
 import { rpc } from "../api/transport";
 import type { BranchView, Commit, MapCommits, Overview, RebaseRun, ReleaseCount, ReleaseView, TeamMate } from "../api/types";
 import { Avatar } from "../components/Avatar";
@@ -2102,7 +2102,6 @@ function SelectedCard({
 }) {
   // Folding or unfolding the card holds for every branch, across restarts.
   const [chosen, setFolded] = useStoredChoice("gnx.map.cardFolded");
-  const ticketFound = !!useTicket(o.project.id, b.ticket ?? undefined).data;
   // Until then, on a phone the card starts folded, out of the map's way; picking another branch unfolds it.
   const [phone, setPhone] = useState(() => matchMedia("(max-width: 720px)").matches);
   const [was, setWas] = useState(b.name);
@@ -2178,19 +2177,14 @@ function SelectedCard({
               <Icon name="eye" size={12} className="map-card-open" />
             </button>
           )}
-          {b.ticket &&
-            (ticketFound ? (
-              <button className="map-card-key" aria-label={`Open ticket ${b.ticket}`} data-tip={`Ticket ${b.ticket}. Click to open it.`} onClick={() => nav.go({ name: "tickets", key: b.ticket! })}>
-                <span className="map-card-pr-n">{b.ticket}</span>
-                Ticket
-                <Icon name="eye" size={12} className="map-card-open" />
-              </button>
-            ) : (
-              <span className="map-card-key">
-                <span className="map-card-pr-n">{b.ticket}</span>
-                Ticket
-              </span>
-            ))}
+          {/* Not asked of the tracker here: the Tickets screen says when it has no such ticket, and offers to create one. */}
+          {b.ticket && (
+            <button className="map-card-key" aria-label={`Open ticket ${b.ticket}`} data-tip={`Ticket ${b.ticket}. Click to open it.`} onClick={() => nav.go({ name: "tickets", key: b.ticket! })}>
+              <span className="map-card-pr-n">{b.ticket}</span>
+              Ticket
+              <Icon name="eye" size={12} className="map-card-open" />
+            </button>
+          )}
         </div>
       )}
       {!folded && (

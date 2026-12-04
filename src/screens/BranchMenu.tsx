@@ -550,7 +550,8 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
               },
             }),
       },
-      ticket: { id: "ticket", label: <>Show ticket <span className="mono">{v.ticket}</span></>, icon: "ticket", run: () => v.ticket && nav.go({ name: "tickets", key: v.ticket }) },
+      // The key can come from the branch name alone: the Tickets screen offers to create a ticket when no tracker has it.
+      ticket: { id: "ticket", label: "Show or create ticket", hint: <span className="mono">{v.ticket}</span>, tip: `Open ${v.ticket}, or create a ticket for ${b} if no tracker has it`, icon: "ticket", run: () => v.ticket && nav.go({ name: "tickets", key: v.ticket }) },
       newTicket: { id: "newTicket", label: "Create ticket from branch…", tip: `AI writes a ticket from the work on ${b}, and ${b} gets it`, icon: "ticket", run: () => openNewTicket({ projectId: pid, branch: b }) },
       delete: {
         id: "delete",
