@@ -17,6 +17,7 @@ the in-app update prompt.
 ### Added (App)
 
 - Usage stats (for the app's creator) has two tabs. Stats shows installs, new and returning ones and app starts, each compared with the period before, a chart of installs, starts or new installs per day or per week, and the full list of systems, screens and actions past the top 10. Errors puts each error message on one row with its count on the left, most frequent first, and shows the errors per day, which errors are new, and how many installs met them. You can search the messages, pick a screen, sort by count, installs or latest, and open an error to see its days, systems, screens, versions and latest events. Both tabs filter by system and by install, and cover 7, 30 or 90 days or a year. Grouping every error of the range needs a Gitnetix back-end newer than 0.4.0. With an older one, the tab groups the latest 50 errors only.
+- The Markdown preview in the docs now shows the project's diff hunks.
 
 ### Changed (App)
 
@@ -24,9 +25,9 @@ the in-app update prompt.
 
 ### Fixed (App)
 
+- On Windows, a hook no longer runs when a branch, release or tag name holds `&`, `|`, `<`, `>`, `^`, `"`, `(`, `)` or `%`. cmd.exe reads them as part of the command, so a branch someone pushed could run a command of theirs on your computer. The Hooks page and the Logs say why it didn't run.
 - Settings saved by a newer Gitnetix now stay when an older one runs on the same computer (a dev build next to the installed app, or going back a version). Before, the older one saved its settings file without them.
 - Two copies of Gitnetix on one computer no longer sign each other out of the Gitnetix account: the second reads the session the first just renewed, and they take turns renewing it.
-- On Windows, a hook no longer runs when a branch, release or tag name holds `&`, `|`, `<`, `>`, `^`, `"`, `(`, `)` or `%`. cmd.exe reads them as part of the command, so a branch someone pushed could run a command of theirs on your computer. The Hooks page and the Logs say why it didn't run.
 
 ## [0.43.0] - 2026-12-04
 

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { useBlobs, useFiles } from "../api/hooks";
+import { useBlobs, useDiff, useFiles } from "../api/hooks";
 import { decodeText } from "../components/ImageDiff";
 import { Icon } from "../components/Icon";
 import { Empty, ErrorBox, Loading } from "../components/ui";
@@ -33,6 +33,8 @@ export function Docs({ pid, branch, onClose }: { pid: string; branch: string; on
   const [picked, setPicked] = useState<string>();
   const path = picked && all.some((g) => g.paths.includes(picked)) ? picked : all[0]?.paths[0];
   const blobs = useBlobs(pid, branch, "project", path);
+  // The same version as the text: the project's diff, so its lines line up with the preview's.
+  const hunks = useDiff(pid, branch, "project", path).data;
   const text = useMemo(() => decodeText(blobs.data?.new ?? blobs.data?.old), [blobs.data]);
   const heads = useMemo(() => (typeof text === "string" ? outline(text) : []), [text]);
   const diffOf = (p: string) => changed?.find((f) => f.path === p && f.additions + f.deletions > 0);
@@ -147,7 +149,7 @@ export function Docs({ pid, branch, onClose }: { pid: string; branch: string; on
           {text === null && <Empty>Not a text file.</Empty>}
           {path && typeof text === "string" && (
             <div style={{ zoom }}>
-              <MarkdownPreview pid={pid} branch={branch} mode="project" path={path} text={text} />
+              <MarkdownPreview pid={pid} branch={branch} mode="project" path={path} text={text} hunks={hunks} />
             </div>
           )}
         </section>
