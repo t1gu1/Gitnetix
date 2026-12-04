@@ -82,6 +82,8 @@ pub struct SyncState {
     /// "here" or "server": the side the next sync takes on every item that differs, kept by the user when this
     /// profile first paired with the account's (`settle_profiles`).
     pub prefer: String,
+    #[serde(flatten)]
+    pub newer: crate::store::Newer,
 }
 
 impl SyncState {
@@ -245,6 +247,31 @@ pub(crate) async fn answer(res: reqwest::Response) -> Result<Value> {
 /// Renewals take turns: the server ends a session whose refresh token comes twice.
 static RENEWING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+/// The other copies of the app on this computer (a dev build next to the installed one, the headless server) renew
+/// from the same keychain item: they take turns on a file too, whatever `GITNETIX_HOME` each uses. None while the
+/// tokens only last the run (tests), or when the file can't be locked: then this copy renews as before.
+async fn other_copies_turn() -> Option<std::fs::File> {
+    if !secrets::saved_for_good() {
+        return None;
+    }
+    let dir = dirs::config_dir().unwrap_or_else(std::env::temp_dir).join("gitnetix");
+    take_turn(&dir.join("account.lock"), std::time::Duration::from_secs(30)).await
+}
+
+/// `path` locked for this process until the file drops, waiting at most `max` for another process to let go.
+async fn take_turn(path: &Path, max: std::time::Duration) -> Option<std::fs::File> {
+    std::fs::create_dir_all(path.parent()?).ok()?;
+    let file = std::fs::OpenOptions::new().create(true).write(true).truncate(false).open(path).ok()?;
+    let end = tokio::time::Instant::now() + max;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Some(file),
+            Err(std::fs::TryLockError::WouldBlock) if tokio::time::Instant::now() < end => tokio::time::sleep(std::time::Duration::from_millis(100)).await,
+            Err(_) => return None,
+        }
+    }
+}
+
 /// A live access token, renewed a minute before it runs out, or when the server just refused `stale`.
 async fn access(stale: Option<&str>) -> Result<String> {
     let fresh = |t: &Tokens| stale != Some(t.access.as_str()) && t.expires > now() + 60;
@@ -253,7 +280,10 @@ async fn access(stale: Option<&str>) -> Result<String> {
         return Ok(t.access);
     }
     let _turn = RENEWING.lock().await;
-    // Renewed by another call while this one waited.
+    let _theirs_too = other_copies_turn().await;
+    // Renewed while this call waited, here or by another copy of the app: this run's copy of the keychain item still
+    // holds the refresh token that renewal spent.
+    let _ = secrets::reload();
     let t = saved().ok_or_else(signed_out)?;
     if fresh(&t) {
         return Ok(t.access);
@@ -724,7 +754,7 @@ fn preferred(s: Step, prefer: &str, account_copy: bool) -> Step {
 }
 
 fn meta(p: &UserProfile, key: &str) -> SyncedProfile {
-    SyncedProfile { key: key.into(), name: p.name.clone(), avatar: p.avatar.clone(), hue: p.hue }
+    SyncedProfile { key: key.into(), name: p.name.clone(), avatar: p.avatar.clone(), hue: p.hue, ..Default::default() }
 }
 
 fn same_name(a: &str, b: &str) -> bool {
@@ -868,7 +898,7 @@ async fn sync_profiles(k: &Gitnetix, user: &str, dk: &DataKey, cfg: &Value, thei
     if first {
         st = if account.is_empty() {
             let first = first_synced(k, user, &all.list);
-            ProfileSync { user: user.into(), keys: all.list.iter().map(|p| (p.id.clone(), if p.id == first { FIRST_KEY.into() } else { new_id() })).collect(), known: Vec::new() }
+            ProfileSync { user: user.into(), keys: all.list.iter().map(|p| (p.id.clone(), if p.id == first { FIRST_KEY.into() } else { new_id() })).collect(), ..Default::default() }
         } else {
             let (keys, here_only, account_only) = pair_by_name(&all.list, &account);
             if !here_only.is_empty() || !account_only.is_empty() {
@@ -877,20 +907,20 @@ async fn sync_profiles(k: &Gitnetix, user: &str, dk: &DataKey, cfg: &Value, thei
                 return Ok(ProfilesSynced { ask: Some(json!({ "here": here, "account": account.iter().map(show).collect::<Vec<_>>() })), ..Default::default() });
             }
             // Known as they are here: where the names' case, avatars or colors differ, the account's come in.
-            ProfileSync { user: user.into(), known: all.list.iter().filter_map(|p| Some(meta(p, keys.get(&p.id)?))).collect(), keys }
+            ProfileSync { user: user.into(), known: all.list.iter().filter_map(|p| Some(meta(p, keys.get(&p.id)?))).collect(), keys, ..Default::default() }
         };
     }
     let plan = plan_profiles(&all.list, &all.active, &st.keys, &account, &st.known, new_id);
     let mut out = ProfilesSynced::default();
     let mut keys = plan.keys;
     for t in &plan.create {
-        let p = UserProfile { id: new_id(), name: t.name.clone(), avatar: t.avatar.clone(), hue: t.hue };
+        let p = UserProfile { id: new_id(), name: t.name.clone(), avatar: t.avatar.clone(), hue: t.hue, ..Default::default() };
         k.store.add_profile(p.clone(), Config::default())?;
         keys.insert(p.id, t.key.clone());
         out.added.push(t.name.clone());
     }
     for (id, t) in &plan.update {
-        k.store.update_profile(UserProfile { id: id.clone(), name: t.name.clone(), avatar: t.avatar.clone(), hue: t.hue })?;
+        k.store.update_profile(UserProfile { id: id.clone(), name: t.name.clone(), avatar: t.avatar.clone(), hue: t.hue, ..Default::default() })?;
     }
     for id in &plan.delete {
         out.removed.extend(all.list.iter().find(|p| p.id == *id).map(|p| p.name.clone()));
@@ -911,7 +941,7 @@ async fn sync_profiles(k: &Gitnetix, user: &str, dk: &DataKey, cfg: &Value, thei
             Err(e) => return Err(e),
         }
     }
-    k.store.write_profile_sync(|s| *s = ProfileSync { user: user.into(), keys, known })?;
+    k.store.write_profile_sync(|s| *s = ProfileSync { user: user.into(), keys, known, ..Default::default() })?;
     if !plan.create.is_empty() || !plan.update.is_empty() {
         k.config_changed();
     }
@@ -1148,7 +1178,7 @@ async fn sync_now(k: &Gitnetix) -> Result<Value> {
         k.store.write(|c| {
             for (id, types) in &typed {
                 if let Some(p) = c.projects.iter_mut().find(|p| p.id == *id) {
-                    p.branch_types.list = types.iter().map(|t| crate::store::BranchType { id: t.clone(), pinned: false }).collect();
+                    p.branch_types.list = types.iter().map(|t| crate::store::BranchType { id: t.clone(), ..Default::default() }).collect();
                 }
             }
             c.account = state.clone();
@@ -1269,7 +1299,7 @@ pub async fn settle_profiles(k: &Gitnetix, keep: &str) -> Result<Value> {
     }
     if keep == "server" {
         for t in list.iter().filter(|t| account_only.contains(&t.key)) {
-            let p = UserProfile { id: new_id(), name: t.name.clone(), avatar: t.avatar.clone(), hue: t.hue };
+            let p = UserProfile { id: new_id(), name: t.name.clone(), avatar: t.avatar.clone(), hue: t.hue, ..Default::default() };
             k.store.add_profile(p.clone(), Config::default())?;
             keys.insert(p.id, t.key.clone());
         }
@@ -1292,7 +1322,7 @@ pub async fn settle_profiles(k: &Gitnetix, keep: &str) -> Result<Value> {
             })?;
         }
     }
-    k.store.write_profile_sync(|s| *s = ProfileSync { user: user.clone(), keys, known })?;
+    k.store.write_profile_sync(|s| *s = ProfileSync { user: user.clone(), keys, known, ..Default::default() })?;
     k.config_changed();
     let mut out = sync_now(k).await?;
     let active = k.store.profiles();
@@ -1537,6 +1567,20 @@ pub struct TeamProject {
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn a_second_copy_of_the_app_renews_once_the_first_is_done() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("account.lock");
+        let first = take_turn(&path, std::time::Duration::ZERO).await.expect("nobody holds it");
+        assert!(take_turn(&path, std::time::Duration::from_millis(200)).await.is_none(), "gives up past its wait");
+        let done = tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            drop(first);
+        });
+        assert!(take_turn(&path, std::time::Duration::from_secs(10)).await.is_some(), "its turn once the first let go");
+        done.await.unwrap();
+    }
+
     #[test]
     fn keychain_items_of_another_server_never_share_the_installed_apps() {
         assert_eq!(item_on(TOKENS, prod_server()), "gitnetix.account");
@@ -1553,7 +1597,7 @@ mod tests {
     #[test]
     fn a_default_ai_changed_on_another_computer_resets_the_agent_picks() {
         use crate::store::Route;
-        let pick = Route { provider: Some("copilot".into()), model: Some("claude-opus-5.5".into()), effort: Some("xhigh".into()), permission: Some("auto".into()), ultracode: Some(true) };
+        let pick = Route { provider: Some("copilot".into()), model: Some("claude-opus-5.5".into()), effort: Some("xhigh".into()), permission: Some("auto".into()), ultracode: Some(true), ..Default::default() };
         let mut c = Config::default();
         c.projects.push(Project { id: "only-here".into(), agent: pick.clone(), ..Default::default() });
         let mut v = settings_payload(&c);
@@ -1757,7 +1801,7 @@ mod tests {
     #[test]
     fn the_git_identity_travels_without_the_signing_keys_path() {
         let mut c = Config::default();
-        c.profiles = vec![crate::store::GitProfile { name: "Ann".into(), email: "ann@work.com".into(), sign: true, signing_key: Some("/home/ann/.ssh/id.pub".into()) }];
+        c.profiles = vec![crate::store::GitProfile { name: "Ann".into(), email: "ann@work.com".into(), sign: true, signing_key: Some("/home/ann/.ssh/id.pub".into()), ..Default::default() }];
         let v = settings_payload(&c);
         assert!(!v.to_string().contains("id.pub"));
         let mut other = Config::default();

@@ -20,6 +20,8 @@ pub struct Template {
     pub rules: Vec<Rule>,
     /// Overrides task routing ("" / None = use AI setup).
     pub model: Option<String>,
+    #[serde(flatten)]
+    pub newer: crate::store::Newer,
 }
 
 impl Default for Template {
@@ -33,6 +35,7 @@ impl Default for Template {
             body: String::new(),
             rules: Vec::new(),
             model: None,
+            newer: crate::store::Newer::new(),
         }
     }
 }
@@ -46,6 +49,8 @@ pub struct Rule {
     /// "check" or "number"
     pub kind: String,
     pub value: serde_json::Value,
+    #[serde(flatten)]
+    pub newer: crate::store::Newer,
 }
 
 /// Kind of the global skills: sent in front of every other template, see [`apply_globals`].
@@ -395,7 +400,7 @@ pub fn language_name(code: &str) -> &str {
 }
 
 fn rule(key: &str, label: &str, kind: &str, value: serde_json::Value) -> Rule {
-    Rule { key: key.into(), label: label.into(), kind: kind.into(), value }
+    Rule { key: key.into(), label: label.into(), kind: kind.into(), value, newer: Default::default() }
 }
 
 /// Bodies earlier versions shipped for a default template, by id: a stored template still

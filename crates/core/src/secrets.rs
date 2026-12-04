@@ -545,6 +545,11 @@ pub fn save_for_good() {
     SAVED.store(true, Ordering::Relaxed);
 }
 
+/// Whether secrets outlive the run, where other copies of the app read them too.
+pub fn saved_for_good() -> bool {
+    SAVED.load(Ordering::Relaxed)
+}
+
 fn read(key: &str) -> Result<Option<String>> {
     if SAVED.load(Ordering::Relaxed) { imp::get(key) } else { Ok(RUN_ONLY.lock().unwrap().get(key).cloned()) }
 }

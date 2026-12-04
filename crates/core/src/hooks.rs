@@ -40,6 +40,8 @@ pub struct Hook {
     pub keep_going: bool,
     /// Kept but not run.
     pub off: bool,
+    #[serde(flatten)]
+    pub newer: crate::store::Newer,
 }
 
 /// One command of a run: its line, what it printed (stdout then stderr, the end only), and its exit code (None: it
@@ -171,6 +173,11 @@ async fn run(project_id: &str, project: &str, moment: &str, hook: &Hook, cwd: &P
 
 /// One command line through the user's shell, in `cwd`, with no input.
 async fn command(line: &str, cwd: &Path, vars: &Vars) -> Step {
+    if cfg!(windows) {
+        if let Some(why) = cmd_syntax(vars) {
+            return Step { command: line.into(), output: why, code: None };
+        }
+    }
     let mut cmd = shell(line);
     cmd.current_dir(cwd).stdin(Stdio::null()).kill_on_drop(true);
     for (k, v) in vars {
@@ -189,6 +196,16 @@ async fn command(line: &str, cwd: &Path, vars: &Vars) -> Step {
         Err(_) => (format!("Stopped after {} minutes", COMMAND_MAX.as_secs() / 60), None),
     };
     Step { command: line.into(), output: tail(&output), code }
+}
+
+/// Why cmd.exe must not run a command with these variables, if it must not. It puts `%GITNETIX_BRANCH%` into the line
+/// before reading it, so a `&` in a branch name someone pushed would start a command of theirs. Names from git are
+/// checked; the user's own folders are not (WORKTREE's branch part is BRANCH).
+fn cmd_syntax(vars: &Vars) -> Option<String> {
+    vars.iter().filter(|(k, _)| !matches!(*k, "MAIN" | "WORKTREE")).find_map(|(k, v)| {
+        let c = v.chars().find(|c| "&|<>^\"()%".contains(*c))?;
+        Some(format!("GITNETIX_{k} is `{v}`, and cmd.exe would read its `{c}` as part of the command"))
+    })
 }
 
 /// The user's login shell running `line`: the passwd entry decides, as for the terminal. cmd.exe on Windows.
@@ -228,7 +245,7 @@ mod tests {
     use super::*;
 
     fn project(moment: &str, commands: &[&str], keep_going: bool) -> Project {
-        let hook = Hook { commands: commands.iter().map(|c| c.to_string()).collect(), keep_going, off: false };
+        let hook = Hook { commands: commands.iter().map(|c| c.to_string()).collect(), keep_going, ..Default::default() };
         Project { id: format!("p-{moment}-{keep_going}"), name: "demo".into(), hooks: BTreeMap::from([(moment.to_string(), hook)]), ..Default::default() }
     }
 
@@ -284,6 +301,17 @@ mod tests {
         assert!(!settle_within(dir.path(), Duration::from_millis(200)).await, "gives up while the hook runs");
         assert!(settle_within(dir.path(), Duration::from_secs(20)).await);
         assert!(dir.path().join("done").exists());
+    }
+
+    #[test]
+    fn cmd_does_not_run_a_git_name_it_would_read_as_a_command() {
+        let with = |branch: &str| vec![("MAIN", r"C:\Users\Tom & Jerry (work)\repo".to_string()), ("BRANCH", branch.to_string())];
+        assert_eq!(cmd_syntax(&with("feat/login")), None, "the user's own folder may hold anything");
+        assert_eq!(cmd_syntax(&with("release/2.4.0")), None);
+        for bad in ["x&calc", "a|b", "a>out.txt", "x\"&calc&\"", "x)else(calc", "100%"] {
+            assert!(cmd_syntax(&with(bad)).is_some_and(|why| why.contains("GITNETIX_BRANCH")), "{bad}");
+        }
+        assert_eq!(cmd_syntax(&vec![("WORKTREE", r"C:\Program Files (x86)\repo.fix".to_string())]), None);
     }
 
     #[test]

@@ -400,7 +400,7 @@ fn gitlab_app(p: &Value) -> Result<(String, String)> {
 fn host_connected(k: &Gitnetix, kind: &str, url: Option<String>, client_id: Option<String>, user: Option<String>) -> Result<()> {
     k.store.write(|c| {
         let h = c.integrations.host_mut(kind).ok_or_else(|| Error::Invalid(format!("unknown git provider {kind}")))?;
-        *h = HostConf { url, client_id, connected: true, user };
+        *h = HostConf { url, client_id, connected: true, user, ..Default::default() };
         Ok(())
     })
 }
@@ -636,7 +636,7 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
             }
             let hue = p.get("hue").and_then(Value::as_u64).map(|h| (h % 360) as u16);
             let git = p.get("git").map(git_identity).transpose()?;
-            let prof = UserProfile { id: os(&p, "id").unwrap_or_default(), name, avatar, hue };
+            let prof = UserProfile { id: os(&p, "id").unwrap_or_default(), name, avatar, hue, ..Default::default() };
             if prof.id.is_empty() {
                 return to(k.create_profile(prof, os(&p, "from").as_deref(), git)?);
             }
@@ -1039,11 +1039,11 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
             ok()
         }
         "agents.start" => {
-            let pick = Route { provider: os(&p, "provider"), model: os(&p, "model"), effort: os(&p, "effort"), permission: os(&p, "permission"), ultracode: p.get("ultracode").and_then(Value::as_bool) };
+            let pick = Route { provider: os(&p, "provider"), model: os(&p, "model"), effort: os(&p, "effort"), permission: os(&p, "permission"), ultracode: p.get("ultracode").and_then(Value::as_bool), ..Default::default() };
             to(k.start_agent_on(&s(&p, "projectId")?, os(&p, "branch"), &s(&p, "request")?, os(&p, "ticket"), pick, &files(&p)?).await?)
         }
         "agents.configure" => {
-            let pick = Route { provider: os(&p, "provider"), model: os(&p, "model"), effort: os(&p, "effort"), permission: os(&p, "permission"), ultracode: p.get("ultracode").and_then(Value::as_bool) };
+            let pick = Route { provider: os(&p, "provider"), model: os(&p, "model"), effort: os(&p, "effort"), permission: os(&p, "permission"), ultracode: p.get("ultracode").and_then(Value::as_bool), ..Default::default() };
             to(k.agent_configure(&s(&p, "id")?, pick)?)
         }
         "agents.message" => {
@@ -1219,12 +1219,14 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
         }
         "ai.setRoute" => {
             let task = s(&p, "task")?;
-            let route = Route { provider: os(&p, "provider").filter(|x| !x.is_empty()), model: os(&p, "model"), effort: os(&p, "effort"), permission: os(&p, "permission").filter(|x| !x.is_empty()), ultracode: b(&p, "ultracode").then_some(true) };
+            let route = Route { provider: os(&p, "provider").filter(|x| !x.is_empty()), model: os(&p, "model"), effort: os(&p, "effort"), permission: os(&p, "permission").filter(|x| !x.is_empty()), ultracode: b(&p, "ultracode").then_some(true), ..Default::default() };
             k.store.write(|c| {
                 if route.provider.is_none() && route.model.is_none() && route.effort.is_none() && route.permission.is_none() && route.ultracode.is_none() {
                     c.ai.routing.remove(&task);
                 } else {
-                    c.ai.routing.insert(task, route);
+                    // What a newer version keeps on this route stays.
+                    let newer = c.ai.routing.get(&task).map(|r| r.newer.clone()).unwrap_or_default();
+                    c.ai.routing.insert(task, Route { newer, ..route });
                 }
                 Ok(())
             })?;
@@ -2077,14 +2079,14 @@ fn branch_types(mut t: BranchTypes) -> Result<BranchTypes> {
             id => crate::app::normalize_kind(id).or_else(|| crate::app::custom_type(id)).ok_or_else(|| Error::Invalid(format!("“{id}” can't start a branch name")))?,
         };
         if !list.iter().any(|y| y.id.eq_ignore_ascii_case(id)) {
-            list.push(BranchType { id: id.to_string(), pinned: x.pinned });
+            list.push(BranchType { id: id.to_string(), ..x });
         }
     }
     if list.len() > 100 {
         return Err(Error::Invalid("at most 100 branch types".into()));
     }
     if !list.iter().any(|y| y.id == "release") {
-        list.push(BranchType { id: "release".into(), pinned: false });
+        list.push(BranchType { id: "release".into(), ..Default::default() });
     }
     t.list = list;
     Ok(t)
@@ -2115,7 +2117,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let k = crate::Gitnetix::open(tmp.path()).unwrap();
         k.store.write(|c| Ok(c.ai.routing.entry("agent".into()).or_default().permission = Some("auto".into()))).unwrap();
-        let pick = crate::store::Route { provider: Some("claude".into()), model: Some("claude-opus-5-5".into()), effort: Some("xhigh".into()), permission: Some("plan".into()), ultracode: Some(true) };
+        let pick = crate::store::Route { provider: Some("claude".into()), model: Some("claude-opus-5-5".into()), effort: Some("xhigh".into()), permission: Some("plan".into()), ultracode: Some(true), ..Default::default() };
         k.store.write(|c| Ok(c.projects.push(crate::store::Project { id: "p".into(), agent: pick, ..Default::default() }))).unwrap();
         // Mistral lists none of Claude's models (and no CLI is asked): every task runs its own model.
         super::call(&k, "ai.setDefault", serde_json::json!({ "id": "mistral" })).await.unwrap();

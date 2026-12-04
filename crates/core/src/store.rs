@@ -19,6 +19,10 @@ pub const CONFIG_VERSION: u32 = 2;
 /// A knowledge graph (graphify), Claude Code's local settings, local environment variables and their examples.
 pub const DEFAULT_WORKTREE_FILES: &[&str] = &["graphify-out/", ".claude/settings.local.json", ".env", ".env.local", ".env.example", ".env.example.local"];
 
+/// Keys this version doesn't know, saved by a newer one (a dev build next to the installed app, or before going back a
+/// version): written back as they came, where dropping them would reset that version's settings.
+pub type Newer = serde_json::Map<String, serde_json::Value>;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Config {
@@ -44,6 +48,8 @@ pub struct Config {
     pub account: crate::account::SyncState,
     /// This install's random id in usage statistics (usage.rs): tells a returning install from a new one, and nobody apart.
     pub usage_id: String,
+    #[serde(flatten)]
+    pub newer: Newer,
 }
 
 impl Default for Config {
@@ -62,6 +68,7 @@ impl Default for Config {
             worktree_links: Vec::new(),
             account: Default::default(),
             usage_id: String::new(),
+            newer: Newer::new(),
         }
     }
 }
@@ -114,6 +121,8 @@ pub struct Project {
     pub pr_repo: Option<PrRepo>,
     /// Terminal commands run at each moment ([`crate::hooks::MOMENTS`]), by moment id.
     pub hooks: BTreeMap<String, crate::hooks::Hook>,
+    #[serde(flatten)]
+    pub newer: Newer,
 }
 
 /// Pull requests read and opened on `to` (origin's or the repository it was forked from) while origin is `origin`:
@@ -123,6 +132,8 @@ pub struct Project {
 pub struct PrRepo {
     pub origin: String,
     pub to: String,
+    #[serde(flatten)]
+    pub newer: Newer,
 }
 
 /// Two rows of six, Release in Build's slot, Build just past them. The UI's DEFAULT_TYPES: keep the two in step.
@@ -136,6 +147,8 @@ pub struct BranchTypes {
     pub one_row: bool,
     /// Release tags start with "v" (`v2.4.0`); None follows the project's existing tags.
     pub tag_v: Option<bool>,
+    #[serde(flatten)]
+    pub newer: Newer,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -145,11 +158,13 @@ pub struct BranchType {
     pub id: String,
     /// Keeps its place when a type is added.
     pub pinned: bool,
+    #[serde(flatten)]
+    pub newer: Newer,
 }
 
 impl Default for BranchTypes {
     fn default() -> Self {
-        BranchTypes { list: DEFAULT_BRANCH_TYPES.iter().map(|id| BranchType { id: id.to_string(), pinned: false }).collect(), one_row: false, tag_v: None }
+        BranchTypes { list: DEFAULT_BRANCH_TYPES.iter().map(|id| BranchType { id: id.to_string(), ..Default::default() }).collect(), one_row: false, tag_v: None, newer: Newer::new() }
     }
 }
 
@@ -168,7 +183,7 @@ impl BranchTypes {
         if self.list.iter().any(|t| t.id.eq_ignore_ascii_case(id)) {
             return;
         }
-        let new = BranchType { id: id.to_string(), pinned: false };
+        let new = BranchType { id: id.to_string(), ..Default::default() };
         let mut free: std::collections::VecDeque<_> = std::iter::once(new).chain(self.list.iter().filter(|t| !t.pinned).cloned()).collect();
         let mut list: Vec<_> = self.list.iter().map(|t| if t.pinned { t.clone() } else { free.pop_front().unwrap() }).collect();
         list.extend(free);
@@ -190,11 +205,13 @@ pub struct MergePrefs {
     pub push: bool,
     /// Let AI resolve the conflicts a merge, rebase, cherry-pick, revert or stash runs into, and carry on.
     pub resolve_conflicts: bool,
+    #[serde(flatten)]
+    pub newer: Newer,
 }
 
 impl Default for MergePrefs {
     fn default() -> Self {
-        MergePrefs { squash: false, squash_message: SquashMessage::Branch, rebase: false, delete_branch: true, push: false, resolve_conflicts: true }
+        MergePrefs { squash: false, squash_message: SquashMessage::Branch, rebase: false, delete_branch: true, push: false, resolve_conflicts: true, newer: Newer::new() }
     }
 }
 
@@ -213,6 +230,8 @@ pub enum SquashMessage {
 pub struct CommitPrefs {
     /// Push the branch after each commit.
     pub auto_push: bool,
+    #[serde(flatten)]
+    pub newer: Newer,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -237,11 +256,13 @@ pub struct DialogPrefs {
     /// Show pictures and GitHub's HTML in pull requests, their comments and tickets (pictures only outside GitHub):
     /// pictures load from wherever they are hosted.
     pub pr_media: bool,
+    #[serde(flatten)]
+    pub newer: Newer,
 }
 
 impl Default for DialogPrefs {
     fn default() -> Self {
-        DialogPrefs { finish: FinishWith::Merge, finish_switch: true, new_worktree: false, new_agent: false, ship_push: true, ship_changelog: true, delete_origin: false, cleanup_origin: true, pr_media: false }
+        DialogPrefs { finish: FinishWith::Merge, finish_switch: true, new_worktree: false, new_agent: false, ship_push: true, ship_changelog: true, delete_origin: false, cleanup_origin: true, pr_media: false, newer: Newer::new() }
     }
 }
 
@@ -260,11 +281,13 @@ pub struct GenLangs {
     pub pr: String,
     pub release: String,
     pub ticket: String,
+    #[serde(flatten)]
+    pub newer: Newer,
 }
 
 impl Default for GenLangs {
     fn default() -> Self {
-        GenLangs { commit: "en".into(), pr: "en".into(), release: "en".into(), ticket: "en".into() }
+        GenLangs { commit: "en".into(), pr: "en".into(), release: "en".into(), ticket: "en".into(), newer: Newer::new() }
     }
 }
 
@@ -289,6 +312,8 @@ pub struct Release {
     pub created_at: String,
     pub shipped_at: Option<String>,
     pub tag: Option<String>,
+    #[serde(flatten)]
+    pub newer: Newer,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -308,6 +333,8 @@ pub struct BranchMeta {
     /// its line out of that release on the trunk, while it still sits there.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub from_shipped: bool,
+    #[serde(flatten)]
+    pub newer: Newer,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -318,6 +345,8 @@ pub struct GitProfile {
     pub sign: bool,
     /// Path to the SSH public key used for signing (`~/.ssh/id_ed25519.pub`).
     pub signing_key: Option<String>,
+    #[serde(flatten)]
+    pub newer: Newer,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -337,6 +366,8 @@ pub struct ProviderConf {
     pub base_url: Option<String>,
     /// Set once a test call succeeded.
     pub connected: bool,
+    #[serde(flatten)]
+    pub newer: Newer,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
@@ -349,6 +380,8 @@ pub struct Route {
     pub permission: Option<String>,
     /// Claude agents only: Claude Code's ultracode (standing workflow orchestration). None = off.
     pub ultracode: Option<bool>,
+    #[serde(flatten)]
+    pub newer: Newer,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -358,6 +391,8 @@ pub struct AiConfig {
     pub providers: BTreeMap<String, ProviderConf>,
     /// Task id (commit, branch, pr, ticket, release, conflict, agent, triage, dictation, analytics) → route.
     pub routing: BTreeMap<String, Route>,
+    #[serde(flatten)]
+    pub newer: Newer,
 }
 
 impl Default for AiConfig {
@@ -368,7 +403,7 @@ impl Default for AiConfig {
             ProviderConf { method: ConnectMethod::Cli, model: "claude-sonnet-5-5".into(), effort: "medium".into(), ..Default::default() },
         );
         let mut routing = BTreeMap::new();
-        let r = |m: &str, e: &str| Route { provider: Some("claude".into()), model: Some(m.into()), effort: Some(e.into()), permission: None, ultracode: None };
+        let r = |m: &str, e: &str| Route { provider: Some("claude".into()), model: Some(m.into()), effort: Some(e.into()), ..Default::default() };
         routing.insert("commit".into(), r("claude-haiku-5-5", "low"));
         routing.insert("branch".into(), r("claude-haiku-5-5", "low"));
         routing.insert("pr".into(), r("claude-sonnet-5-5", "medium"));
@@ -381,7 +416,7 @@ impl Default for AiConfig {
         routing.insert("criteria".into(), r("claude-sonnet-5-5", "medium"));
         routing.insert("dictation".into(), r("claude-haiku-5-5", "low"));
         routing.insert("analytics".into(), r("claude-sonnet-5-5", "medium"));
-        AiConfig { default_provider: "claude".into(), providers, routing }
+        AiConfig { default_provider: "claude".into(), providers, routing, newer: Newer::new() }
     }
 }
 
@@ -408,6 +443,8 @@ pub struct Integrations {
     #[serde(deserialize_with = "one_or_many")]
     pub asana: Vec<AsanaConf>,
     pub linear: Vec<LinearConf>,
+    #[serde(flatten)]
+    pub newer: Newer,
 }
 
 impl Integrations {
@@ -432,6 +469,8 @@ pub struct HostConf {
     pub client_id: Option<String>,
     pub connected: bool,
     pub user: Option<String>,
+    #[serde(flatten)]
+    pub newer: Newer,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -452,6 +491,8 @@ pub struct JiraConf {
     pub projects: Vec<String>,
     /// Gitnetix projects whose Tickets screen shows this connection; empty = all.
     pub repos: Vec<String>,
+    #[serde(flatten)]
+    pub newer: Newer,
 }
 
 /// A tracker connection; there can be several of each kind.
@@ -532,6 +573,8 @@ pub struct TrelloConf {
     pub oauth: bool,
     /// Gitnetix projects whose Tickets screen shows it; empty = all.
     pub repos: Vec<String>,
+    #[serde(flatten)]
+    pub newer: Newer,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -546,6 +589,8 @@ pub struct AsanaConf {
     pub oauth: bool,
     /// Gitnetix projects whose Tickets screen shows it; empty = all.
     pub repos: Vec<String>,
+    #[serde(flatten)]
+    pub newer: Newer,
 }
 
 /// A Linear workspace.
@@ -559,6 +604,8 @@ pub struct LinearConf {
     pub oauth: bool,
     /// Gitnetix projects whose Tickets screen shows it; empty = all.
     pub repos: Vec<String>,
+    #[serde(flatten)]
+    pub newer: Newer,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -580,11 +627,13 @@ pub struct UiPrefs {
     /// Usage statistics: the screens, dialogs and buttons used go to the Gitnetix server with `Config::usage_id`.
     /// Off, only `open-app` still goes (usage.rs).
     pub usage_stats: bool,
+    #[serde(flatten)]
+    pub newer: Newer,
 }
 
 impl Default for UiPrefs {
     fn default() -> Self {
-        UiPrefs { language: "en".into(), theme: "gitnetix-bw".into(), last_project: None, view: BTreeMap::new(), animations_off: Vec::new(), spoken_language: None, dictation_polish: true, onboarding: false, usage_stats: true }
+        UiPrefs { language: "en".into(), theme: "gitnetix-bw".into(), last_project: None, view: BTreeMap::new(), animations_off: Vec::new(), spoken_language: None, dictation_polish: true, onboarding: false, usage_stats: true, newer: Newer::new() }
     }
 }
 
@@ -596,11 +645,13 @@ pub struct ServerConfig {
     pub port: u16,
     /// Bearer token required on every request.
     pub token: String,
+    #[serde(flatten)]
+    pub newer: Newer,
 }
 
 impl Default for ServerConfig {
     fn default() -> Self {
-        ServerConfig { enabled: true, port: 7421, token: new_token() }
+        ServerConfig { enabled: true, port: 7421, token: new_token(), newer: Newer::new() }
     }
 }
 
@@ -630,11 +681,13 @@ pub struct Profiles {
     pub list: Vec<UserProfile>,
     /// How the profiles pair with the Gitnetix account's ([`crate::account::sync`]).
     pub sync: ProfileSync,
+    #[serde(flatten)]
+    pub newer: Newer,
 }
 
 impl Default for Profiles {
     fn default() -> Self {
-        Profiles { active: FIRST_PROFILE.into(), list: vec![UserProfile { id: FIRST_PROFILE.into(), name: "Default".into(), ..Default::default() }], sync: ProfileSync::default() }
+        Profiles { active: FIRST_PROFILE.into(), list: vec![UserProfile { id: FIRST_PROFILE.into(), name: "Default".into(), ..Default::default() }], sync: ProfileSync::default(), newer: Newer::new() }
     }
 }
 
@@ -648,6 +701,8 @@ pub struct ProfileSync {
     pub keys: BTreeMap<String, String>,
     /// The account's list after the last sync: tells a profile deleted here from one added on another computer.
     pub known: Vec<SyncedProfile>,
+    #[serde(flatten)]
+    pub newer: Newer,
 }
 
 /// A profile on the Gitnetix account: its key there, and what shows of it on every computer.
@@ -658,6 +713,8 @@ pub struct SyncedProfile {
     pub name: String,
     pub avatar: String,
     pub hue: Option<u16>,
+    #[serde(flatten)]
+    pub newer: Newer,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
@@ -669,6 +726,8 @@ pub struct UserProfile {
     pub avatar: String,
     /// Hue (0-359) of its color; none follows the theme's accent.
     pub hue: Option<u16>,
+    #[serde(flatten)]
+    pub newer: Newer,
 }
 
 /// Where profile `id`'s settings live.
@@ -778,7 +837,7 @@ fn parse(raw: &str) -> Result<Config> {
     }
     // Conflicts still on the first default route get today's, once: one picked again later stays.
     if cfg.version < 2 {
-        let first = Route { provider: Some("claude".into()), model: Some("claude-opus-5-5".into()), effort: Some("high".into()), permission: None, ultracode: None };
+        let first = Route { provider: Some("claude".into()), model: Some("claude-opus-5-5".into()), effort: Some("high".into()), ..Default::default() };
         if cfg.ai.routing.get("conflict") == Some(&first) {
             cfg.ai.routing.insert("conflict".into(), AiConfig::default().routing["conflict"].clone());
         }
@@ -926,7 +985,7 @@ impl Store {
         let _g = self.data.write().expect("config lock");
         let mut profiles = load_profiles(&self.dir);
         let x = profiles.list.iter_mut().find(|x| x.id == p.id).ok_or_else(|| Error::NotFound(format!("profile {}", p.id)))?;
-        *x = p;
+        *x = UserProfile { newer: std::mem::take(&mut x.newer), ..p };
         save(&self.dir.join("profiles.json"), &profiles)?;
         Ok(())
     }
@@ -1181,6 +1240,30 @@ mod tests {
         });
         let reopened = super::Store::open(dir.path()).unwrap();
         assert_eq!(reopened.read(|c| c.ui.view.len()), 16 * 20);
+    }
+
+    #[test]
+    fn settings_a_newer_version_saved_outlive_this_ones_saves() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = |name: &str| serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(dir.path().join(name)).unwrap()).unwrap();
+        std::fs::write(dir.path().join("profiles.json"), r#"{"active": "default", "list": [{"id": "default", "name": "Default", "fromNewer": 3}]}"#).unwrap();
+        std::fs::write(
+            dir.path().join("config.json"),
+            r#"{"version": 2, "fromNewer": 1, "ui": {"theme": "dark", "fromNewer": [1, 2]},
+                "projects": [{"id": "p1", "name": "demo", "fromNewer": {"a": true}, "hooks": {"branchCreated": {"commands": ["ls"], "fromNewer": "x"}}}]}"#,
+        )
+        .unwrap();
+        let store = super::Store::open(dir.path()).unwrap();
+        store.write(|c| Ok(c.ui.theme = "light".into())).unwrap();
+        store.update_profile(super::UserProfile { id: "default".into(), name: "Me".into(), ..Default::default() }).unwrap();
+
+        let config = file("config.json");
+        assert_eq!((config["ui"]["theme"].as_str(), &config["fromNewer"]), (Some("light"), &serde_json::json!(1)));
+        assert_eq!(config["ui"]["fromNewer"], serde_json::json!([1, 2]));
+        assert_eq!(config["projects"][0]["fromNewer"], serde_json::json!({ "a": true }));
+        assert_eq!(config["projects"][0]["hooks"]["branchCreated"]["fromNewer"], "x");
+        let profile = &file("profiles.json")["list"][0];
+        assert_eq!((profile["name"].as_str(), &profile["fromNewer"]), (Some("Me"), &serde_json::json!(3)));
     }
 
     #[test]

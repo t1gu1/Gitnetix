@@ -22,6 +22,12 @@ the in-app update prompt.
 
 - Usage statistics now send the version of Gitnetix with each event.
 
+### Fixed (App)
+
+- Settings saved by a newer Gitnetix now stay when an older one runs on the same computer (a dev build next to the installed app, or going back a version). Before, the older one saved its settings file without them.
+- Two copies of Gitnetix on one computer no longer sign each other out of the Gitnetix account: the second reads the session the first just renewed, and they take turns renewing it.
+- On Windows, a hook no longer runs when a branch, release or tag name holds `&`, `|`, `<`, `>`, `^`, `"`, `(`, `)` or `%`. cmd.exe reads them as part of the command, so a branch someone pushed could run a command of theirs on your computer. The Hooks page and the Logs say why it didn't run.
+
 ## [0.43.0] - 2026-12-04
 
 ### Added (App)

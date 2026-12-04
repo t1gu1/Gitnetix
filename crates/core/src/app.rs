@@ -5487,7 +5487,7 @@ impl Gitnetix {
         if !git.ref_exists(&format!("refs/heads/{branch}")).await? {
             git.create_branch(&branch, &from).await?;
         }
-        let r = Release { version, kind, branch, base: default, created_at: now(), shipped_at: None, tag: None };
+        let r = Release { version, kind, branch, base: default, created_at: now(), shipped_at: None, tag: None, ..Default::default() };
         self.store.with_project(project_id, |p| {
             p.forgotten_releases.retain(|f| *f != r.version);
             p.releases.push(r.clone());
@@ -5973,6 +5973,7 @@ impl Gitnetix {
             description: Some(req.description.clone()),
             created_at: now(),
             from_shipped,
+            ..Default::default()
         };
         // Saved before git makes the branch: a refresh while git works (a worktree checking out files) files it under its parent
         // at once, instead of under a guess that moves once the parent is saved.
@@ -10797,14 +10798,14 @@ mod tests {
     #[test]
     fn a_branch_type_goes_in_the_first_unpinned_place() {
         use crate::store::{BranchType, BranchTypes};
-        let t = |id: &str, pinned| BranchType { id: id.into(), pinned };
-        let mut b = BranchTypes { list: vec![t("a", true), t("b", false), t("c", true), t("d", false)], one_row: false, tag_v: None };
+        let t = |id: &str, pinned| BranchType { id: id.into(), pinned, ..Default::default() };
+        let mut b = BranchTypes { list: vec![t("a", true), t("b", false), t("c", true), t("d", false)], one_row: false, tag_v: None, ..Default::default() };
         b.add("n");
         let ids: Vec<_> = b.list.iter().map(|t| t.id.as_str()).collect();
         assert_eq!(ids, ["a", "n", "c", "b", "d"], "the pinned a and c keep their places");
         b.add("N");
         assert_eq!(b.list.len(), 5, "listed already, in another case");
-        let mut all = BranchTypes { list: vec![t("a", true)], one_row: false, tag_v: None };
+        let mut all = BranchTypes { list: vec![t("a", true)], one_row: false, tag_v: None, ..Default::default() };
         all.add("n");
         assert_eq!(all.list.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["a", "n"], "after the last pinned one");
         let of = |k: &str| type_of(k).unwrap_or_default();
@@ -10856,7 +10857,7 @@ mod tests {
         let s = serde_json::json!([{ "id": "a", "projectId": "p", "branch": "b", "cwd": ".", "worktree": false, "status": "waiting", "request": "r", "agentLabel": "", "lines": [], "startedAt": "", "updatedAt": "", "resumeId": null, "ai": ai }]);
         std::fs::write(tmp.path().join("agents.json"), s.to_string()).unwrap();
         let k = Gitnetix::open(tmp.path()).unwrap();
-        let pick = |m: &str, e: &str| Route { provider: Some("claude".into()), model: Some(m.into()), effort: Some(e.into()), permission: None, ultracode: None };
+        let pick = |m: &str, e: &str| Route { provider: Some("claude".into()), model: Some(m.into()), effort: Some(e.into()), ..Default::default() };
         // "Default effort" on a running session means the provider's setup, as on a new session.
         let r = k.agent_configure("a", pick("claude-opus-5-5", "")).unwrap().ai.unwrap();
         assert_eq!((r.model.as_str(), r.effort.as_str()), ("claude-opus-5-5", "medium"));
