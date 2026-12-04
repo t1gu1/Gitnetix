@@ -14,6 +14,11 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Changed (App)
+
+- Show what is new where it is: a red dot on each new pull request and ticket in the list, and on every tab, filter and menu you click to get there (the project tab, the Pull requests or Tickets tab, Open / To review / Closed, Mine / Others / All, the tracker menu). A dot stays until you open its pull request or ticket, or until it is closed or leaves the list; **Mark all as seen** in the toolbar clears a page's dots at once. The update dot is red too.
+- Choose what Gitnetix notifies you about in Settings, Notifications: new pull requests, your pull requests ready to merge, new tickets, agents and Gitnetix updates, each on or off. You can also keep the red dots off the project and page tabs (they then show only inside Pull requests and Tickets), and turn system notifications off.
+
 ## [0.42.0] - 2026-12-03
 
 ### Added (App)

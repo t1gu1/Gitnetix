@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { useAction, useFixVersions, useOverview, useProjectPrefs, useProjects, useTagV, useTicketActivity, useTicketAssignees, useTicketChoices, useTicketComments, useTicketFields, useTicketStatuses, useTicket, useTickets, useRuns } from "../api/hooks";
@@ -14,12 +14,13 @@ import { Resizer, usePaneWidth } from "../components/Resizer";
 import { CheckCriteria, UpdateTicket } from "../components/TicketAi";
 import { TicketComments } from "../components/TicketComments";
 import { TicketFiles } from "../components/TicketFiles";
-import { ago, Busy, EmptyState, ErrorBox, Header, Markdown, MEDIA, MediaAsk, PICTURES, releaseTagLabel, Seg, swipeProps } from "../components/ui";
+import { ago, Busy, EmptyState, ErrorBox, Header, Markdown, MEDIA, MediaAsk, NewDot, PICTURES, releaseTagLabel, Seg, swipeProps } from "../components/ui";
 import { lasted, plural } from "../lib/format";
 import { useNav } from "../lib/nav";
 import { openNewTicket, TRACKERS as SRC } from "../lib/newTicket";
 import { useStored } from "../lib/stored";
 import { toast } from "../lib/toast";
+import { markOpened, useUnread } from "../lib/useNews";
 
 /** Each status's name, in the list's order: the work under way first, then what waits, then what's done. */
 const STATUS: Record<Ticket["status"], string> = {
@@ -120,6 +121,10 @@ export function Tickets({ initial }: { initial?: string }) {
   const counted = all.filter((t) => !mine || t.mine);
   const shown = places.includes(place) ? place : "all";
   const visible = base.filter((t) => shown === "all" || t.place === shown);
+  // News not opened yet has a red dot, and so does the tracker menu while the tracker picked hides one.
+  const unread = useUnread(pid).tickets;
+  const elsewhere = base.filter((t) => unread.includes(t.key) && !visible.includes(t));
+  const newsIn = (place: string) => (elsewhere.some((t) => place === "all" || t.place === place) ? <NewDot /> : undefined);
   const order = Object.keys(STATUS) as Ticket["status"][];
   const who = (t: Ticket) => t.assignee || NOBODY;
   const people = [...new Set(visible.map(who))].sort((a, b) => +(a === NOBODY) - +(b === NOBODY) || a.localeCompare(b));
@@ -144,6 +149,11 @@ export function Tickets({ initial }: { initial?: string }) {
   const key = run?.status === "pending" ? undefined : (run?.data?.key ?? sel);
   const listed = all.find((x) => x.key === key);
   const alone = useTicket(pid, listed ? undefined : key);
+  // The ticket picked here (a click, a link) or just created is opened: its dot goes, now or once it has one.
+  const fresh = !!key && unread.includes(key);
+  useEffect(() => {
+    if (fresh) markOpened(qc, pid, "tickets", key!);
+  }, [fresh, key, pid]);
   // No tracker has it (a key read from a branch name can name nothing): say so rather than show another ticket.
   const missing = !!key && !listed && alone.data === null;
   const missingFrom = missing ? ov?.branches.find((b) => b.ticket === key && b.role === "branch" && b.local) : undefined;
@@ -232,9 +242,10 @@ export function Tickets({ initial }: { initial?: string }) {
               className="select menu-select tk-trackers"
               label="Tracker"
               value={shown}
+              mark={newsIn("all")}
               options={[
-                { value: "all", label: `All trackers · ${counted.length}` },
-                ...places.map((p) => ({ value: p, label: `${p} · ${counted.filter((x) => x.place === p).length}` })),
+                { value: "all", label: `All trackers · ${counted.length}`, mark: newsIn("all") },
+                ...places.map((p) => ({ value: p, label: `${p} · ${counted.filter((x) => x.place === p).length}`, mark: newsIn(p) })),
                 { value: ADD, label: "Connect another tracker…" },
               ]}
               onChange={(v) => (v === ADD ? settings() : setPlace(v))}
@@ -268,6 +279,11 @@ export function Tickets({ initial }: { initial?: string }) {
               <label htmlFor="tk-q" className="sr-only">Search tickets</label>
               <input id="tk-q" className="input" placeholder="Search by key or title" value={search} onChange={(e) => setSearch(e.target.value, false)} onBlur={() => setSearch(search)} />
             </div>
+            {unread.length > 0 && (
+              <button className="btn btn-sm btn-icon" aria-label="Mark all as seen" data-tip={`Mark all as seen: clears the red dots of ${plural(unread.length, "ticket")}`} onClick={() => markOpened(qc, pid, "tickets")}>
+                <Icon name="check" size={14} />
+              </button>
+            )}
             <button className="btn btn-sm btn-icon" aria-label="Sync now" data-tip={q.data?.syncedAt ? `Sync now · synced ${ago(q.data.syncedAt)}` : "Sync now"} onClick={() => q.refetch()}>
               <Busy on={q.isFetching}><Icon name="refresh" size={14} /></Busy>
             </button>
@@ -335,6 +351,7 @@ export function Tickets({ initial }: { initial?: string }) {
                               key={x.key}
                               x={x}
                               active={x.key === t?.key}
+                              fresh={unread.includes(x.key)}
                               branch={branchOf(x)}
                               suggested={!!suggestions[x.key] && !x.release}
                               onPick={() => {
@@ -428,13 +445,15 @@ export function Tickets({ initial }: { initial?: string }) {
   );
 }
 
-/** A row of the list: status ring, key, title, then priority. Who has it shows in the heading above. */
-function TicketRow({ x, active, branch, suggested, onPick }: { x: Ticket; active: boolean; branch?: BranchView; suggested: boolean; onPick: () => void }) {
+/** A row of the list: status ring, key, title, then priority. Who has it shows in the heading above. `fresh`: news not
+ * opened yet, a red dot before the title. */
+function TicketRow({ x, active, fresh, branch, suggested, onPick }: { x: Ticket; active: boolean; fresh: boolean; branch?: BranchView; suggested: boolean; onPick: () => void }) {
   return (
     <button className="item-btn tk-row" aria-pressed={active} onClick={onPick}>
       <TicketRing t={x} />
       <span className="mono tk-row-key">{x.key}</span>
       <span className="tk-row-title">
+        {fresh && <NewDot tip="New ticket. Open it to clear the dot." />}
         <AgentDot b={branch} />
         {x.title}
       </span>

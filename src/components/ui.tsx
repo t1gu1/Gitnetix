@@ -108,6 +108,9 @@ export function useThumb(ref: RefObject<HTMLElement | null>, index: number, coun
   return thumb;
 }
 
+/** The red dot of news: on a pull request or ticket not opened yet, and on each tab, filter and menu leading to one. */
+export const NewDot = ({ tip }: { tip?: string }) => <span className="update-dot" role="img" aria-label="New" data-tip={tip} />;
+
 /** Reserves the width of the bold rendering so toggling the active weight doesn't resize the control. */
 export function FixedWidth({ children }: { children: ReactNode }) {
   return (

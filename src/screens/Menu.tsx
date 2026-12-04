@@ -17,6 +17,7 @@ import { DEFAULTS, SHORTCUTS, useKeys } from "../lib/keys";
 import { animates, useAnimations } from "../lib/motion";
 import { useNav } from "../lib/nav";
 import { THEMES } from "../lib/themes";
+import { useNotify } from "../lib/useNews";
 import { toast } from "../lib/toast";
 import { trackScreen } from "../lib/usage";
 import { AccountPage, AuditPage, EnterprisePage, PhoneCard, useAccount } from "./Account";
@@ -24,7 +25,7 @@ import { AISetupPanes } from "./AISetup";
 import { HooksPage } from "./Hooks";
 import { LogsPane } from "./Logs";
 import { Companion, GitProviders, Integrations } from "./Connections";
-import { Animations, Appearance, DictationSection, GROUPS, Keys, ShortcutsSection } from "./Settings";
+import { Animations, Appearance, DictationSection, GROUPS, Keys, Notifications, ShortcutsSection } from "./Settings";
 import { TemplatesPanes } from "./Templates";
 import { UsageStats } from "./UsageStats";
 import { ProjectFilesPage, WorktreesSection } from "./WorktreePaths";
@@ -167,6 +168,7 @@ function SettingsPage({ id, cfg, project, open, back }: { id: string; cfg?: Conf
   if (page === "usage") return <UsageStats />;
   if (page === "appearance") return <Appearance />;
   if (page === "animations") return <Animations />;
+  if (page === "notifications") return <Notifications />;
   if (page === "dictation") return <DictationSection open={open} />;
   if (page === "shortcuts") return <ShortcutsSection />;
   if (page === "branchTypes") return project ? <BranchTypesPage key={project.id} project={project} /> : null;
@@ -423,6 +425,7 @@ function AppSettings({ cfg, open }: { cfg?: Config; open: (id: string) => void }
   const keys = useKeys();
   const changedKeys = SHORTCUTS.filter((s) => keys[s.id] !== DEFAULTS[s.id]).length;
   const { off } = useAnimations();
+  const notifyOff = Object.values(useNotify()[0]).filter((v) => !v).length;
   const [term, setTerm] = useTermDefault();
   const i = cfg?.integrations;
   const s = cfg?.server;
@@ -439,6 +442,7 @@ function AppSettings({ cfg, open }: { cfg?: Config; open: (id: string) => void }
           <SheetChoice label="Language" value={cfg?.ui.language ?? "en"} options={LANGS} onChange={(v) => setUi.mutate({ language: v })} />
           <SheetLink label="Theme" value={THEMES.find((t) => t.id === nav.themePref)?.name ?? "System"} onClick={() => open("appearance")} />
           <SheetLink label="Animations" value={off.length ? `${off.length} off` : "All on"} onClick={() => open("animations")} />
+          <SheetLink label="Notifications" tip="Red dots, system notifications and update prompts" value={notifyOff ? `${notifyOff} off` : "All on"} onClick={() => open("notifications")} />
           <SheetLabel>Work</SheetLabel>
           <SheetChoice label="Terminal opens on" tip="What a branch's terminal opens on until a tab is picked there" value={term} options={[{ value: "agent", label: "Agent" }, { value: "shell", label: "Shell" }]} onChange={(v) => setTerm(v as typeof term)} />
           <SheetLink label="Worktree files" tip="Copied or linked into new worktrees, for every project" value={files || "None"} none={!files} onClick={() => open("worktrees")} />

@@ -163,17 +163,17 @@ export function AgentPicker({ value: saved, onChange, compact, perProject }: { v
 }
 
 /** `hint`: a word on the option, at the menu row's end (the picked one shows its check there instead). */
-/** `lead`: a mark drawn before the label in the menu row (a status ring, priority bars). */
-type Option = { value: string; label: string; hint?: string; lead?: ReactNode };
+/** `lead`: a mark drawn before the label in the menu row (a status ring, priority bars); `mark`: one after it (a news dot). */
+type Option = { value: string; label: string; hint?: string; lead?: ReactNode; mark?: ReactNode };
 
-type ChoiceProps = { label: string; value: string; options: Option[]; onChange: (v: string) => void; className?: string; id?: string; style?: CSSProperties; search?: string; lead?: ReactNode; alignRight?: boolean };
+type ChoiceProps = { label: string; value: string; options: Option[]; onChange: (v: string) => void; className?: string; id?: string; style?: CSSProperties; search?: string; lead?: ReactNode; mark?: ReactNode; alignRight?: boolean };
 
 /**
  * A button opening the options as a menu, like a branch's right-click one; `select menu-select` styles it as a form field.
  * `search`: the placeholder of a field filtering the options, in a wider menu (e.g. branches, whose names run long); on by itself for long lists.
  * `alignRight`: the menu's right edge under the button's, for a value at the end of a row.
  */
-export function MenuChoice({ label, value, options, onChange, className = "picker-act", id, style, search, lead, alignRight }: ChoiceProps) {
+export function MenuChoice({ label, value, options, onChange, className = "picker-act", id, style, search, lead, mark, alignRight }: ChoiceProps) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   return (
     <>
@@ -192,6 +192,7 @@ export function MenuChoice({ label, value, options, onChange, className = "picke
         <span className="menu-lead">
           {lead}
           <span className="ellipsis">{options.find((o) => o.value === value)?.label ?? (value || label)}</span>
+          {mark}
         </span>
         <Icon name="chevronDown" size={10} />
       </button>
@@ -203,7 +204,7 @@ export function MenuChoice({ label, value, options, onChange, className = "picke
           label={label}
           onClose={() => setMenu(null)}
           search={search ?? (options.length > SEARCH_ABOVE ? "Filter" : undefined)}
-          items={options.map((o) => ({ id: o.value || "default", label: o.lead ? <span className="menu-lead">{o.lead}{o.label}</span> : o.label, text: o.label, icon: null, hint: o.value === value ? <Icon name="check" size={13} /> : o.hint, run: () => onChange(o.value) }))}
+          items={options.map((o) => ({ id: o.value || "default", label: o.lead || o.mark ? <span className="menu-lead">{o.lead}{o.label}{o.mark}</span> : o.label, text: o.label, icon: null, hint: o.value === value ? <Icon name="check" size={13} /> : o.hint, run: () => onChange(o.value) }))}
         />
       )}
     </>

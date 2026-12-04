@@ -19,7 +19,8 @@ import { Dictation } from "./lib/dictation";
 import { useAppKeys } from "./lib/keys";
 import { useApplyAnimations, usePauseWhenIdle } from "./lib/motion";
 import { NavProvider, PAGES, ProjectView, useNav, useVisited, WORKTREES, type Route } from "./lib/nav";
-import { useNews, useUnread } from "./lib/useNews";
+import { newsPages } from "./lib/news";
+import { useNews, useNotify, useUnread } from "./lib/useNews";
 import { Toasts } from "./lib/toast";
 import { trackScreen } from "./lib/usage";
 import { useZoomKeys } from "./lib/zoom";
@@ -175,7 +176,9 @@ function MobileTabs() {
   const [more, setMore] = useState<{ x: number; y: number } | null>(null);
   const inMore = MORE_PAGES.some((p) => p.route.name === r.name);
   const tab = inMore ? MOBILE_TABS.length : MOBILE_TABS.findIndex((t) => t.route.name === r.name);
-  const unread: string[] = useUnread(nav.projectId);
+  // Pages with something not opened yet, but the one shown: its rows have their own dots.
+  const [{ tabs: tabDots }] = useNotify();
+  const unread: string[] = newsPages(useUnread(nav.projectId)).filter((p) => tabDots && (nav.menuOpen || p !== r.name));
   // The bubble behind the current tab's icon, sliding from the previous one; none while the menu is open.
   const bubble = useThumb(bar, nav.menuOpen ? -1 : tab, MOBILE_TABS.length + 1, ":scope > button > span");
   // Off the desktop: re-pair, e.g. once the desktop's address or port changed.

@@ -636,7 +636,7 @@ Spacing: xs 4px, sm 8px, md 12px, lg 16px, xl 24px, 2xl 32px
 Radius: none 0px, sm 2px, md 3px, circle 50%
 Rules:
 - The Control Rule. Ink (`--fg`) means "this is yours": selection, the active tab, segment and tag, check fills and focus, in every theme; `--accent` marks controls only (white in Black & White).
-- The Meaning Rule. Branch type, trunk, release, props and people carry no hue; a hue answers added, deleted, warning or conflict, or is the Agent Working rainbow.
+- The Meaning Rule. Branch type, trunk, release, props and people carry no hue; a hue answers added, deleted, warning or conflict, is the red dot of something new, or is the Agent Working rainbow.
 - The Agent Working Rule. Anything an agent is working on flows with the incumbent rainbow (`--g1` to `--g4`), and nothing else may, except a skill called in a prompt box; this includes the current commit's station in the AI rebase dialog. A waiting agent is Warn.
 - The Theme Rule. Black & White is the default and what System follows; the other 36 themes keep their own ground, panel, text and accent, get the derived steps mixed from their colours, and take the same shapes, type, hairlines and map structure.
 - The One Loud Voice Rule. Antonio is used only for screen and page titles, the welcome heading, the next release, headline numerals and the current theme's name on Appearance; dialog titles are Inter 15px 600.

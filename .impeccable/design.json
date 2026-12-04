@@ -1028,7 +1028,7 @@
       },
       {
         "name": "The Meaning Rule",
-        "body": "Branch type, trunk, release, props and people carry no hue. Type reads as a text label (FEAT, FIX); trunk and release read by position and the display face. Names carry no hue either, like branch types and labels: an avatar without a picture is the same neutral disc for everyone. A hue on screen must answer \"added, deleted, warning or conflict\", or be the Agent Working rainbow.",
+        "body": "Branch type, trunk, release, props and people carry no hue. Type reads as a text label (FEAT, FIX); trunk and release read by position and the display face. Names carry no hue either, like branch types and labels: an avatar without a picture is the same neutral disc for everyone. A hue on screen must answer \"added, deleted, warning or conflict\", be the red dot of something new (`.update-dot`: a newer release, or a pull request or ticket not opened yet and each tab, filter and menu leading to it), or be the Agent Working rainbow.",
         "section": "colors"
       },
       {

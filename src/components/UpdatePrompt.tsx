@@ -6,6 +6,7 @@ import { queryClient } from "../api/hooks";
 import { isLocal, isPhoneApp, openExternal } from "../api/transport";
 import { plural } from "../lib/format";
 import { useIdle } from "../lib/motion";
+import { useNotify } from "../lib/useNews";
 import { notes, releasesBetween, type ReleaseNote } from "../lib/releaseNotes";
 import { toast } from "../lib/toast";
 import { Icon } from "./Icon";
@@ -40,8 +41,12 @@ export async function checkUpdate(): Promise<Update | null> {
   return u;
 }
 
-/** The newer release {@link UpdatePrompt} found, for the dots on the settings gear and the menu's update button. */
-export const useNewerRelease = () => useQuery({ queryKey: NEWER, queryFn: newer, enabled: false }).data;
+/** The newer release {@link UpdatePrompt} found, for the dots on the settings gear and the menu's update button; none
+ * with Gitnetix updates off in Settings > Notifications. */
+export function useNewerRelease() {
+  const found = useQuery({ queryKey: NEWER, queryFn: newer, enabled: false }).data;
+  return useNotify()[0].update ? found : undefined;
+}
 
 /** The phone page (app.gitnetix.app) has no updater, and one saved to the home screen can stay open for days on an old
  * build. Each build renames its script: reloads when the site's index.html names another one. False when it is the same. */
@@ -83,6 +88,7 @@ export function UpdatePrompt() {
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState<unknown>(null);
   const idle = useIdle();
+  const [{ update: tellUpdate }] = useNotify();
   // Paused while idle or hidden, as the animations; back from idle past 15 minutes, it checks at once and the 15 minutes start over.
   // A find stops it: the update button checks again anyway.
   const found = useQuery({
@@ -98,7 +104,8 @@ export function UpdatePrompt() {
   useEffect(() => {
     if (found.isPending || launched.current) return;
     launched.current = true;
-    if (found.data) setUpdate(found.data);
+    // Off in Settings > Notifications: Check and update still opens it.
+    if (found.data && tellUpdate) setUpdate(found.data);
   }, [found.isPending]);
 
   useEffect(() => {

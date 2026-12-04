@@ -387,8 +387,9 @@ a:hover {
   background: var(--raised);
   color: var(--fg);
 }
-/* A newer release waits: a dot on the gear's corner, before the menu's update button, after the profile menu's Settings,
-   and on the avatar's corner where no gear shows (no project open, a narrow window). */
+/* Something new, in red: a newer release on the gear's corner, before the menu's update button, after the profile menu's
+   Settings and on the avatar's corner where no gear shows (no project open, a narrow window); a new pull request or ticket
+   on its row and on each project tab, page tab, filter and menu leading to it (NewDot). */
 .update-dot {
   display: inline-block;
   flex: none;
@@ -396,7 +397,11 @@ a:hover {
   height: 7px;
   border-radius: 50%;
   vertical-align: middle;
-  background: var(--accent);
+  background: var(--del-fg);
+}
+:is(.pr-row-title, .tk-row-title) > .update-dot {
+  margin-right: 7px;
+  vertical-align: 1px;
 }
 .hdr-gear > .update-dot,
 .profile-btn > .update-dot {
@@ -417,6 +422,20 @@ a:hover {
 }
 .ctx-menu .update-dot {
   margin-left: 6px;
+}
+/* News beside a label: at its top-right corner, like a page tab's (NewDot). */
+:is(.seg, .tab-project-open, .menu-lead) .update-dot {
+  transform: translateY(-6px);
+}
+.seg .update-dot {
+  margin-left: 2px;
+}
+:is(.tab-project-open, .menu-lead) > .update-dot {
+  margin-left: -5px;
+}
+/* A menu row's label clips its overflow (ellipsis): room above for the raised dot. The row's 30px min-height absorbs it. */
+.ctx-item .menu-lead {
+  padding-block: 3px;
 }
 /* Hover shows a ring only: scaling the avatar to a fractional size knocks its initials off center in WebKit. */
 .profile-btn > .user-avatar {

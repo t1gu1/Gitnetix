@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -7,13 +8,15 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
-import { useAction, useAgents, useProjects, useReorderProjects } from "../api/hooks";
+import { useAction, useAgents, useConfig, useProjects, useReorderProjects } from "../api/hooks";
 import type { ProjectSummary } from "../api/types";
 import { lastWorkIn } from "../lib/agentLog";
+import { plural } from "../lib/format";
 import { showKeys, useKeys } from "../lib/keys";
 import { animates } from "../lib/motion";
 import { PAGES, useNav, type Route } from "../lib/nav";
-import { useUnread } from "../lib/useNews";
+import { newsKey, newsPages, readSeen } from "../lib/news";
+import { useNotify, useUnread } from "../lib/useNews";
 import { Icon } from "./Icon";
 import { ProfileButton } from "./Profiles";
 import { useNewerRelease } from "./UpdatePrompt";
@@ -94,7 +97,12 @@ export function TopBar() {
     p.runningAgents > 0 || visited.includes(p.id);
   const keys = useKeys();
   const newer = useNewerRelease();
-  const unread: string[] = useUnread(nav.projectId);
+  const unread = useUnread(nav.projectId);
+  // Settings > Notifications can keep the dots inside the pages.
+  const [{ tabs: tabDots }] = useNotify();
+  // Projects with a pull request or ticket not opened yet: a red dot on their tab, but the open one's page tabs have it.
+  const view = useConfig().data?.ui.view;
+  const newsIn = useMemo(() => new Set(Object.keys(view ?? {}).filter((k) => k.startsWith(newsKey("")) && newsPages(readSeen(view![k]).unread).length).map((k) => k.slice(newsKey("").length))), [view]);
 
   // Tabs are reordered with pointer events: HTML5 drag-and-drop clashes with the webview's folder drop.
   const saveOrder = useReorderProjects();
@@ -111,6 +119,7 @@ export function TopBar() {
   const pagesBar = useRef<HTMLElement>(null);
   // Worktrees is a tab of its own: while it is on, no project tab is the current one and their page tabs hide.
   const wt = nav.inWorktrees;
+  const dotOn = (id: string) => tabDots && newsIn.has(id) && (wt || id !== nav.projectId);
   const page = PAGES.findIndex((p) => p.route.name === nav.route.name);
   const ink = useThumb(pagesBar, page, PAGES.length);
   // On a narrow window the page bar scrolls: keep the current page's tab in sight.
@@ -294,6 +303,7 @@ export function TopBar() {
               <button
                 className="tab-project-open"
                 aria-pressed={!wt && p.id === nav.projectId}
+                aria-label={dotOn(p.id) ? `${p.name}, something new` : undefined}
                 title={`Drag to reorder, or ${showKeys(keys.moveLeft)} and ${showKeys(keys.moveRight)}`}
                 onPointerDown={(e) => {
                   touch.current = e.pointerType === "touch";
@@ -328,6 +338,7 @@ export function TopBar() {
                   />
                 )}
                 <FixedWidth>{p.name}</FixedWidth>
+                {dotOn(p.id) && <span className="update-dot" aria-hidden />}
               </button>
               <button
                 className="tab-project-close"
@@ -375,13 +386,16 @@ export function TopBar() {
         {ink && <span className="tabs-ink" style={ink} aria-hidden />}
         {PAGES.map((p) => {
           const active = nav.route.name === p.route.name;
-          const news = unread.includes(p.route.name);
+          // Not on the page shown: its rows have their own dots.
+          const n = tabDots && !active && (p.route.name === "prs" || p.route.name === "tickets") ? unread[p.route.name].length : 0;
+          const news = n > 0;
           return (
             <button
               key={p.label}
               className="tab-page"
               aria-current={active ? "page" : undefined}
               aria-label={news ? `${p.label}, something new` : undefined}
+              data-tip={news ? `New: ${plural(n, p.route.name === "prs" ? "pull request" : "ticket")}, marked with a red dot` : undefined}
               onClick={() => nav.go(p.route)}
             >
               <Icon name={p.icon} size={14} />

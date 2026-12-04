@@ -8,11 +8,13 @@ import { Seg } from "../components/ui";
 import { BUILT_IN, comboOf, DEFAULTS, keyCaps, SHORTCUTS, showKeys, usedBy, useKeys, useSetKeys } from "../lib/keys";
 import { ANIMATIONS, useAnimations } from "../lib/motion";
 import { useNav } from "../lib/nav";
+import type { Notify } from "../lib/news";
+import { useNotify } from "../lib/useNews";
 import { ansi, original, otherMode, resolveTheme, THEMES, type Theme } from "../lib/themes";
 
 /** App settings by group: id, label, icon. Their labels title the pages the settings sheet opens. */
 export const GROUPS: [string, [string, string, string][]][] = [
-  ["General", [["appearance", "Appearance", "brush"], ["animations", "Animations", "play"], ["terminal", "Terminal", "terminal"], ["worktrees", "Worktrees", "layers"], ["dictation", "Voice dictation", "mic"], ["shortcuts", "Shortcuts", "keyboard"]]],
+  ["General", [["appearance", "Appearance", "brush"], ["animations", "Animations", "play"], ["notifications", "Notifications", "alert"], ["terminal", "Terminal", "terminal"], ["worktrees", "Worktrees", "layers"], ["dictation", "Voice dictation", "mic"], ["shortcuts", "Shortcuts", "keyboard"]]],
   ["AI", [["ai", "AI setup", "sparkle"], ["templates", "Templates", "edit"]]],
   ["Git", [["git", "Git providers", "pr"]]],
   ["Integrations", [["tools", "Jira, Trello, Asana, Linear", "ticket"], ["companion", "Companion & MCP", "phone"]]],
@@ -267,6 +269,31 @@ export function Animations() {
         })}
       </div>
     </>
+  );
+}
+
+/** Notifications: what Gitnetix tells you about, then where: the red dots on the tabs and the system notifications. */
+export function Notifications() {
+  const [on, set] = useNotify();
+  const sw = (k: keyof Notify, label: string, tip: string) => <SheetSwitch label={label} tip={tip} on={on[k]} flip={() => set({ ...on, [k]: !on[k] })} />;
+  return (
+    <div className="sheet-stack">
+      <SheetBox title="Tell me about" sub="every project">
+        <div className="sheet-col">
+          {sw("prs", "New pull requests", "A pull request someone else opens: a red dot on it and a system notification")}
+          {sw("ready", "My pull requests ready to merge", "One of yours approved, with its checks passed and no conflict: a red dot on it and a system notification")}
+          {sw("tickets", "New tickets", "A ticket new in your Tickets list: a red dot on it and a system notification")}
+          {sw("agents", "Agents", "An agent is done, failed, hit a usage limit or waits for you: a system notification")}
+          {sw("update", "Gitnetix updates", "A newer version: a red dot on the settings gear and a prompt at launch. Check and update in Settings still works")}
+        </div>
+      </SheetBox>
+      <SheetBox title="Where">
+        <div className="sheet-col">
+          {sw("tabs", "Dots on project and page tabs", "Off, the red dots show only inside Pull requests and Tickets: on the filters and the new rows")}
+          {sw("os", "System notifications", isLocal ? "Notifications from your computer, even while Gitnetix is behind other windows. Off, only the red dots tell" : "A buzz and a message while this page is open. Off, only the red dots tell")}
+        </div>
+      </SheetBox>
+    </div>
   );
 }
 

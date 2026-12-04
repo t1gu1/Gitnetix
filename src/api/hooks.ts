@@ -52,6 +52,7 @@ import { askFork } from "../lib/forkAsk";
 import { askGitLogin } from "../lib/gitLogin";
 import { DEFAULT_TYPES } from "../lib/kinds";
 import { dictationModel } from "../lib/dictation";
+import { readNotify } from "../lib/news";
 import { heard } from "../lib/rebaseRuns";
 import { sayIn, toast } from "../lib/toast";
 
@@ -65,8 +66,9 @@ export const queryClient = new QueryClient({
 const told = new Set<string>();
 
 /** News for the user: on the desktop a system notification while the window is behind, elsewhere a buzz and a toast
- * (of `title` only) while the page is open. */
+ * (of `title` only) while the page is open. None with System notifications off in Settings > Notifications. */
 export function announce(title: string, body: string, kind: "info" | "error" = "info") {
+  if (!readNotify(queryClient.getQueryData<Config>(["config"])?.ui.view).os) return;
   if (isLocal) return void command("notify", { title, body }).catch(() => {});
   navigator.vibrate?.([200, 100, 200]);
   toast(title, kind, kind === "error" ? undefined : 8000);
@@ -74,6 +76,7 @@ export function announce(title: string, body: string, kind: "info" | "error" = "
 
 /** "Agent on feat/x is done", when a run needs the user. */
 function tell(qc: QueryClient, s: AgentSession | undefined, what: string, kind: "info" | "error" = "info") {
+  if (!readNotify(qc.getQueryData<Config>(["config"])?.ui.view).agents) return;
   const project = qc.getQueryData<ProjectSummary[]>(["projects"])?.find((p) => p.id === s?.projectId)?.name ?? "";
   announce(`Agent${s ? ` on ${s.branch}` : ""} ${what}`, project, kind);
 }

@@ -11,11 +11,12 @@ import { DiffView, type DiffAt, type Review } from "../components/DiffView";
 import { Icon } from "../components/Icon";
 import { PictureSource } from "../components/Picture";
 import { Resizer, usePaneWidth } from "../components/Resizer";
-import { ago, Busy, Empty, EmptyState, ErrorBox, Header, Loading, Markdown, MEDIA, MediaAsk, Modal, Seg, swipeProps } from "../components/ui";
+import { ago, Busy, Empty, EmptyState, ErrorBox, Header, Loading, Markdown, MEDIA, MediaAsk, Modal, NewDot, Seg, swipeProps } from "../components/ui";
 import { plural } from "../lib/format";
 import { useNav } from "../lib/nav";
 import { useStored, useStoredFlag } from "../lib/stored";
 import { copyToClipboard, toast } from "../lib/toast";
+import { markOpened, useUnread } from "../lib/useNews";
 
 type Tab = "open" | "review" | "closed";
 type View = "conversation" | "files";
@@ -82,11 +83,21 @@ export function PullRequests({ initial }: { initial?: number }) {
       },
     );
   // Review requests are always on someone else's pull requests, so the author filter skips them.
-  const inTab = (p: PrSummary, t: Tab) =>
+  const inTab = (p: PrSummary, t: Tab, w = who) =>
     t === "review"
       ? p.reviewRequested && p.state !== "merged" && p.state !== "closed"
-      : (who === "all" || p.mine === (who === "mine")) && (t === "closed" ? p.state === "merged" || p.state === "closed" : p.state === "open" || p.state === "draft");
+      : (w === "all" || p.mine === (w === "mine")) && (t === "closed" ? p.state === "merged" || p.state === "closed" : p.state === "open" || p.state === "draft");
   const list = items.filter((p) => inTab(p, tab));
+  // News not opened yet has a red dot, and so does each filter that would bring a hidden one into view.
+  const unread = useUnread(pid).prs;
+  const hidden = items.filter((p) => unread.includes(p.number) && !list.includes(p));
+  const tabNews = (t: Tab) => t !== tab && hidden.some((p) => inTab(p, t, "all"));
+  const whoNews = (w: Who) => w !== who && hidden.some((p) => inTab(p, tab, w));
+  // The pull request picked here, by a click or a link, is opened: its dot goes, now or once it has one.
+  const fresh = !!sel && unread.includes(sel);
+  useEffect(() => {
+    if (fresh) markOpened(qc, pid, "prs", sel!);
+  }, [fresh, sel, pid]);
   // By person only when others' pull requests show: Mine is all one person.
   const onlyMine = tab !== "review" && who === "mine";
   const by = onlyMine ? "status" : group;
@@ -139,7 +150,7 @@ export function PullRequests({ initial }: { initial?: number }) {
               onChange={(t) => { setTab(t); choose(undefined); }}
               options={(["open", "review", "closed"] as Tab[]).map((t) => ({
                 value: t,
-                label: <>{t === "open" ? "Open" : t === "review" ? "To review" : "Closed"} <span className="faint">{items.filter((p) => inTab(p, t)).length}</span></>,
+                label: <>{t === "open" ? "Open" : t === "review" ? "To review" : "Closed"} <span className="faint">{items.filter((p) => inTab(p, t)).length}</span>{tabNews(t) && <NewDot />}</>,
               }))}
             />
             {tab !== "review" && (
@@ -147,7 +158,7 @@ export function PullRequests({ initial }: { initial?: number }) {
                 label="Author"
                 value={who}
                 onChange={(w) => { setWho(w); choose(undefined); }}
-                options={[{ value: "mine", label: "Mine" }, { value: "others", label: "Others" }, { value: "all", label: "All" }]}
+                options={(["mine", "others", "all"] as Who[]).map((w) => ({ value: w, label: <>{w === "mine" ? "Mine" : w === "others" ? "Others" : "All"}{whoNews(w) && <NewDot />}</> }))}
               />
             )}
             <Seg
@@ -162,6 +173,11 @@ export function PullRequests({ initial }: { initial?: number }) {
               <label htmlFor="pr-q" className="sr-only">Search pull requests</label>
               <input id="pr-q" className="input" placeholder="Search by number, title, branch or author" value={search} onChange={(e) => setSearch(e.target.value, false)} onBlur={() => setSearch(search)} />
             </div>
+            {unread.length > 0 && (
+              <button className="btn btn-sm btn-icon" aria-label="Mark all as seen" data-tip={`Mark all as seen: clears the red dots of ${plural(unread.length, "pull request")}`} onClick={() => markOpened(qc, pid, "prs")}>
+                <Icon name="check" size={14} />
+              </button>
+            )}
             <button className="btn btn-sm btn-icon" aria-label="Sync now" data-tip={prs.dataUpdatedAt ? `Sync now · synced ${ago(new Date(prs.dataUpdatedAt).toISOString())}` : "Sync now"} onClick={sync}>
               <Busy on={prs.isFetching}><Icon name="refresh" size={14} /></Busy>
             </button>
@@ -222,7 +238,7 @@ export function PullRequests({ initial }: { initial?: number }) {
                             </div>
                           )}
                           {s.items.map((p) => (
-                            <PrRow key={p.number} p={p} base={ov?.defaultBranch} active={p.number === current} onPick={() => opened(p.number)} />
+                            <PrRow key={p.number} p={p} base={ov?.defaultBranch} active={p.number === current} fresh={unread.includes(p.number)} onPick={() => opened(p.number)} />
                           ))}
                         </Fragment>
                       ))}
@@ -278,13 +294,16 @@ function ForkPick({ fork, onPick }: { fork: PrFork; onPick: (to: string) => void
 }
 
 /** A row of the list: its state as a station ring, the title, then number and branch (and its base, when it is not the
- * default branch). Who opened it shows in the heading above. */
-function PrRow({ p, base, active, onPick }: { p: PrSummary; base?: string; active: boolean; onPick: () => void }) {
+ * default branch). Who opened it shows in the heading above. `fresh`: news not opened yet, a red dot before the title. */
+function PrRow({ p, base, active, fresh, onPick }: { p: PrSummary; base?: string; active: boolean; fresh: boolean; onPick: () => void }) {
   return (
     <button className="item-btn pr-row" aria-pressed={active} onClick={onPick}>
       <span className="pr-ring" data-state={p.state} />
       <span className="pr-row-text">
-        <span className="pr-row-title">{p.title}</span>
+        <span className="pr-row-title">
+          {fresh && <NewDot tip={`${p.mine ? "Ready to merge" : "New pull request"}. Open it to clear the dot.`} />}
+          {p.title}
+        </span>
         <span className="pr-row-meta">
           <span className="mono">#{p.number}</span>
           {p.fork && <span className="tag">Fork</span>}
