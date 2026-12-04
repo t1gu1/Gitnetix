@@ -55,6 +55,7 @@ import { AbortModal } from "./AbortModal";
 import { agentWords, BranchMap, BranchTags, lineageOf, lookItem, originOf, revealBranch, useAgentOf, useMapLayout, type AgentInfo, type FocusItem } from "./BranchMap";
 import { offersRebase, useBranchActions, useCommit, type BranchDialog, type BranchTarget } from "./BranchMenu";
 import { DeleteTagModal } from "./CommitMenu";
+import { Docs } from "./Docs";
 import { FileHistory } from "./FileHistory";
 import { FirstBranch } from "./FirstBranch";
 import { PublishModal } from "./Publish";
@@ -132,6 +133,8 @@ export function Workspace() {
   const [mapAt, setMapAt] = useState<{ branch: string; mode?: Mode; file?: string; preview?: boolean }>({ branch: "" });
   // The branch whose files panel the card's Files button opened: with no WIP, the panel waits for it.
   const [mapFiles, setMapFiles] = useState("");
+  // The branch whose Markdown files the card's Docs button opened, in place of the map.
+  const [docsOf, setDocsOf] = useState<string>();
   const actions = useBranchActions(pid, (kind, branch, onto) => {
     // Committing everything with no AI to write the message: the branch's uncommitted work, its message box open.
     if (kind === "commit") return openFocus(branch, "wip");
@@ -583,7 +586,9 @@ export function Workspace() {
         </div>
       )}
 
-      {o && (
+      {o && docsOf ? (
+        <Docs pid={pid} branch={docsOf} onClose={() => setDocsOf(undefined)} />
+      ) : o && (
         <main
           className="ws"
           data-slide={focused ? slide.dir : undefined}
@@ -712,22 +717,32 @@ export function Workspace() {
                   );
                 }}
                 filesButton={(b) => {
-                  if (!b.exists || b.wip) return null;
+                  if (!b.exists) return null;
                   const shown = mapFiles === b.name;
-                  return (
-                    <button
-                      className="btn btn-sm map-card-files"
-                      aria-pressed={shown}
-                      data-tip={shown ? "Hide the files" : "Show the branch's files"}
-                      onClick={() => {
-                        setMapFiles(shown ? "" : b.name);
-                        // Hidden, its open file goes too.
-                        if (shown) setMapAt({ branch: b.name, mode: mapOf(b).mode });
-                      }}
-                    >
-                      <Icon name="folder" size={12} />
-                      Files
+                  const docs = (
+                    <button className="btn btn-sm map-card-docs" aria-label="Docs" data-tip="Read the branch's READMEs and other Markdown files" onClick={() => setDocsOf(b.name)}>
+                      <Icon name="book" size={14} />
                     </button>
+                  );
+                  // With uncommitted work, the files panel shows on its own: no Files button.
+                  if (b.wip) return docs;
+                  return (
+                    <>
+                      <button
+                        className="btn btn-sm map-card-files"
+                        aria-label="Files"
+                        aria-pressed={shown}
+                        data-tip={shown ? "Hide the files" : "Show the branch's files"}
+                        onClick={() => {
+                          setMapFiles(shown ? "" : b.name);
+                          // Hidden, its open file goes too.
+                          if (shown) setMapAt({ branch: b.name, mode: mapOf(b).mode });
+                        }}
+                      >
+                        <Icon name="folder" size={14} />
+                      </button>
+                      {docs}
+                    </>
                   );
                 }}
               />
@@ -1862,7 +1877,7 @@ export function MapDiff({
 }
 
 /** Where `branch` is on disk: its worktree, or the project's folder when the main checkout has it; none when no checkout has it. */
-function useCheckoutPath(pid: string, branch: string) {
+export function useCheckoutPath(pid: string, branch: string) {
   const o = useOverview(pid).data;
   const projects = useProjects().data;
   const v = o?.branches.find((x) => x.name === branch);
@@ -1870,7 +1885,7 @@ function useCheckoutPath(pid: string, branch: string) {
 }
 
 /** Shows file `path` of the checkout at `root` in the system file manager (desktop only). None without a `root`. */
-function RevealFile({ root, path }: { root?: string; path: string }) {
+export function RevealFile({ root, path }: { root?: string; path: string }) {
   if (!isLocal || !root) return null;
   return (
     <button className="btn btn-sm btn-icon" aria-label="Open in file explorer" data-tip="Open in file explorer" onClick={() => revealPath(`${root}/${path}`).catch((e) => toast(String(e), "error"))}>
@@ -3544,7 +3559,7 @@ function useDiffBlame(pid: string, branch: string | undefined, mode: Mode, f: Fi
 
 /** A Markdown file of the repository rendered, its own pictures loaded from the repository at the same version, what
  *  `hunks` added tinted green. */
-function MarkdownPreview({ pid, branch, mode, path, staged, commit, stash, text, hunks }: { pid: string; branch?: string; mode: Mode; path: string; staged?: boolean; commit?: string; stash?: string; text: string; hunks?: Hunk[] }) {
+export function MarkdownPreview({ pid, branch, mode, path, staged, commit, stash, text, hunks }: { pid: string; branch?: string; mode: Mode; path: string; staged?: boolean; commit?: string; stash?: string; text: string; hunks?: Hunk[] }) {
   const at = { projectId: pid, branch, mode, staged, commit };
   const load = async (src: string) => {
     const pic = repoPath(path, src);

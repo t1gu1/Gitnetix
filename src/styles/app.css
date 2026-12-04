@@ -3413,10 +3413,12 @@ button.map-card-key:hover {
 .map-card-acts > .split-main {
   min-width: 0;
 }
-/* Same height as the split button beside it. */
-.map-card-acts > .map-card-files {
+/* Icon only, square, as tall as the split button beside it. */
+.map-card-acts > :is(.map-card-files, .map-card-docs) {
   flex: none;
+  width: 34px;
   height: auto;
+  padding: 0;
   margin-left: 8px;
 }
 /* Open: outlined in the text colour, so it reads as a toggle that is on. */
@@ -16970,4 +16972,199 @@ label.sheet-row {
 }
 .sheet-v.lgs-err {
   color: var(--del-fg);
+}
+
+/* Docs (Docs.tsx): a branch's Markdown files listed on the left, READMEs first; the open one rendered in the middle;
+   its headings and what the branch changed in it on the right. */
+.docs .map-title {
+  margin: 0;
+}
+.docs-branch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.docs-branch > svg {
+  flex: none;
+  color: var(--faint);
+}
+.docs-find {
+  width: 240px;
+  height: 28px;
+}
+.docs-body {
+  flex-direction: row;
+}
+.docs-list {
+  flex: 0 0 280px;
+  overflow: auto;
+  padding: 4px 8px 16px;
+  border-right: 1px solid var(--line);
+}
+.docs-lab {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  padding: 16px 10px 6px;
+  color: var(--faint);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 14px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+/* A folder's path stays as written. */
+.docs-lab.mono {
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.docs-lab > .mono {
+  letter-spacing: 0;
+}
+.docs-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 10px 8px;
+  border: 0;
+  border-radius: var(--r);
+  background: transparent;
+  color: var(--muted);
+  text-align: left;
+}
+.docs-item > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--faint);
+}
+.docs-item:hover {
+  background: var(--raised);
+  color: var(--fg);
+}
+.docs-item[aria-current] {
+  background: var(--sel);
+  color: var(--fg);
+}
+.docs-item[aria-current] > svg {
+  color: var(--fg);
+}
+.docs-item-name {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+.docs-item-name > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+}
+.docs-item-name > .mono {
+  color: var(--faint);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 15px;
+}
+.docs-nums {
+  flex: none;
+  font-size: 11px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.docs-read {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: auto;
+}
+/* A heading picked in the outline stops under the sticky path bar, not behind it. */
+.docs-read .md :is(h2, h3) {
+  scroll-margin-top: 60px;
+}
+.docs-crumb {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 12px 0 24px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+  font-size: 12px;
+}
+.docs-crumb > .mono {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg);
+}
+.docs-toc {
+  flex: 0 0 240px;
+  overflow: auto;
+  padding: 4px 16px 20px;
+  border-left: 1px solid var(--line);
+}
+.docs-toc > .docs-lab {
+  padding-left: 0;
+}
+.docs-toc > button {
+  display: block;
+  width: 100%;
+  padding: 5px 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 18px;
+  text-align: left;
+}
+.docs-toc > button.sub {
+  padding-left: 14px;
+  font-size: 12.5px;
+}
+.docs-toc > button:hover {
+  color: var(--fg);
+}
+.docs-kv {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.docs-kv > .mono {
+  font-size: 12px;
+}
+@media (max-width: 1100px) {
+  .docs-toc {
+    display: none;
+  }
+}
+/* A phone: the list over the file. */
+@media (max-width: 720px) {
+  .docs-body {
+    flex-direction: column;
+  }
+  .docs-list {
+    flex: 0 0 auto;
+    max-height: 35%;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .docs-find {
+    width: auto;
+    flex: 1 1 120px;
+  }
 }
