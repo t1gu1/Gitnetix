@@ -11,8 +11,9 @@ import "./styles/app.css";
 
 import { queryClient } from "./api/hooks";
 import { App } from "./App";
+import { Crash } from "./components/Crash";
 import { applyTheme, DEFAULT_THEME, resolveTheme } from "./lib/themes";
-import { trackClicks } from "./lib/usage";
+import { trackClicks, trackErrors } from "./lib/usage";
 
 // iOS Safari ignores user-scalable=no; cancelling WebKit's pinch gesture is the only way to block it.
 if (navigator.maxTouchPoints > 0) document.addEventListener("gesturestart", (e) => e.preventDefault());
@@ -21,16 +22,19 @@ if (navigator.maxTouchPoints > 0) document.addEventListener("gesturestart", (e) 
 // flagged, it keeps the app's ::-webkit-scrollbar ones, which the page paints in order (app.css).
 if (/Linux/.test(navigator.userAgent) && /AppleWebKit/.test(navigator.userAgent) && !/Chrome|Android/.test(navigator.userAgent)) document.documentElement.dataset.gtk = "";
 
-// Usage statistics: which buttons get clicked, by their labels without the user's data (lib/usage.ts).
+// Usage statistics: which buttons get clicked, by their labels without the user's data, and the errors met (lib/usage.ts).
 trackClicks();
+trackErrors();
 
 // The default theme until the saved one is read: the loading and pairing screens show it.
 applyTheme(resolveTheme(DEFAULT_THEME, "dark"));
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <App />
-    </QueryClientProvider>
+    <Crash>
+      <QueryClientProvider client={queryClient}>
+        <App />
+      </QueryClientProvider>
+    </Crash>
   </StrictMode>,
 );

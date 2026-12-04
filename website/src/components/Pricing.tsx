@@ -72,7 +72,7 @@ const NEW: Record<string, string> = {
 
 /** What the back-end stores and can't open, and what it reads (gitnetix-back-end README, "What the server still sees"). */
 const HIDDEN = ['Your project list and the addresses of your repositories', 'Your settings, templates and AI setup', 'Your backups', "Your enterprise's project list, policies and templates", 'Which branches your team works on'];
-const SEEN = ['Your GitHub login, email and plan', 'Enterprise names, members, roles and invitations', 'Device names and when they are online', 'When your computers share team activity', 'How many projects you sync, their sizes and when they changed', 'Sign-in IP addresses, in your security log', 'Which screens and buttons you use, without names or code, until you turn off Usage statistics'];
+const SEEN = ['Your GitHub login, email and plan', 'Enterprise names, members, roles and invitations', 'Device names and when they are online', 'When your computers share team activity', 'How many projects you sync, their sizes and when they changed', 'Sign-in IP addresses, in your security log', 'Which screens and buttons you use and which errors you meet, without names or code, until you turn off Usage statistics'];
 
 const FAQ: [string, string][] = [
   ['Do I need an account to use Gitnetix?', 'No. The app works without one, on as many computers as you like. An account only matters with Pro or Team.'],

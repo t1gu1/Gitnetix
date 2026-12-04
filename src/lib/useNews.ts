@@ -3,7 +3,7 @@ import { type QueryClient, useQueries, useQueryClient } from "@tanstack/react-qu
 
 import { announce, prQuery, prsQuery, ticketsQuery, useProjects } from "../api/hooks";
 import type { Config } from "../api/types";
-import { newsKey, type NewsPage, NONE, NOTIFY, notifyKey, opened, parseNotify, parseSeen, readSeen, step } from "./news";
+import { newsKey, type NewsPage, NONE, NOTIFY, notifyKey, opened, parseNotify, parseSeen, readSeen, step, stringifySeen } from "./news";
 import { prTone } from "./prStatus";
 import { saveView, useStored } from "./stored";
 
@@ -25,7 +25,7 @@ export function markOpened(qc: QueryClient, projectId: string, page: NewsPage, i
   const was = readSeen(saved.get(key) ?? qc.getQueryData<Config>(["config"])?.ui.view?.[key]);
   const ids = was.unread[page] as (number | string)[];
   if (id === undefined ? !ids.length : !ids.includes(id)) return;
-  const s = JSON.stringify(opened(was, page, id));
+  const s = stringifySeen(opened(was, page, id));
   saved.set(key, s);
   void saveView(qc, key, s);
 }
@@ -59,7 +59,7 @@ export function useNews() {
       // Mine also hides the Trello and Asana tickets of others, which the tracker sends.
       const list = tickets[i]?.data?.tickets.filter((t) => !mine || t.mine);
       const { seen, news } = step(readSeen(saved.get(key) ?? view[key]), { prs: prs[i]?.data?.items, ready, tickets: list, filter: `${mine}/${sprint}` }, on);
-      const s = JSON.stringify(seen);
+      const s = stringifySeen(seen);
       saved.set(key, s);
       if (s !== view[key]) void saveView(qc, key, s);
       for (const n of news) announce(n.title, p.name);

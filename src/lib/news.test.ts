@@ -3,7 +3,7 @@
 import { expect, test } from "bun:test";
 
 import type { PrSummary, Ticket } from "../api/types";
-import { NONE as none, NOTIFY, opened, parseSeen, step } from "./news";
+import { NONE as none, NOTIFY, opened, parseSeen, step, stringifySeen } from "./news";
 
 const pr = (number: number, more: Partial<PrSummary> = {}) => ({ number, title: `PR ${number}`, state: "open", mine: false, ...more }) as PrSummary;
 const ticket = (key: string) => ({ key, title: `Ticket ${key}` }) as Ticket;
@@ -82,4 +82,11 @@ test("a list not read yet keeps its dots", () => {
 
 test("pages saved before each item had a dot start with none", () => {
   expect(parseSeen(JSON.stringify({ pr: 3, unread: ["prs"] })).unread).toEqual({ prs: [], tickets: [] });
+});
+
+test("saved news reads back, and Gitnetix 0.42.0 finds its list of pages in it", () => {
+  const was = { ...none, pr: 4, unread: { prs: [4], tickets: [] } };
+  expect(parseSeen(stringifySeen(was))).toEqual(was);
+  // 0.42.0 calls unread.includes(page) while drawing the tabs.
+  expect(JSON.parse(stringifySeen(was)).unread).toEqual(["prs"]);
 });

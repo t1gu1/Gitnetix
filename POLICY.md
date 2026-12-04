@@ -1,6 +1,6 @@
-# Gitnetix use and liability policy
+# Gitnetix use, privacy and liability policy
 
-Last updated: November 26, 2026
+Last updated: December 4, 2026
 
 This policy applies to everyone who downloads, installs, builds or uses Gitnetix, its website or its source code. It is part of the [Gitnetix license](LICENSE).
 
@@ -63,6 +63,25 @@ If a court finds that any part of this policy cannot be enforced, the rest still
 ## No warranty
 
 Gitnetix is provided "as is" and "as available", without warranty of any kind. We do not promise that it works without errors, keeps your data safe, fits your needs or stays available.
+
+## Usage statistics and privacy
+
+To improve Gitnetix, the desktop app sends anonymous usage statistics to the Gitnetix server, `api.gitnetix.app`. They are not linked to your name, your email or your Gitnetix account.
+
+Gitnetix sends:
+
+- a random ID, made when Gitnetix first starts and saved as `usageId` in its `config.json`
+- the name of your operating system, such as macOS
+- when Gitnetix opens and closes
+- the screens and dialogs you open, and the labels of the buttons, links and tabs you click, each with its time
+
+Gitnetix does not send your repositories, branches, files, code, tickets or pull requests. Before it sends a label or a dialog title, it replaces names, branch names, paths and numbers with "…". The server receives your IP address, as with any internet request, but does not store it with the statistics.
+
+We use these statistics only to count who uses Gitnetix and to learn what to fix and improve. Our legal basis is our legitimate interest in improving Gitnetix. Only the owner of Gitnetix reads them. We do not sell or share them, and we do not use them for ads. The server deletes each event within 25 months.
+
+To stop sending them, turn off Usage statistics in the app settings, under Privacy. Gitnetix then sends only one event each time it starts, with the random ID and your operating system, so we can count installs.
+
+To see or delete the statistics sent with your ID, or to object to them, open an issue at https://github.com/t1gu1/Gitnetix/issues with your `usageId`. Guillaume Huard Hughes is responsible for this data. You can also complain to the data protection authority where you live.
 
 ## Third-party services
 

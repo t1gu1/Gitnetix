@@ -684,7 +684,7 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
         }
         // Not in METHODS: an agent must not make up usage events, nor read the creator's statistics.
         "usage.track" => {
-            crate::usage::track(k, &s(&p, "action")?, os(&p, "view").as_deref());
+            crate::usage::track(k, &s(&p, "action")?, os(&p, "view").as_deref(), os(&p, "error").as_deref());
             ok()
         }
         "usage.stats" => {

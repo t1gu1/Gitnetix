@@ -5,7 +5,9 @@ import { rpc } from "../api/transport";
 import { Card, FigStrip, Key, niceMax, TipRow, ticks, tipAt, weekday, day as dayLabel } from "../components/Charts";
 import { PageTools } from "../components/Sheet";
 import { ErrorBox, Loading, Seg } from "../components/ui";
+import { Icon } from "../components/Icon";
 import { ago, plural } from "../lib/format";
+import { copyToClipboard } from "../lib/toast";
 
 /** What the server counts from the installs' anonymous events (the back-end's GET /v1/usage/stats). */
 interface Top {
@@ -20,6 +22,8 @@ interface Stats {
   views: Top[];
   actions: Top[];
   recent: { id: string; os: string; at: string; action: string; view: string | null }[];
+  /** The latest errors met in the time range, scrubbed of the user's data by the app (src/lib/usage.ts). */
+  errors: { id: string; os: string; at: string; view: string | null; error: string | null }[];
 }
 
 const RANGES = ["7", "30", "90"] as const;
@@ -81,6 +85,50 @@ function Body({ s, days, install, setInstall }: { s: Stats; days: number; instal
         <Rows title="Actions" hint="Clicks, starts and quits" head={["Action", "Times"]} file="gitnetix-usage-actions.csv" items={s.actions.map(top)} />
       </div>
       <Card
+        title="Errors"
+        hint={install ? `Install ${install.slice(0, 8)} only` : `The latest met in ${days} d, without names, paths or code. Pick an install for its own.`}
+        rows={[["When", "Install", "System", "Where", "Error"], ...s.errors.map((e) => [e.at, e.id, osName(e.os), e.view, e.error])]}
+        file={`gitnetix-usage-errors-${days}d.csv`}
+        table={false}
+        right={install && <button className="btn btn-sm btn-ghost" onClick={() => setInstall(null)}>Every install</button>}
+      >
+        <div className="spr-table-wrap">
+          <table className="table use-events">
+            <thead>
+              <tr>
+                <th>When</th>
+                <th>Install</th>
+                <th>System</th>
+                <th>Where</th>
+                <th>Error</th>
+                <th aria-label="Copy" />
+              </tr>
+            </thead>
+            <tbody>
+              {s.errors.map((e, i) => (
+                <tr key={i}>
+                  <td title={new Date(e.at).toLocaleString("en-US")}>{ago(e.at)}</td>
+                  <td>
+                    <button className="btn btn-ghost btn-sm mono" aria-pressed={install === e.id} data-tip="Only this install's events" onClick={() => setInstall(install === e.id ? null : e.id)}>
+                      {e.id.slice(0, 8)}
+                    </button>
+                  </td>
+                  <td>{osName(e.os)}</td>
+                  <td className="muted">{e.view ?? "—"}</td>
+                  <td style={{ whiteSpace: "normal" }}>{e.error ?? "—"}</td>
+                  <td>
+                    <button className="btn btn-ghost btn-sm btn-icon" aria-label="Copy this error for an AI" data-tip="Copy this error for an AI" onClick={() => void copyToClipboard(errorReport(e))}>
+                      <Icon name="copy" size={13} />
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {!s.errors.length && <p className="hint">No errors.</p>}
+        </div>
+      </Card>
+      <Card
         title="Latest events"
         hint={install ? `Install ${install.slice(0, 8)} only` : "Every install, newest first. Pick an install for its own."}
         rows={[["When", "Install", "System", "Action", "Where"], ...s.recent.map((e) => [e.at, e.id, osName(e.os), e.action, e.view])]}
@@ -121,6 +169,20 @@ function Body({ s, days, install, setInstall }: { s: Stats; days: number; instal
     </>
   );
 }
+
+/** One error as plain text an AI can read with no other context: what each field is, and what the app hid. */
+export const errorReport = (e: Stats["errors"][number]) =>
+  [
+    "A user of Gitnetix (a desktop Git app: Tauri, a Rust engine, a React window) met this error.",
+    `Error: ${e.error ?? "(no message)"}`,
+    `Where in the app: ${e.view ?? "unknown"} (the screen, then any dialogs open over it, separated by " / ")`,
+    `When: ${e.at} (UTC)`,
+    `System: ${osName(e.os)}`,
+    `Install: ${e.id} (an anonymous random id, one per install)`,
+    "",
+    'Before sending it, the app replaced the user\'s data in the message with "…": quoted names, paths, links, emails, @logins, #numbers and hashes.',
+    '"<action> failed after <n>ms: <reason>" means the engine action <action> (an RPC in crates/core/src/rpc.rs) failed with <reason>. Any other message is the engine\'s own log line or an error in the window.',
+  ].join("\n");
 
 const top = (x: Top) => ({ name: x.name, n: x.events, tip: `${x.name}: ${plural(x.events, "time")}, by ${plural(x.users, "install")}` });
 

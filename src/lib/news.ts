@@ -60,10 +60,10 @@ export const readNotify = (view?: Record<string, string>): Notify => {
   }
 };
 
+/** Reads what {@link stringifySeen} saved. Saved before `dots`, `unread` listed pages only: which items they were is gone. */
 export const parseSeen = (s: string): Seen => {
-  const v = { ...NONE, ...JSON.parse(s) };
-  // Saved before each item had its dot, `unread` listed pages: which items they were is gone.
-  return Array.isArray(v.unread) ? { ...v, unread: NONE.unread } : v;
+  const { dots, ...v } = { ...NONE, ...JSON.parse(s) };
+  return { ...v, unread: dots ?? NONE.unread };
 };
 export const readSeen = (s: string | undefined) => {
   try {
@@ -75,6 +75,10 @@ export const readSeen = (s: string | undefined) => {
 
 /** The pages of `u` with something not opened yet. */
 export const newsPages = (u: Unread): NewsPage[] => (["prs", "tickets"] as const).filter((p) => u[p].length);
+
+/** `s` as saved: the items under `dots`, and under `unread` the pages with news, the list Gitnetix 0.42.0 and older read.
+ * They call `unread.includes` while drawing: anything but a list there leaves their window blank. */
+export const stringifySeen = (s: Seen) => JSON.stringify({ ...s, unread: newsPages(s.unread), dots: s.unread });
 
 /** `was` once pull request or ticket `id` is opened: its dot goes. No `id`: all of the page's go (Mark all as seen). */
 export const opened = (was: Seen, page: NewsPage, id?: number | string): Seen => ({
