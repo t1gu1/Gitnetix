@@ -272,7 +272,7 @@ export function base64(f: Blob) {
   });
 }
 
-/** An image file on this computer, dropped or pasted on the window, for its thumbnail, or a picture or sound an agent names outside its attachments folder (desktop only). */
+/** An image file on this computer, dropped or pasted on the window, for its thumbnail, or a picture, sound or video an agent names outside its attachments folder (desktop only). */
 export async function localImage(path: string) {
   const { invoke } = await import("@tauri-apps/api/core");
   return new Blob([await invoke<ArrayBuffer>("local_image", { path })]);

@@ -14,6 +14,10 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Added (App)
+
+- Preview MP4, MOV and WebM videos in the log. The AppImage bundles the GStreamer plugins that decode H.264, VP8 and VP9.
+
 ## [0.43.0] - 2026-12-04
 
 ### Added (App)

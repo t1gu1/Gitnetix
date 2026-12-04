@@ -6943,6 +6943,27 @@ button.picker-act {
   opacity: 0.7;
   pointer-events: none;
 }
+/* A video file shared or sent: the webview's player, then its name. */
+.ag-video {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: min(560px, 100%);
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--panel);
+  color: var(--fg);
+  font-family: var(--sans);
+  font-size: 12px;
+}
+.ag-video video {
+  display: block;
+  width: 100%;
+  max-height: 360px;
+  border-radius: var(--r-sm);
+  background: #000;
+}
 /* A sent image previews on hover or focus. */
 .ag-file[tabindex]:focus-visible {
   outline: 1px solid var(--fg);

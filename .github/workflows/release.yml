@@ -123,17 +123,21 @@ jobs:
             file \
             gstreamer1.0-plugins-base \
             gstreamer1.0-plugins-good \
-            gstreamer1.0-plugins-bad
+            gstreamer1.0-plugins-bad \
+            gstreamer1.0-libav \
+            gstreamer1.0-gl
 
       # bundleMediaFramework (tauri.conf.json) copies every plugin in GSTREAMER_PLUGINS_DIR into the AppImage: only the
-      # ones WebKitGTK needs to play and decode WAV, MP3, OGG, Opus, FLAC and M4A, not the hundred the packages above install.
+      # ones WebKitGTK needs to play and decode WAV, MP3, OGG, Opus, FLAC and M4A, and MP4, MOV and WebM video (H.264 by libav,
+      # VP8/VP9 by vpx), not the hundred the packages above install.
       - name: Pick the GStreamer plugins the AppImage bundles
         if: matrix.name == 'linux'
         run: |
           dir="$RUNNER_TEMP/gst-plugins"
           mkdir -p "$dir"
           for p in coreelements playback typefindfunctions app gio audioconvert audioresample volume autodetect pulseaudio \
-            interleave wavparse audioparsers id3demux mpg123 ogg vorbis opus flac isomp4 faad; do
+            interleave wavparse audioparsers id3demux mpg123 ogg vorbis opus flac isomp4 faad \
+            matroska vpx libav videoparsersbad videoconvert videoscale opengl; do
             cp "/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgst$p.so" "$dir/"
           done
           echo "GSTREAMER_PLUGINS_DIR=$dir" >> "$GITHUB_ENV"

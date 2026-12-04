@@ -16,6 +16,7 @@ import { DiffView, FileModes, type DiffMode } from "./DiffView";
 import { Icon } from "./Icon";
 import { ImageDiff, MARKDOWN, comparable, dataUrl, decodeText, isImage, useImageMode } from "./ImageDiff";
 import { FindBar, findRanges, Markdown, MarkdownDoc, Modal, repoPath, useFindKey } from "./ui";
+import { VideoPlayer, isVideo } from "./VideoPlayer";
 import { Zoom } from "./Zoom";
 
 // A new line regroups the whole log: every block gets fresh arrays of the same line objects, so compare items.
@@ -109,14 +110,14 @@ function Choices({ qs, picks, onPicks }: { qs: Question[]; picks: Choice[]; onPi
   );
 }
 
-/** Files in the log, one chip each; images preview from agent `session`, and open full size in a gallery of this group's images. Audio files play in a player instead. */
+/** Files in the log, one chip each; images preview from agent `session`, and open full size in a gallery of this group's images. Audio and video files play in a player instead. */
 const Files = memo(function Files({ files, session }: { files: string[]; session?: string }) {
   const [open, setOpen] = useState<number>();
   const shots = files.filter(isImage);
   return files.length > 0 && (
     <span className="ag-files">
       {/* A key on the chip still focused behind the gallery must not jump it back. */}
-      {files.map((f) => (session && isAudio(f) ? <AudioPlayer key={f} session={session} path={f} /> : <FileChip key={f} file={f} session={session} onOpen={() => setOpen((o) => o ?? shots.indexOf(f))} />))}
+      {files.map((f) => (session && isAudio(f) ? <AudioPlayer key={f} session={session} path={f} /> : session && isVideo(f) ? <VideoPlayer key={f} session={session} path={f} /> : <FileChip key={f} file={f} session={session} onOpen={() => setOpen((o) => o ?? shots.indexOf(f))} />))}
       {open !== undefined && session && <Gallery session={session} paths={shots} at={open} onClose={() => setOpen(undefined)} />}
     </span>
   );
@@ -1036,8 +1037,8 @@ function TasksCard({ tasks, session, subs, over, asks, onView }: { tasks: AgentT
   );
 }
 
-/** Images and audio a reply shows, as its prompt asks: the local paths of its Markdown images, `![What it shows](/path.png)`. */
-const shown = (text: string) => [...new Set([...text.matchAll(/!\[[^\]]*\]\(<?([^<>)]+?)>?\)/g)].map((m) => m[1].trim()))].filter((p) => (isImage(p) || isAudio(p)) && !/^\w+:\/\//.test(p));
+/** Images, audio and video a reply shows, as its prompt asks: the local paths of its Markdown images, `![What it shows](/path.png)`. */
+const shown = (text: string) => [...new Set([...text.matchAll(/!\[[^\]]*\]\(<?([^<>)]+?)>?\)/g)].map((m) => m[1].trim()))].filter((p) => (isImage(p) || isAudio(p) || isVideo(p)) && !/^\w+:\/\//.test(p));
 
 /** Blocks a log draws when opened, and adds each time it is scrolled near its top: drawn whole, a 600-line log froze WebKitGTK
  * ~100 ms on each switch to it, ~40 ms this way. (content-visibility on the blocks gained ~10% more there, but their guessed
@@ -1618,14 +1619,15 @@ export async function peek(file: Attachment): Promise<Peeked> {
 }
 
 /** A file on this computer that agent `session`'s reply or step names and no file list has, at absolute `path`: an image, which
- *  opens full screen to zoom into, a sound in a player, a Markdown file rendered, its pictures read next to it, or another text file's text (desktop only). */
+ *  opens full screen to zoom into, a sound or a video in a player, a Markdown file rendered, its pictures read next to it, or another text file's text (desktop only). */
 function LocalFile({ pid, session, path, onClose }: { pid: string; session: string; path: string; onClose: () => void }) {
   const name = nameOf(path);
   const sound = isAudio(path);
+  const video = isVideo(path);
   const [p, setP] = useState<Peeked>();
   const [full, setFull] = useState(false);
   useEffect(() => {
-    if (sound) return;
+    if (sound || video) return;
     let live = true;
     let url = "";
     peek(path).then(
@@ -1668,6 +1670,8 @@ function LocalFile({ pid, session, path, onClose }: { pid: string; session: stri
     >
       {sound ? (
         <AudioPlayer session={session} path={path} />
+      ) : video ? (
+        <VideoPlayer session={session} path={path} />
       ) : !p ? (
         <div className="ag-shot"><span className="spinner" /></div>
       ) : src ? (
