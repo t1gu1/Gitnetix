@@ -35,6 +35,9 @@ pub enum Error {
     /// The Gitnetix server refused a write made on top of something that changed since (`code`: version_conflict, stale_key...).
     #[error("{message}")]
     Conflict { code: String, message: String },
+    /// The system asks the user before the app reads its keychain: the read goes on once they answer, then `Event::KeychainOpen`.
+    #[error("keychain: waiting for access, answer the system prompt")]
+    KeychainWait,
     #[error("{0}")]
     Other(String),
 }
@@ -79,6 +82,7 @@ impl Error {
             Error::WouldOverwrite(_) => "would_overwrite",
             Error::Upgrade(_) => "upgrade",
             Error::Conflict { .. } => "conflict",
+            Error::KeychainWait => "keychain_wait",
             Error::Other(_) => "other",
         }
     }

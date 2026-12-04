@@ -1303,4 +1303,5 @@ export type GitnetixEvent =
   | { type: "githubSignedOut" }
   | { type: "remoteChanged"; projectId: string; event: string }
   | { type: "liveChanged" }
-  | { type: "phonesChanged" };
+  | { type: "phonesChanged" }
+  | { type: "keychainOpen" };

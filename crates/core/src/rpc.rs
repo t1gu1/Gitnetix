@@ -520,6 +520,8 @@ pub async fn call(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
     let ms = start.elapsed().as_millis();
     match &out {
         Ok(_) if !quiet => crate::log::info(format!("Done {method} in {ms}ms")),
+        // Not a failure: the system asks the user first, and the window reads again once they allow it (`Event::KeychainOpen`).
+        Err(Error::KeychainWait) => crate::log::info(format!("{method} waits for keychain access after {ms}ms: answer the system prompt")),
         Err(e) => crate::log::error(format!("{method} failed after {ms}ms: {e}")),
         _ => {}
     }

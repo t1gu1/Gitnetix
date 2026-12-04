@@ -74,4 +74,6 @@ pub enum Event {
     LiveChanged {},
     /// A phone paired or came back (phone.rs): the phones list is worth reading again.
     PhonesChanged {},
+    /// The app read its keychain item: what failed with `keychain_wait` while the system asked the user works now.
+    KeychainOpen {},
 }

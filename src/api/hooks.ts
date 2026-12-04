@@ -214,6 +214,10 @@ export function useEngineEvents() {
           case "phonesChanged":
             qc.invalidateQueries({ queryKey: ["phones"] });
             break;
+          case "keychainOpen":
+            // The user allowed the keychain: what failed while the system asked them (pull requests, tickets…) reads again.
+            qc.invalidateQueries({ predicate: (q) => q.state.error instanceof RpcError && q.state.error.code === "keychain_wait" });
+            break;
           case "missed":
             // The engine's events outran this window: anything shown may be stale.
             qc.invalidateQueries();

@@ -331,21 +331,21 @@ mod imp {
         fn asked<T: Send + 'static>(&'static self, item: &str, job: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
             // One ask at a time: another would stack a second prompt.
             if !self.kept.lock().unwrap().pending.insert(item.to_string()) {
-                return Err(waiting());
+                return Err(Error::KeychainWait);
             }
             let (tx, rx) = mpsc::channel();
             let item = item.to_string();
             std::thread::spawn(move || {
                 let got = job();
                 self.kept.lock().unwrap().pending.remove(&item);
+                // The windows read again what was turned away meanwhile. Not on a refusal: that read would ask again.
+                if got.is_ok() {
+                    crate::log::emit(crate::events::Event::KeychainOpen {});
+                }
                 let _ = tx.send(got);
             });
-            rx.recv_timeout(self.wait).unwrap_or_else(|_| Err(waiting()))
+            rx.recv_timeout(self.wait).unwrap_or(Err(Error::KeychainWait))
         }
-    }
-
-    fn waiting() -> Error {
-        Error::Other("keychain: waiting for access, answer the system prompt".into())
     }
 
     #[cfg(test)]
@@ -414,8 +414,8 @@ mod imp {
         fn a_read_waiting_on_the_user_holds_no_one_up() {
             let kc = fake(&[(ALL, r#"{"github":"token"}"#)], Duration::from_millis(300));
             let v: &'static Vault = Box::leak(Box::new(Vault::new(kc, Duration::from_millis(50))));
-            assert!(v.get("github").is_err(), "gives up past the wait");
-            assert!(v.get("azure").is_err(), "no second ask while the first waits");
+            assert!(matches!(v.get("github"), Err(Error::KeychainWait)), "gives up past the wait");
+            assert!(matches!(v.get("azure"), Err(Error::KeychainWait)), "no second ask while the first waits");
             std::thread::sleep(Duration::from_millis(400));
             assert_eq!(v.get("github").unwrap().as_deref(), Some("token"), "the late answer is kept");
             assert_eq!(reads(kc), 1);
