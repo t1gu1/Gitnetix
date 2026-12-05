@@ -289,7 +289,9 @@ export function useProjectPrefs(projectId?: string) {
 /** The project's hooks' last runs since the app started, by moment; read again each time one runs. */
 export const useHookRuns = (projectId: string) => useQuery({ queryKey: ["hookRuns", projectId], queryFn: () => rpc<Record<string, HookRun>>("hooks.runs", { projectId }) });
 
-export const useConfig = () => useQuery({ queryKey: ["config"], queryFn: () => rpc<Config>("config.get") });
+// retryOnMount off: the Pair screen shown on a failed read mounts more readers, and one that read again would put the
+// spinner back over that screen, unmount them, fail, and show it again, forever.
+export const useConfig = () => useQuery({ queryKey: ["config"], queryFn: () => rpc<Config>("config.get"), retryOnMount: false });
 export const useLog = () => useQuery({ queryKey: ["log"], queryFn: () => rpc<LogEntry[]>("log.get"), staleTime: Infinity });
 export const useProjects = () => useQuery({ queryKey: ["projects"], queryFn: () => rpc<ProjectSummary[]>("projects.list") });
 
