@@ -14,6 +14,9 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Added (App)
+- Open in file explorer option in the file context menu
+
 ## [0.43.1] - 2026-12-04
 
 ### Added (App)
