@@ -14,6 +14,8 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+## [0.43.3] - 2026-12-05
+
 ### Fixed (App)
 - Stop `useConfig` from refetching on mount. A failed read on the Pair screen no longer mounts more readers that refetch, show the spinner over the Pair screen, and loop.
 
