@@ -14,6 +14,8 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+## [0.43.4] - 2026-12-06
+
 ### Changed (App)
 - Live updates is one switch for every profile too, on after the update if it was on in any of them. The profile in use gets webhooks for its projects, another profile gets its own once you switch to it, and turning Live updates off removes every profile's.
 
