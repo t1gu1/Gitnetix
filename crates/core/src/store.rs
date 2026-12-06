@@ -681,14 +681,30 @@ pub struct Profiles {
     pub list: Vec<UserProfile>,
     /// How the profiles pair with the Gitnetix account's ([`crate::account::sync`]).
     pub sync: ProfileSync,
+    /// [`Relay`] by Gitnetix server: a dev build's on another server is its own, like the account's keychain items. A
+    /// server missing takes it from the profiles, where 0.43 and older kept one each ([`Store::open`]).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub relay: BTreeMap<String, Relay>,
     #[serde(flatten)]
     pub newer: Newer,
 }
 
 impl Default for Profiles {
     fn default() -> Self {
-        Profiles { active: FIRST_PROFILE.into(), list: vec![UserProfile { id: FIRST_PROFILE.into(), name: "Default".into(), ..Default::default() }], sync: ProfileSync::default(), newer: Newer::new() }
+        Profiles { active: FIRST_PROFILE.into(), list: vec![UserProfile { id: FIRST_PROFILE.into(), name: "Default".into(), ..Default::default() }], sync: ProfileSync::default(), relay: BTreeMap::new(), newer: Newer::new() }
     }
+}
+
+/// What keeps this computer on a Gitnetix server's relay. The computer's switches, the same in every profile.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Relay {
+    /// From anywhere: paired phones reach this computer (phone.rs).
+    pub phones: bool,
+    /// Live updates: the webhooks of the profile in use reach it (live.rs).
+    pub live: bool,
+    #[serde(flatten)]
+    pub newer: Newer,
 }
 
 /// The profiles as the Gitnetix account keeps them, by the key each has there: its id differs on each computer.
@@ -739,6 +755,24 @@ fn load_profiles(dir: &Path) -> Profiles {
     std::fs::read_to_string(dir.join("profiles.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
 }
 
+/// This computer on `server`'s relay as profiles.json has it. 0.43 and older kept each switch in each profile's account
+/// state: on in one of them is on for the computer, saved then. Both off stay unsaved, so a fresh folder gets no
+/// profiles.json.
+fn relay_of(dir: &Path, server: &str) -> Result<Relay> {
+    let mut profiles = load_profiles(dir);
+    if let Some(r) = profiles.relay.get(server) {
+        return Ok(r.clone());
+    }
+    let configs: Vec<Config> = profiles.list.iter().filter_map(|p| read_config(&profile_path(dir, &p.id)).ok()).collect();
+    let was_on = |name: &str| configs.iter().any(|c| c.account.newer.get(name).and_then(|v| v.as_bool()) == Some(true));
+    let r = Relay { phones: was_on("phones"), live: was_on("live"), ..Default::default() };
+    if r.phones || r.live {
+        profiles.relay.insert(server.into(), r.clone());
+        save(&dir.join("profiles.json"), &profiles)?;
+    }
+    Ok(r)
+}
+
 /// The settings file of the profile Gitnetix opens on.
 pub fn active_config_path(dir: &Path) -> PathBuf {
     profile_path(dir, &load_profiles(dir).active)
@@ -778,6 +812,8 @@ pub struct Store {
     seen: Mutex<Option<Stamp>>,
     /// `profiles.json` as [`Store::follow`] last looked at it.
     profiles_seen: Mutex<Option<Stamp>>,
+    /// [`Profiles::relay`] for this app's server, kept here: every frame from a phone reads it.
+    relay: Mutex<Relay>,
 }
 
 /// Modification time and size of a file.
@@ -872,8 +908,32 @@ impl Store {
         data.ui.onboarding |= fresh;
         let seen = save(&path, &data)?;
         crate::secrets::use_profile(&active);
+        let relay = Mutex::new(relay_of(dir, &crate::account::server())?);
         let profiles_seen = Mutex::new(stamp(&dir.join("profiles.json")));
-        Ok(Store { dir: dir.to_path_buf(), active: Mutex::new(active), data: RwLock::new(data), seen: Mutex::new(seen), profiles_seen })
+        Ok(Store { dir: dir.to_path_buf(), active: Mutex::new(active), data: RwLock::new(data), seen: Mutex::new(seen), profiles_seen, relay })
+    }
+
+    /// From anywhere on this app's server, for every profile ([`Relay`]).
+    pub fn phones(&self) -> bool {
+        self.relay.lock().unwrap().phones
+    }
+
+    /// Live updates on this app's server, for every profile ([`Relay`]).
+    pub fn live(&self) -> bool {
+        self.relay.lock().unwrap().live
+    }
+
+    /// Changes this computer's switches on this app's server, for every profile.
+    pub fn set_relay(&self, f: impl FnOnce(&mut Relay)) -> Result<()> {
+        // Under the lock: profile changes are read-modify-writes of profiles.json.
+        let _g = self.data.write().expect("config lock");
+        let mut profiles = load_profiles(&self.dir);
+        let r = profiles.relay.entry(crate::account::server()).or_insert_with(|| self.relay.lock().unwrap().clone());
+        f(r);
+        let r = r.clone();
+        save(&self.dir.join("profiles.json"), &profiles)?;
+        *self.relay.lock().unwrap() = r;
+        Ok(())
     }
 
     /// Move to the profile another instance on the same folder switched to: the profile is the app's, not a window's.
@@ -890,6 +950,9 @@ impl Store {
         }
         let mut g = self.data.write().expect("config lock");
         let profiles = load_profiles(&self.dir);
+        if let Some(r) = profiles.relay.get(&crate::account::server()) {
+            *self.relay.lock().unwrap() = r.clone();
+        }
         if profiles.active == self.active() {
             return None;
         }
@@ -1264,6 +1327,80 @@ mod tests {
         assert_eq!(config["projects"][0]["hooks"]["branchCreated"]["fromNewer"], "x");
         let profile = &file("profiles.json")["list"][0];
         assert_eq!((profile["name"].as_str(), &profile["fromNewer"]), (Some("Me"), &serde_json::json!(3)));
+    }
+
+    /// 0.43 and older kept From anywhere and Live updates in each profile's account state. On in any profile, each is on
+    /// for the computer after the update, saved in profiles.json; off in all of them, nothing is written.
+    #[test]
+    fn the_relay_switches_move_from_the_profiles_to_the_computer() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |name: &str, json: &str| {
+            let path = dir.path().join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, json).unwrap();
+        };
+        // As 0.43 left them: From anywhere on in the profile not in use, Live updates in the one in use.
+        write("profiles.json", r#"{"active":"default","list":[{"id":"default","name":"Default"},{"id":"w1","name":"Work"}]}"#);
+        write("config.json", r#"{"account":{"phones":false,"live":true}}"#);
+        write("profiles/w1.json", r#"{"account":{"user":"u1","phones":true,"live":false}}"#);
+        let s = super::Store::open(dir.path()).unwrap();
+        assert!(s.phones() && s.live());
+        let saved = super::load_profiles(dir.path()).relay;
+        assert_eq!(saved.get(&crate::account::server()).map(|r| (r.phones, r.live)), Some((true, true)), "saved: the profiles' own no longer count");
+
+        let off = tempfile::tempdir().unwrap();
+        std::fs::write(off.path().join("config.json"), r#"{"account":{"phones":false,"live":false}}"#).unwrap();
+        let s = super::Store::open(off.path()).unwrap();
+        assert!(!s.phones() && !s.live());
+        let fresh = tempfile::tempdir().unwrap();
+        assert!(!super::Store::open(fresh.path()).unwrap().phones());
+        assert!(!fresh.path().join("profiles.json").exists(), "off is the default: nothing written");
+    }
+
+    /// One switch for every profile: set in one, the same in the others, and in the next run.
+    #[test]
+    fn the_relay_switches_are_the_same_in_every_profile() {
+        use super::{Config, Store, UserProfile, FIRST_PROFILE};
+        let _turn = crate::secrets::test_turn();
+        let dir = tempfile::tempdir().unwrap();
+        let s = Store::open(dir.path()).unwrap();
+        s.set_relay(|r| r.live = true).unwrap();
+        s.add_profile(UserProfile { id: "w1".into(), name: "Work".into(), ..Default::default() }, Config::default()).unwrap();
+        s.switch("w1").unwrap();
+        assert!(s.live());
+        s.set_relay(|r| r.phones = true).unwrap();
+        s.switch(FIRST_PROFILE).unwrap();
+        assert!(s.phones() && s.live());
+        assert!(Store::open(dir.path()).unwrap().phones(), "kept for the next run");
+        crate::secrets::use_profile(FIRST_PROFILE);
+    }
+
+    /// A dev build on another server shares this folder: its switches are its own, and the installed app's stay.
+    #[test]
+    fn the_relay_switches_of_another_server_are_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("profiles.json"), r#"{"active":"default","list":[{"id":"default","name":"Default"}],"relay":{"https://elsewhere.example":{"phones":true,"live":true}}}"#).unwrap();
+        let s = super::Store::open(dir.path()).unwrap();
+        assert!(!s.phones() && !s.live(), "on for another server only");
+        s.set_relay(|r| r.phones = true).unwrap();
+        s.set_relay(|r| r.phones = false).unwrap();
+        let saved = super::load_profiles(dir.path()).relay;
+        assert_eq!(saved.get("https://elsewhere.example").map(|r| (r.phones, r.live)), Some((true, true)));
+        assert_eq!(saved.get(&crate::account::server()).map(|r| r.phones), Some(false));
+    }
+
+    /// Two copies of the app on one server and one folder (the installed app and the headless server): one turns a switch
+    /// off, the other follows at its next call.
+    #[test]
+    fn the_relay_switches_follow_another_instance_on_the_same_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mine, theirs) = (super::Store::open(dir.path()).unwrap(), super::Store::open(dir.path()).unwrap());
+        mine.set_relay(|r| (r.phones, r.live) = (true, true)).unwrap();
+        assert_eq!(theirs.follow(), None, "same profile in use");
+        assert!(theirs.phones() && theirs.live());
+        theirs.set_relay(|r| r.live = false).unwrap();
+        mine.follow();
+        assert!(mine.phones() && !mine.live());
     }
 
     #[test]

@@ -22,6 +22,7 @@ use crate::providers::{PrHost, RepoRef};
 use crate::{account, secrets, Gitnetix};
 
 /// Keychain item: this computer as a host of the account, `{id, token}`. The token opens the relay and nothing else.
+/// The computer's, not a profile's: its phones paired with this id.
 const DEVICE: &str = "gitnetix.device";
 
 /// GitHub events that change what Gitnetix shows: pull requests, their reviews and comments, checks, pushes.
@@ -56,15 +57,25 @@ static RUNNING: AtomicBool = AtomicBool::new(false);
 /// Wakes the relay task when the socket is no longer wanted, instead of at the next message.
 static WAKE: Notify = Notify::const_new();
 
-/// This computer as a host of the account: its device id and the token that opens the relay.
+/// This computer as a host of the account: its device id and the token that opens the relay. An error when the keychain
+/// can't answer, which isn't the same as no host.
+fn read_host() -> Result<Option<(String, String)>> {
+    let key = account::item(DEVICE);
+    // Each profile kept its own before it was the computer's: the one in use hands it over.
+    let _ = secrets::adopt_from_profiles(&key);
+    let Some(s) = secrets::get(&key)? else { return Ok(None) };
+    let v: Value = serde_json::from_str(&s).unwrap_or_default();
+    Ok(v["id"].as_str().zip(v["token"].as_str()).map(|(id, token)| (id.into(), token.into())))
+}
+
 pub(crate) fn stored_host() -> Option<(String, String)> {
-    let v: Value = serde_json::from_str(&secrets::get(&account::item(DEVICE)).ok()??).ok()?;
-    Some((v["id"].as_str()?.into(), v["token"].as_str()?.into()))
+    read_host().ok().flatten()
 }
 
 /// This computer as a host of the account, made once.
 pub(crate) async fn host() -> Result<String> {
-    if let Some((id, _)) = stored_host() {
+    // A keychain that can't answer stops here: a second device would replace the one the phones paired with.
+    if let Some((id, _)) = read_host()? {
         return Ok(id);
     }
     let body = json!({ "name": account::computer_name(), "platform": std::env::consts::OS, "publicKey": account::install()?.public() });
@@ -166,14 +177,12 @@ async fn reconcile(k: &Gitnetix, host: &str) -> Result<()> {
     Ok(())
 }
 
-/// Turns live updates on (webhooks on GitHub, this computer on the relay) or off (both gone).
+/// Turns live updates on (webhooks on GitHub, this computer on the relay) or off (both gone), for every profile: the one
+/// in use gets its webhooks now, each other one at its first sync once in use.
 pub async fn set(k: &Gitnetix, on: bool) -> Result<Value> {
     if on {
         let host = host().await?;
-        k.store.write(|c| {
-            c.account.live = true;
-            Ok(())
-        })?;
+        k.store.set_relay(|r| r.live = true)?;
         reconcile(k, &host).await?;
         start(k);
     } else {
@@ -185,7 +194,7 @@ pub async fn set(k: &Gitnetix, on: bool) -> Result<Value> {
 
 /// The relay socket up while live updates or phones need it, down otherwise.
 pub fn wake(k: &Gitnetix) {
-    if k.store.read(|c| c.account.live || c.account.phones) {
+    if k.store.phones() || k.store.live() {
         start(k);
     } else {
         LIVE.lock().unwrap().on = false;
@@ -197,15 +206,30 @@ pub(crate) fn is_connected() -> bool {
     LIVE.lock().unwrap().connected
 }
 
+/// Every profile's webhooks: Live updates is one switch for all of them.
+fn every_hook(k: &Gitnetix) -> Vec<Hook> {
+    let active = k.store.active();
+    let mut hooks: Vec<Hook> = k.store.read(|c| c.account.hooks.values().cloned().collect());
+    for p in k.store.profiles().list.iter().filter(|p| p.id != active) {
+        if let Ok(c) = k.store.profile_config(&p.id) {
+            hooks.extend(c.account.hooks.into_values());
+        }
+    }
+    hooks
+}
+
+/// Live updates off for every profile: each one's webhooks go. The hosts delete them with the sign-ins of the profile in
+/// use, so one on a repository only another profile reaches stays there, its server side gone.
 async fn stop(k: &Gitnetix, host: &str) -> Result<()> {
-    for h in k.store.read(|c| c.account.hooks.values().cloned().collect::<Vec<_>>()) {
+    for h in every_hook(k) {
         remove(k, host, &h).await;
     }
+    k.store.set_relay(|r| r.live = false)?;
     k.store.write(|c| {
-        c.account.live = false;
         c.account.hooks.clear();
         Ok(())
     })?;
+    k.store.update_others(|c| !std::mem::take(&mut c.account.hooks).is_empty())?;
     wake(k);
     Ok(())
 }
@@ -214,20 +238,14 @@ async fn stop(k: &Gitnetix, host: &str) -> Result<()> {
 /// gone from the account (the server drops its webhooks and phones with it), and the relay task stopped.
 pub async fn forget(k: &Gitnetix) {
     if let Some((host, _)) = stored_host() {
-        let active = k.store.active();
-        let mut hooks: Vec<Hook> = k.store.read(|c| c.account.hooks.values().cloned().collect());
-        for p in k.store.profiles().list.iter().filter(|p| p.id != active) {
-            if let Ok(c) = k.store.profile_config(&p.id) {
-                hooks.extend(c.account.hooks.into_values());
-            }
-        }
-        for h in &hooks {
+        for h in &every_hook(k) {
             remove(k, &host, h).await;
         }
         let _ = account::api(Method::DELETE, &format!("/v1/devices/{host}"), None).await;
         let _ = secrets::delete(&account::item(DEVICE));
     }
     crate::phone::forget();
+    let _ = k.store.set_relay(|r| (r.phones, r.live) = (false, false));
     // shortcut: an open relay socket lasts until the server's sweep drops the deleted device (30 s at most), so a sign-in
     // within that time waits for it; end the session here if that wait ever shows.
     let mut l = LIVE.lock().unwrap();
@@ -237,23 +255,33 @@ pub async fn forget(k: &Gitnetix) {
     WAKE.notify_one();
 }
 
-/// With each account sync: the relay socket up, and the webhooks in step with the project list.
+/// With each account sync: the relay socket up, and the webhooks of the profile in use in step with its project list.
 pub async fn ensure(k: &Gitnetix) -> Result<()> {
-    if k.store.read(|c| c.account.live) {
+    if k.store.live() {
         reconcile(k, &host().await?).await?;
     }
     wake(k);
     Ok(())
 }
 
+/// Whether the account no longer lists this computer. Only its list says so: no answer (offline, signed out, a
+/// server that isn't the account's) keeps the device and the phones' pairings.
+async fn removed() -> bool {
+    let Some((id, _)) = stored_host() else { return false };
+    account::api(Method::GET, "/v1/devices", None).await.is_ok_and(|v| !lists(&v, &id))
+}
+
+/// Whether the account's device list has `id`. Anything but a list counts as having it.
+fn lists(devices: &Value, id: &str) -> bool {
+    devices.as_array().is_none_or(|l| l.iter().any(|d| d["id"] == id))
+}
+
 /// Called when the server removed this computer elsewhere. Live updates and phones stop here, instead of this computer
 /// making itself a new device.
 async fn revoked(k: &Gitnetix) {
+    crate::log::error("Live updates and phones: your Gitnetix account no longer lists this computer, so both turned off and its phones were forgotten. Turn them on again, then pair your phones again");
     let _ = secrets::delete(&account::item(DEVICE));
-    let _ = k.store.write(|c| {
-        c.account.phones = false;
-        Ok(())
-    });
+    let _ = k.store.set_relay(|r| r.phones = false);
     let _ = stop(k, "").await;
     crate::phone::forget();
     LIVE.lock().unwrap().on = false;
@@ -261,7 +289,8 @@ async fn revoked(k: &Gitnetix) {
 }
 
 pub fn status(k: &Gitnetix) -> Value {
-    let (on, hooks, projects) = k.store.read(|c| (c.account.live, c.account.hooks.clone(), c.projects.clone()));
+    let on = k.store.live();
+    let (hooks, projects) = k.store.read(|c| (c.account.hooks.clone(), c.projects.clone()));
     let list: Vec<Value> = projects.iter().filter_map(|p| hooks.get(&p.id).map(|h| json!({ "id": p.id, "name": p.name, "live": h.error.is_none(), "error": h.error }))).collect();
     json!({ "on": on, "connected": on && LIVE.lock().unwrap().connected, "projects": list })
 }
@@ -287,13 +316,17 @@ fn start(k: &Gitnetix) {
         let mut wait = 1;
         let mut said = false;
         while LIVE.lock().unwrap().on {
-            // No host on this server, such as a dev build beside the installed app: nothing to connect as, and nothing
-            // to revoke, since turning phones off and webhooks out would reach the installed app through the config.
-            if stored_host().is_none() {
-                crate::log::info("Live updates: this computer isn't a host on this Gitnetix server, so it stays off the relay");
-                break;
-            }
-            let res = session(&k).await;
+            let res = match read_host() {
+                // No host on this server, such as a dev build beside the installed app: nothing to connect as, and nothing
+                // to revoke, since turning phones off and webhooks out would reach the installed app through the config.
+                Ok(None) => {
+                    crate::log::info("Live updates: this computer isn't a host on this Gitnetix server, so it stays off the relay");
+                    break;
+                }
+                Ok(Some((_, token))) => session(&k, &token).await,
+                // The keychain can't answer yet (locked at login, a prompt waiting): tried again like a relay that didn't.
+                Err(e) => Err(e),
+            };
             connected(&k.events, false);
             match res {
                 Ok(true) => wait = 1,
@@ -303,10 +336,14 @@ fn start(k: &Gitnetix) {
                     crate::log::info("Live updates: another Gitnetix on this computer took over the relay, so this one tries again in 5 minutes");
                     wait = 300;
                 }
-                Err(Error::NotConnected(_)) => {
+                // The relay refused this computer's token. Gone for good only when the account's own list agrees: a
+                // refusal on the way (a proxy, a server brought back from an older copy) must not cost the pairings.
+                Err(Error::NotConnected(_)) if removed().await => {
                     revoked(&k).await;
                     break;
                 }
+                // The keychain waits for its prompt: not an outage, tried again without a word.
+                Err(Error::KeychainWait) => {}
                 // Once per outage in the log, not once per try.
                 Err(e) if !said => {
                     crate::log::error(format!("Live updates: {e}"));
@@ -321,18 +358,17 @@ fn start(k: &Gitnetix) {
     });
 }
 
-/// One relay connection, until it closes or isn't wanted: each webhook notice becomes an event for the UIs, and phones'
-/// frames go to phone.rs, whose answers go out paced under the relay's limit. False when another Gitnetix on this
-/// computer connected as it.
-async fn session(k: &std::sync::Arc<Gitnetix>) -> Result<bool> {
-    let (_, token) = stored_host().ok_or_else(|| Error::NotConnected("this computer as a host".into()))?;
+/// One relay connection as the device `token` opens, until it closes or isn't wanted: each webhook notice becomes an
+/// event for the UIs, and phones' frames go to phone.rs, whose answers go out paced under the relay's limit. False when
+/// another Gitnetix on this computer connected as it. `NotConnected` only when the relay refused the token.
+async fn session(k: &std::sync::Arc<Gitnetix>, token: &str) -> Result<bool> {
     let url = format!("{}/v1/relay", account::server().replacen("http", "ws", 1));
     let mut req = url.into_client_request().map_err(|e| Error::Invalid(e.to_string()))?;
     req.headers_mut().insert("authorization", format!("Bearer {token}").parse().map_err(|_| Error::Invalid("device token".into()))?);
     let opened = tokio::time::timeout(Duration::from_secs(15), tokio_tungstenite::connect_async(req)).await.map_err(|_| Error::Http("the relay didn't answer".into()))?;
     let (ws, _) = match opened {
         Ok(c) => c,
-        Err(tungstenite::Error::Http(r)) if r.status() == 401 => return Err(Error::NotConnected("this computer was removed from the account".into())),
+        Err(tungstenite::Error::Http(r)) if r.status() == 401 => return Err(Error::NotConnected("the relay refused this computer's device token".into())),
         Err(e) => return Err(Error::Http(format!("the relay: {e}"))),
     };
     connected(&k.events, true);
@@ -428,11 +464,7 @@ mod tests {
         let _turn = secrets::test_turn();
         let dir = tempfile::tempdir().unwrap();
         let k = Gitnetix::open(dir.path()).unwrap();
-        k.store.write(|c| {
-            c.account.phones = true;
-            Ok(())
-        })
-        .unwrap();
+        k.store.set_relay(|r| r.phones = true).unwrap();
         wake(&k);
         for _ in 0..50 {
             if !RUNNING.load(Ordering::SeqCst) {
@@ -441,7 +473,88 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         assert!(!RUNNING.load(Ordering::SeqCst), "the relay task stopped");
-        assert!(k.store.read(|c| c.account.phones));
+        assert!(k.store.phones());
+    }
+
+    /// Live updates is one switch for every profile: on in one, on in the next, which keeps its own webhooks. Off, every
+    /// profile's go, not only the one in use.
+    #[tokio::test]
+    async fn live_updates_is_one_switch_and_off_drops_every_profiles_webhooks() {
+        let _turn = secrets::test_turn();
+        let dir = tempfile::tempdir().unwrap();
+        let k = Gitnetix::open(dir.path()).unwrap();
+        let hook = |id: &str| Hook { id: id.into(), repo: "o/r".into(), ..Default::default() };
+        let add = |project: &str, id: &str| {
+            k.store
+                .write(|c| {
+                    c.account.hooks.insert(project.into(), hook(id));
+                    Ok(())
+                })
+                .unwrap()
+        };
+        k.store.set_relay(|r| r.live = true).unwrap();
+        add("p1", "h1");
+        let work = k.create_profile(crate::store::UserProfile { name: "Work".into(), ..Default::default() }, None, None).unwrap().id;
+        k.switch_profile(&work).unwrap();
+        assert!(k.store.live(), "on in the other profile");
+        assert!(status(&k)["on"].as_bool().unwrap());
+        add("p2", "h2");
+        assert_eq!(every_hook(&k).len(), 2);
+
+        // Offline here: the hosts and the server can't be told, and the webhooks still go from every profile.
+        stop(&k, "").await.unwrap();
+        assert!(!k.store.live());
+        assert!(k.store.read(|c| c.account.hooks.is_empty()));
+        assert!(k.store.profile_config(crate::store::FIRST_PROFILE).unwrap().account.hooks.is_empty(), "the first profile's too");
+        secrets::use_profile(crate::store::FIRST_PROFILE);
+    }
+
+    /// A 401 from the relay wipes the phones' pairings only when the account's device list came back without this computer.
+    #[test]
+    fn only_a_device_list_without_this_computer_counts_as_removed() {
+        let id = "0123456789abcdef01234567";
+        assert!(lists(&json!([{ "id": "aaaaaaaaaaaaaaaaaaaaaaaa", "kind": "client" }, { "id": id, "kind": "host" }]), id));
+        assert!(!lists(&json!([{ "id": "aaaaaaaaaaaaaaaaaaaaaaaa", "kind": "host" }]), id), "another computer only");
+        assert!(!lists(&json!([]), id), "no device left");
+        assert!(lists(&Value::Null, id), "an answer that isn't a list says nothing");
+        assert!(lists(&json!({ "code": "internal" }), id));
+    }
+
+    /// The relay device is the computer's: a profile switch, and deleting the profile it was made in, keep it. Before,
+    /// each profile had its own, and the next "From anywhere" made a second device the paired phone never knew.
+    #[test]
+    fn the_relay_device_survives_a_profile_switch_and_delete() {
+        let _turn = secrets::test_turn();
+        let dir = tempfile::tempdir().unwrap();
+        let k = Gitnetix::open(dir.path()).unwrap();
+        let device = json!({ "id": "0123456789abcdef01234567", "token": "gnxd_test" }).to_string();
+        secrets::set(&account::item(DEVICE), &device).unwrap();
+        let work = k.create_profile(crate::store::UserProfile { name: "Work".into(), ..Default::default() }, None, None).unwrap();
+        k.switch_profile(&work.id).unwrap();
+        assert_eq!(stored_host(), Some(("0123456789abcdef01234567".into(), "gnxd_test".into())));
+        k.delete_profile(crate::store::FIRST_PROFILE).unwrap();
+        assert_eq!(stored_host().map(|(id, _)| id).as_deref(), Some("0123456789abcdef01234567"));
+        secrets::delete(&account::item(DEVICE)).unwrap();
+        secrets::use_profile(crate::store::FIRST_PROFILE);
+    }
+
+    /// From 0.43: the device a profile other than the first one made, under that profile. The profile in use hands it
+    /// over at the first read, so the phones paired with it keep reaching this computer after the update.
+    #[test]
+    fn a_device_a_profile_made_before_moves_to_the_computer() {
+        let _turn = secrets::test_turn();
+        let key = account::item(DEVICE);
+        secrets::use_profile(crate::store::FIRST_PROFILE);
+        // The keychain 0.43 left after a switch from the first profile: the device made in the profile in use under its
+        // name, the first profile's older one without a prefix.
+        secrets::set(&key, &json!({ "id": "000000000000000000000002", "token": "gnxd_in_use" }).to_string()).unwrap();
+        secrets::copy(std::slice::from_ref(&key), crate::store::FIRST_PROFILE, "t1gu1", |_, _| true).unwrap();
+        secrets::set(&key, &json!({ "id": "000000000000000000000001", "token": "gnxd_old" }).to_string()).unwrap();
+        secrets::use_profile("t1gu1");
+        assert_eq!(stored_host().map(|(id, _)| id).as_deref(), Some("000000000000000000000002"), "the device its phones paired with");
+        secrets::use_profile(crate::store::FIRST_PROFILE);
+        assert_eq!(stored_host().map(|(id, _)| id).as_deref(), Some("000000000000000000000002"), "and it stays, whatever profile is in use");
+        secrets::delete(&key).unwrap();
     }
 
     #[test]

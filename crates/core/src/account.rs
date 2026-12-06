@@ -66,10 +66,7 @@ pub struct SyncState {
     pub policies: BTreeMap<String, Policies>,
     /// By enterprise id: the templates it shares, for this computer's projects on its list.
     pub team_templates: BTreeMap<String, TeamTemplates>,
-    /// Live updates on this computer (live.rs), and by project id the webhook made for it.
-    pub live: bool,
-    /// Paired phones may reach this computer through the relay (phone.rs).
-    pub phones: bool,
+    /// By project id, the webhook Live updates made for it while this profile was in use (live.rs).
     pub hooks: BTreeMap<String, crate::live::Hook>,
     /// Daily backups turned off on this computer (backup.rs); on by default.
     pub backups_off: bool,
@@ -1181,7 +1178,12 @@ async fn sync_now(k: &Gitnetix) -> Result<Value> {
                     p.branch_types.list = types.iter().map(|t| crate::store::BranchType { id: t.clone(), ..Default::default() }).collect();
                 }
             }
-            c.account = state.clone();
+            // Only what this sync worked out: webhooks Live updates made meanwhile stay.
+            if c.account.user != state.user {
+                c.account = SyncState { user: state.user.clone(), ..Default::default() };
+            }
+            c.account.policies = state.policies.clone();
+            c.account.team_templates = state.team_templates.clone();
             Ok(())
         })?;
     }

@@ -24,7 +24,8 @@ use crate::error::{Error, ErrorBody, Result};
 use crate::events::Event;
 use crate::{account, live, rpc, secrets, Gitnetix};
 
-/// The keychain item holding this computer's Noise key pair, and by device id each paired phone's key and secret.
+/// The keychain item holding this computer's Noise key pair, and by device id each paired phone's key and secret. The
+/// computer's, not a profile's: a phone stays paired whatever profile is in use.
 const PHONES: &str = "gitnetix.phones";
 
 /// How long the secret of the QR code shown waits for its phone after it last showed. The server's code in it lasts
@@ -57,7 +58,10 @@ struct PushKeys {
 }
 
 fn saved() -> Result<Saved> {
-    Ok(secrets::get(&account::item(PHONES))?.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default())
+    let key = account::item(PHONES);
+    // Each profile kept its own before they were the computer's: the one in use hands its pairings over.
+    let _ = secrets::adopt_from_profiles(&key);
+    Ok(secrets::get(&key)?.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default())
 }
 
 fn keep(s: &Saved) -> Result<()> {
@@ -174,7 +178,7 @@ pub(crate) fn notice(k: &Arc<Gitnetix>, text: &str) {
 pub(crate) fn frame(k: &Arc<Gitnetix>, raw: &[u8]) -> Option<Vec<u8>> {
     let (from, kind, data) = relay::split(raw)?;
     // Turned off while live updates keep the socket open, so the phone hears its connection ended and tries later.
-    if !k.store.read(|c| c.account.phones) {
+    if !k.store.phones() {
         if kind == relay::HELLO1 || kind == relay::DATA {
             out(relay::frame(&from, relay::RESET, &[]));
         }
@@ -310,7 +314,7 @@ fn forward(mut rx: broadcast::Receiver<Event>, open: Arc<Open>) {
 
 /// The Account page's box: whether phones may reach this computer, and the phones paired with it.
 pub async fn status(k: &Gitnetix) -> Result<Value> {
-    let on = k.store.read(|c| c.account.phones);
+    let on = k.store.phones();
     let mut list = Vec::new();
     if let Some((host, _)) = live::stored_host() {
         let pins = saved()?.phones;
@@ -325,16 +329,14 @@ pub async fn status(k: &Gitnetix) -> Result<Value> {
     Ok(json!({ "on": on, "connected": on && live::is_connected(), "phones": list }))
 }
 
-/// Phones on or off. On makes this computer a host of the account and opens the relay; off closes it unless live
-/// updates keep it. Paired phones stay paired, and reach it again once it is back on.
+/// Phones on or off, for this computer whatever profile is in use. On makes this computer a host of the account and
+/// opens the relay; off closes it unless live updates keep it. Paired phones stay paired, and reach it again once it is
+/// back on.
 pub async fn set(k: &Gitnetix, on: bool) -> Result<Value> {
     if on {
         live::host().await?;
     }
-    k.store.write(|c| {
-        c.account.phones = on;
-        Ok(())
-    })?;
+    k.store.set_relay(|r| r.phones = on)?;
     if !on {
         close_all();
     }
@@ -345,7 +347,7 @@ pub async fn set(k: &Gitnetix, on: bool) -> Result<Value> {
 /// What the pairing QR code holds for one more phone: the server's single-use code and this computer's secret for
 /// that phone, which the server never sees.
 pub async fn pair(k: &Gitnetix) -> Result<Value> {
-    if !k.store.read(|c| c.account.phones) {
+    if !k.store.phones() {
         set(k, true).await?;
     }
     let host = live::host().await?;
@@ -433,7 +435,7 @@ pub(crate) fn watch(k: &Arc<Gitnetix>) {
             } else {
                 None
             };
-            if let (Some(news), true) = (news, k.store.read(|c| c.account.phones)) {
+            if let (Some(news), true) = (news, k.store.phones()) {
                 // On its own task, so a slow network never makes this loop miss events.
                 let k = k.clone();
                 tokio::spawn(async move { notify(&k, &s, &news).await });
@@ -510,7 +512,7 @@ async fn inbox(k: Arc<Gitnetix>) {
 /// Each message runs once, when a phone paired here sent it less than a week ago, then leaves the server.
 async fn run_inbox(k: &Arc<Gitnetix>) -> Result<()> {
     let Some((_, token)) = live::stored_host() else { return Ok(()) };
-    if !k.store.read(|c| c.account.phones) {
+    if !k.store.phones() {
         return Ok(());
     }
     let url = format!("{}/v1/relay/inbox", account::server());
@@ -620,11 +622,7 @@ mod tests {
         let _turn = secrets::test_turn();
         let dir = tempfile::tempdir().unwrap();
         let k = Gitnetix::open(dir.path()).unwrap();
-        k.store.write(|c| {
-            c.account.phones = true;
-            Ok(())
-        })
-        .unwrap();
+        k.store.set_relay(|r| r.phones = true).unwrap();
         let computer = relay::keys().unwrap();
         keep(&Saved { secret: relay::b64(&computer.secret), public: relay::b64(&computer.public), ..Default::default() }).unwrap();
         let psk = relay::random32();
@@ -685,5 +683,140 @@ mod tests {
         assert_eq!(relay::split(&refused).map(|(to, kind, _)| (to, kind)), Some((stranger, relay::BYE)));
         detach();
         forget();
+    }
+
+    /// A phone `id` through the whole handshake with its own key and the secret of its pairing, frames passed by hand
+    /// where the relay would. The computer's first answer: HELLO2 when it knows the phone (checked through to the
+    /// welcome), BYE when it doesn't.
+    async fn handshake(k: &Arc<Gitnetix>, rx: &mut mpsc::UnboundedReceiver<Vec<u8>>, id: Id, phone: &relay::Keys, psk: &[u8; 32]) -> u8 {
+        // What a connection before this one left in the queue.
+        while rx.try_recv().is_ok() {}
+        let send = |kind, data: &[u8]| frame(k, &relay::frame(&id, kind, data));
+        let mut next = async |want: &[u8]| loop {
+            let f = tokio::time::timeout(Duration::from_secs(10), rx.recv()).await.unwrap().unwrap();
+            match relay::split(&f) {
+                Some((to, kind, data)) if to == id && want.contains(&kind) => return (kind, data.to_vec()),
+                _ => continue,
+            }
+        };
+        let mut hs = relay::initiator(&phone.secret, psk).unwrap();
+        send(relay::HELLO1, &relay::write(&mut hs).unwrap());
+        let (kind, msg2) = next(&[relay::HELLO2, relay::BYE, relay::RESET]).await;
+        if kind != relay::HELLO2 {
+            return kind;
+        }
+        relay::read(&mut hs, &msg2).unwrap();
+        send(relay::HELLO3, &relay::write(&mut hs).unwrap());
+        let mut ch = Channel::new(hs).unwrap();
+        let (kind, welcome) = next(&[relay::DATA, relay::BYE, relay::RESET]).await;
+        assert_eq!(kind, relay::DATA, "the computer took the phone's key");
+        assert!(serde_json::from_slice::<Value>(&ch.open(&welcome).unwrap().unwrap()).unwrap()["welcome"].is_string());
+        relay::HELLO2
+    }
+
+    /// This computer with From anywhere on, its Noise key made, and a QR code's secret waiting for a phone.
+    fn computer(dir: &std::path::Path) -> (Arc<Gitnetix>, [u8; 32], mpsc::UnboundedReceiver<Vec<u8>>) {
+        let k = Gitnetix::open(dir).unwrap();
+        k.store.set_relay(|r| r.phones = true).unwrap();
+        let keys = relay::keys().unwrap();
+        keep(&Saved { secret: relay::b64(&keys.secret), public: relay::b64(&keys.public), ..Default::default() }).unwrap();
+        let psk = relay::random32();
+        *PENDING.lock().unwrap() = Some((psk, Instant::now()));
+        let (tx, rx) = mpsc::unbounded_channel();
+        attach(tx);
+        (k, psk, rx)
+    }
+
+    fn profile(k: &Gitnetix, name: &str) -> String {
+        k.create_profile(crate::store::UserProfile { name: name.into(), ..Default::default() }, None, None).unwrap().id
+    }
+
+    /// What broke pairings: paired in the first profile, then a new profile, a switch to it, and the first one
+    /// deleted. The computer's key, the phone's pin and From anywhere were the profile's, so the phone was turned away
+    /// and had to scan and sign in again.
+    #[tokio::test]
+    async fn a_paired_phone_still_reaches_the_computer_after_a_profile_switch_and_delete() {
+        let _turn = secrets::test_turn();
+        let dir = tempfile::tempdir().unwrap();
+        let (k, psk, mut rx) = computer(dir.path());
+        let (phone, id): (_, Id) = (relay::keys().unwrap(), [3; 12]);
+        assert_eq!(handshake(&k, &mut rx, id, &phone, &psk).await, relay::HELLO2, "pairs");
+
+        let t1gu1 = profile(&k, "T1Gu1");
+        k.switch_profile(&t1gu1).unwrap();
+        assert!(k.store.phones(), "From anywhere stays on in the new profile");
+        assert_eq!(handshake(&k, &mut rx, id, &phone, &psk).await, relay::HELLO2, "known after the switch");
+        k.delete_profile(crate::store::FIRST_PROFILE).unwrap();
+        assert_eq!(handshake(&k, &mut rx, id, &phone, &psk).await, relay::HELLO2, "known after the first profile is gone");
+
+        let stranger = relay::keys().unwrap();
+        assert_eq!(handshake(&k, &mut rx, [4; 12], &stranger, &psk).await, relay::BYE, "the QR code's secret paired one phone only");
+        detach();
+        forget();
+        secrets::use_profile(crate::store::FIRST_PROFILE);
+    }
+
+    /// Closing and opening the app keeps the pairing: the next run reads the same keys and From anywhere.
+    #[tokio::test]
+    async fn a_paired_phone_still_reaches_the_computer_after_a_restart() {
+        let _turn = secrets::test_turn();
+        let dir = tempfile::tempdir().unwrap();
+        let (k, psk, mut rx) = computer(dir.path());
+        let (phone, id): (_, Id) = (relay::keys().unwrap(), [5; 12]);
+        assert_eq!(handshake(&k, &mut rx, id, &phone, &psk).await, relay::HELLO2);
+        detach();
+        drop(k);
+
+        let k = Gitnetix::open(dir.path()).unwrap();
+        assert!(k.store.phones(), "From anywhere is still on");
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        attach(tx);
+        assert_eq!(handshake(&k, &mut rx, id, &phone, &psk).await, relay::HELLO2);
+        detach();
+        forget();
+    }
+
+    /// Pairings a profile other than the first kept before they were the computer's (0.43 and older): the profile in
+    /// use hands them over, so its phones keep reaching this computer after the update.
+    #[tokio::test]
+    async fn pairings_a_profile_kept_before_still_reach_the_computer() {
+        let _turn = secrets::test_turn();
+        let dir = tempfile::tempdir().unwrap();
+        let (k, psk, mut rx) = computer(dir.path());
+        let (phone, id): (_, Id) = (relay::keys().unwrap(), [6; 12]);
+        assert_eq!(handshake(&k, &mut rx, id, &phone, &psk).await, relay::HELLO2);
+        // Where 0.43 kept them: under the profile in use, here T1Gu1's, and nothing for the computer.
+        let t1gu1 = profile(&k, "T1Gu1");
+        let key = account::item(PHONES);
+        secrets::copy(std::slice::from_ref(&key), crate::store::FIRST_PROFILE, &t1gu1, |_, _| true).unwrap();
+        secrets::delete(&key).unwrap();
+        k.switch_profile(&t1gu1).unwrap();
+
+        assert_eq!(handshake(&k, &mut rx, id, &phone, &psk).await, relay::HELLO2);
+        assert!(secrets::get(&key).unwrap().is_some(), "the computer's now");
+        detach();
+        forget();
+        secrets::use_profile(crate::store::FIRST_PROFILE);
+    }
+
+    /// From anywhere is one switch for the computer: the same in every profile, a new one too, and in the next run.
+    #[test]
+    fn from_anywhere_is_one_switch_for_every_profile() {
+        let _turn = secrets::test_turn();
+        let dir = tempfile::tempdir().unwrap();
+        let k = Gitnetix::open(dir.path()).unwrap();
+        assert!(!k.store.phones(), "off until turned on");
+        k.store.set_relay(|r| r.phones = true).unwrap();
+        let work = profile(&k, "Work");
+        k.switch_profile(&work).unwrap();
+        assert!(k.store.phones(), "on in a new profile");
+        k.store.set_relay(|r| r.phones = false).unwrap();
+        k.switch_profile(crate::store::FIRST_PROFILE).unwrap();
+        assert!(!k.store.phones(), "turned off in Work, off in the first profile too");
+        k.store.set_relay(|r| r.phones = true).unwrap();
+        k.delete_profile(&work).unwrap();
+        drop(k);
+        assert!(Gitnetix::open(dir.path()).unwrap().store.phones(), "kept for the next run");
+        secrets::use_profile(crate::store::FIRST_PROFILE);
     }
 }

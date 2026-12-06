@@ -203,6 +203,8 @@ async function pair(link: string, name: string) {
   await call("POST", l.api, "/v1/auth/logout", access).catch(() => {});
   setSigning(null);
   localStorage.setItem(STORE, JSON.stringify(pairing));
+  // The browser may clear a page's storage when space runs low: the pairing must stay until the person forgets it.
+  void navigator.storage?.persist?.().catch(() => {});
   client?.close();
   client = fresh;
   return { name: pairing.name };

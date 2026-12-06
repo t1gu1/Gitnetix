@@ -990,7 +990,7 @@ function LiveBox() {
       <div className="sheet-col">
         <SheetSwitch
           label="Live updates"
-          tip="Pull requests, checks and pushes show as they happen, without waiting for the next check. Gitnetix adds a webhook to each GitHub, GitLab, Bitbucket and Gitea repository you administer, and removes them when you turn this off"
+          tip="Pull requests, checks and pushes show as they happen, without waiting for the next check. One switch for every profile: Gitnetix adds a webhook to each GitHub, GitLab, Bitbucket and Gitea repository you administer in the profile in use, and removes every profile's when you turn this off"
           on={!!l?.on}
           disabled={!l || set.isPending}
           flip={() => set.mutate({ on: !l?.on })}
@@ -1168,7 +1168,7 @@ function PhoneBox({ login }: { login?: string }) {
         {q.error && <ErrorBox error={q.error} />}
         <SheetSwitch
           label="From anywhere"
-          tip="Phones you pair here reach this computer through the Gitnetix relay, on any network. What they send is encrypted on the phone and opened only here, so the server can't read it or send its own commands. Off, paired phones wait until you turn it back on"
+          tip="Phones you pair here reach this computer through the Gitnetix relay, on any network, whatever profile is in use. What they send is encrypted on the phone and opened only here, so the server can't read it or send its own commands. Off, paired phones wait until you turn it back on"
           on={!!p?.on}
           disabled={!p || set.isPending}
           flip={() => set.mutate({ on: !p?.on })}

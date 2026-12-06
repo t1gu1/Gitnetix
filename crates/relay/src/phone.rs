@@ -501,3 +501,48 @@ async fn read_loop(mut stream: SplitStream<Socket>, sink: Sink, conn: Arc<Conn>,
         client.revive();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A folder of the test's own, gone after it.
+    struct Dir(PathBuf);
+
+    impl Drop for Dir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn dir() -> Dir {
+        let r = crate::random32();
+        Dir(std::env::temp_dir().join(format!("gitnetix-relay-{}", hex(&r[..12].try_into().unwrap()))))
+    }
+
+    /// What a computer's QR code gave this phone, with a relay that isn't there.
+    fn pairing() -> Pairing {
+        let k = || crate::b64(&crate::random32());
+        Pairing { api: "http://127.0.0.1:9".into(), device: "d1".into(), token: "gnxd_test".into(), host: "0123456789abcdef01234567".into(), name: "PC".into(), key: k(), psk: k(), secret: k() }
+    }
+
+    async fn calls(p: &Phone) -> String {
+        p.call("app.info", json!({})).await.unwrap_err().code
+    }
+
+    /// The phone app keeps its pairing in its own folder: the next run reads it back and goes for the relay instead of
+    /// asking to pair again. Only Forget drops it.
+    #[tokio::test]
+    async fn the_pairing_outlives_the_app_and_only_forget_drops_it() {
+        let d = dir();
+        assert_eq!(calls(&Phone::new(&d.0, |_| {})).await, "not_paired", "never paired");
+        save(&d.0.join("relay.json"), &pairing()).unwrap();
+        #[cfg(unix)]
+        assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(d.0.join("relay.json")).unwrap().permissions()) & 0o777, 0o600, "its token is this app's alone");
+        let next = Phone::new(&d.0, |_| {});
+        assert_eq!(calls(&next).await, "unreachable", "paired: it tries the relay");
+        assert_eq!(calls(&next).await, "unreachable", "and again on the next call, still paired");
+        next.forget();
+        assert_eq!(calls(&Phone::new(&d.0, |_| {})).await, "not_paired");
+    }
+}

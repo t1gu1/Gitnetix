@@ -206,6 +206,10 @@ mod imp {
         VAULT.reload()
     }
 
+    pub fn keys() -> Result<Vec<String>> {
+        VAULT.keys()
+    }
+
     impl Vault {
         pub(super) fn new(keychain: &'static dyn Keychain, wait: Duration) -> Vault {
             Vault { keychain, kept: Default::default(), writing: Mutex::new(()), wait }
@@ -238,6 +242,12 @@ mod imp {
             self.keychain.delete(key)?;
             self.kept.lock().unwrap().no_old.insert(key.into());
             Ok(())
+        }
+
+        /// The keys of the item holding every token. Keys still in an item of their own from before are left out.
+        pub(super) fn keys(&'static self) -> Result<Vec<String>> {
+            self.read_all()?;
+            Ok(self.kept.lock().unwrap().all.as_ref().map(|a| a.keys().cloned().collect()).unwrap_or_default())
         }
 
         /// Read the item again, for the tokens another copy of the app saved since this run read it.
@@ -534,6 +544,10 @@ mod imp {
     pub fn reload() -> Result<()> {
         Ok(())
     }
+
+    pub fn keys() -> Result<Vec<String>> {
+        Ok(load().into_keys().collect())
+    }
 }
 
 /// Off until the app opens its own folder: till then secrets stay in `RUN_ONLY`, a test's among them.
@@ -575,6 +589,11 @@ fn erase(key: &str) -> Result<()> {
     Ok(())
 }
 
+/// Every key saved, with its profile's prefix.
+fn keys() -> Result<Vec<String>> {
+    if SAVED.load(Ordering::Relaxed) { imp::keys() } else { Ok(RUN_ONLY.lock().unwrap().keys().cloned().collect()) }
+}
+
 /// Prefix of the keys of the profile in use: none for the first profile, whose keys predate profiles.
 static SCOPE: std::sync::RwLock<String> = std::sync::RwLock::new(String::new());
 
@@ -595,9 +614,11 @@ pub fn use_profile(id: &str) {
 }
 
 /// The Gitnetix account's sign-in, its install key and the account key it trusts: one account holds every profile
-/// (account.rs), so these are the app's, not a profile's. `item` adds the server after them.
+/// (account.rs), so these are the app's, not a profile's. So are this computer's device on the relay and its phones'
+/// pairings (live.rs, phone.rs): a phone pairs with the computer, whatever profile is in use. `item` adds the server
+/// after them.
 fn app_wide(key: &str) -> bool {
-    key.starts_with("gitnetix.account") || key.starts_with("gitnetix.install")
+    ["gitnetix.account", "gitnetix.install", "gitnetix.device", "gitnetix.phones"].iter().any(|k| key.starts_with(k))
 }
 
 fn scoped(key: &str) -> String {
@@ -617,6 +638,22 @@ pub fn adopt(key: &str) -> Result<bool> {
     write(key, &v)?;
     erase(&old)?;
     Ok(true)
+}
+
+/// Moves app-wide `key` from the profiles that each kept their own copy before it was app-wide: the copy of the profile
+/// in use replaces the app's, and the others go, so a later switch finds none to take over. Nothing left to move after.
+pub fn adopt_from_profiles(key: &str) -> Result<()> {
+    let mine = format!("{}{key}", SCOPE.read().unwrap());
+    let copies = keys()?.into_iter().filter(|k| k.strip_prefix("profile.").and_then(|r| r.split_once('.')).is_some_and(|(_, rest)| rest == key));
+    for old in copies.collect::<Vec<_>>() {
+        if old == mine {
+            if let Some(v) = read(&old)? {
+                write(key, &v)?;
+            }
+        }
+        erase(&old)?;
+    }
+    Ok(())
 }
 
 pub fn get(key: &str) -> Result<Option<String>> {
@@ -685,5 +722,78 @@ mod scope_tests {
         for k in ["gitnetix.account@http://x", "gitnetix.install", "profile.work.ai.claude"] {
             erase(k).unwrap();
         }
+    }
+
+    /// A phone pairs with the computer: switching profiles, or deleting the one it paired in, must not lose it.
+    #[test]
+    fn this_computers_relay_device_and_phones_are_the_same_in_every_profile() {
+        let _turn = test_turn();
+        use_profile("work");
+        set("gitnetix.device@http://x", "host").unwrap();
+        set("gitnetix.phones@http://x", "pins").unwrap();
+        use_profile("home");
+        assert_eq!(get("gitnetix.device@http://x").unwrap().as_deref(), Some("host"));
+        assert_eq!(get("gitnetix.phones@http://x").unwrap().as_deref(), Some("pins"));
+        use_profile(crate::store::FIRST_PROFILE);
+        assert_eq!(get("gitnetix.device@http://x").unwrap().as_deref(), Some("host"), "the first profile's too");
+        forget(&["gitnetix.device@http://x".into()], "work").unwrap();
+        assert_eq!(get("gitnetix.device@http://x").unwrap().as_deref(), Some("host"), "deleting a profile's secrets leaves the computer's");
+        for k in ["gitnetix.device@http://x", "gitnetix.phones@http://x"] {
+            erase(k).unwrap();
+        }
+    }
+
+    /// As 0.43 left them: the first profile's copy without a prefix, each other profile's under its own. The pairing that
+    /// works is the one of the profile in use, so it becomes the computer's, and the others go for good.
+    #[test]
+    fn a_pairing_a_profile_kept_before_moves_to_the_computer_once() {
+        let _turn = test_turn();
+        let key = "gitnetix.device@http://x";
+        write(key, "first profile's").unwrap();
+        write("profile.a1.gitnetix.device@http://x", "in use").unwrap();
+        write("profile.b2.gitnetix.device@http://x", "other").unwrap();
+        write("profile.b2.gitnetix.phones@http://x", "other pins").unwrap();
+        use_profile("a1");
+        adopt_from_profiles(key).unwrap();
+        assert_eq!(get(key).unwrap().as_deref(), Some("in use"));
+        assert_eq!(read("profile.a1.gitnetix.device@http://x").unwrap(), None, "moved, not copied");
+        assert_eq!(read("profile.b2.gitnetix.device@http://x").unwrap(), None, "left, it would take over at a later switch");
+        use_profile("b2");
+        adopt_from_profiles(key).unwrap();
+        assert_eq!(get(key).unwrap().as_deref(), Some("in use"), "a later switch changes nothing");
+        assert_eq!(read("profile.b2.gitnetix.phones@http://x").unwrap().as_deref(), Some("other pins"), "only that key moves");
+        use_profile(crate::store::FIRST_PROFILE);
+        for k in [key, "profile.b2.gitnetix.phones@http://x"] {
+            erase(k).unwrap();
+        }
+    }
+
+    #[test]
+    fn with_the_first_profile_in_use_its_pairing_stays_the_computers() {
+        let _turn = test_turn();
+        let key = "gitnetix.phones@http://x";
+        write(key, "first profile's").unwrap();
+        write("profile.c3.gitnetix.phones@http://x", "other").unwrap();
+        use_profile(crate::store::FIRST_PROFILE);
+        adopt_from_profiles(key).unwrap();
+        assert_eq!(get(key).unwrap().as_deref(), Some("first profile's"));
+        assert_eq!(read("profile.c3.gitnetix.phones@http://x").unwrap(), None);
+        // Nothing left to move: a second run is a no-op.
+        adopt_from_profiles(key).unwrap();
+        assert_eq!(get(key).unwrap().as_deref(), Some("first profile's"));
+        erase(key).unwrap();
+    }
+
+    /// The production server's key has no suffix: it must not take a dev server's, which ends the same way plus `@server`.
+    #[test]
+    fn adopting_one_servers_pairing_leaves_another_servers_alone() {
+        let _turn = test_turn();
+        write("profile.d4.gitnetix.device@http://dev", "dev").unwrap();
+        use_profile("d4");
+        adopt_from_profiles("gitnetix.device").unwrap();
+        assert_eq!(get("gitnetix.device").unwrap(), None);
+        assert_eq!(read("profile.d4.gitnetix.device@http://dev").unwrap().as_deref(), Some("dev"));
+        use_profile(crate::store::FIRST_PROFILE);
+        erase("profile.d4.gitnetix.device@http://dev").unwrap();
     }
 }
