@@ -125,6 +125,9 @@ export function LogsPane() {
                 <span className="lgs-t">{time(e.at)}</span>
                 <span className="lgs-lv">{e.error ? "Error" : "Info"}</span>
                 <EntryText e={e} />
+                <button className="btn btn-ghost btn-sm btn-icon lgs-l-copy" aria-label="Copy this entry" data-tip="Copy this entry" onClick={() => void copyToClipboard(line(e))}>
+                  <Icon name="copy" size={13} />
+                </button>
               </div>
             ))
           ) : (

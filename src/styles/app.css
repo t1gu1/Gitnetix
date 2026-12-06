@@ -17094,7 +17094,7 @@ label.sheet-row {
 }
 .lgs-l {
   display: grid;
-  grid-template-columns: 64px 48px minmax(0, 1fr);
+  grid-template-columns: max-content 48px minmax(0, 1fr) auto;
   gap: 10px;
   padding: 4px 16px;
   border-bottom: 1px solid var(--line);
@@ -17114,6 +17114,12 @@ label.sheet-row {
   color: var(--fg);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+/* 20px in an 18px line with 4px padding: the row keeps its height and the hover background clears the row lines by 3px. */
+.lgs-l-copy {
+  width: 20px;
+  height: 20px;
+  margin: -1px 0;
 }
 .lgs-l[data-done] > .lgs-m {
   color: var(--muted);
@@ -17142,7 +17148,7 @@ label.sheet-row {
     min-width: 0;
   }
   .lgs-l {
-    grid-template-columns: 64px minmax(0, 1fr);
+    grid-template-columns: max-content minmax(0, 1fr) auto;
   }
   .lgs-lv {
     display: none;
