@@ -415,6 +415,8 @@ impl Bitbucket {
                 private: r["is_private"] == true,
                 clone_url: clone(r, "https"),
                 ssh_url: clone(r, "ssh"),
+                fork: r["parent"].is_object(),
+                updated_at: r["updated_on"].as_str().map(String::from),
             })
             .collect())
     }

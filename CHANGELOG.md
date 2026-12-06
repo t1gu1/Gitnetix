@@ -14,7 +14,12 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Added (App)
+- The clone dialog is wider and its repository list taller. Filter the list to public, private or forked repositories, and sort it by last update, name or owner. Each row shows when the repository last changed and whether it is a fork.
+- With no Git host linked, the clone dialog offers Sign in with GitHub, and a way to GitLab, Bitbucket and Gitea under Git providers, so your repositories show up to pick from instead of pasting a URL.
+
 ### Fixed (App)
+- GitLab repositories in the clone dialog no longer all show as Private.
 - On Linux, full screen on a video in an agent's reply no longer closes the app. The WebKitGTK the app ships with (2.50) aborts as soon as a page goes full screen, so the app turns that off and the player has its own full screen button. It shows the video over the whole window and makes the window full screen. Escape or the button brings both back.
 
 ## [0.43.4] - 2026-12-06

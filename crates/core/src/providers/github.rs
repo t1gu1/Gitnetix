@@ -50,6 +50,11 @@ pub struct UserRepo {
     pub private: bool,
     pub clone_url: String,
     pub ssh_url: String,
+    #[serde(default)]
+    pub fork: bool,
+    /// When it last changed, as the host writes it (ISO 8601), to sort by.
+    #[serde(default)]
+    pub updated_at: Option<String>,
 }
 
 /// What GitHub says of a repository: the one it was forked from, and whether the signed-in user can push to it.
@@ -935,7 +940,7 @@ mod tests {
                 let page: usize = req.split("page=").nth(2).and_then(|s| s.split('&').next()).and_then(|s| s.parse().ok()).unwrap();
                 let count = [100, 100, 1][page - 1];
                 let repos: Vec<Value> = (0..count)
-                    .map(|i| json!({ "full_name": format!("o/r{page}-{i}"), "description": null, "private": true, "clone_url": "https://x/o/r.git", "ssh_url": "git@x:o/r.git", "id": 1 }))
+                    .map(|i| json!({ "full_name": format!("o/r{page}-{i}"), "description": null, "private": true, "clone_url": "https://x/o/r.git", "ssh_url": "git@x:o/r.git", "id": 1, "fork": i == 0, "updated_at": "2026-01-02T03:04:05Z" }))
                     .collect();
                 let body = Value::Array(repos).to_string();
                 let res = format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len());
@@ -947,6 +952,8 @@ mod tests {
         assert_eq!(repos.len(), 201);
         assert_eq!(repos[200].full_name, "o/r3-0");
         assert_eq!(serde_json::to_value(&repos[0]).unwrap()["sshUrl"], "git@x:o/r.git");
+        assert!(repos[0].fork && !repos[1].fork);
+        assert_eq!(serde_json::to_value(&repos[0]).unwrap()["updatedAt"], "2026-01-02T03:04:05Z");
     }
 
     /// A fake GraphQL API refusing project fields (a token from before the project scope) and serving issues 50 a page.

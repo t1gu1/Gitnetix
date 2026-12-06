@@ -10,10 +10,12 @@ import { Logo } from "../components/Logo";
 import { ProfileButton } from "../components/Profiles";
 import { tilde } from "../components/Sheet";
 import { Busy, EnterHint, ErrorBox, initials, Modal, Seg } from "../components/ui";
+import { ago } from "../lib/format";
 import { useNav } from "../lib/nav";
 import { repoFolder, shortRemote } from "../lib/remote";
 import { useStored } from "../lib/stored";
 import { type Synced, useAccountSync } from "./Account";
+import { DeviceSignIn } from "./Connections";
 
 type Missing = Synced["missing"][number];
 
@@ -381,6 +383,17 @@ export function Welcome() {
 /** Rows shown at once: enough to scroll, few enough to stay light with a thousand repositories. */
 export const SHOWN_REPOS = 50;
 
+const REPO_FILTERS = [{ value: "all", label: "All" }, { value: "public", label: "Public" }, { value: "private", label: "Private" }, { value: "fork", label: "Forks" }] as const;
+type RepoFilter = (typeof REPO_FILTERS)[number]["value"];
+const REPO_SORTS = [{ value: "recent", label: "Recent" }, { value: "name", label: "Name" }, { value: "owner", label: "Owner" }] as const;
+type RepoSort = (typeof REPO_SORTS)[number]["value"];
+const repoName = (r: GitHubRepo) => r.fullName.split("/").pop() ?? r.fullName;
+const BY: Record<RepoSort, (a: GitHubRepo, b: GitHubRepo) => number> = {
+  recent: (a, b) => (Date.parse(b.updatedAt ?? "") || 0) - (Date.parse(a.updatedAt ?? "") || 0),
+  name: (a, b) => repoName(a).localeCompare(repoName(b)),
+  owner: (a, b) => a.fullName.localeCompare(b.fullName),
+};
+
 /** Clone a repository into a new folder named after it, then open it like an added one.
  * With GitHub, GitLab, Bitbucket or Gitea linked, its repositories are listed to pick from. */
 export function CloneModal({ base, url: start = "", onClose, onDone }: { base: string; url?: string; onClose: () => void; onDone: (r: Project[]) => void }) {
@@ -393,14 +406,20 @@ export function CloneModal({ base, url: start = "", onClose, onDone }: { base: s
   const repos = useQuery({ queryKey: [host?.[0], "repos"], queryFn: () => rpc<GitHubRepo[]>(`${host![0]}.repos`), enabled: linked, staleTime: 5 * 60_000, retry: false });
   const [proto, setProto] = useStored<"https" | "ssh">("gnx.clone.protocol", "ssh", (s) => (s === "https" ? "https" : "ssh"), String);
   const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState<RepoFilter>("all");
+  const [sort, setSort] = useStored<RepoSort>("gnx.clone.sort", "recent", (s) => (s === "name" || s === "owner" ? s : "recent"), String);
   const [picked, setPicked] = useState<GitHubRepo | null>(null);
+  const nav = useNav();
   const urlOf = (r: GitHubRepo, p = proto) => (p === "ssh" ? r.sshUrl : r.cloneUrl);
   const pick = (r: GitHubRepo) => {
     setPicked(r);
     setUrl(urlOf(r));
   };
   const term = search.trim().toLowerCase();
-  const matches = (repos.data ?? []).filter((r) => !term || r.fullName.toLowerCase().includes(term) || r.description?.toLowerCase().includes(term));
+  const matches = (repos.data ?? [])
+    .filter((r) => !term || r.fullName.toLowerCase().includes(term) || r.description?.toLowerCase().includes(term))
+    .filter((r) => filter === "all" || (filter === "fork" ? r.fork : r.private === (filter === "private")))
+    .sort(BY[sort]);
   const name = repoFolder(url);
   const path = `${parent.trim().replace(/[\\/]+$/, "")}/${name}`;
   const clone = useAction<Project[], { url: string; path: string }>("projects.clone", {
@@ -413,7 +432,7 @@ export function CloneModal({ base, url: start = "", onClose, onDone }: { base: s
   return (
     <Modal
       title="Clone a repository"
-      width={640}
+      width={960}
       onClose={clone.isPending ? undefined : onClose}
       footer={
         // Tied to the form: Enter in either field clones.
@@ -424,6 +443,18 @@ export function CloneModal({ base, url: start = "", onClose, onDone }: { base: s
       }
     >
       <form id="clone-form" className="col" style={{ gap: 14 }} onSubmit={(e) => { e.preventDefault(); submit(); }}>
+        {!linked && (
+          <div className="field">
+            <label>Your repositories</label>
+            <div className="col" style={{ alignItems: "flex-start", gap: 10 }}>
+              <span className="muted">Sign in to pick from your repositories instead of pasting a URL.</span>
+              <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
+                <DeviceSignIn method="github" name="GitHub" site="GitHub" />
+                <button type="button" className="btn" onClick={() => { onClose(); nav.go({ name: "menu", section: "git" }); }}>GitLab, Bitbucket or Gitea…</button>
+              </div>
+            </div>
+          </div>
+        )}
         {linked && (
           <div className="field">
             {hosts.length > 1 && <Seg label="Repositories from" value={host[0]} options={hosts.map(([value, label]) => ({ value, label }))} onChange={(h) => setHostPick(h)} />}
@@ -439,24 +470,29 @@ export function CloneModal({ base, url: start = "", onClose, onDone }: { base: s
                 }}
               />
             </div>
-            <input
-              id="clone-search"
-              className="input"
-              type="search"
-              placeholder="Search by name or description"
-              autoFocus
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              // Enter takes the first match instead of cloning whatever the URL field holds.
-              onKeyDown={(e) => {
-                if (e.key !== "Enter") return;
-                e.preventDefault();
-                if (matches[0]) pick(matches[0]);
-              }}
-            />
-            <ul className="list" style={{ maxHeight: "min(420px, 45vh)", overflowY: "auto" }}>
+            <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
+              <input
+                id="clone-search"
+                className="input grow"
+                style={{ minWidth: 220 }}
+                type="search"
+                placeholder="Search by name or description"
+                autoFocus
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                // Enter takes the first match instead of cloning whatever the URL field holds.
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter") return;
+                  e.preventDefault();
+                  if (matches[0]) pick(matches[0]);
+                }}
+              />
+              <Seg label="Show" value={filter} options={[...REPO_FILTERS]} onChange={setFilter} />
+              <Seg label="Sort by" value={sort} options={[...REPO_SORTS]} onChange={setSort} />
+            </div>
+            <ul className="list" style={{ maxHeight: "min(560px, 40vh)", overflowY: "auto" }}>
               {repos.isPending && <li className="list-row muted"><span className="spinner" /> Loading your repositories…</li>}
-              {repos.isSuccess && !matches.length && <li className="list-row faint">{term ? "No match." : "No repositories on this account."}</li>}
+              {repos.isSuccess && !matches.length && <li className="list-row faint">{term || filter !== "all" ? "No match." : "No repositories on this account."}</li>}
               {matches.slice(0, SHOWN_REPOS).map((r) => (
                 <li key={r.fullName}>
                   <button type="button" className="list-link list-row" style={{ minHeight: 44 }} aria-pressed={picked?.fullName === r.fullName && url === urlOf(r)} onClick={() => pick(r)}>
@@ -464,12 +500,14 @@ export function CloneModal({ base, url: start = "", onClose, onDone }: { base: s
                       <span className="mono ellipsis" style={{ fontSize: 12.5 }}>{r.fullName}</span>
                       {r.description && <span className="faint ellipsis" style={{ fontSize: 11.5 }}>{r.description}</span>}
                     </span>
+                    {r.fork && <span className="pill faint">Fork</span>}
                     {r.private && <span className="pill faint">Private</span>}
+                    {r.updatedAt && <span className="faint" style={{ fontSize: 11.5, minWidth: 72, textAlign: "right" }}>{ago(r.updatedAt)}</span>}
                   </button>
                 </li>
               ))}
             </ul>
-            {matches.length > SHOWN_REPOS && <span className="hint">{matches.length - SHOWN_REPOS} more. Search to narrow the list.</span>}
+            {matches.length > SHOWN_REPOS && <span className="hint">{matches.length - SHOWN_REPOS} more. Search or filter to narrow the list.</span>}
             {repos.error && <ErrorBox error={repos.error} />}
           </div>
         )}

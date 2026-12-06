@@ -468,8 +468,9 @@ impl GitLab {
     }
 
     /// Projects the signed-in user is a member of, last active first; the first 1000.
+    /// Not `simple=true`: that leaves out `visibility` and `forked_from_project`.
     pub async fn user_repos(&self) -> Result<Vec<UserRepo>> {
-        let all = self.all("/projects?membership=true&simple=true&order_by=last_activity_at&sort=desc", 10).await?;
+        let all = self.all("/projects?membership=true&order_by=last_activity_at&sort=desc", 10).await?;
         Ok(all
             .iter()
             .map(|p| UserRepo {
@@ -478,6 +479,8 @@ impl GitLab {
                 private: p["visibility"] != "public",
                 clone_url: p["http_url_to_repo"].as_str().unwrap_or("").into(),
                 ssh_url: p["ssh_url_to_repo"].as_str().unwrap_or("").into(),
+                fork: p["forked_from_project"].is_object(),
+                updated_at: p["last_activity_at"].as_str().map(String::from),
             })
             .collect())
     }

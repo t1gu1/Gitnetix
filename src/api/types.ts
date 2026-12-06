@@ -849,6 +849,8 @@ export interface GitHubRepo {
   private: boolean;
   cloneUrl: string;
   sshUrl: string;
+  fork: boolean;
+  updatedAt?: string | null;
 }
 
 export interface PrSummary {
