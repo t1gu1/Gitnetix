@@ -14,6 +14,9 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Fixed (App)
+- On Linux, full screen on a video in an agent's reply no longer closes the app. The WebKitGTK the app ships with (2.50) aborts as soon as a page goes full screen, so the app turns that off and the player has its own full screen button. It shows the video over the whole window and makes the window full screen. Escape or the button brings both back.
+
 ## [0.43.4] - 2026-12-06
 
 ### Changed (App)

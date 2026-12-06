@@ -6964,6 +6964,29 @@ button.picker-act {
   border-radius: var(--r-sm);
   background: #000;
 }
+.ag-video-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ag-video-bar > .ellipsis {
+  flex: 1;
+}
+/* Full screen on Linux (VideoPlayer): over the whole window, the video as large as it fits. */
+.ag-video:popover-open {
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 12px;
+  border: 0;
+  border-radius: 0;
+  background: #000;
+}
+.ag-video:popover-open video {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+}
 /* A sent image previews on hover or focus. */
 .ag-file[tabindex]:focus-visible {
   outline: 1px solid var(--fg);

@@ -485,6 +485,17 @@ pub fn run() {
             PermissionKind::Microphone if w.label() == "main" => PermissionResponse::Allow,
             _ => PermissionResponse::Default,
         });
+    // WebKitGTK 2.50, the AppImage's, aborts the app when a page goes full screen, a video's button included. Off, the
+    // button goes; VideoPlayer brings its own.
+    #[cfg(target_os = "linux")]
+    let builder = builder.on_page_load(|w, _| {
+        let _ = w.with_webview(|w| {
+            use webkit2gtk::{SettingsExt, WebViewExt};
+            if let Some(s) = w.inner().settings() {
+                s.set_enable_fullscreen(false);
+            }
+        });
+    });
 
     // Release builds only: a debug build (scripts/two-apps.mjs builds one with its UI inside) must never offer to replace
     // itself with a release. Its update check then fails, which the prompt ignores.

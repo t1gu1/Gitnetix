@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { useAgentFile } from "../api/hooks";
+import { isTauri } from "../api/transport";
+import { Icon } from "./Icon";
 
 const MIME: Record<string, string> = {
   mp4: "video/mp4",
@@ -21,6 +23,34 @@ export function VideoPlayer({ session, path }: { session: string; path: string }
   const file = useAgentFile(session, path, playable);
   const [url, setUrl] = useState<string>();
   const [failed, setFailed] = useState(false);
+  const [full, setFull] = useState(false);
+  const box = useRef<HTMLSpanElement>(null);
+  // The Linux app turns WebKit's full screen off, as it aborts the app, and the player's button with it (src-tauri/src/lib.rs).
+  const ownFull = isTauri && "gtk" in document.documentElement.dataset;
+
+  // Full screen: the player over everything (the top layer, the same <video>, still playing) and the window full screen,
+  // unless it already was. Escape leaves both.
+  useLayoutEffect(() => {
+    if (!full) return;
+    box.current?.showPopover();
+    const win = import("@tauri-apps/api/window").then(async ({ getCurrentWindow }) => {
+      const w = getCurrentWindow();
+      if (await w.isFullscreen()) return;
+      await w.setFullscreen(true);
+      return w;
+    });
+    win.catch(() => {});
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      setFull(false);
+    };
+    window.addEventListener("keydown", key, true);
+    return () => {
+      window.removeEventListener("keydown", key, true);
+      win.then((w) => w?.setFullscreen(false)).catch(() => {});
+    };
+  }, [full]);
 
   useEffect(() => {
     if (!file.data) return;
@@ -32,14 +62,22 @@ export function VideoPlayer({ session, path }: { session: string; path: string }
   if (file.isError) return <span className="ag-video faint">Could not load {name}</span>;
   if (!playable || failed) return <span className="ag-video faint">Can't play {name}</span>;
   return (
-    <span className="ag-video" role="group" aria-label={name}>
+    // Dropping `popover` takes it out of the top layer.
+    <span ref={box} className="ag-video" role="group" aria-label={name} popover={full ? "manual" : undefined}>
       {url ? (
         // Loaded only on the first play, as in AudioPlayer: the AppImage's GStreamer holds a play back as long as the file sat loaded.
         <video src={url} controls preload="none" aria-label={name} onError={() => setFailed(true)} />
       ) : (
         <span className="spinner" />
       )}
-      <span className="ellipsis">{name}</span>
+      <span className="ag-video-bar">
+        <span className="ellipsis">{name}</span>
+        {ownFull && url && (
+          <button type="button" className="btn btn-ghost btn-icon btn-sm" aria-label={full ? "Exit full screen" : `Full screen ${name}`} data-tip={full ? undefined : "Full screen"} onClick={() => setFull(!full)}>
+            <Icon name={full ? "minimize" : "maximize"} />
+          </button>
+        )}
+      </span>
     </span>
   );
 }
