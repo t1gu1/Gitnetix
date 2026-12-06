@@ -14,13 +14,13 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Changed (App)
+- Live updates is one switch for every profile too, on after the update if it was on in any of them. The profile in use gets webhooks for its projects, another profile gets its own once you switch to it, and turning Live updates off removes every profile's.
+
 ### Fixed (App)
 - A paired phone no longer loses this computer when you switch profiles or delete one. This computer's place on the relay, its phones' pairings and the From anywhere switch belonged to the profile in use, so another profile turned From anywhere off, and turning it back on made a new computer the phone had never paired with. They now belong to the computer: From anywhere is one switch for every profile, on after the update if it was on in any of them, and the profile in use when you update hands its pairings over, so the phone paired last keeps working.
 - A relay that refuses this computer no longer forgets its phones on the spot. They go only when your account's device list no longer has this computer, and the Logs say so. A keychain that is slow to open at login no longer registers this computer a second time.
 - The phone page asks its browser to keep its storage, so clearing space on the phone doesn't drop the pairing.
-
-### Changed (App)
-- Live updates is one switch for every profile too, on after the update if it was on in any of them. The profile in use gets webhooks for its projects, another profile gets its own once you switch to it, and turning Live updates off removes every profile's.
 
 ## [0.43.3] - 2026-12-05
 
