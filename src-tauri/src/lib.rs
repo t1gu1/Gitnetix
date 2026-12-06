@@ -516,7 +516,7 @@ pub fn run() {
     let builder = builder
         .plugin(tauri_plugin_barcode_scanner::init())
         .setup(remote::setup)
-        .invoke_handler(tauri::generate_handler![remote::relay_pair, remote::relay_sign_in_poll, remote::relay_rpc, remote::relay_forget]);
+        .invoke_handler(tauri::generate_handler![remote::relay_pair, remote::relay_sign_in_poll, remote::relay_rpc, remote::relay_forget, remote::relay_list, remote::relay_switch]);
 
     let app = builder.build(tauri::generate_context!()).expect("error while running Gitnetix");
     #[cfg(desktop)]

@@ -81,6 +81,8 @@ impl Error {
             Error::NotRepo(_) => "not_repo",
             Error::WouldOverwrite(_) => "would_overwrite",
             Error::Upgrade(_) => "upgrade",
+            // The account's 5 computers on the relay: the app asks which one to remove (MakeRoom.tsx).
+            Error::Conflict { code, .. } if code == "too_many_devices" => "too_many_devices",
             Error::Conflict { .. } => "conflict",
             Error::KeychainWait => "keychain_wait",
             Error::Other(_) => "other",

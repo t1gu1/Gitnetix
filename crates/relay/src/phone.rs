@@ -1,6 +1,7 @@
 //! The phone's end. Pairing signs in to the account once, swaps the computer's single-use code for this phone's own
 //! device token, and signs out again. From then on each call reaches the computer through the relay, encrypted end to
-//! end, and the computer's events come back the same way.
+//! end, and the computer's events come back the same way. A phone pairs with each computer that way, with a device
+//! of its own for each, and calls reach the one it switched to.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -78,16 +79,31 @@ impl Phone {
     }
 
     /// Pairs with the computer whose QR code is `link`. Without an account session yet, answers `{signIn}` with
-    /// GitHub's code to enter. Poll [`Phone::sign_in_poll`], then call this again. Paired, answers `{name}`.
-    pub async fn pair(&self, link: &str, name: &str) -> Result<Value, Error> {
+    /// GitHub's code to enter. Poll [`Phone::sign_in_poll`], then call this again. Paired, answers `{name}`. When the
+    /// computer has its 5 phones, answers `{full: {name, phones}}`: call this again with `remove`, the one picked.
+    pub async fn pair(&self, link: &str, name: &str, remove: Option<&str>) -> Result<Value, Error> {
         let l = Link::parse(link).ok_or_else(|| error("invalid", "This QR code is not a Gitnetix pairing code"))?;
         let held = self.signing.lock().unwrap().clone().filter(|(api, _)| *api == l.api).and_then(|(_, access)| access);
         let Some(access) = held else { return self.sign_in(&l.api).await };
         let mine = keys()?;
         let body = json!({ "code": l.code, "name": name, "platform": std::env::consts::OS, "publicKey": crate::b64(&mine.public) });
-        let v = match call(Method::POST, &l.api, "/v1/pairing/redeem", Some(&access), Some(&body)).await {
+        // Room made for this phone: the one picked goes first, with this sign-in. Gone already is as good.
+        let made = match remove {
+            Some(id) if unhex(id).is_none() => Err(error("invalid", "Not a phone of this computer")),
+            Some(id) => match call(Method::DELETE, &l.api, &format!("/v1/devices/{id}"), Some(&access), None).await {
+                Err(e) if e.code != "not_found" => Err(e),
+                _ => Ok(()),
+            },
+            None => Ok(()),
+        };
+        let redeemed = match made {
+            Ok(()) => call(Method::POST, &l.api, "/v1/pairing/redeem", Some(&access), Some(&body)).await,
+            Err(e) => Err(e),
+        };
+        let v = match redeemed {
             // The session ran out after 15 minutes, so sign in again.
             Err(e) if e.code == "unauthorized" => return self.sign_in(&l.api).await,
+            Err(e) if e.code == "too_many_devices" => return full(&l, &access).await,
             // The server doesn't say which, so the next scan signs in again in case it was the wrong account.
             Err(e) if e.code == "invalid_code" => {
                 *self.signing.lock().unwrap() = None;
@@ -109,11 +125,28 @@ impl Phone {
         }
         let _ = call(Method::POST, &l.api, "/v1/auth/logout", Some(&access), None).await;
         *self.signing.lock().unwrap() = None;
-        save(&self.file, &pairing)?;
+        add(&self.file, &pairing)?;
         if let Some(old) = self.client.lock().unwrap().replace(client) {
             old.close();
         }
         Ok(json!({ "name": pairing.name }))
+    }
+
+    /// The computers paired here, `[{host, name}]`, the one calls reach first.
+    pub fn list(&self) -> Value {
+        load(&self.file).iter().map(|p| json!({ "host": p.host, "name": p.name })).collect()
+    }
+
+    /// Calls reach the computer `host` from now on: `{name}`.
+    pub fn switch(&self, host: &str) -> Result<Value, Error> {
+        let mut all = load(&self.file);
+        let i = all.iter().position(|p| p.host == host).ok_or_else(|| error("not_paired", "This phone isn't paired with that computer. Scan its QR code"))?;
+        all[..=i].rotate_right(1);
+        save(&self.file, &all)?;
+        if let Some(old) = self.client.lock().unwrap().replace(Client::new(all[0].clone(), self.on_event.clone())) {
+            old.close();
+        }
+        Ok(json!({ "name": all[0].name }))
     }
 
     async fn sign_in(&self, api: &str) -> Result<Value, Error> {
@@ -143,21 +176,33 @@ impl Phone {
         let client = {
             let mut c = self.client.lock().unwrap();
             if c.is_none() {
-                *c = load(&self.file).map(|p| Client::new(p, self.on_event.clone()));
+                *c = load(&self.file).into_iter().next().map(|p| Client::new(p, self.on_event.clone()));
             }
             c.clone()
         };
         client.ok_or_else(|| error("not_paired", "Not connected to a Gitnetix desktop"))?.call(method, params).await
     }
 
-    /// Forgets the computer. It keeps listing this phone until removed there.
-    pub fn forget(&self) {
+    /// Forgets the computer calls reach now, which keeps listing this phone until removed there. The next one paired
+    /// here takes its place. Answers the computers left, as [`Phone::list`] does.
+    pub fn forget(&self) -> Result<Value, Error> {
         *self.signing.lock().unwrap() = None;
-        let _ = std::fs::remove_file(&self.file);
+        let rest: Vec<Pairing> = load(&self.file).into_iter().skip(1).collect();
+        save(&self.file, &rest)?;
         if let Some(c) = self.client.lock().unwrap().take() {
             c.close();
         }
+        Ok(self.list())
     }
+}
+
+/// The phones of `l`'s computer when it has as many as the server takes, for the person to pick the one to remove:
+/// `{full: {name, phones}}`. The code stays good meanwhile: the server checks before it uses it up.
+async fn full(l: &Link, access: &str) -> Result<Value, Error> {
+    let computers = call(Method::GET, &l.api, "/v1/me/computers", Some(access), None).await?;
+    let pc = computers.as_array().into_iter().flatten().find(|c| c["id"] == l.host.as_str());
+    let Some(pc) = pc.filter(|c| c["phones"].is_array()) else { return Err(error("too_many_devices", "Your computer has as many phones as it can take. Remove one in its Settings, under Gitnetix account")) };
+    Ok(json!({ "full": { "name": pc["name"].as_str().filter(|n| !n.is_empty()).unwrap_or(&l.name), "phones": pc["phones"] } }))
 }
 
 fn http() -> &'static reqwest::Client {
@@ -189,7 +234,7 @@ async fn call(method: Method, api: &str, path: &str, token: Option<&str>, body: 
     Err(error(code, v["message"].as_str().unwrap_or("The Gitnetix server refused")))
 }
 
-fn save(file: &Path, p: &Pairing) -> Result<(), Error> {
+fn save(file: &Path, p: &[Pairing]) -> Result<(), Error> {
     let failed = |e: std::io::Error| error("other", format!("Can't keep the pairing: {e}"));
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir).map_err(failed)?;
@@ -217,8 +262,18 @@ fn no_backup(file: &Path) {
     let _ = unsafe { url.setResourceValue_forKey_error(Some(&NSNumber::new_bool(true)), NSURLIsExcludedFromBackupKey) };
 }
 
-fn load(file: &Path) -> Option<Pairing> {
-    serde_json::from_slice(&std::fs::read(file).ok()?).ok()
+/// Every computer paired here, the one calls reach first. The file of a phone from before it kept several holds one.
+fn load(file: &Path) -> Vec<Pairing> {
+    let Ok(bytes) = std::fs::read(file) else { return Vec::new() };
+    serde_json::from_slice::<Vec<Pairing>>(&bytes).or_else(|_| serde_json::from_slice::<Pairing>(&bytes).map(|p| vec![p])).unwrap_or_default()
+}
+
+/// `p` first, in place of the same computer paired before: by its id, or by its key once it joined the relay anew.
+fn add(file: &Path, p: &Pairing) -> Result<(), Error> {
+    let mut all = load(file);
+    all.retain(|o| o.host != p.host && o.key != p.key);
+    all.insert(0, p.clone());
+    save(file, &all)
 }
 
 /// The connection to the paired computer, made on the first call and again after a drop.
@@ -536,13 +591,95 @@ mod tests {
     async fn the_pairing_outlives_the_app_and_only_forget_drops_it() {
         let d = dir();
         assert_eq!(calls(&Phone::new(&d.0, |_| {})).await, "not_paired", "never paired");
-        save(&d.0.join("relay.json"), &pairing()).unwrap();
+        save(&d.0.join("relay.json"), &[pairing()]).unwrap();
         #[cfg(unix)]
         assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(d.0.join("relay.json")).unwrap().permissions()) & 0o777, 0o600, "its token is this app's alone");
         let next = Phone::new(&d.0, |_| {});
         assert_eq!(calls(&next).await, "unreachable", "paired: it tries the relay");
         assert_eq!(calls(&next).await, "unreachable", "and again on the next call, still paired");
-        next.forget();
+        next.forget().unwrap();
         assert_eq!(calls(&Phone::new(&d.0, |_| {})).await, "not_paired");
+    }
+
+    /// A computer with its 5 phones: pairing answers them to pick from, then removes the one picked with the pairing
+    /// sign-in and redeems the same code. A stand-in for the server answers the way the real one does.
+    #[tokio::test]
+    async fn a_full_computer_offers_its_phones_and_pairs_once_one_goes() {
+        use axum::{extract::{Path as Id, State}, http::StatusCode, routing::{delete, get, post}, Json, Router};
+        type Log = Arc<Mutex<Vec<String>>>;
+        let seen: Log = Default::default();
+        let app = Router::new()
+            .route("/v1/auth/github/device", post(|| async { Json(json!({ "deviceCode": "dc" })) }))
+            .route("/v1/auth/github/token", post(|| async { Json(json!({ "status": "ok", "accessToken": "acc" })) }))
+            .route(
+                "/v1/pairing/redeem",
+                post(|State(s): State<Log>| async move {
+                    let full = !s.lock().unwrap().iter().any(|r| r.starts_with("DELETE"));
+                    s.lock().unwrap().push("redeem".into());
+                    // Paired the second time, as a computer other than the QR code's, so pairing stops before the relay.
+                    if full { (StatusCode::CONFLICT, Json(json!({ "code": "too_many_devices", "message": "full" }))) } else { (StatusCode::OK, Json(json!({ "device": { "id": "bbbbbbbbbbbbbbbbbbbbbbb2" }, "token": "t", "host": { "id": "other" } }))) }
+                }),
+            )
+            .route(
+                "/v1/me/computers",
+                get(|State(s): State<Log>| async move {
+                    s.lock().unwrap().push("computers".into());
+                    Json(json!([{ "id": "0123456789abcdef01234567", "name": "Office PC", "phones": [{ "id": "aaaaaaaaaaaaaaaaaaaaaaa1", "name": "Old iPhone" }] }]))
+                }),
+            )
+            .route(
+                "/v1/devices/{id}",
+                delete(|State(s): State<Log>, Id(id): Id<String>| async move {
+                    s.lock().unwrap().push(format!("DELETE {id}"));
+                    Json(json!({ "ok": true }))
+                }),
+            )
+            .with_state(seen.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let api = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let link = Link { api, host: "0123456789abcdef01234567".into(), name: "PC".into(), code: "CODE2345".into(), key: crate::random32(), psk: crate::random32() }.to_string();
+        let d = dir();
+        let p = Phone::new(&d.0, |_| {});
+        assert!(p.pair(&link, "Pixel", None).await.unwrap()["signIn"].is_object());
+        assert_eq!(p.sign_in_poll("dc").await.unwrap()["status"], "done");
+        let full = p.pair(&link, "Pixel", None).await.unwrap();
+        assert_eq!(full, json!({ "full": { "name": "Office PC", "phones": [{ "id": "aaaaaaaaaaaaaaaaaaaaaaa1", "name": "Old iPhone" }] } }));
+        assert_eq!(p.pair(&link, "Pixel", Some("../me")).await.unwrap_err().code, "invalid", "only an id goes in the path");
+        assert_eq!(p.pair(&link, "Pixel", Some("aaaaaaaaaaaaaaaaaaaaaaa1")).await.unwrap_err().code, "invalid");
+        // The one picked goes before the same code is redeemed again; the stand-in's wrong computer then leaves again.
+        assert_eq!(*seen.lock().unwrap(), ["redeem", "computers", "DELETE aaaaaaaaaaaaaaaaaaaaaaa1", "redeem", "DELETE bbbbbbbbbbbbbbbbbbbbbbb2"]);
+    }
+
+    /// A phone paired with two computers of the account keeps both. Switching makes calls reach the other one, pairing
+    /// a computer again keeps it once, and Forget drops only the one in use.
+    #[tokio::test]
+    async fn a_phone_keeps_each_computer_and_switches_between_them() {
+        let d = dir();
+        let file = d.0.join("relay.json");
+        let p = Phone::new(&d.0, |_| {});
+        let names = |p: &Phone| p.list().as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        let reaching = |p: &Phone| p.client.lock().unwrap().as_ref().map(|c| c.pairing.name.clone());
+        // A phone from before kept its one computer as the whole file.
+        let office = Pairing { name: "Office".into(), ..pairing() };
+        std::fs::create_dir_all(&d.0).unwrap();
+        std::fs::write(&file, serde_json::to_vec(&office).unwrap()).unwrap();
+        assert_eq!(p.list(), json!([{ "host": office.host, "name": "Office" }]));
+        let home = Pairing { host: "00000000000000000000000b".into(), name: "Home".into(), ..pairing() };
+        add(&file, &home).unwrap();
+        assert_eq!(names(&p), ["Home", "Office"], "the new one is in use");
+        assert_eq!(p.switch(&office.host).unwrap(), json!({ "name": "Office" }));
+        assert_eq!(names(&p), ["Office", "Home"]);
+        assert_eq!(reaching(&p).as_deref(), Some("Office"));
+        assert_eq!(p.switch("00000000000000000000000c").unwrap_err().code, "not_paired");
+        // Home again: by its id, or by its key with the new id the relay gave it.
+        add(&file, &Pairing { name: "Home PC".into(), ..home.clone() }).unwrap();
+        add(&file, &Pairing { host: "00000000000000000000000d".into(), ..home.clone() }).unwrap();
+        assert_eq!(names(&p), ["Home", "Office"]);
+        assert_eq!(p.forget().unwrap(), json!([{ "host": office.host, "name": "Office" }]));
+        assert_eq!(calls(&p).await, "unreachable", "the next one takes its place");
+        assert_eq!(reaching(&p).as_deref(), Some("Office"));
+        assert_eq!(p.forget().unwrap(), json!([]));
+        assert_eq!(calls(&p).await, "not_paired");
     }
 }

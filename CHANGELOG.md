@@ -15,6 +15,9 @@ the in-app update prompt.
 ## [Unreleased]
 
 ### Added (App)
+- When your account already has its 5 computers on the relay, turning on your phone from anywhere or live updates asks which computer to remove, then turns it on. When a computer already has its 5 phones, pairing a phone asks which phone to remove, then pairs with the same QR code.
+- Settings, Gitnetix account, lists your account's computers and the phones paired with each under Computers and phones, and removes any of them. A computer you remove is signed out and taken off the relay with its phones: it signs in again to come back, and its phones pair again. A computer that left without signing out, such as one reinstalled, can be removed there to free its place.
+- Your phone stays paired with each computer of your account you pair it with, and switches between them under More, in the bottom bar. Pair each computer once with its own QR code. When the computer in use is offline, the pairing screen lists the others to switch to. On the phone page, you turn notifications on for each computer.
 - The clone dialog is wider and its repository list taller. Filter the list to public, private or forked repositories, and sort it by last update, name or owner. Each row shows when the repository last changed and whether it is a fork.
 - With no Git host linked, the clone dialog offers Sign in with GitHub, and a way to GitLab, Bitbucket and Gitea under Git providers, so your repositories show up to pick from instead of pasting a URL.
 

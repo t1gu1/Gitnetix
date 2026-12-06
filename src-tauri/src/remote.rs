@@ -15,10 +15,11 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// Pairs with the computer whose QR code is `link`; `{signIn}` first when the phone isn't signed in to the account.
+/// Pairs with the computer whose QR code is `link`; `{signIn}` first when the phone isn't signed in to the account, and
+/// `{full}` when the computer has its 5 phones: then again with `remove`, the phone picked to make room.
 #[tauri::command]
-pub async fn relay_pair(phone: State<'_, Phone>, link: String, name: String) -> Result<Value, Error> {
-    phone.pair(&link, &name).await
+pub async fn relay_pair(phone: State<'_, Phone>, link: String, name: String, remove: Option<String>) -> Result<Value, Error> {
+    phone.pair(&link, &name, remove.as_deref()).await
 }
 
 #[tauri::command]
@@ -31,14 +32,27 @@ pub async fn relay_rpc(phone: State<'_, Phone>, method: String, params: Value) -
     phone.call(&method, params).await
 }
 
+/// Forgets the computer in use; answers the computers left, the next in use first.
 #[tauri::command]
-pub fn relay_forget(phone: State<'_, Phone>) {
+pub fn relay_forget(phone: State<'_, Phone>) -> Result<Value, Error> {
     phone.forget()
+}
+
+/// The computers this phone paired with, `[{host, name}]`, the one in use first.
+#[tauri::command]
+pub fn relay_list(phone: State<'_, Phone>) -> Value {
+    phone.list()
+}
+
+/// Calls reach the paired computer `host` from now on: `{name}`.
+#[tauri::command]
+pub fn relay_switch(phone: State<'_, Phone>, host: String) -> Result<Value, Error> {
+    phone.switch(&host)
 }
 
 /// Builds what `run` registers on a phone, so a desktop test build checks the commands as Tauri calls them.
 #[test]
 fn the_phone_commands_build_as_tauri_calls_them() {
-    let _: Box<dyn Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync> = Box::new(tauri::generate_handler![relay_pair, relay_sign_in_poll, relay_rpc, relay_forget]);
+    let _: Box<dyn Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync> = Box::new(tauri::generate_handler![relay_pair, relay_sign_in_poll, relay_rpc, relay_forget, relay_list, relay_switch]);
     let _ = setup;
 }

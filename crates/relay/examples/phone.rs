@@ -25,15 +25,14 @@ struct S {
 async fn invoke(State(s): State<Arc<S>>, Path(cmd): Path<String>, Json(a): Json<Value>) -> Response {
     let text = |k: &str| a[k].as_str().unwrap_or_default().to_string();
     let out = match cmd.as_str() {
-        "relay_pair" => s.phone.pair(&text("link"), &text("name")).await,
+        "relay_pair" => s.phone.pair(&text("link"), &text("name"), a["remove"].as_str()).await,
         "relay_sign_in_poll" => s.phone.sign_in_poll(&text("deviceCode")).await,
         "relay_rpc" => s.phone.call(&text("method"), a["params"].clone()).await,
-        "relay_forget" => Ok(Value::Null),
+        "relay_forget" => s.phone.forget(),
+        "relay_list" => Ok(s.phone.list()),
+        "relay_switch" => s.phone.switch(&text("host")),
         _ => return (StatusCode::NOT_FOUND, Json(json!({ "code": "not_found", "message": cmd }))).into_response(),
     };
-    if cmd == "relay_forget" {
-        s.phone.forget();
-    }
     match out {
         Ok(v) => Json(v).into_response(),
         Err(e) => (StatusCode::BAD_REQUEST, Json(e)).into_response(),

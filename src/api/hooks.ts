@@ -50,6 +50,7 @@ import type {
 import { limitLabel, questions, shownStatus } from "../lib/agentLog";
 import { askFork } from "../lib/forkAsk";
 import { askGitLogin } from "../lib/gitLogin";
+import { askRoom } from "../lib/makeRoom";
 import { DEFAULT_TYPES } from "../lib/kinds";
 import { dictationModel } from "../lib/dictation";
 import { readNotify } from "../lib/news";
@@ -1026,7 +1027,8 @@ export function useAction<T = unknown, V extends Record<string, unknown> = Recor
     },
     // A host asking git for a login: the user gives one, then this runs again. Asked before the caller's own handling.
     // GitHub refusing a push to someone else's project: the user can push it to their fork instead.
-    onError: (e, vars) => askGitLogin(e, () => mutate(vars, started.current.get(vars))) || askFork(e, vars) || opts.onError?.(e, vars) || toast(e.message, "error"),
+    // The account's 5 computers on the relay: the user removes one, then this runs again.
+    onError: (e, vars) => askGitLogin(e, () => mutate(vars, started.current.get(vars))) || askRoom(e, () => mutate(vars, started.current.get(vars))) || askFork(e, vars) || opts.onError?.(e, vars) || toast(e.message, "error"),
   });
   const mutate = useCallback(
     (vars: V, o?: MutateOptions<T, Error, V>) => {

@@ -2,7 +2,7 @@ import { Activity, type ReactNode, useEffect, useRef, useState } from "react";
 
 import { useConfig, useEngineEvents, useProjects } from "./api/hooks";
 import { currentRelay, currentRemote, isLocal, rpc, subscribe } from "./api/transport";
-import { ContextMenu, type MenuItem } from "./components/ContextMenu";
+import { ContextMenu, type Entry, type MenuItem } from "./components/ContextMenu";
 import { AgentConsent } from "./components/AgentConsent";
 import { ForkPush } from "./components/ForkPush";
 import { NewTicket } from "./components/NewTicket";
@@ -28,7 +28,7 @@ import { Analytics } from "./screens/Analytics";
 import { Menu } from "./screens/Menu";
 import { NewItem } from "./screens/NewItem";
 import { AgentSetup, agentReady, Onboarding } from "./screens/Onboarding";
-import { openedWith, Pair } from "./screens/Pair";
+import { openedWith, Pair, switchComputer, useComputers } from "./screens/Pair";
 import { RebaseRuns } from "./screens/RebaseRun";
 import { PullRequests } from "./screens/PullRequests";
 import { ReleaseNotes } from "./screens/ReleaseNotes";
@@ -37,7 +37,7 @@ import { Tickets } from "./screens/Tickets";
 import { Welcome } from "./screens/Welcome";
 import { Workspace } from "./screens/Workspace";
 import { StartSession, Worktrees } from "./screens/Worktrees";
-import { useAccountSync } from "./screens/Account";
+import { MakeRoom, useAccountSync } from "./screens/Account";
 
 export function App() {
   // Opened from a QR code, it pairs with that computer, even when this page shows another one: Back returns to it.
@@ -151,6 +151,7 @@ function Shell({ onUnpair }: { onUnpair: () => void }) {
           </div>
           <UpdatePrompt />
           <GitLogin />
+          <MakeRoom />
           <ForkPush />
           <NewTicket />
           <AgentConsent />
@@ -181,8 +182,11 @@ function MobileTabs() {
   const unread: string[] = newsPages(useUnread(nav.projectId)).filter((p) => tabDots && (nav.menuOpen || p !== r.name));
   // The bubble behind the current tab's icon, sliding from the previous one; none while the menu is open.
   const bubble = useThumb(bar, nav.menuOpen ? -1 : tab, MOBILE_TABS.length + 1, ":scope > button > span");
-  // Off the desktop: re-pair, e.g. once the desktop's address or port changed.
-  const pair: MenuItem[] = isLocal ? [] : ["sep", { id: "pair", label: "Scan pairing QR code", icon: "qr", run: () => nav.go({ name: "pair" }) }];
+  // Off the desktop: the computers paired through the relay, to switch to another, and pairing another one, or again
+  // once the desktop's address or port changed.
+  const computers = useComputers().data ?? [];
+  const pcs: Entry[] = computers.length > 1 ? [{ heading: "Computers" }, ...computers.map((c, i): MenuItem => ({ id: `pc-${c.host}`, label: c.name || "Computer", icon: i ? undefined : "check", run: () => { if (i) switchComputer(c.host); } }))] : [];
+  const pair: Entry[] = isLocal ? [] : ["sep", ...pcs, { id: "pair", label: "Scan pairing QR code", icon: "qr", run: () => nav.go({ name: "pair" }) }];
   return (
     <nav
       ref={bar}

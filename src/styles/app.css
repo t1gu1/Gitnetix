@@ -1407,6 +1407,15 @@ body.dragging-tab * {
   color: var(--fg);
   font: 500 11px var(--mono);
 }
+/* A computer the phone paired with, on the pairing screen: switch to it, or forget the one in use. */
+.pair-pc {
+  margin: 0;
+  min-height: 44px;
+  padding: 6px 8px 6px 14px;
+  border: 1px solid var(--line2);
+  border-radius: var(--r);
+  background: var(--panel);
+}
 /* Pairing QR scan: the camera preview shows through the see-through page. */
 html.scanning,
 html.scanning body {

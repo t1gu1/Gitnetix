@@ -15,6 +15,7 @@ import { ago, Confirm, ErrorBox, Loading, Modal, Seg } from "../components/ui";
 import { bytes, plural } from "../lib/format";
 import { useIdle } from "../lib/motion";
 import { remoteKey, shortRemote } from "../lib/remote";
+import { endRoom, useRoomAsk } from "../lib/makeRoom";
 import { copyToClipboard, toast } from "../lib/toast";
 import { DeviceSignIn } from "./Connections";
 import { CloneModal, SHOWN_REPOS, useLinkedHosts } from "./Welcome";
@@ -167,6 +168,7 @@ export function AccountPage({ open }: { open: (id: string, title?: string) => vo
     <SheetGrid>
       <AccountBox s={s} open={open} />
       {paid(s) && isLocal && <PhoneBox login={s.user?.login} />}
+      {isLocal && <ComputersBox />}
       <KeysBox s={s} />
       {paid(s) && <SyncBox locked={s.keys !== "unlocked"} />}
       {paid(s) && <LiveBox />}
@@ -1197,6 +1199,119 @@ function PhoneBox({ login }: { login?: string }) {
         ))}
       </div>
       {pairing && <PairPhone login={login} onClose={() => setPairing(false)} />}
+    </SheetBox>
+  );
+}
+
+/** A computer of the account: its sign-ins and its relay device, merged by the server, with the phones paired to it. A
+ * sign-in without this app's key (a phone while it pairs) has the kind `signin`. */
+interface AccountComputer {
+  id: string;
+  kind: "computer" | "signin";
+  name: string;
+  platform: string;
+  current: boolean;
+  signedIn: boolean;
+  lastUsedAt: string | null;
+  online: boolean;
+  /** On the relay: one of the account's 5 computers there. */
+  relay: boolean;
+  phones: { id: string; name: string; platform: string; lastSeenAt: string | null; online: boolean }[];
+}
+
+/** The server's limit of computers on the relay (the back-end's src/routes/devices.ts). */
+const MAX_COMPUTERS = 5;
+const useComputers = () => useQuery({ queryKey: ["accountComputers"], queryFn: () => rpc<AccountComputer[]>("account.computers") });
+const computerStatus = (c: AccountComputer) => (c.current ? "This computer" : c.online ? "Online" : !c.signedIn ? "Signed out" : c.lastUsedAt ? `Active ${ago(c.lastUsedAt)}` : "Signed in");
+
+/** The account has its 5 computers on the relay, so turning on your phone from anywhere or live updates here was
+ * refused: asks which one to remove, then runs again what was refused (lib/makeRoom.ts). */
+export function MakeRoom() {
+  const ask = useRoomAsk();
+  return ask && <RoomPicker />;
+}
+
+function RoomPicker() {
+  const q = useComputers();
+  const remove = useAction("account.removeComputer", { invalidate: [["accountComputers"], ["phones"]] });
+  const counted = (q.data ?? []).filter((c) => c.relay && !c.current);
+  const close = () => !remove.isPending && endRoom(false);
+  return (
+    <Modal title="Make room for this computer" sub={`${MAX_COMPUTERS} computers on the relay`} onClose={close} width={500} footer={<button className="btn btn-md" disabled={remove.isPending} onClick={close}>Back</button>}>
+      <div className="col" style={{ gap: 8 }}>
+        <p className="hint" style={{ margin: 0 }}>
+          Your phone from anywhere and live updates reach {MAX_COMPUTERS} computers of your account at most. Remove one you no longer use: it is signed out, and its phones are removed. It signs in again to come back.
+        </p>
+        {q.isPending && <Loading />}
+        {q.error && <ErrorBox error={q.error} />}
+        {counted.map((c) => (
+          <div key={c.id} className="row pair-pc">
+            <span className="grow ellipsis">{c.name || "Computer"}</span>
+            <span className="hint">{c.phones.length ? `${computerStatus(c)}, ${plural(c.phones.length, "phone")}` : computerStatus(c)}</span>
+            <button className="btn btn-sm btn-danger" disabled={remove.isPending} onClick={() => remove.mutate({ id: c.id }, { onSuccess: () => endRoom(true) })}>
+              Remove
+            </button>
+          </div>
+        ))}
+      </div>
+    </Modal>
+  );
+}
+
+/** Every computer signed in to the account or still on its relay, with the phones paired to each. A computer removed
+ * signs in again to come back, a phone pairs again. This one signs out with Sign out instead. */
+function ComputersBox() {
+  const q = useComputers();
+  const done = { invalidate: [["accountComputers"], ["phones"]] };
+  const removeComputer = useAction("account.removeComputer", { ...done, success: "Removed. It signs in again to come back" });
+  const removePhone = useAction("account.removePhone", { ...done, success: "Removed. That phone pairs again to come back" });
+  const [removing, setRemoving] = useState<AccountComputer | null>(null);
+  const list = q.data ?? [];
+  const row = (c: AccountComputer) => (
+    <SheetRow
+      key={c.id}
+      label={c.name || "Computer"}
+      tip={c.kind === "signin" ? "Signed in without Gitnetix's key on a computer, such as a phone while it pairs" : !c.signedIn ? "Signed out, but still on the relay for your phone from anywhere. Remove it to free its place" : c.platform || undefined}
+    >
+      <span className={`sheet-v${c.current || c.online ? "" : " none"}`}>{computerStatus(c)}</span>
+      {!c.current && (
+        <button className="btn btn-sm btn-ghost" aria-label={`Remove ${c.name}`} data-tip={`Remove ${c.name}`} onClick={() => setRemoving(c)}>
+          <Icon name="trash" size={12} />
+        </button>
+      )}
+    </SheetRow>
+  );
+  return (
+    <SheetBox className="conn-box" title="Computers and phones" sub="on this account">
+      <div className="sheet-col">
+        {q.error && <ErrorBox error={q.error} />}
+        {list.filter((c) => c.kind === "computer").map((c) => [
+          row(c),
+          ...c.phones.map((ph) => (
+            <SheetRow key={ph.id} className="sub" label={ph.name} tip={`A phone paired with ${c.name}`}>
+              <span className={`sheet-v${ph.online ? "" : " none"}`}>{ph.online ? "Connected" : ph.lastSeenAt ? `Seen ${ago(ph.lastSeenAt)}` : "Not connected yet"}</span>
+              <button className="btn btn-sm btn-ghost" aria-label={`Remove ${ph.name}`} data-tip={`Remove ${ph.name}`} disabled={removePhone.isPending} onClick={() => removePhone.mutate({ id: ph.id })}>
+                <Icon name="trash" size={12} />
+              </button>
+            </SheetRow>
+          )),
+        ])}
+        {list.some((c) => c.kind === "signin") && <SheetLabel tip="Sign-ins that aren't one of your computers">Other sign-ins</SheetLabel>}
+        {list.filter((c) => c.kind === "signin").map(row)}
+      </div>
+      {removing && (
+        <Confirm
+          title={`Remove ${removing.name}?`}
+          action="Remove"
+          busy={removeComputer.isPending}
+          onBack={() => setRemoving(null)}
+          onConfirm={() => removeComputer.mutate({ id: removing.id }, { onSuccess: () => setRemoving(null) })}
+        >
+          {removing.kind === "signin"
+            ? "It is signed out of your account."
+            : `It is signed out of your account and taken off the relay${removing.phones.length ? `, with ${plural(removing.phones.length, "phone")} paired with it` : ""}. It signs in again to come back${removing.phones.length ? ", and its phones pair again" : ""}. Its repositories stay on disk.`}
+        </Confirm>
+      )}
     </SheetBox>
   );
 }

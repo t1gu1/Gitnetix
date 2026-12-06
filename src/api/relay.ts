@@ -1,7 +1,8 @@
 // The phone's end of the relay in a browser, at the phone address (app.gitnetix.app): what crates/relay/src/phone.rs
 // does in the native app, answering the same commands (src-tauri/src/remote.rs) so the page treats both alike.
 // Pairing signs in to the account once, swaps the computer's single-use code for this phone's own device token, and
-// signs out. From then on each call reaches the computer through the relay, encrypted end to end (noise.ts).
+// signs out. From then on each call reaches the computer through the relay, encrypted end to end (noise.ts). A phone
+// pairs with each computer that way, with a device of its own for each, and calls reach the one it switched to.
 
 import { xchacha20poly1305 } from "@noble/ciphers/chacha.js";
 import { hkdf } from "@noble/hashes/hkdf.js";
@@ -9,10 +10,10 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { concatBytes, randomBytes, utf8ToBytes } from "@noble/hashes/utils.js";
 
 import { toast } from "../lib/toast";
-import { ACK, b64, BYE, Channel, DATA, Flow, frame, Handshake, HELLO1, HELLO2, HELLO3, hex, key, keys, Pace, parseLink, RESET, split, unb64, unhex } from "./noise";
+import { ACK, b64, BYE, Channel, DATA, Flow, frame, Handshake, HELLO1, HELLO2, HELLO3, hex, key, keys, type Link, Pace, parseLink, RESET, split, unb64, unhex } from "./noise";
 
 /** This phone's device on the account, and the computer it reaches, with that computer's key from the QR code. The
- * same fields as the native app's relay.json. */
+ * same fields as the native app's relay.json, and `push`. */
 interface Pairing {
   api: string;
   device: string;
@@ -24,6 +25,9 @@ interface Pairing {
   psk: string;
   /** This phone's own Noise key. */
   secret: string;
+  /** This computer sends this browser's notifications. Unset in a pairing from before phones kept several computers,
+   * which had them on while the browser held a subscription. */
+  push?: boolean;
 }
 
 interface RelayError {
@@ -100,24 +104,29 @@ function setSigning(s: typeof signing) {
   }
 }
 
-function load(): Pairing | null {
+/** Every computer paired here, the one calls reach first. A page from before phones kept several saved one. */
+function load(): Pairing[] {
   try {
-    return JSON.parse(localStorage.getItem(STORE) ?? "null");
+    const v = JSON.parse(localStorage.getItem(STORE) ?? "[]");
+    return Array.isArray(v) ? v : v ? [v] : [];
   } catch {
-    return null;
+    return [];
   }
 }
+
+const save = (all: Pairing[]) => localStorage.setItem(STORE, JSON.stringify(all));
+const computers = () => load().map(({ host, name }) => ({ host, name }));
 
 /** The native app's commands (src-tauri/src/remote.rs), with the same arguments and answers. */
 export async function invoke(cmd: string, args: Record<string, unknown> = {}): Promise<unknown> {
   const text = (k: string) => String(args[k] ?? "");
   switch (cmd) {
     case "relay_pair":
-      return pair(text("link"), text("name"));
+      return pair(text("link"), text("name"), args.remove ? text("remove") : undefined);
     case "relay_sign_in_poll":
       return signInPoll(text("deviceCode"));
     case "relay_rpc": {
-      const p = client ? null : load();
+      const p = client ? null : load()[0];
       if (p) client = new Client(p);
       if (!client) throw error("not_paired", "Not connected to a Gitnetix desktop");
       // A message for an agent while the computer is away waits on the server for it, unless it carries files.
@@ -137,12 +146,23 @@ export async function invoke(cmd: string, args: Record<string, unknown> = {}): P
       return pushState();
     case "relay_push":
       return setPush(args.on === true);
+    case "relay_list":
+      return computers();
+    case "relay_switch": {
+      const all = load();
+      const i = all.findIndex((p) => p.host === text("host"));
+      if (i < 0) throw error("not_paired", "This phone isn't paired with that computer. Scan its QR code");
+      save([all[i], ...all.filter((_, j) => j !== i)]);
+      client?.close();
+      client = new Client(all[i]);
+      return { name: all[i].name };
+    }
     case "relay_forget":
       setSigning(null);
-      localStorage.removeItem(STORE);
+      save(load().slice(1));
       client?.close();
       client = null;
-      return null;
+      return computers();
   }
   throw error("invalid", `Unknown command ${cmd}`);
 }
@@ -168,8 +188,9 @@ async function signInPoll(deviceCode: string) {
   return v?.status === "slow_down" ? { status: "slowDown", interval: v.interval } : { status: "pending" };
 }
 
-/** Pairs with the computer whose QR code is `link`: `{signIn}` first without an account session, then `{name}`. */
-async function pair(link: string, name: string) {
+/** Pairs with the computer whose QR code is `link`: `{signIn}` first without an account session, then `{name}`. When
+ * the computer has its 5 phones, `{full: {name, phones}}`: then again with `remove`, the phone picked to make room. */
+async function pair(link: string, name: string, remove?: string) {
   const l = parseLink(link);
   if (!l) throw error("invalid", "This QR code is not a Gitnetix pairing code");
   const access = signing?.api === l.api ? signing.access : undefined;
@@ -177,10 +198,14 @@ async function pair(link: string, name: string) {
   const mine = keys();
   let v;
   try {
+    // Room made for this phone: the one picked goes first, with this sign-in. Gone already is as good.
+    if (remove && !unhex(remove)) throw error("invalid", "Not a phone of this computer");
+    if (remove) await call("DELETE", l.api, `/v1/devices/${remove}`, access).catch((e: RelayError) => { if (e.code !== "not_found") throw e; });
     v = await call("POST", l.api, "/v1/pairing/redeem", access, { code: l.code, name, platform: "web", publicKey: b64(mine.public) });
   } catch (e) {
     // The session ran out after 15 minutes, so sign in again.
     if ((e as RelayError).code === "unauthorized") return signIn(l.api);
+    if ((e as RelayError).code === "too_many_devices") return full(l, access);
     // The server doesn't say which, so the next scan signs in again in case it was the wrong account.
     if ((e as RelayError).code === "invalid_code") {
       setSigning(null);
@@ -188,7 +213,7 @@ async function pair(link: string, name: string) {
     }
     throw e;
   }
-  const pairing: Pairing = { api: l.api, device: v.device.id, token: v.token, host: l.host, name: l.name, key: b64(l.key), psk: b64(l.psk), secret: b64(mine.secret) };
+  const pairing: Pairing = { api: l.api, device: v.device.id, token: v.token, host: l.host, name: l.name, key: b64(l.key), psk: b64(l.psk), secret: b64(mine.secret), push: false };
   const fresh = new Client(pairing);
   // The server names the computer that made the code, and it must be the QR code's. Then connect now, so a refused
   // handshake shows on the pairing screen. A phone that couldn't pair leaves the account again.
@@ -202,12 +227,21 @@ async function pair(link: string, name: string) {
   }
   await call("POST", l.api, "/v1/auth/logout", access).catch(() => {});
   setSigning(null);
-  localStorage.setItem(STORE, JSON.stringify(pairing));
+  // In place of the same computer paired before: by its id, or by its key once it joined the relay anew.
+  save([pairing, ...load().filter((o) => o.host !== pairing.host && o.key !== pairing.key)]);
   // The browser may clear a page's storage when space runs low: the pairing must stay until the person forgets it.
   void navigator.storage?.persist?.().catch(() => {});
   client?.close();
   client = fresh;
   return { name: pairing.name };
+}
+
+/** The phones of `l`'s computer when it has as many as the server takes, for the person to pick the one to remove. The
+ * code stays good meanwhile: the server checks before it uses it up. */
+async function full(l: Link, access: string) {
+  const pc = ((await call("GET", l.api, "/v1/me/computers", access)) as { id: string; name: string; phones?: unknown[] }[] | null)?.find((c) => c.id === l.host);
+  if (!Array.isArray(pc?.phones)) throw error("too_many_devices", "Your computer has as many phones as it can take. Remove one in its Settings, under Gitnetix account");
+  return { full: { name: pc.name || l.name, phones: pc.phones } };
 }
 
 /** A message for the computer while it is away, left on the server for it. A key made from the pairing secret, which
@@ -221,23 +255,26 @@ async function leave(p: Pairing, method: string, params: unknown) {
   return { ok: true, queued: true };
 }
 
-/** Notifications on this phone: whether its browser takes them, and whether they are on. */
+/** Notifications on this phone: whether its browser takes them, and whether the computer in use sends them. */
 async function pushState() {
   const supported = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
   const sub = supported ? await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription() : null;
-  return { supported, on: !!sub && Notification.permission === "granted" };
+  return { supported, on: !!sub && Notification.permission === "granted" && (load()[0]?.push ?? true) };
 }
 
-/** Notifications on or off. On, the browser subscribes, its keys go to the computer over the channel, and only the
- * endpoint goes to the server, which can't read or make one without the keys (the back-end README's "Notifications"). */
+/** Notifications from the computer in use on or off. On, the browser subscribes, its keys go to the computer over the
+ * channel, and only the endpoint goes to the server, which can't read or make one without the keys (the back-end
+ * README's "Notifications"). Every computer paired here sends with that one subscription. */
 async function setPush(on: boolean) {
-  const p = load();
+  const [p, ...others] = load();
   if (!p) throw error("not_paired", "Not connected to a Gitnetix desktop");
   client ??= new Client(p);
+  const subscription = async () => (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription();
   if (!on) {
-    await (await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription())?.unsubscribe();
     await call("DELETE", p.api, "/v1/relay/push", p.token).catch(() => {});
     await client.call("phones.setPush", {}).catch(() => {});
+    save([{ ...p, push: false }, ...others]);
+    if (!others.some((o) => o.push ?? true)) await (await subscription())?.unsubscribe();
     return pushState();
   }
   const me = await call("GET", p.api, "/v1/relay/me", p.token);
@@ -245,13 +282,19 @@ async function setPush(on: boolean) {
   if ((await Notification.requestPermission()) !== "granted") throw error("denied", "Notifications are blocked for this page. Allow them in this site's settings in the browser");
   const sw = await navigator.serviceWorker.register("/sw.js");
   await navigator.serviceWorker.ready;
-  // A new subscription each time: one made with the server's previous key would no longer work.
-  await (await sw.pushManager.getSubscription())?.unsubscribe();
-  const sub = await sw.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: unb64(me.push) });
+  const key = unb64(me.push);
+  // The subscription the other computers send with stays. One made with the server's previous key no longer works, so
+  // it goes, and their notifications with it.
+  const old = await sw.pushManager.getSubscription();
+  const made = old?.options.applicationServerKey;
+  const kept = made && hex(new Uint8Array(made)) === hex(key) ? old : null;
+  if (old && !kept) await old.unsubscribe();
+  const sub = kept ?? (await sw.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }));
   const keys = sub.toJSON().keys ?? {};
   // The computer first: it must be on to take the keys, and the server holds nothing until it has them.
   await client.call("phones.setPush", { p256dh: keys.p256dh, auth: keys.auth });
   await call("PUT", p.api, "/v1/relay/push", p.token, { endpoint: sub.endpoint });
+  save([{ ...p, push: true }, ...others.map((o) => (kept ? o : { ...o, push: false }))]);
   return pushState();
 }
 

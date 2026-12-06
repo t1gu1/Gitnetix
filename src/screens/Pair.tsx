@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 
-import { command, isPhoneApp, isTauri, saveRelay, saveRemote, testRemote } from "../api/transport";
+import { command, isLocal, isPhoneApp, isTauri, saveRelay, saveRemote, testRemote } from "../api/transport";
 import { queryClient } from "../api/hooks";
 import { Icon } from "../components/Icon";
 import { Logo } from "../components/Logo";
-import { Busy, ErrorBox } from "../components/ui";
+import { ago, Busy, ErrorBox } from "../components/ui";
+import { plural } from "../lib/format";
 import { CheckAndUpdate } from "../components/UpdatePrompt";
-import { copyToClipboard, Toasts, writeClipboard } from "../lib/toast";
+import { copyToClipboard, toast, Toasts, writeClipboard } from "../lib/toast";
 import zxingWasm from "zxing-wasm/reader/zxing_reader.wasm?url";
 
 // Serve the decoder from this app, not the library's default CDN: the companion may have no internet.
@@ -39,6 +41,8 @@ if (openedWith) history.replaceState(null, "", location.pathname + location.sear
 const onComputer = !isTauri && !isPhoneApp;
 
 interface SignIn { userCode: string; verificationUri: string; deviceCode: string; interval: number }
+/** The computer has as many phones as the server takes: the person picks the one to remove. */
+interface Full { name: string; phones: { id: string; name: string; lastSeenAt?: string | null; online?: boolean }[] }
 
 /** This phone as the computer lists it. */
 const phoneName = () => (/iPad/.test(navigator.userAgent) ? "iPad" : /iPhone|iPod/.test(navigator.userAgent) ? "iPhone" : /Android/.test(navigator.userAgent) ? "Android phone" : "Phone");
@@ -47,10 +51,65 @@ const phoneName = () => (/iPad/.test(navigator.userAgent) ? "iPad" : /iPhone|iPo
 const openGitHub = (url: string) => import("@tauri-apps/plugin-opener").then((o) => o.openUrl(url)).catch(() => window.open(url, "_blank", "noopener"));
 
 /** The relay's commands (the app's Rust side, or relay.ts at the phone address), their refusals as errors. */
-async function relay<T>(cmd: string, args: Record<string, unknown>): Promise<T> {
+async function relay<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
   return command<T>(cmd, args).catch((e: { message?: string }) => {
     throw new Error(e?.message ?? String(e));
   });
+}
+
+/** A computer this phone paired with through the relay. */
+export interface Computer {
+  host: string;
+  name: string;
+}
+
+/** The computers this phone paired with through the relay, the one in use first. Each paired with its own QR code. */
+export const useComputers = () => useQuery({ queryKey: ["computers"], queryFn: () => relay<Computer[]>("relay_list"), enabled: !isLocal });
+
+/** Calls go to the computer `host` paired here, and the page starts over on it. */
+export function switchComputer(host: string) {
+  relay<{ name: string }>("relay_switch", { host }).then(
+    ({ name }) => {
+      saveRelay(name);
+      location.reload();
+    },
+    (e: Error) => toast(e.message, "error"),
+  );
+}
+
+/** Forgets the computer in use. The page starts over on the next one paired here, or on pairing once none is left. */
+export function forgetComputer() {
+  relay<Computer[]>("relay_forget").then(
+    (rest) => {
+      saveRelay(rest[0]?.name ?? null);
+      location.reload();
+    },
+    (e: Error) => toast(e.message, "error"),
+  );
+}
+
+/** The computers paired here, for when the one in use can't be reached: switch to another one, or forget it. */
+function Computers() {
+  const list = useComputers().data ?? [];
+  if (!list.length) return null;
+  return (
+    <div className="col" style={{ gap: 8 }}>
+      <h2 className="label">Your computers</h2>
+      {list.map((c, i) => (
+        <div key={c.host} className="row pair-pc">
+          <span className="grow ellipsis">{c.name || "Computer"}</span>
+          {i === 0 ? (
+            <>
+              <span className="hint">In use</span>
+              <button type="button" className="btn btn-sm btn-ghost btn-danger" onClick={forgetComputer}>Forget</button>
+            </>
+          ) : (
+            <button type="button" className="btn btn-sm" onClick={() => switchComputer(c.host)}>Switch</button>
+          )}
+        </div>
+      ))}
+    </div>
+  );
 }
 
 /**
@@ -67,6 +126,7 @@ export function Pair({ onPaired, error, scan, link, onBack }: { onPaired: () => 
   // From anywhere, GitHub's code while the phone signs in, and the computer's code it signs in for. Back to it after a reload.
   const resumed = link && link === waiting?.link ? waiting.signIn : null;
   const [signIn, setSignIn] = useState<SignIn | null>(resumed);
+  const [full, setFull] = useState<Full | null>(null);
   // The code reached the clipboard: by itself (iOS refuses that), or by a click on it.
   const [copied, setCopied] = useState(false);
   const scanned = useRef(link ?? "");
@@ -108,11 +168,17 @@ export function Pair({ onPaired, error, scan, link, onBack }: { onPaired: () => 
     }
   };
 
-  /** Pairs through the relay. The first time, the phone signs in with GitHub to the computer's account, then pairs. */
-  const pairAnywhere = async (link: string) => {
+  /** Pairs through the relay. The first time, the phone signs in with GitHub to the computer's account, then pairs.
+   * `remove`: the phone picked to make room on a computer that has as many as it takes. */
+  const pairAnywhere = async (link: string, remove?: string) => {
     setBusy(true);
     try {
-      const r = await relay<{ name?: string; signIn?: SignIn }>("relay_pair", { link, name: phoneName() });
+      const r = await relay<{ name?: string; signIn?: SignIn; full?: Full }>("relay_pair", { link, name: phoneName(), ...(remove && { remove }) });
+      setFull(r.full ?? null);
+      if (r.full) {
+        scanned.current = link;
+        return;
+      }
       if (r.signIn) {
         scanned.current = link;
         wait(r.signIn);
@@ -213,6 +279,45 @@ export function Pair({ onPaired, error, scan, link, onBack }: { onPaired: () => 
     cancelled.current = true;
     import("@tauri-apps/plugin-barcode-scanner").then((qr) => qr.cancel());
   };
+
+  if (full)
+    return (
+      <div className="ag app">
+        <main className="scroll" style={{ flex: 1, display: "flex", justifyContent: "center", padding: "48px 16px" }}>
+          <div className="col" style={{ width: "100%", maxWidth: 460, gap: 24 }}>
+            <div className="welcome-hero">
+              <Logo size={56} />
+              <div className="col" style={{ gap: 8 }}>
+                <h1>Make room for this phone</h1>
+                <p className="muted">{full.name} has {plural(full.phones.length, "phone")}, as many as it takes. Remove one you no longer use to pair this one. The phone you remove pairs again to come back.</p>
+              </div>
+            </div>
+            <div className="col" style={{ gap: 8 }}>
+              {full.phones.map((ph) => (
+                <div key={ph.id} className="row pair-pc">
+                  <span className="grow ellipsis">{ph.name}</span>
+                  <span className="hint">{ph.online ? "Connected" : ph.lastSeenAt ? `Seen ${ago(ph.lastSeenAt)}` : "Not connected yet"}</span>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-danger"
+                    disabled={busy}
+                    onClick={() =>
+                      pairAnywhere(scanned.current, ph.id).catch((e: Error) => {
+                        setFull(null);
+                        setErr(e.message);
+                      })
+                    }
+                  >
+                    Remove
+                  </button>
+                </div>
+              ))}
+            </div>
+            <button type="button" className="btn" disabled={busy} onClick={() => setFull(null)}>Cancel</button>
+          </div>
+        </main>
+      </div>
+    );
 
   if (signIn)
     return (
@@ -323,6 +428,7 @@ export function Pair({ onPaired, error, scan, link, onBack }: { onPaired: () => 
             }}
           />
           {!onComputer && <p className="hint">It goes through the Gitnetix relay, encrypted end to end with a key only this phone and your computer hold.</p>}
+          {!onComputer && <Computers />}
           {/* A page saved to the home screen has no reload button of its own. */}
           {isPhoneApp && (
             <div className="row" style={{ justifyContent: "center" }}>

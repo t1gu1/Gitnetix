@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useAction, useConfig, useProjectPrefs } from "../api/hooks";
-import { command, currentRelay, currentRemote, isLocal, isPhoneApp, isTauri, saveRelay, saveRemote } from "../api/transport";
+import { command, currentRelay, currentRemote, isLocal, isPhoneApp, isTauri, saveRemote } from "../api/transport";
 import type { Config, DialogPrefs, Project, UserProfile } from "../api/types";
 import { BranchTypesPage } from "../components/BranchTypes";
 import { Icon } from "../components/Icon";
@@ -21,6 +21,7 @@ import { useNotify } from "../lib/useNews";
 import { toast } from "../lib/toast";
 import { trackScreen } from "../lib/usage";
 import { AccountPage, AuditPage, EnterprisePage, PhoneCard, useAccount } from "./Account";
+import { forgetComputer } from "./Pair";
 import { AISetupPanes } from "./AISetup";
 import { HooksPage } from "./Hooks";
 import { LogsPane } from "./Logs";
@@ -288,10 +289,9 @@ function PhoneSlot({ open, onUnpair }: { open: (id: string) => void; onUnpair: (
         <button
           className="btn btn-sm btn-ghost btn-danger"
           onClick={() => {
-            if (relay !== null) {
-              void command("relay_forget");
-              saveRelay(null);
-            } else saveRemote(null);
+            // The next computer paired here takes its place.
+            if (relay !== null) return forgetComputer();
+            saveRemote(null);
             onUnpair();
           }}
         >

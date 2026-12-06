@@ -456,7 +456,7 @@ fn avatars_are_an_emoji_a_photo_or_a_gravatar_email() {
 static OPEN: std::sync::Mutex<Option<(std::time::Instant, Value)>> = std::sync::Mutex::new(None);
 
 /// Reads polled all the time: logged only when they fail.
-const QUIET: &[&str] = &[".info", ".linkedLines", ".get", ".list", ".overview", ".files", ".diff", ".blobs", ".commits", ".counts", ".catalog", ".statuses", ".versions", ".projects", ".refs", ".range", ".preview", ".clear", ".authors", "analytics.day", "analytics.sprints", "analytics.weekly", "shell.write", "shell.resize", "shell.scripts", "ui.setView", "agents.wait", "agents.attach", "agents.detach", "app.takeOpen", "usage.track", "usage.stats", "github.signInPoll", "azure.signInPoll", "account.status", "account.signInPoll", "account.sync", "account.enterprise", "account.invitations", "account.live", "account.audit", "account.enterpriseAudit", "account.backups", "team.activity", "phones.status", "phones.pair", "gitlab.signInPoll", "github.repos", "gitlab.repos", "bitbucket.repos", "gitea.repos"];
+const QUIET: &[&str] = &[".info", ".linkedLines", ".get", ".list", ".overview", ".files", ".diff", ".blobs", ".commits", ".counts", ".catalog", ".statuses", ".versions", ".projects", ".refs", ".range", ".preview", ".clear", ".authors", "analytics.day", "analytics.sprints", "analytics.weekly", "shell.write", "shell.resize", "shell.scripts", "ui.setView", "agents.wait", "agents.attach", "agents.detach", "app.takeOpen", "usage.track", "usage.stats", "github.signInPoll", "azure.signInPoll", "account.status", "account.computers", "account.signInPoll", "account.sync", "account.enterprise", "account.invitations", "account.live", "account.audit", "account.enterpriseAudit", "account.backups", "team.activity", "phones.status", "phones.pair", "gitlab.signInPoll", "github.repos", "gitlab.repos", "bitbucket.repos", "gitea.repos"];
 
 /// Actions in flight.
 static BUSY: std::sync::Mutex<usize> = std::sync::Mutex::new(0);
@@ -1779,6 +1779,10 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
         "account.mixSync" => account::mix(k, &p).await,
         "account.settleProfiles" => account::settle_profiles(k, &s(&p, "keep")?).await,
         "account.forgetProject" => account::api(Method::DELETE, &format!("/v1/me/projects/{}", account::hex_id(&s(&p, "id")?)?), None).await,
+        // The account's computers with their phones. Removed, a computer signs in again to come back, a phone pairs again.
+        "account.computers" => account::api(Method::GET, "/v1/me/computers", None).await,
+        "account.removeComputer" => account::api(Method::DELETE, &format!("/v1/me/computers/{}", account::hex_id(&s(&p, "id")?)?), None).await,
+        "account.removePhone" => account::api(Method::DELETE, &format!("/v1/devices/{}", account::hex_id(&s(&p, "id")?)?), None).await,
         "account.checkout" => account::api(Method::POST, "/v1/billing/checkout", Some(p.clone())).await,
         "account.portal" => account::api(Method::POST, "/v1/billing/portal", Some(p.clone())).await,
         "account.invitations" => account::api(Method::GET, "/v1/invitations", None).await,
