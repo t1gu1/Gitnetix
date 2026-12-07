@@ -14,6 +14,8 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+## [0.45.0] - 2026-12-07
+
 ### Added (App)
 
 - Comment notifications: someone else commenting a ticket of your Tickets list or one of your pull requests puts a red dot on it and pops a notification, also on tickets and pull requests you created. Your own comments tell nothing. Settings > Notifications > Comments turns them off. Asana tickets don't tell.
