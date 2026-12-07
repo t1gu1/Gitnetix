@@ -14,15 +14,26 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Added (App)
+
+- Comment notifications: someone else commenting a ticket of your Tickets list or one of your pull requests puts a red dot on it and pops a notification, also on tickets and pull requests you created. Your own comments tell nothing. Settings > Notifications > Comments turns them off. Asana tickets don't tell.
+- A paired phone can update the desktop app. The phone menu has an Update computer entry that shows the version it found, and the desktop installs it in the background and restarts. Headless servers and dev builds report that this is unsupported.
+- Settings, Gitnetix account, Computers and phones now has a Rename button on each computer and phone, this computer included. A computer's paired phones show its new name, and the name stays when that computer later turns on your phone from anywhere or live updates. Needs the Gitnetix server with `PATCH /v1/me/computers/:id`.
+- On phones, a long press opens the context menu while your finger is still down.
+- On phones, you can fold the agent panel to show the file.
+
 ### Changed (App)
 
 - Opening a new ticket, or Mark all as seen on the Tickets page, also takes the red dot off that ticket in the other projects that show it from the same tracker connection.
 - A ticket you created, in Gitnetix or in Jira, Linear, Asana or GitHub, is no longer told as a new ticket. Trello doesn't say who made a card, so only the cards created from Gitnetix stay quiet there.
+- The first phone tab is now called Branch map and uses the branch icon. Tapping it while an agent panel is open folds the panel to show the map.
+- The resizer handle is wider on touch screens.
+- The headline numbers in the map card are smaller, sit beside their labels and wrap to a second row only when needed.
 
-### Added (App)
+### Fixed (App)
 
-- Comment notifications: someone else commenting a ticket of your Tickets list or one of your pull requests puts a red dot on it and pops a notification, also on tickets and pull requests you created. Your own comments tell nothing. Settings > Notifications > Comments turns them off. Asana tickets don't tell.
-- Settings, Gitnetix account, Computers and phones now has a Rename button on each computer and phone, this computer included. A computer's paired phones show its new name, and the name stays when that computer later turns on your phone from anywhere or live updates. Needs the Gitnetix server with `PATCH /v1/me/computers/:id`.
+- Pinching on the branch map no longer scrolls the page.
+- Truncated picker buttons now show the full value on hover, including sprint, parent, agent and multi-select fields.
 
 ## [0.44.1] - 2026-12-07
 
