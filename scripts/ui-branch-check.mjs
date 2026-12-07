@@ -161,23 +161,26 @@ try {
   }
   if (!browser) throw new Error("No Chromium Playwright can launch: run `bunx playwright install chromium`, or set CHROME");
 
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
   const errors = [];
-  page.on("pageerror", (e) => errors.push(String(e)));
-  await page.addInitScript((r) => localStorage.setItem("gitnetix.remote", JSON.stringify(r)), { url: SERVER, token });
-  // "Mine" goes by this machine's Git identity, not the scenario's author: every branch, merged ones hidden (the default).
-  await page.addInitScript(() => localStorage.getItem("gnx.map") || localStorage.setItem("gnx.map", JSON.stringify({ who: "all" })));
-  // The sandbox has no AI set up: without this the app opens on the AI setup instead of the map.
-  await page.route(`${SERVER}/rpc`, async (route) => {
-    if (JSON.parse(route.request().postData() || "{}").method !== "config.get") return route.continue();
-    const res = await route.fetch();
-    const json = await res.json();
-    json.ai = { ...json.ai, providers: { ...json.ai?.providers, claude: { connected: true, method: "cli" } } };
-    json.ui = { ...json.ui, onboarding: false, theme: "light" };
-    return route.fulfill({ response: res, json, headers: { ...res.headers(), "access-control-allow-origin": "*" } });
-  });
-  await page.goto(`http://localhost:${vitePort}`);
-  await page.waitForSelector(".map-crow[data-on]", { timeout: 60000 });
+  const open = async (page) => {
+    page.on("pageerror", (e) => errors.push(String(e)));
+    await page.addInitScript((r) => localStorage.setItem("gitnetix.remote", JSON.stringify(r)), { url: SERVER, token });
+    // "Mine" goes by this machine's Git identity, not the scenario's author: every branch, merged ones hidden (the default).
+    await page.addInitScript(() => localStorage.getItem("gnx.map") || localStorage.setItem("gnx.map", JSON.stringify({ who: "all" })));
+    // The sandbox has no AI set up: without this the app opens on the AI setup instead of the map.
+    await page.route(`${SERVER}/rpc`, async (route) => {
+      if (JSON.parse(route.request().postData() || "{}").method !== "config.get") return route.continue();
+      const res = await route.fetch();
+      const json = await res.json();
+      json.ai = { ...json.ai, providers: { ...json.ai?.providers, claude: { connected: true, method: "cli" } } };
+      json.ui = { ...json.ui, onboarding: false, theme: "light" };
+      return route.fulfill({ response: res, json, headers: { ...res.headers(), "access-control-allow-origin": "*" } });
+    });
+    await page.goto(`http://localhost:${vitePort}`);
+    await page.waitForSelector(".map-crow[data-on]", { timeout: 60000 });
+  };
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+  await open(page);
 
   const check = (id, ok, what) => {
     if (!ok) failed++;
@@ -232,6 +235,32 @@ try {
   await page.screenshot({ path: join(out, "branch-map-merged-worktree.png") });
   await select("feat/wipreset");
   await page.screenshot({ path: join(out, "branch-map-reset-with-wip.png") });
+
+  // UI-09: on a phone, a finger held on a branch opens its menu on release, and selects nothing; a tap still selects.
+  const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
+  await open(phone);
+  const tile = phone.locator('button.map-hitbox[aria-label="Select feat/local"]');
+  await tile.scrollIntoViewIfNeeded();
+  const box = await tile.boundingBox();
+  const cdp = await phone.context().newCDPSession(phone);
+  const press = async (ms) => {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }] });
+    await sleep(ms);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  };
+  const menu = phone.locator('[role=menu][aria-label="Actions for feat/local"]');
+  await press(700);
+  const opened = await menu.waitFor({ timeout: 3000 }).then(() => true, () => false);
+  await sleep(300);
+  const stillOpen = await menu.isVisible();
+  check("UI-09", opened && stillOpen && (await tile.getAttribute("aria-pressed")) !== "true", `long press opens feat/local's menu (${opened}), it stays open (${stillOpen}), the branch is not selected`);
+  await phone.screenshot({ path: join(out, "branch-map-phone-long-press.png") });
+  await phone.keyboard.press("Escape");
+  await menu.waitFor({ state: "detached" });
+  await press(50);
+  await sleep(500);
+  check("UI-09", (await menu.count()) === 0 && (await tile.getAttribute("aria-pressed")) === "true", "a tap selects feat/local and opens no menu");
+  await phone.close();
   console.log(`\nScreenshots in ${out}`);
 
   // The click itself: reset to origin's copy, the uncommitted edit back on top.

@@ -226,6 +226,7 @@ Checks of the redesigned branch map. `bun run check:ui-branches` runs them (see 
 | UI-06 | An AI rebase running on a branch. | The branch's button spins, the card shows "AI rebasing onto … n of m", and a lock covers branches being rebased onto. | Manual, not checked yet |
 | UI-07 | A branch merged into main but still open in a worktree (or with an agent session), map filters at their defaults (merged hidden). | Every worktree `worktrees.list` returns has a tile on the map, the merged one too, and its card says merged. | Auto, UI script |
 | UI-08 | An agent with subagents at work, two in worktrees of their own (one a "Test:"), then done: it deletes the test's worktree and renames the other's branch `subagent-2/…`. | Worktrees & agents lists each subagent at work and each subagent worktree under the agent's row as "Subagent N", a test tagged. A subagent's row opens its own work and a box to message it. Once the agent is done, its chat shows "From its subagents" with Review and Merge into the agent's branch, which merges it and deletes its worktree; the map labels the branch "Subagent 2". | Manual, checked 2026-11-29 with a fake Claude CLI rig |
+| UI-09 | On a phone, hold a finger on a branch of the map, then lift it. Then tap the same branch. | The hold opens the branch's menu on release and selects nothing. The tap selects the branch and opens no menu. | Auto, UI script |
 
 ## Findings
 

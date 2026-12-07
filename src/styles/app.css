@@ -2258,6 +2258,8 @@ body.resizing .term {
   /* Dragged around with the mouse: nothing gets selected on the way. */
   -webkit-user-select: none;
   user-select: none;
+  /* A long press opens the branch menu, not iOS's image callout. */
+  -webkit-touch-callout: none;
   cursor: grab;
 }
 .map-canvas[data-panning],

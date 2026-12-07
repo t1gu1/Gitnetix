@@ -20,7 +20,7 @@ import { useNotify, useUnread } from "../lib/useNews";
 import { Icon } from "./Icon";
 import { ProfileButton } from "./Profiles";
 import { useNewerRelease } from "./UpdatePrompt";
-import { FixedWidth, useThumb } from "./ui";
+import { FixedWidth, LONG_PRESS, useThumb } from "./ui";
 
 /** Worktrees has its own square button next to the menu instead of a page tab. */
 export const isPageRoute = (r: Route) =>
@@ -30,8 +30,6 @@ export const isPageRoute = (r: Route) =>
 const DRAG_THRESHOLD = 32;
 /** Share of the pointer travel the tab stretches by before it snaps loose. */
 const STRETCH = 0.6;
-/** Hold time before a touch press on a project tab picks it up; a shorter press is a tap or a scroll. */
-const LONG_PRESS = 400;
 /** Distance from the bar's edge where a dragged tab scrolls the bar, and the scroll speed per pixel into it. */
 const EDGE = 40;
 const EDGE_SPEED = 0.3;

@@ -152,6 +152,9 @@ export function Header({ title, sub, back = "back", right, onBack, hideWide }: {
   );
 }
 
+/** Hold time before a touch press counts as a long one; a shorter press is a tap or a scroll. */
+export const LONG_PRESS = 400;
+
 // One finger swipes at a time, so every swipe area can share the start point.
 let swipeStart: { x: number; y: number } | null = null;
 

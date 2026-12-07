@@ -9,7 +9,7 @@ import type { BranchView, Commit, MapCommits, Overview, RebaseRun, ReleaseCount,
 import { Avatar } from "../components/Avatar";
 import { ContextMenu, type MenuItem } from "../components/ContextMenu";
 import { Icon } from "../components/Icon";
-import { FindBar, Modal, releaseTagLabel, Seg, useFindKey } from "../components/ui";
+import { FindBar, LONG_PRESS, Modal, releaseTagLabel, Seg, useFindKey } from "../components/ui";
 import { lastWorkIn, shownStatus, subagents, subState, worktreeTask, type ShownStatus } from "../lib/agentLog";
 import { ago, plural, stashCount } from "../lib/format";
 import { showKeys, useKeys } from "../lib/keys";
@@ -1005,6 +1005,8 @@ export function BranchMap({
   // One that starts on a branch's box carries the branch instead (`from`): dropped on another box (`to`), it asks to rebase it there.
   const pan = useRef<{ x: number; y: number; l: number; t: number; on: boolean; from?: string; to?: string } | null>(null);
   const panned = useRef(false);
+  // A finger held still on the map, for a long press: where and when it came down.
+  const hold = useRef<{ x: number; y: number; at: number } | null>(null);
   const [moving, setMoving] = useState<{ from: string; to?: string } | null>(null);
   const movingChip = useRef<HTMLDivElement>(null);
   const movingAt = useRef("");
@@ -1299,6 +1301,28 @@ export function BranchMap({
             if (!panned.current) return;
             panned.current = false;
             e.stopPropagation();
+          }}
+          // A long press opens the menu of what is under the finger, on release: iOS sends no contextmenu, and a menu opened mid-press closes on the finger's first jitter.
+          onTouchStart={(e) => {
+            const t = e.touches[0];
+            hold.current = e.touches.length === 1 ? { x: t.clientX, y: t.clientY, at: e.timeStamp } : null;
+          }}
+          onTouchMove={(e) => {
+            const h = hold.current;
+            if (h && Math.hypot(e.touches[0].clientX - h.x, e.touches[0].clientY - h.y) > 10) hold.current = null;
+          }}
+          onTouchCancel={() => (hold.current = null)}
+          onTouchEnd={(e) => {
+            const h = hold.current;
+            hold.current = null;
+            if (!h || e.timeStamp - h.at < LONG_PRESS) return;
+            // No click after it: the press opens the menu, it doesn't select.
+            e.preventDefault();
+            e.target.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: h.x, clientY: h.y }));
+          }}
+          // Android's own contextmenu, mid-press: the release opens it instead.
+          onContextMenuCapture={(e) => {
+            if (hold.current && e.isTrusted) e.preventDefault(), e.stopPropagation();
           }}
         >
           {/* Room on the right for the card too, and always a view's worth past the left room: a small map still fits at the top left. */}
