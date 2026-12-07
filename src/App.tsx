@@ -25,7 +25,7 @@ import { Toasts } from "./lib/toast";
 import { trackScreen } from "./lib/usage";
 import { useZoomKeys } from "./lib/zoom";
 import { Analytics } from "./screens/Analytics";
-import { Menu } from "./screens/Menu";
+import { Menu, PushAsk } from "./screens/Menu";
 import { NewItem } from "./screens/NewItem";
 import { AgentSetup, agentReady, Onboarding } from "./screens/Onboarding";
 import { openedWith, Pair, switchComputer, useComputers } from "./screens/Pair";
@@ -157,6 +157,7 @@ function Shell({ onUnpair }: { onUnpair: () => void }) {
           <AgentConsent />
           <SignInPrompt />
           <GitHubSignInPrompt />
+          <PushAsk />
           <ProfileSplash />
           <Toasts />
           <Dictation />

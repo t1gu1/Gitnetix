@@ -260,11 +260,13 @@ async function leave(p: Pairing, method: string, params: unknown) {
   return { ok: true, queued: true };
 }
 
-/** Notifications on this phone: whether its browser takes them, and whether the computer in use sends them. */
+/** Notifications on this phone: whether its browser takes them, and whether the computer in use sends them. `ask`: they
+ * start on, and nobody turned them on or off for this computer yet, so the page turns them on at launch (`PushAsk`). */
 async function pushState() {
   const supported = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
   const sub = supported ? await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription() : null;
-  return { supported, on: !!sub && Notification.permission === "granted" && (load()[0]?.push ?? true) };
+  const push = load()[0]?.push;
+  return { supported, on: !!sub && Notification.permission === "granted" && (push ?? true), ask: supported && push === undefined && Notification.permission !== "denied" };
 }
 
 /** Notifications from the computer in use on or off. On, the browser subscribes, its keys go to the computer over the

@@ -12,7 +12,7 @@ import { Avatar } from "../components/Avatar";
 import { DeleteProfile, ProfileDialog, useProfiles } from "../components/Profiles";
 import { plural } from "../lib/format";
 import { useTermDefault } from "../components/Shell";
-import { Confirm, LANGS, RELEASE_LANGS } from "../components/ui";
+import { Confirm, LANGS, Modal, RELEASE_LANGS } from "../components/ui";
 import { DEFAULTS, SHORTCUTS, useKeys } from "../lib/keys";
 import { animates, useAnimations } from "../lib/motion";
 import { useNav } from "../lib/nav";
@@ -268,6 +268,50 @@ function PhoneNotifications() {
       <span>Notifications</span>
       <input type="checkbox" role="switch" className="switch" aria-label="Notifications" checked={q.data.on} disabled={busy} onChange={flip} />
     </label>
+  );
+}
+
+type PushState = { supported: boolean; on: boolean; ask: boolean };
+
+/** At launch on the phone page, notifications from the computer in use start on: by themselves when the browser already
+ * allows them, otherwise after a tap here, since iOS and Firefox show their permission prompt only on one. Asked once
+ * per computer: Not now turns them off for it, and {@link PhoneNotifications} turns them back on. */
+export function PushAsk() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["phonePush"], queryFn: () => command<PushState>("relay_push_state"), enabled: !isTauri && currentRelay() !== null });
+  const [shown, setShown] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const ask = !!q.data?.ask;
+  const allowed = ask && Notification.permission === "granted";
+  const set = (on: boolean) => command<PushState>("relay_push", { on }).then((s) => void qc.setQueryData(["phonePush"], s));
+  // A computer offline now leaves `ask` on, so the next launch tries again.
+  useEffect(() => void (allowed && set(true).catch(() => {})), [allowed]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!ask || allowed || !shown) return null;
+  const answer = (on: boolean) => {
+    setBusy(true);
+    set(on)
+      .catch((e) => toast((e as { message?: string }).message ?? String(e), "error"))
+      .finally(() => setShown(false));
+  };
+  return (
+    <Modal
+      title="Turn on notifications"
+      sub={`From ${currentRelay() || "your computer"}`}
+      hint="Change it later with Notifications in the menu."
+      onClose={() => !busy && answer(false)}
+      width={420}
+      footer={
+        <>
+          <button className="btn btn-md" disabled={busy} onClick={() => answer(false)}>Not now</button>
+          <button className="btn btn-md btn-primary" autoFocus disabled={busy} onClick={() => answer(true)}>
+            {busy && <span className="spinner" />}
+            Turn on
+          </button>
+        </>
+      }
+    >
+      <p style={{ margin: 0, lineHeight: 1.55 }}>Get a notification when an agent asks you something, waits for your review or fails while this page is closed.</p>
+    </Modal>
   );
 }
 

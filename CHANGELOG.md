@@ -14,6 +14,9 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Changed (App)
+- On the phone page, notifications from each computer you pair start on. At launch, the page turns them on by itself when the browser already allows them. Otherwise it asks once, with Turn on notifications, and the browser then asks for its permission. Not now keeps them off for that computer, and Notifications in the menu turns them on later.
+
 ### Fixed (App)
 - Pairing a phone or tablet that still had to sign in to GitHub no longer drops back to the pairing screen without a word. A pairing code lasts 2 minutes, and signing in to GitHub can take longer. The pairing screen now says why pairing failed after the sign-in. When the code ran out, the phone stays signed in, so a new code pairs right away. Copy pairing link also copies a new code with its full 2 minutes, and its message says to paste it within 2 minutes.
 
