@@ -15,17 +15,18 @@ the in-app update prompt.
 ## [Unreleased]
 
 ### Added (App)
-- When your account already has its 5 computers on the relay, turning on your phone from anywhere or live updates asks which computer to remove, then turns it on. When a computer already has its 5 phones, pairing a phone asks which phone to remove, then pairs with the same QR code.
-- Settings, Gitnetix account, lists your account's computers and the phones paired with each under Computers and phones, and removes any of them. A computer you remove is signed out and taken off the relay with its phones: it signs in again to come back, and its phones pair again. A computer that left without signing out, such as one reinstalled, can be removed there to free its place.
 - Your phone stays paired with each computer of your account you pair it with, and switches between them under More, in the bottom bar. Pair each computer once with its own QR code. When the computer in use is offline, the pairing screen lists the others to switch to. On the phone page, you turn notifications on for each computer.
 - Copy the phone pairing code as a link, beside its QR code in Settings and in Pair a phone, and paste it under Or paste the pairing link on the phone page or in the phone app. A phone without a camera, or another computer's browser at app.gitnetix.app, pairs this way. The link works once, within 2 minutes. A computer's browser shows as Browser in your list of phones.
 - The clone dialog is wider and its repository list taller. Filter the list to public, private or forked repositories, and sort it by last update, name or owner. Each row shows when the repository last changed and whether it is a fork.
 - With no Git host linked, the clone dialog offers Sign in with GitHub, and a way to GitLab, Bitbucket and Gitea under Git providers, so your repositories show up to pick from instead of pasting a URL.
+- Settings, Gitnetix account, lists your account's computers and the phones paired with each under Computers and phones, and removes any of them. A computer you remove is signed out and taken off the relay with its phones: it signs in again to come back, and its phones pair again. A computer that left without signing out, such as one reinstalled, can be removed there to free its place.
+- When your account already has its 5 computers on the relay, turning on your phone from anywhere or live updates asks which computer to remove, then turns it on. When a computer already has its 5 phones, pairing a phone asks which phone to remove, then pairs with the same QR code.
 - When a version of Gitnetix stops working, the update prompt can require the update. It opens at launch or within 15 minutes, even with Gitnetix updates off in Settings > Notifications, and has no close button: update and restart to keep using Gitnetix.
 
 ### Fixed (App)
-- GitLab repositories in the clone dialog no longer all show as Private.
 - On Linux, full screen on a video in an agent's reply no longer closes the app. The WebKitGTK the app ships with (2.50) aborts as soon as a page goes full screen, so the app turns that off and the player has its own full screen button. It shows the video over the whole window and makes the window full screen. Escape or the button brings both back.
+- GitLab repositories in the clone dialog no longer all show as Private.
+- The copy button on a log entry no longer covers the message text.
 
 ### Removed (App)
 - Check and update on the phone page (app.gitnetix.app), under Pair and in Settings. The desktop app keeps its button.
