@@ -2010,6 +2010,17 @@ html.scanning body {
 body.resizing .resizer:active::after {
   background: var(--fg);
 }
+/* A finger needs a wider handle than a mouse: the drag zone and the line stay centered on the border. */
+@media (pointer: coarse) {
+  .resizer {
+    flex-basis: 24px;
+    margin: 0 -12px;
+  }
+  .resizer::after {
+    left: 9px;
+    width: 6px;
+  }
+}
 body.resizing {
   cursor: col-resize;
   user-select: none;
