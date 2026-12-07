@@ -1085,8 +1085,10 @@ const PhonePerks = () => (
  */
 export function PhoneCard({ open }: { open: (id: string) => void }) {
   const s = useAccount().data;
-  if (!isLocal || !s) return null;
+  if (!s) return null;
+  // On a paired phone too: its pairing code pairs another phone, or its Home Screen copy.
   if (s.signedIn && paid(s)) return <ProPhoneCard login={s.user?.login} open={open} />;
+  if (!isLocal) return null;
   return (
     <div className="phone-card phone-pitch">
       <PhoneIcon />
@@ -1132,14 +1134,14 @@ function ProPhoneCard({ login, open }: { login?: string; open: (id: string) => v
       </div>
     );
   return (
-    <div className="phone-card">
+    <div className="phone-card phone-pair">
       {link.data ? (
         <div className="phone-qr" role="img" aria-label="QR code to pair your phone" dangerouslySetInnerHTML={{ __html: renderSVG(link.data.link) }} />
       ) : (
         <div className="phone-qr phone-qr-wait">{link.error ? <Icon name="alert" size={18} /> : <Loading />}</div>
       )}
       <div className="col" style={{ gap: 12, minWidth: 0 }}>
-        <PhoneHead tag={p.connected ? "On" : "Connecting"}>Point your phone's camera at this code and open its link. The phone page pairs. Then sign in with GitHub{login ? ` as @${login}` : ""}.</PhoneHead>
+        <PhoneHead tag={p.connected ? "On" : "Connecting"}>Point a phone's camera at this code and open its link. The phone page pairs. Then sign in with GitHub{login ? ` as @${login}` : ""}.</PhoneHead>
         <div className="phone-kv">
           <span>Page</span>
           <PhonePageLink className="mono ellipsis" />
@@ -1153,9 +1155,14 @@ function ProPhoneCard({ login, open }: { login?: string; open: (id: string) => v
           </button>
           <span>Phones</span>
           <span className="ellipsis">{paired ? `${paired} paired` : "None yet"}</span>
-          <button className="btn btn-ghost btn-icon btn-sm" aria-label="Manage phones" data-tip="Manage phones" onClick={() => open("account")}>
-            <Icon name="chevronRight" size={13} />
-          </button>
+          {/* The phone list is on the computer's Account page only. */}
+          {isLocal ? (
+            <button className="btn btn-ghost btn-icon btn-sm" aria-label="Manage phones" data-tip="Manage phones" onClick={() => open("account")}>
+              <Icon name="chevronRight" size={13} />
+            </button>
+          ) : (
+            <span />
+          )}
         </div>
       </div>
       <div className="phone-foot">

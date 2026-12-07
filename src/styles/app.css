@@ -11231,6 +11231,24 @@ label.sheet-row {
   justify-content: space-between;
   gap: 8px 12px;
 }
+/* On a tablet, the pairing card under the connected computer's card takes a whole row. */
+@container (width > 860px) {
+  .menu-duo {
+    flex-wrap: wrap;
+  }
+  .menu-duo > .phone-card + .phone-pair {
+    flex-basis: 100%;
+  }
+}
+/* Too narrow for the QR code beside its rows (a phone): the code goes above, and the rows wrap, so they show whole with their buttons. */
+@container (max-width: 560px) {
+  .phone-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .phone-pair .phone-kv > .ellipsis {
+    white-space: normal;
+  }
+}
 
 /* ---------- modal & toasts ---------- */
 .modal-scrim {

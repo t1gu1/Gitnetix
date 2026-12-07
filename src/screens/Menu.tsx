@@ -315,34 +315,37 @@ export function PushAsk() {
   );
 }
 
-/** Gitnetix on a phone beside the profile: Pro's pairing QR code on the computer, the desktop it is paired with on the phone. */
+/** Gitnetix on a phone beside the profile: Pro's pairing QR code on the computer, the desktop it is paired with on the phone, then that QR code. */
 function PhoneSlot({ open, onUnpair }: { open: (id: string) => void; onUnpair: () => void }) {
   if (isLocal) return <PhoneCard open={open} />;
   const relay = currentRelay();
   return (
-    <div className="phone-card">
-      <span className="phone-icon">
-        <Icon name="phone" size={18} />
-      </span>
-      <div className="col" style={{ gap: 4, minWidth: 0 }}>
-        <strong className="phone-title">{relay ? `Connected to ${relay}` : "Connected to your desktop"}</strong>
-        <span className={relay !== null ? "hint ellipsis" : "mono hint ellipsis"}>{relay !== null ? "From anywhere, through the Gitnetix relay" : currentRemote()?.url}</span>
+    <>
+      <div className="phone-card">
+        <span className="phone-icon">
+          <Icon name="phone" size={18} />
+        </span>
+        <div className="col" style={{ gap: 4, minWidth: 0 }}>
+          <strong className="phone-title">{relay ? `Connected to ${relay}` : "Connected to your desktop"}</strong>
+          <span className={relay !== null ? "hint ellipsis" : "mono hint ellipsis"}>{relay !== null ? "From anywhere, through the Gitnetix relay" : currentRemote()?.url}</span>
+        </div>
+        <div className="phone-foot">
+          {relay !== null && !isTauri && <PhoneNotifications />}
+          <button
+            className="btn btn-sm btn-ghost btn-danger"
+            onClick={() => {
+              // The next computer paired here takes its place.
+              if (relay !== null) return forgetComputer();
+              saveRemote(null);
+              onUnpair();
+            }}
+          >
+            Disconnect from this desktop
+          </button>
+        </div>
       </div>
-      <div className="phone-foot">
-        {relay !== null && !isTauri && <PhoneNotifications />}
-        <button
-          className="btn btn-sm btn-ghost btn-danger"
-          onClick={() => {
-            // The next computer paired here takes its place.
-            if (relay !== null) return forgetComputer();
-            saveRemote(null);
-            onUnpair();
-          }}
-        >
-          Disconnect from this desktop
-        </button>
-      </div>
-    </div>
+      <PhoneCard open={open} />
+    </>
   );
 }
 
