@@ -71,6 +71,8 @@ const PANES: Pane[] = ["rail", "code"];
 const HUGE_DIFF = 20_000;
 /** A tree folder holding more files than this starts closed, and so do the folders inside it. */
 const BIG_FOLDER = 200;
+/** The phone layout, where the agent panel sits under the map (the reverse of the `.ws-body` row query in app.css). */
+const STACKED = "(max-width: 900px) and (pointer: coarse), (max-width: 480px)";
 /** The flat list draws this many files until "Show all". */
 const MAX_ROWS = 1000;
 
@@ -1080,6 +1082,8 @@ export function Workspace() {
           worktree={dialog.cwd}
           stay={dialog.stay}
           onClose={() => setDialog(null)}
+          // On a phone, a worktree merged from the map folds the agent panel stacked under it. Not saved: the desktop shares the flag.
+          onMerged={dialog.cwd && !focused ? () => matchMedia(STACKED).matches && setTermOpen(false, false) : undefined}
         />
       )}
       {closingSession && (
@@ -1922,6 +1926,7 @@ export function MergeModal({
   worktree,
   stay,
   inline,
+  onMerged,
 }: {
   pid: string;
   branch: string;
@@ -1935,6 +1940,8 @@ export function MergeModal({
   stay?: boolean;
   /** Show it in the agent chat instead of a modal, these buttons before the merge button. */
   inline?: ReactNode;
+  /** Once the merge went through, after the dialog closed. */
+  onMerged?: () => void;
 }) {
   // The options picked last time, saved with the project.
   const { merge: opts, setMerge: set } = useProjectPrefs(pid);
@@ -1983,6 +1990,7 @@ export function MergeModal({
       for (const e of failed) if (e) toast(e, "error", Infinity);
       // The selection follows the main checkout to where the work landed.
       if (r.switched) nav.forgetBranches(pid, [branch], r.into);
+      onMerged?.();
     });
   };
   const footer = (
