@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useAction, useConfig, useProjectPrefs } from "../api/hooks";
-import { command, currentRelay, currentRemote, isLocal, isPhoneApp, isTauri, saveRemote } from "../api/transport";
+import { command, currentRelay, currentRemote, isLocal, isTauri, saveRemote } from "../api/transport";
 import type { Config, DialogPrefs, Project, UserProfile } from "../api/types";
 import { BranchTypesPage } from "../components/BranchTypes";
 import { Icon } from "../components/Icon";
@@ -112,7 +112,7 @@ export function Menu({ onUnpair }: { onUnpair: () => void }) {
             )}
           </div>
           {view && <div className="hdr-tools" ref={setTools} />}
-          {!view && (isLocal || isPhoneApp) && (
+          {!view && isLocal && (
             <div className="hdr-tools">
               <CheckAndUpdate />
             </div>

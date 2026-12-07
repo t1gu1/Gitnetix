@@ -7,7 +7,6 @@ import { Icon } from "../components/Icon";
 import { Logo } from "../components/Logo";
 import { ago, Busy, ErrorBox } from "../components/ui";
 import { plural } from "../lib/format";
-import { CheckAndUpdate } from "../components/UpdatePrompt";
 import { copyToClipboard, toast, Toasts, writeClipboard } from "../lib/toast";
 import zxingWasm from "zxing-wasm/reader/zxing_reader.wasm?url";
 
@@ -442,15 +441,9 @@ export function Pair({ onPaired, error, scan, link, onBack }: { onPaired: () => 
           )}
           {!onComputer && <p className="hint">It goes through the Gitnetix relay, encrypted end to end with a key only this phone and your computer hold.</p>}
           {!onComputer && <Computers />}
-          {/* A page saved to the home screen has no reload button of its own. */}
-          {isPhoneApp && (
-            <div className="row" style={{ justifyContent: "center" }}>
-              <CheckAndUpdate />
-            </div>
-          )}
         </form>
       </main>
-      {/* Before pairing, the app and its toasts are not there yet: the update button's answer shows here. */}
+      {/* Before pairing, the app and its toasts are not there yet: errors show here. */}
       <Toasts />
     </div>
   );

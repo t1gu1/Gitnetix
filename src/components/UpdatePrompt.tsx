@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { Update } from "@tauri-apps/plugin-updater";
 
 import { queryClient } from "../api/hooks";
-import { isLocal, isPhoneApp, openExternal } from "../api/transport";
+import { isLocal, openExternal } from "../api/transport";
 import { plural } from "../lib/format";
 import { useIdle } from "../lib/motion";
 import { useNotify } from "../lib/useNews";
@@ -62,13 +62,13 @@ export async function updatePage(): Promise<boolean> {
   return true;
 }
 
-/** Settings' update button: the app's updater on the desktop, the newest build of the page on the phone. */
+/** Settings' update button on the desktop app. */
 export function CheckAndUpdate() {
   const [checking, setChecking] = useState(false);
   const newer = useNewerRelease();
   const check = () => {
     setChecking(true);
-    (isPhoneApp ? updatePage() : checkUpdate())
+    checkUpdate()
       .then((u) => !u && toast("Gitnetix is up to date", "ok"))
       .catch((e) => toast(`Could not check for updates: ${e}`, "error"))
       .finally(() => setChecking(false));
