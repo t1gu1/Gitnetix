@@ -551,6 +551,7 @@ function TicketDetail({
   const source = media ? pictures : null;
   const tracked = t.source === "jira" || t.source === "linear";
   const cycle = t.source === "linear" ? "Cycle" : "Sprint";
+  const parentText = t.parentKey ? `${t.parentKey} ${t.parentTitle ?? ""}`.trim() : undefined;
   const parent = t.parentKey ? (
     <>
       <span className="mono faint">{t.parentKey}</span>
@@ -693,7 +694,8 @@ function TicketDetail({
                     id="tk-sprint"
                     label={cycle}
                     value={t.sprint ?? ""}
-                    current={t.sprint || <span className="faint">No {cycle.toLowerCase()}</span>}
+                    current={t.sprint ? <span className="ellipsis">{t.sprint}</span> : <span className="faint">No {cycle.toLowerCase()}</span>}
+                    tip={t.sprint}
                     none={t.source === "linear" ? "No cycle" : "Backlog, no sprint"}
                     empty={`No open ${cycle.toLowerCase()}s`}
                     saving={!!busy("sprint")}
@@ -717,13 +719,14 @@ function TicketDetail({
                     label="Parent"
                     value={t.parentKey ?? ""}
                     current={parent}
+                    tip={parentText}
                     none="No parent"
                     empty="No open issue can be its parent"
                     saving={!!busy("parent")}
                     onPick={(c) => edit({ parent: c?.id ?? "", shown: { parentKey: c?.key ?? "", parentTitle: c?.name ?? "", parentUrl: "" } })}
                   />
                 ) : (
-                  <span className="menu-lead">{parent}</span>
+                  <span className="menu-lead" data-tip={parentText} data-tip-overflow>{parent}</span>
                 )}
                 {t.parentKey && t.parentUrl && (
                   <button className="btn btn-sm btn-icon" aria-label={`Open ${t.parentKey} in ${SRC[t.source]}`} data-tip={`Open ${t.parentKey} in ${SRC[t.source]}`} onClick={() => openExternal(t.parentUrl!)}>
@@ -959,9 +962,9 @@ function FieldMenu({ id, label, lead, mark, current, options, busy, onPick }: { 
 
 /**
  * One sprint, cycle or parent, read when its menu opens, or none (`onPick()`). `value`: the name of the ticket's sprint
- * or its parent's key, to tick it; `current` shows it on the button.
+ * or its parent's key, to tick it; `current` shows it on the button, `tip` in full when the button cuts it.
  */
-function PickOne(p: { t: Ticket; kind: "sprints" | "parents"; id: string; label: string; value: string; current: ReactNode; none: string; empty: string; saving: boolean; onPick: (c?: Choice) => void }) {
+function PickOne(p: { t: Ticket; kind: "sprints" | "parents"; id: string; label: string; value: string; current: ReactNode; tip?: string; none: string; empty: string; saving: boolean; onPick: (c?: Choice) => void }) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const q = useTicketChoices(p.t, p.kind, !!menu);
   const list = q.data ?? [];
@@ -974,6 +977,8 @@ function PickOne(p: { t: Ticket; kind: "sprints" | "parents"; id: string; label:
         className="select menu-select"
         aria-haspopup="menu"
         aria-label={p.label}
+        data-tip={p.tip}
+        data-tip-overflow
         onClick={(e) => {
           const r = e.currentTarget.getBoundingClientRect();
           setMenu({ x: r.left, y: r.bottom + 2 });
@@ -1062,6 +1067,7 @@ function PickMany(p: { id: string; label: string; value: string[]; options: Pick
     if (ids.some((id) => !id)) return toast(p.missing, "error");
     p.onSave(ids as string[]);
   };
+  const shown = (menu ? draft : p.value).join(", ");
   const toggle = (o: Pick) => setDraft((d) => (d.includes(o.name) ? d.filter((n) => n !== o.name) : [...d.filter((n) => !o.group || groupOf(n) !== o.group), o.name]));
 
   return (
@@ -1071,13 +1077,15 @@ function PickMany(p: { id: string; label: string; value: string[]; options: Pick
         className="select menu-select"
         aria-haspopup="menu"
         aria-label={p.label}
+        data-tip={shown}
+        data-tip-overflow
         onClick={(e) => {
           const r = e.currentTarget.getBoundingClientRect();
           setDraft(p.value);
           setMenu({ x: r.left, y: r.bottom + 2 });
         }}
       >
-        <span className="ellipsis">{p.saving ? "Saving…" : (menu ? draft : p.value).join(", ") || `No ${p.label.toLowerCase()}`}</span>
+        <span className="ellipsis">{p.saving ? "Saving…" : shown || `No ${p.label.toLowerCase()}`}</span>
         <Icon name="chevronDown" size={10} />
       </button>
       {menu && (

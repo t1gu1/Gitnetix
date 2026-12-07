@@ -175,6 +175,7 @@ type ChoiceProps = { label: string; value: string; options: Option[]; onChange: 
  */
 export function MenuChoice({ label, value, options, onChange, className = "picker-act", id, style, search, lead, mark, alignRight }: ChoiceProps) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const shown = options.find((o) => o.value === value)?.label ?? (value || label);
   return (
     <>
       <button
@@ -184,6 +185,8 @@ export function MenuChoice({ label, value, options, onChange, className = "picke
         style={style}
         aria-haspopup="menu"
         aria-label={label}
+        data-tip={shown}
+        data-tip-overflow
         onClick={(e) => {
           const r = e.currentTarget.getBoundingClientRect();
           setMenu({ x: alignRight ? r.right : r.left, y: r.bottom + 2 });
@@ -191,7 +194,7 @@ export function MenuChoice({ label, value, options, onChange, className = "picke
       >
         <span className="menu-lead">
           {lead}
-          <span className="ellipsis">{options.find((o) => o.value === value)?.label ?? (value || label)}</span>
+          <span className="ellipsis">{shown}</span>
           {mark}
         </span>
         <Icon name="chevronDown" size={10} />

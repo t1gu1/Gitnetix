@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
  *
  *   data-tip="Text"            always shows on hover / keyboard focus
  *   data-tip-strong="Text"     bold text shown after data-tip
- *   data-tip-overflow          only shows when the element is truncated (text = data-tip or its own text)
+ *   data-tip-overflow          only shows when the element, or an .ellipsis inside it, is truncated (text = data-tip or its own text)
  *   title="Text"               native titles are upgraded to this bubble
  *   aria-label on a button     shown for icon-only buttons (no visible text)
  *   class="ellipsis"           shows its full text when it is cut off
@@ -23,6 +23,8 @@ const EDGE = 8;
 type Tip = { el: HTMLElement; text: string; strong?: string; place: "top" | "bottom" };
 
 const truncated = (el: HTMLElement) => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1;
+/** A field's button whose value is cut shows its whole value from anywhere on it, not only from the cut words. */
+const cut = (el: HTMLElement) => truncated(el) || [...el.querySelectorAll<HTMLElement>(".ellipsis")].some(truncated);
 
 function resolve(start: Element | null): Tip | null {
   for (let el = start as HTMLElement | null; el && el !== document.body; el = el.parentElement) {
@@ -30,7 +32,7 @@ function resolve(start: Element | null): Tip | null {
     if (el.dataset.tipOff !== undefined) return null;
     const place = el.dataset.tipPlace === "bottom" ? "bottom" : "top";
     if (el.dataset.tipOverflow !== undefined) {
-      if (truncated(el)) return { el, text: el.dataset.tip || el.textContent?.trim() || "", place };
+      if (cut(el)) return { el, text: el.dataset.tip || el.textContent?.trim() || "", place };
       continue;
     }
     const text = el.dataset.tip || el.getAttribute("title") || el.dataset.tipTitle;
@@ -38,7 +40,8 @@ function resolve(start: Element | null): Tip | null {
     if (el.matches("button, [role=button], a") && el.getAttribute("aria-label") && !el.textContent?.trim()) {
       return { el, text: el.getAttribute("aria-label")!, place };
     }
-    if (el.classList.contains("ellipsis") && truncated(el)) {
+    // Inside a data-tip-overflow, the outer tip has the whole value (a parent's key and title, not the title alone).
+    if (el.classList.contains("ellipsis") && truncated(el) && !el.parentElement?.closest("[data-tip-overflow]")) {
       const text = el.textContent?.trim();
       if (text) return { el, text, place };
     }
