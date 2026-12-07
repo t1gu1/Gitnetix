@@ -73,6 +73,8 @@ const HUGE_DIFF = 20_000;
 const BIG_FOLDER = 200;
 /** The phone layout, where the agent panel sits under the map (the reverse of the `.ws-body` row query in app.css). */
 const STACKED = "(max-width: 900px) and (pointer: coarse), (max-width: 480px)";
+/** Window event sent when the phone's Branch map tab is tapped while already shown: the open agent panel folds to show the map. */
+export const SHOW_MAP = "gnx:show-map";
 /** The flat list draws this many files until "Show all". */
 const MAX_ROWS = 1000;
 
@@ -148,6 +150,13 @@ export function Workspace() {
   const finish = useFinishHandlers(pid, actions.continueOn, (branch, cwd, stay, into) => setDialog({ kind: "merge", branch, cwd, stay, into }));
   // On a phone, a worktree merged or deleted from the map folds the agent panel stacked under it. Not saved: the desktop shares the flag.
   const foldAgent = () => !focused && matchMedia(STACKED).matches && setTermOpen(false, false);
+  // The Branch map tab tapped again folds the agent panel, not saved like foldAgent. The tab only shows in the phone layout.
+  useEffect(() => {
+    if (!termOpen) return;
+    const fold = () => setTermOpen(false, false);
+    window.addEventListener(SHOW_MAP, fold);
+    return () => window.removeEventListener(SHOW_MAP, fold);
+  }, [termOpen]);
   const rebasing = useRebasing(pid);
   const locks = useLocks(pid);
   // Asked to rebase or resolve, before AI has anything to say.

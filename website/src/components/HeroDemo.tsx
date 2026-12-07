@@ -432,7 +432,7 @@ function BranchTags({ b, head }: { b: Branch; head: string }) {
 const PROFILES = ['Personal', 'Open source'];
 
 /** Same as MOBILE_TABS in src/App.tsx: [page, label, icon]. The other pages go under "More". */
-const TABS = [['workspace', 'Releases', 'tag'], ['worktrees', 'Agents', 'layers'], ['prs', 'PRs', 'pr'], ['tickets', 'Tickets', 'ticket']];
+const TABS = [['workspace', 'Branch map', 'branch'], ['worktrees', 'Agents', 'layers'], ['prs', 'PRs', 'pr'], ['tickets', 'Tickets', 'ticket']];
 
 /** The phone's bottom tabs, like MobileTabs in src/App.tsx: the open one's icon in a sliding pill. */
 function MobileTabs({ page, go }: { page: string; go: (p: string) => void }) {

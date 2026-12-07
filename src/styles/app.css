@@ -14462,6 +14462,8 @@ label.sheet-row {
     background: transparent;
     color: var(--faint);
     font-size: 11px;
+    /* "Branch map" stays on one line on 320px phones, spilling into the button's padding. */
+    white-space: nowrap;
   }
   .mobile-tabs button[aria-pressed="true"] {
     color: var(--fg);

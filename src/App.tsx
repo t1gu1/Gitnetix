@@ -35,7 +35,7 @@ import { ReleaseNotes } from "./screens/ReleaseNotes";
 import { Submodules } from "./screens/Submodules";
 import { Tickets } from "./screens/Tickets";
 import { Welcome } from "./screens/Welcome";
-import { Workspace } from "./screens/Workspace";
+import { SHOW_MAP, Workspace } from "./screens/Workspace";
 import { StartSession, Worktrees } from "./screens/Worktrees";
 import { MakeRoom, useAccountSync } from "./screens/Account";
 
@@ -68,7 +68,7 @@ function Engine({ onUnpair }: { onUnpair: () => void }) {
 }
 
 const MOBILE_TABS: { route: Route; label: string; icon: string }[] = [
-  { route: { name: "workspace" }, label: "Releases", icon: "tag" },
+  { route: { name: "workspace" }, label: "Branch map", icon: "branch" },
   { route: { name: "worktrees" }, label: "Agents", icon: "layers" },
   { route: { name: "prs" }, label: "PRs", icon: "pr" },
   { route: { name: "tickets" }, label: "Tickets", icon: "ticket" },
@@ -226,7 +226,11 @@ function MobileTabs() {
           key={t.label}
           aria-pressed={!nav.menuOpen && r.name === t.route.name}
           aria-label={unread.includes(t.route.name) ? `${t.label}, something new` : undefined}
-          onClick={() => nav.go(t.route)}
+          onClick={() => {
+            // Tapped again while shown: back to the map from under the agent panel.
+            if (!nav.menuOpen && r.name === "workspace" && t.route.name === "workspace") window.dispatchEvent(new Event(SHOW_MAP));
+            nav.go(t.route);
+          }}
         >
           <span>
             <Icon name={t.icon} size={18} />
