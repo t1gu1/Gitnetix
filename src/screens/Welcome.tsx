@@ -200,9 +200,6 @@ export function Welcome() {
               hint={<EnterHint verb="create" />}
               footer={
                 <>
-                  <button className="btn btn-md" onClick={() => setNoRepo(null)}>
-                    Back
-                  </button>
                   <button
                     className="btn btn-primary btn-md"
                     autoFocus

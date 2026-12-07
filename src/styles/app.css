@@ -11619,12 +11619,14 @@ label.sheet-row {
 .modal-btns > .btn-danger:not(:last-child) {
   margin-right: auto;
 }
-/* A button that takes the whole row, its label cut short to fit (wrap it in .ellipsis); the note goes on its own line above. */
-.modal-btns > .btn-fill {
+/* A button that takes the whole row, its label cut short to fit (wrap it in .ellipsis); the note goes on its own line above.
+   A footer's only button does too: the X in the head closes the dialog, so there is no Back beside it. */
+.modal-btns > .btn-fill,
+.modal-btns > :only-child {
   flex: 1 1 auto;
   min-width: 0;
 }
-.modal-foot:has(> .modal-btns > .btn-fill) > .modal-hint {
+.modal-foot:has(> .modal-btns > .btn-fill, > .modal-btns > :only-child) > .modal-hint {
   flex-basis: 100%;
 }
 .modal-btns > .split-btn > .split-main {

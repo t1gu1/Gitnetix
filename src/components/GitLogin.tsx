@@ -27,9 +27,6 @@ function LoginForm({ host, refused }: { host: string; refused: boolean }) {
       width={460}
       footer={
         <>
-          <button className="btn btn-md" disabled={save.isPending} onClick={close}>
-            Back
-          </button>
           <button className="btn btn-md btn-primary" type="submit" form="git-login" disabled={!username.trim() || !token.trim() || save.isPending}>
             {save.isPending && <span className="spinner" />}
             Save and try again

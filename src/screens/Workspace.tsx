@@ -2149,9 +2149,6 @@ function WipModal({ pid, branch, into, files, op, onClose, onClean }: { pid: str
           <button className="btn btn-md btn-danger" disabled={busy} data-tip={`Throw away every uncommitted change on ${branch}, then ${op.toLowerCase()}`} onClick={() => setConfirming(true)}>
             Discard & {op}
           </button>
-          <button className="btn btn-md" disabled={busy} onClick={onClose}>
-            Back
-          </button>
           <button className="btn btn-md btn-primary" disabled={busy || (!aiOn && !summary.trim())} data-tip={`Commit every change on ${branch}, then ${op.toLowerCase()}`} onClick={stageAndCommit}>
             {commit.isPending && <span className="spinner" />}
             Commit, then {op.toLowerCase()}
@@ -2293,9 +2290,6 @@ function RenameBranchModal({ pid, view, onClose, onRenamed }: { pid: string; vie
       onClose={onClose}
       footer={
         <>
-          <button className="btn btn-md" onClick={onClose}>
-            Back
-          </button>
           <button className="btn btn-md btn-primary" disabled={!name.trim() || to === view.name || rename.isPending} onClick={submit}>
             {rename.isPending && <span className="spinner" />}
             Rename
@@ -2631,9 +2625,6 @@ function ContinueOnBranchModal({ branch, path, onClose, onConfirm }: { branch: s
       onClose={onClose}
       footer={
         <>
-          <button className="btn btn-md" onClick={onClose}>
-            Back
-          </button>
           <button className="btn btn-md btn-primary" onClick={() => { onConfirm(); onClose(); }}>Delete worktree and switch</button>
         </>
       }
@@ -3265,7 +3256,6 @@ export function useReservedStart(pid: string) {
         onClose={close}
         footer={
           <>
-            <button className="btn btn-md" onClick={close}>Back</button>
             <button className="btn btn-primary btn-md" autoFocus disabled={!ready} onClick={go}>
               <Icon name="branch" size={12} />
               Create branch and start

@@ -314,8 +314,6 @@ function NewPrModal({ start, prs, onClose, onShow, onCreate }: { start: string; 
       width={580}
       footer={
         <>
-          <span className="grow" />
-          <button className="btn btn-md" onClick={onClose}>Back</button>
           <button className="btn btn-md btn-primary" disabled={!!already || !!blocked} onClick={() => onCreate(from, to)}>
             <Icon name="sparkle" size={13} />
             Open pull request
@@ -541,8 +539,6 @@ function Detail({ p, set }: { p: Pr; set: (f: (p: Pr) => Pr) => void }) {
           width={480}
           footer={
             <>
-              <span className="grow" />
-              <button className="btn btn-md" onClick={() => setRetarget(null)}>Back</button>
               <button
                 className="btn btn-md btn-primary"
                 disabled={busy === 'move'}

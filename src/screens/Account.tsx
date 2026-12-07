@@ -868,7 +868,6 @@ export function EnterprisePage({ id, project, back, open }: { id: string; projec
           onClose={() => setGiving(null)}
           footer={
             <>
-              <button className="btn btn-md" onClick={() => setGiving(null)}>Back</button>
               <button className="btn btn-md btn-primary" disabled={share.isPending} onClick={() => share.mutate({ enterpriseId: id, userId: giving.userId, publicKey: giving.publicKey }, { onSuccess: () => setGiving(null) })}>Codes match, give it</button>
             </>
           }
@@ -1253,7 +1252,7 @@ function RoomPicker() {
   const counted = (q.data ?? []).filter((c) => c.relay && !c.current);
   const close = () => !remove.isPending && endRoom(false);
   return (
-    <Modal title="Make room for this computer" sub={`${MAX_COMPUTERS} computers on the relay`} onClose={close} width={500} footer={<button className="btn btn-md" disabled={remove.isPending} onClick={close}>Back</button>}>
+    <Modal title="Make room for this computer" sub={`${MAX_COMPUTERS} computers on the relay`} onClose={close} width={500}>
       <div className="col" style={{ gap: 8 }}>
         <p className="hint" style={{ margin: 0 }}>
           Your phone from anywhere and live updates reach {MAX_COMPUTERS} computers of your account at most. Remove one you no longer use: it is signed out, and its phones are removed. It signs in again to come back.
@@ -1476,7 +1475,6 @@ function BackupsBox({ paid }: { paid: boolean }) {
           onClose={() => !restore.isPending && setRestoring(null)}
           footer={
             <>
-              <button className="btn btn-md" disabled={restore.isPending} onClick={() => setRestoring(null)}>Back</button>
               <button
                 className="btn btn-md btn-primary"
                 disabled={restore.isPending}

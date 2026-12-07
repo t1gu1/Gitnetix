@@ -20,12 +20,12 @@ export function AgentConsent() {
   return (
     <Modal
       title="Agents act without asking"
+      focusSelf
       sub="Asked once, before the first agent starts"
       onClose={() => endAgentConsent(false)}
       width={480}
       footer={
         <>
-          <button className="btn btn-md" autoFocus onClick={() => endAgentConsent(false)}>Back</button>
           <button className="btn btn-md btn-primary" onClick={allow}>Start agent</button>
         </>
       }

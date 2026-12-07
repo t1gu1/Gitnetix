@@ -193,9 +193,6 @@ export function NewItem({ draft, min, onMinimize, onClose }: { draft: NewItemDra
         hint={<EnterHint verb="create" />}
         footer={
           <>
-            <button className="btn btn-md" onClick={onClose}>
-              Back
-            </button>
             <button
               className="btn btn-primary btn-md"
               disabled={!v || createRelease.isPending}
@@ -278,9 +275,6 @@ export function NewItem({ draft, min, onMinimize, onClose }: { draft: NewItemDra
       hint={agent ? undefined : <EnterHint verb="create" />}
       footer={
         <>
-          <button className="btn btn-md" onClick={onClose}>
-            Back
-          </button>
           <button className="btn btn-primary btn-md" disabled={!ready} onClick={submit}>
             {create.isPending && <span className="spinner" />}
             Create {label}
