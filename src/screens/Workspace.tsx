@@ -2134,6 +2134,7 @@ function WipModal({ pid, branch, into, files, op, onClose, onClean }: { pid: str
   return (
     <Modal
       title="Uncommitted changes"
+      focusSelf
       sub={op === "Merge" ? `${plural(files, "file")} the merge would leave out` : `${plural(files, "file")} in the worktree about to be deleted`}
       route={into ? <Route from={branch} to={into} label="merge waits" wait /> : undefined}
       onClose={() => !busy && onClose()}
@@ -2178,7 +2179,6 @@ function WipModal({ pid, branch, into, files, op, onClose, onClean }: { pid: str
           placeholder={aiOn ? "Empty: AI writes the message" : "Commit summary"}
           value={summary}
           disabled={busy}
-          autoFocus
           onChange={(e) => setSummary(e.target.value)}
         />
       </div>

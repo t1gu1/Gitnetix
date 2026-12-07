@@ -181,10 +181,14 @@ export function swipeProps(onSwipe: (dir: 1 | -1) => void) {
 /** `route`: the operation drawn under the title (a `Route`). `hint`: a short note at the footer's left, before its buttons. */
 /** `height`: a fixed one (the screen's caps it), for content that streams in: the footer stays put. */
 /** `sheet`: on phones it docks at the bottom, full width, its buttons within thumb reach. */
-export function Modal({ title, sub, route, hint, onClose, onDismiss, children, footer, width, height, actions, minimize, sheet, ref }: { title: ReactNode; sub?: ReactNode; route?: ReactNode; hint?: ReactNode; onClose?: () => void; onDismiss?: () => void; children: ReactNode; footer?: ReactNode; width?: number; height?: number; actions?: ReactNode; minimize?: boolean; sheet?: boolean; ref?: Ref<HTMLDivElement> }) {
+export function Modal({ title, sub, route, hint, onClose, onDismiss, children, footer, width, height, actions, minimize, sheet, focusSelf, ref }: { title: ReactNode; sub?: ReactNode; route?: ReactNode; hint?: ReactNode; onClose?: () => void; onDismiss?: () => void; children: ReactNode; footer?: ReactNode; width?: number; height?: number; actions?: ReactNode; minimize?: boolean; sheet?: boolean; focusSelf?: boolean; ref?: Ref<HTMLDivElement> }) {
   // Usage statistics: the dialog's title, as it first showed, without the user's data.
   useEffect(() => trackDialog(title), []); // eslint-disable-line react-hooks/exhaustive-deps
   const scrim = useRef<HTMLDivElement>(null);
+  // `focusSelf`: no field takes the focus on open, the dialog does: Ctrl/⌘+Enter and Tab work in it, and Enter doesn't press the button behind it.
+  useEffect(() => {
+    if (focusSelf) (scrim.current?.firstElementChild as HTMLElement | null)?.focus();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     // A menu open over it closes alone, and so does a dialog open over it (a file previewed over a subagent's view).
     const k = (e: KeyboardEvent) => e.key === "Escape" && !document.querySelector("[role=menu]") && [...document.querySelectorAll(".modal-scrim:not(.fly-scrim)")].at(-1) === scrim.current && (onDismiss ?? onClose)?.();
@@ -198,6 +202,7 @@ export function Modal({ title, sub, route, hint, onClose, onDismiss, children, f
         className={sheet ? "modal modal-sheet" : "modal"}
         role="dialog"
         aria-modal="true"
+        tabIndex={focusSelf ? -1 : undefined}
         style={width || height ? { width, height } : undefined}
         onKeyDown={(e) => {
           // Ctrl/⌘+Enter confirms with the footer's primary, unless a field in the dialog took the key (a prompt sending it).

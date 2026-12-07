@@ -268,6 +268,7 @@ export function NewItem({ draft, min, onMinimize, onClose }: { draft: NewItemDra
         )
       }
       ref={box}
+      focusSelf
       // Wider with an agent, for its request box.
       width={agent ? 760 : undefined}
       actions={headerActions}
@@ -307,7 +308,6 @@ export function NewItem({ draft, min, onMinimize, onClose }: { draft: NewItemDra
           style={{ fontSize: 12.5 }}
           value={name}
           placeholder={nameFromWip ? "Empty: AI names it from your changes" : `${kind}/…`}
-          autoFocus
           onChange={(e) => {
             // Git names can't hold spaces: each one becomes a dash as you type.
             const v = e.target.value.replace(/\s/g, "-");
@@ -373,7 +373,7 @@ export function NewItem({ draft, min, onMinimize, onClose }: { draft: NewItemDra
           </label>
           {agent && <AgentPicker value={pick} onChange={setPick} perProject={!!pid} />}
         </div>
-        {agent && <RequestField value={desc} onChange={setDesc} files={files} onFiles={setFiles} onSubmit={() => ready && submit()} projectId={pid} provider={pick.provider} />}
+        {agent && <RequestField value={desc} onChange={setDesc} files={files} onFiles={setFiles} onSubmit={() => ready && submit()} projectId={pid} provider={pick.provider} autoFocus={false} />}
       </div>
     </Modal>
   );

@@ -11275,6 +11275,10 @@ label.sheet-row {
   overflow: hidden;
   animation: modal-in var(--t) var(--ease);
 }
+/* Focused itself on open (`focusSelf`): no ring around the whole dialog. */
+.modal:focus {
+  outline: none;
+}
 /* Rises a few pixels and settles to full size. */
 @keyframes modal-in {
   from {

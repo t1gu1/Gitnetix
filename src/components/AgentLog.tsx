@@ -2144,7 +2144,7 @@ function SkillMarks({ box, children }: { box: RefObject<HTMLTextAreaElement | nu
 }
 
 /** What a new agent session should do, in a modal: files are picked, pasted, or dropped anywhere on it. ⌘↵ runs `onSubmit`. */
-export function RequestField({ value, onChange, files, onFiles, onSubmit, projectId, provider }: { value: string; onChange: (v: string) => void; files: Attachment[]; onFiles: (f: Attachment[]) => void; onSubmit: () => void; projectId?: string; provider?: string }) {
+export function RequestField({ value, onChange, files, onFiles, onSubmit, projectId, provider, autoFocus = true }: { value: string; onChange: (v: string) => void; files: Attachment[]; onFiles: (f: Attachment[]) => void; onSubmit: () => void; projectId?: string; provider?: string; autoFocus?: boolean }) {
   const field = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const skills = useSkillMenu(box, value, onChange, projectId, provider);
@@ -2190,7 +2190,7 @@ export function RequestField({ value, onChange, files, onFiles, onSubmit, projec
             onSubmit();
           }}
           onPaste={(e) => paste(e, files, add)}
-          autoFocus
+          autoFocus={autoFocus}
         />
       </div>
       {skills.menu}
