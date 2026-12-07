@@ -14,6 +14,8 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+## [0.44.0] - 2026-12-06
+
 ### Added (App)
 - Your phone stays paired with each computer of your account you pair it with, and switches between them under More, in the bottom bar. Pair each computer once with its own QR code. When the computer in use is offline, the pairing screen lists the others to switch to. On the phone page, you turn notifications on for each computer.
 - Copy the phone pairing code as a link, beside its QR code in Settings and in Pair a phone, and paste it under Or paste the pairing link on the phone page or in the phone app. A phone without a camera, or another computer's browser at app.gitnetix.app, pairs this way. The link works once, within 2 minutes. A computer's browser shows as Browser in your list of phones.
