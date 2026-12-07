@@ -14,6 +14,8 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+## [0.44.1] - 2026-12-07
+
 ### Added (App)
 - On a paired phone or tablet, Settings now shows the pairing QR code under the computer it is connected to, with the phone page and the Copy pairing link button. Another phone can scan it, or the iPhone Home Screen copy can paste the link. On a phone, the QR code sits above its rows, so the page and the code show whole with their buttons.
 - Touch-holding a branch tile opens its menu on release and selects nothing. A tap still selects.
