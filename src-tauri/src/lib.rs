@@ -445,6 +445,37 @@ mod desktop {
             }
         });
         app.manage(Engine(k));
+        // A paired phone's update (`app.update`), in release builds as the updater plugin: it installs in the background,
+        // then the app restarts by itself, as nobody may be at this computer to open it again.
+        #[cfg(not(debug_assertions))]
+        {
+            use std::sync::atomic::{AtomicBool, Ordering};
+            static UPDATING: AtomicBool = AtomicBool::new(false);
+            let h = app.handle().clone();
+            let _ = gitnetix_core::rpc::UPDATE.set(Box::new(move || {
+                let h = h.clone();
+                Box::pin(async move {
+                    use tauri_plugin_updater::UpdaterExt;
+                    let Some(u) = h.updater().map_err(|e| e.to_string())?.check().await.map_err(|e| e.to_string())? else { return Ok(None) };
+                    let version = u.version.clone();
+                    // A second ask while the first downloads would write the same app file at once.
+                    if UPDATING.swap(true, Ordering::SeqCst) {
+                        return Ok(Some(version));
+                    }
+                    gitnetix_core::log::info(format!("Will update to Gitnetix {version}, asked from a phone, then restart"));
+                    tauri::async_runtime::spawn(async move {
+                        match u.download_and_install(|_, _| {}, || {}).await {
+                            Ok(()) => h.request_restart(),
+                            Err(e) => {
+                                UPDATING.store(false, Ordering::SeqCst);
+                                gitnetix_core::log::error(format!("Could not update to Gitnetix {}: {e}", u.version));
+                            }
+                        }
+                    });
+                    Ok(Some(version))
+                })
+            }));
+        }
         focus_on_click(app.handle());
         // Dev builds show which branch of the source tree they were started from.
         #[cfg(debug_assertions)]

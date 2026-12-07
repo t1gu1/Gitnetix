@@ -21,7 +21,7 @@ import { useApplyAnimations, usePauseWhenIdle } from "./lib/motion";
 import { NavProvider, PAGES, ProjectView, useNav, useVisited, WORKTREES, type Route } from "./lib/nav";
 import { newsPages } from "./lib/news";
 import { useNews, useNotify, useUnread } from "./lib/useNews";
-import { Toasts } from "./lib/toast";
+import { progress, Toasts } from "./lib/toast";
 import { trackScreen } from "./lib/usage";
 import { useZoomKeys } from "./lib/zoom";
 import { Analytics } from "./screens/Analytics";
@@ -171,6 +171,15 @@ function Shell({ onUnpair }: { onUnpair: () => void }) {
   );
 }
 
+/** Off the desktop: updates Gitnetix on the computer this reaches (`app.update`), which restarts by itself once installed. */
+function updateComputer() {
+  const t = progress("Checking the computer for updates…");
+  rpc<string | null>("app.update").then(
+    (v) => t.end(v ? `Updating the computer to Gitnetix ${v}. It restarts by itself.` : "Gitnetix is up to date on the computer"),
+    (e) => t.end(`Could not update the computer: ${e instanceof Error ? e.message : e}`, "error"),
+  );
+}
+
 function MobileTabs() {
   const nav = useNav();
   const r = nav.route;
@@ -189,7 +198,7 @@ function MobileTabs() {
   // once the desktop's address or port changed.
   const computers = useComputers().data ?? [];
   const pcs: Entry[] = computers.length > 1 ? [{ heading: "Computers" }, ...computers.map((c, i): MenuItem => ({ id: `pc-${c.host}`, label: c.name || "Computer", icon: i ? undefined : "check", run: () => { if (i) switchComputer(c.host); } }))] : [];
-  const pair: Entry[] = isLocal ? [] : ["sep", ...pcs, { id: "pair", label: "Scan pairing QR code", icon: "qr", run: () => nav.go({ name: "pair" }) }];
+  const pair: Entry[] = isLocal ? [] : ["sep", ...pcs, { id: "update", label: "Update computer", icon: "download", run: updateComputer }, { id: "pair", label: "Scan pairing QR code", icon: "qr", run: () => nav.go({ name: "pair" }) }];
   return (
     <nav
       ref={bar}

@@ -455,6 +455,11 @@ fn avatars_are_an_emoji_a_photo_or_a_gravatar_email() {
 /// Where the last `app.open` asked the window to go, and when (`app.takeOpen`).
 static OPEN: std::sync::Mutex<Option<(std::time::Instant, Value)>> = std::sync::Mutex::new(None);
 
+/// The desktop app's updater, which release builds set (src-tauri): the newer release it found, installs in the
+/// background and restarts on, or none when this is the latest (`app.update`).
+pub type Update = Box<dyn Fn() -> futures_util::future::BoxFuture<'static, std::result::Result<Option<String>, String>> + Send + Sync>;
+pub static UPDATE: std::sync::OnceLock<Update> = std::sync::OnceLock::new();
+
 /// Reads polled all the time: logged only when they fail.
 const QUIET: &[&str] = &[".info", ".linkedLines", ".get", ".list", ".overview", ".files", ".diff", ".blobs", ".commits", ".counts", ".catalog", ".statuses", ".versions", ".projects", ".refs", ".range", ".preview", ".clear", ".authors", "analytics.day", "analytics.sprints", "analytics.weekly", "shell.write", "shell.resize", "shell.scripts", "ui.setView", "agents.wait", "agents.attach", "agents.detach", "app.takeOpen", "usage.track", "usage.stats", "github.signInPoll", "azure.signInPoll", "account.status", "account.computers", "account.signInPoll", "account.sync", "account.enterprise", "account.invitations", "account.live", "account.audit", "account.enterpriseAudit", "account.backups", "team.activity", "phones.status", "phones.pair", "gitlab.signInPoll", "github.repos", "gitlab.repos", "bitbucket.repos", "gitea.repos"];
 
@@ -595,6 +600,11 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
         }
         // Not in METHODS: the window's page takes where `app.open` asked it to go, once, within the minute.
         "app.takeOpen" => to(OPEN.lock().unwrap().take().filter(|(at, _)| at.elapsed().as_secs() < 60).map(|(_, v)| v)),
+        // Not in METHODS: a paired phone updates the desktop app it reaches, which then restarts.
+        "app.update" => {
+            let update = UPDATE.get().ok_or_else(|| Error::Unsupported("only the desktop app updates itself, in a release build".into()))?;
+            to(update().await.map_err(Error::Other)?)
+        }
         "app.info" => {
             let server = k.store.read(|c| c.server.clone());
             to(json!({
@@ -2114,6 +2124,16 @@ mod tests {
         // The arguments as words of their own, not part of the program's name.
         let s = super::terminal_script(&["/Applications/My Tools/claude", "auth", "login"]);
         assert!(s.starts_with(r#"tell application "Terminal" to do script "'/Applications/My Tools/claude' auth login""#), "{s}");
+    }
+
+    #[tokio::test]
+    async fn app_update_answers_the_version_the_desktop_installs() {
+        let tmp = tempfile::tempdir().unwrap();
+        let k = crate::Gitnetix::open(tmp.path()).unwrap();
+        // The headless server and dev builds have no updater: the phone hears why.
+        assert!(matches!(super::call(&k, "app.update", serde_json::Value::Null).await, Err(crate::error::Error::Unsupported(_))));
+        let _ = super::UPDATE.set(Box::new(|| Box::pin(async { Ok(Some("9.9.9".into())) })));
+        assert_eq!(super::call(&k, "app.update", serde_json::Value::Null).await.unwrap(), serde_json::json!("9.9.9"));
     }
 
     #[tokio::test]
