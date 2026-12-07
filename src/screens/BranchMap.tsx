@@ -1008,8 +1008,12 @@ export function BranchMap({
   // One that starts on a branch's box carries the branch instead (`from`): dropped on another box (`to`), it asks to rebase it there.
   const pan = useRef<{ x: number; y: number; l: number; t: number; on: boolean; from?: string; to?: string } | null>(null);
   const panned = useRef(false);
-  // A finger held still on the map, for a long press: where and when it came down.
-  const hold = useRef<{ x: number; y: number; at: number } | null>(null);
+  // A finger held still on the map, for a long press: where it came down, and whether its menu already opened.
+  const hold = useRef<{ x: number; y: number; fired: boolean; timer: number } | null>(null);
+  const endHold = () => {
+    clearTimeout(hold.current?.timer);
+    hold.current = null;
+  };
   const [moving, setMoving] = useState<{ from: string; to?: string } | null>(null);
   const movingChip = useRef<HTMLDivElement>(null);
   const movingAt = useRef("");
@@ -1305,25 +1309,31 @@ export function BranchMap({
             panned.current = false;
             e.stopPropagation();
           }}
-          // A long press opens the menu of what is under the finger, on release: iOS sends no contextmenu, and a menu opened mid-press closes on the finger's first jitter.
+          // A long press opens the menu of what is under the finger while it is still down: iOS sends no contextmenu.
           onTouchStart={(e) => {
+            endHold();
+            if (e.touches.length !== 1) return;
             const t = e.touches[0];
-            hold.current = e.touches.length === 1 ? { x: t.clientX, y: t.clientY, at: e.timeStamp } : null;
+            const target = e.target;
+            const h = { x: t.clientX, y: t.clientY, fired: false, timer: 0 };
+            h.timer = window.setTimeout(() => {
+              h.fired = true;
+              navigator.vibrate?.(10);
+              target.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: h.x, clientY: h.y }));
+            }, LONG_PRESS);
+            hold.current = h;
           }}
           onTouchMove={(e) => {
             const h = hold.current;
-            if (h && Math.hypot(e.touches[0].clientX - h.x, e.touches[0].clientY - h.y) > 10) hold.current = null;
+            if (h && !h.fired && Math.hypot(e.touches[0].clientX - h.x, e.touches[0].clientY - h.y) > 10) endHold();
           }}
-          onTouchCancel={() => (hold.current = null)}
+          onTouchCancel={endHold}
           onTouchEnd={(e) => {
-            const h = hold.current;
-            hold.current = null;
-            if (!h || e.timeStamp - h.at < LONG_PRESS) return;
-            // No click after it: the press opens the menu, it doesn't select.
-            e.preventDefault();
-            e.target.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: h.x, clientY: h.y }));
+            // No click after it: the press opened the menu, it doesn't select.
+            if (hold.current?.fired) e.preventDefault();
+            endHold();
           }}
-          // Android's own contextmenu, mid-press: the release opens it instead.
+          // Android's own contextmenu, mid-press: the hold timer opens ours instead.
           onContextMenuCapture={(e) => {
             if (hold.current && e.isTrusted) e.preventDefault(), e.stopPropagation();
           }}

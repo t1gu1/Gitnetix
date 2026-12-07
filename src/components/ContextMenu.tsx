@@ -151,16 +151,22 @@ export function ContextMenu({ x, y, items, label, alignRight, columns, search, o
     };
     // Only the user scrolling closes it: a log or terminal following new output scrolls too, and must leave it open.
     const away = (e: Event) => !ref.current?.contains(e.target as Node) && onClose();
+    // A finger already down when the menu opened (a long press) can jitter without closing it; only a new touch scrolls it away.
+    const fresh = new Set<number>();
+    const touch = (e: TouchEvent) => [...e.changedTouches].forEach((t) => fresh.add(t.identifier));
+    const slide = (e: TouchEvent) => [...e.changedTouches].some((t) => fresh.has(t.identifier)) && away(e);
     window.addEventListener("mousedown", down, true);
     window.addEventListener("keydown", key);
     window.addEventListener("wheel", away, true);
-    window.addEventListener("touchmove", away, true);
+    window.addEventListener("touchstart", touch, true);
+    window.addEventListener("touchmove", slide, true);
     window.addEventListener("resize", onClose);
     return () => {
       window.removeEventListener("mousedown", down, true);
       window.removeEventListener("keydown", key);
       window.removeEventListener("wheel", away, true);
-      window.removeEventListener("touchmove", away, true);
+      window.removeEventListener("touchstart", touch, true);
+      window.removeEventListener("touchmove", slide, true);
       window.removeEventListener("resize", onClose);
       prev?.focus?.();
     };
