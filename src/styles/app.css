@@ -3382,19 +3382,32 @@ button.map-card-key:hover {
 .map-card-pr-s .pr-dot {
   margin-right: 0;
 }
-/* Its headline numbers in the display face, a label under each. */
+/* Its headline numbers in the display face, each label at its bottom right. Each starts with its label a word per line and
+   grows toward a one-line label as room allows; a second row only when even that does not fit. */
 .map-big {
   display: flex;
-  gap: 26px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
 }
 .map-big > div {
   display: flex;
-  flex-direction: column;
+  flex: 1 0 auto;
+  width: min-content;
+  max-width: max-content;
+  /* The label's last line on the numeral's baseline; its bottom edge where last baseline is unsupported. */
+  align-items: flex-end;
+  align-items: last baseline;
+  gap: 5px;
 }
 .map-big b {
-  margin-bottom: 6px;
-  font: 600 44px/1 var(--display);
+  /* Under display-numeral's 44px so the three stay on one row with their labels beside them. */
+  font: 600 36px/1 var(--display);
   color: var(--fg);
+}
+.map-big .label {
+  flex: 1;
+  min-width: min-content;
 }
 .map-big b.c-del {
   color: var(--del-fg);
@@ -3561,16 +3574,15 @@ button.map-card-key:hover {
   }
   /* The numerals inline with their labels, on one line when they fit. */
   .map-big {
-    flex-wrap: wrap;
+    justify-content: flex-start;
     gap: 4px 14px;
   }
   .map-big > div {
-    flex-direction: row;
+    flex: none;
+    width: auto;
     align-items: baseline;
-    gap: 5px;
   }
   .map-big b {
-    margin: 0;
     font-size: 24px;
   }
   .map-status {
