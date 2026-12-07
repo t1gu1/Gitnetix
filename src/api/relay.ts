@@ -192,7 +192,7 @@ async function signInPoll(deviceCode: string) {
  * the computer has its 5 phones, `{full: {name, phones}}`: then again with `remove`, the phone picked to make room. */
 async function pair(link: string, name: string, remove?: string) {
   const l = parseLink(link);
-  if (!l) throw error("invalid", "This QR code is not a Gitnetix pairing code");
+  if (!l) throw error("invalid", "This pairing code is incomplete or not a Gitnetix one");
   const access = signing?.api === l.api ? signing.access : undefined;
   if (!access) return signIn(l.api);
   const mine = keys();

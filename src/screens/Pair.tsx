@@ -45,7 +45,7 @@ interface SignIn { userCode: string; verificationUri: string; deviceCode: string
 interface Full { name: string; phones: { id: string; name: string; lastSeenAt?: string | null; online?: boolean }[] }
 
 /** This phone as the computer lists it. */
-const phoneName = () => (/iPad/.test(navigator.userAgent) ? "iPad" : /iPhone|iPod/.test(navigator.userAgent) ? "iPhone" : /Android/.test(navigator.userAgent) ? "Android phone" : "Phone");
+const phoneName = () => (/iPad/.test(navigator.userAgent) ? "iPad" : /iPhone|iPod/.test(navigator.userAgent) ? "iPhone" : /Android/.test(navigator.userAgent) ? "Android phone" : /Mobi/.test(navigator.userAgent) ? "Phone" : "Browser");
 
 /** GitHub's page in the phone's browser, where the person is signed in to GitHub. */
 const openGitHub = (url: string) => import("@tauri-apps/plugin-opener").then((o) => o.openUrl(url)).catch(() => window.open(url, "_blank", "noopener"));
@@ -120,6 +120,8 @@ function Computers() {
 export function Pair({ onPaired, error, scan, link, onBack }: { onPaired: () => void; error?: string; scan?: boolean; link?: string; onBack?: () => void }) {
   const [url, setUrl] = useState("");
   const [token, setToken] = useState("");
+  // The pairing link copied on the computer, pasted instead of scanning its QR code.
+  const [pasted, setPasted] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | undefined>(error);
   const [scanning, setScanning] = useState(false);
@@ -227,7 +229,7 @@ export function Pair({ onPaired, error, scan, link, onBack }: { onPaired: () => 
   }, [signIn]);
 
   const pairFromQr = async (content: string) => {
-    if (!isPairLink(content)) throw new Error("This QR code is not a Gitnetix pairing code. On your computer, open Settings and use the code under Gitnetix on your phone.");
+    if (!isPairLink(content)) throw new Error("This is not a Gitnetix pairing code. On your computer, open Settings and scan or copy the code under Gitnetix on your phone.");
     await pairAnywhere(content);
   };
 
@@ -374,7 +376,9 @@ export function Pair({ onPaired, error, scan, link, onBack }: { onPaired: () => 
           style={{ width: "100%", maxWidth: 460, gap: 24 }}
           onSubmit={(e) => {
             e.preventDefault();
-            connect();
+            if (onComputer) return void connect();
+            setErr(undefined);
+            pairFromQr(pasted.trim()).catch((e: Error) => setErr(e.message));
           }}
         >
           <div className="welcome-hero">
@@ -399,7 +403,7 @@ export function Pair({ onPaired, error, scan, link, onBack }: { onPaired: () => 
           ) : (
             <ol className="steps">
               <li><span>On your computer, open Settings. Under <b>Gitnetix on your phone</b>, press Turn on if it's off. It needs the Pro plan.</span></li>
-              <li><span>{isTauri ? "Scan the QR code it shows from here." : "Take a photo of the QR code it shows from here."}</span></li>
+              <li><span>{isTauri ? "Scan the QR code it shows from here." : "Take a photo of the QR code it shows from here."} Or copy its pairing link there and paste it below.</span></li>
               <li><span>Sign in with the GitHub account your computer uses.</span></li>
             </ol>
           )}
@@ -427,6 +431,15 @@ export function Pair({ onPaired, error, scan, link, onBack }: { onPaired: () => 
               if (file) scanPhoto(file);
             }}
           />
+          {!onComputer && (
+            <div className="field">
+              <label htmlFor="pair-link">Or paste the pairing link</label>
+              <div className="row" style={{ gap: 8 }}>
+                <input id="pair-link" className="input mono grow" data-no-mic autoCapitalize="off" autoCorrect="off" spellCheck={false} placeholder="https://app.gitnetix.app/#pair&…" value={pasted} onChange={(e) => setPasted(e.target.value)} />
+                <button type="submit" className="btn" disabled={busy || !pasted.trim()}>Pair</button>
+              </div>
+            </div>
+          )}
           {!onComputer && <p className="hint">It goes through the Gitnetix relay, encrypted end to end with a key only this phone and your computer hold.</p>}
           {!onComputer && <Computers />}
           {/* A page saved to the home screen has no reload button of its own. */}

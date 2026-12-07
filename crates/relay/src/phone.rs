@@ -82,7 +82,7 @@ impl Phone {
     /// GitHub's code to enter. Poll [`Phone::sign_in_poll`], then call this again. Paired, answers `{name}`. When the
     /// computer has its 5 phones, answers `{full: {name, phones}}`: call this again with `remove`, the one picked.
     pub async fn pair(&self, link: &str, name: &str, remove: Option<&str>) -> Result<Value, Error> {
-        let l = Link::parse(link).ok_or_else(|| error("invalid", "This QR code is not a Gitnetix pairing code"))?;
+        let l = Link::parse(link).ok_or_else(|| error("invalid", "This pairing code is incomplete or not a Gitnetix one"))?;
         let held = self.signing.lock().unwrap().clone().filter(|(api, _)| *api == l.api).and_then(|(_, access)| access);
         let Some(access) = held else { return self.sign_in(&l.api).await };
         let mine = keys()?;

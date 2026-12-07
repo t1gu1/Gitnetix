@@ -1142,6 +1142,11 @@ function ProPhoneCard({ login, open }: { login?: string; open: (id: string) => v
           <button className="btn btn-ghost btn-icon btn-sm" aria-label="Copy link" data-tip="Copy link" onClick={() => copyToClipboard(PHONE_PAGE)}>
             <Icon name="copy" size={13} />
           </button>
+          <span>Code</span>
+          <span className="ellipsis">Copy it to paste instead of scanning</span>
+          <button className="btn btn-ghost btn-icon btn-sm" aria-label="Copy pairing link" data-tip="Copy pairing link. Paste it on the phone page, on a phone or another computer. It works once, within 2 minutes" disabled={!link.data} onClick={() => link.data && copyToClipboard(link.data.link)}>
+            <Icon name="copy" size={13} />
+          </button>
           <span>Phones</span>
           <span className="ellipsis">{paired ? `${paired} paired` : "None yet"}</span>
           <button className="btn btn-ghost btn-icon btn-sm" aria-label="Manage phones" data-tip="Manage phones" onClick={() => open("account")}>
@@ -1324,14 +1329,20 @@ function PairPhone({ login, onClose }: { login?: string; onClose: () => void }) 
       <div className="col" style={{ gap: 16 }}>
         <div className="row" style={{ gap: 20, alignItems: "flex-start", flexWrap: "wrap" }}>
           {q.data ? (
-            <div className="phone-qr" style={{ width: 224, flex: "none" }} role="img" aria-label="QR code to pair your phone" dangerouslySetInnerHTML={{ __html: renderSVG(q.data.link) }} />
+            <div className="col" style={{ gap: 8, flex: "none" }}>
+              <div className="phone-qr" style={{ width: 224 }} role="img" aria-label="QR code to pair your phone" dangerouslySetInnerHTML={{ __html: renderSVG(q.data.link) }} />
+              <button className="btn btn-sm" onClick={() => copyToClipboard(q.data.link)}>
+                <Icon name="copy" size={13} />
+                <span>Copy pairing link</span>
+              </button>
+            </div>
           ) : q.error ? (
             <ErrorBox error={q.error} />
           ) : (
             <Loading />
           )}
           <ol className="steps" style={{ flex: 1, minWidth: 200 }}>
-            <li><span>Point your phone's camera at this code and open its link. <PhonePageLink /> opens in the browser and pairs.</span></li>
+            <li><span>Point your phone's camera at this code and open its link. <PhonePageLink /> opens in the browser and pairs. No camera, or another computer? Copy the pairing link and paste it on that page.</span></li>
             <li><span>On an iPhone, a copy of the page on the Home Screen doesn't share the browser's pairing. Open that copy and press <b>Take a photo of the QR code</b> (More, then Scan pairing QR code once it shows a computer).</span></li>
             <li><span>Sign in with GitHub{login ? ` as @${login}` : ""}, the account this computer uses.</span></li>
           </ol>
