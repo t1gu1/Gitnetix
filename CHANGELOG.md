@@ -14,6 +14,15 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Changed (App)
+
+- Opening a new ticket, or Mark all as seen on the Tickets page, also takes the red dot off that ticket in the other projects that show it from the same tracker connection.
+- A ticket you created, in Gitnetix or in Jira, Linear, Asana or GitHub, is no longer told as a new ticket. Trello doesn't say who made a card, so only the cards created from Gitnetix stay quiet there.
+
+### Added (App)
+
+- Comment notifications: someone else commenting a ticket of your Tickets list or one of your pull requests puts a red dot on it and pops a notification, also on tickets and pull requests you created. Your own comments tell nothing. Settings > Notifications > Comments turns them off. Asana tickets don't tell.
+
 ## [0.44.1] - 2026-12-07
 
 ### Added (App)

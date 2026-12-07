@@ -9,6 +9,7 @@ import { useNav } from "../lib/nav";
 import { closeNewTicket, openNewTicket, ticketDraft, TRACKERS, useTicketAsk, type TicketAsk } from "../lib/newTicket";
 import { useStored } from "../lib/stored";
 import { toast } from "../lib/toast";
+import { markMade } from "../lib/useNews";
 import { MenuChoice } from "./AgentPicker";
 import { Icon } from "./Icon";
 import { Confirm, ErrorBox, LANGS, Loading, Markdown, Modal, Seg } from "./ui";
@@ -95,6 +96,7 @@ function TicketForm({ projectId, branch, study, draft: kept, edit }: TicketAsk) 
     { projectId: string; source: string; conn: string; place: string; kind: string; title: string; body: string; affectsVersion: string; branch?: string; study?: string }
   >("tickets.create", {
     invalidate: [["tickets", projectId], ["overview", projectId], ["agents"], ["worktrees"]],
+    patch: (qc, _, r) => markMade(qc, r.key),
     success: (r, v) => (v.branch ? `Created ${r.key} and linked it to ${v.branch}` : `Created ${r.key}`),
     onError: (_, v) => {
       openNewTicket({ projectId, branch, study, draft: { title: v.title, body: v.body, place: placeKey({ source: v.source, conn: v.conn, id: v.place }), kind: v.kind, version: v.affectsVersion } });

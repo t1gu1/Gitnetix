@@ -2,17 +2,17 @@
 // Run: bun test src/lib/news.test.ts
 import { expect, test } from "bun:test";
 
-import type { PrSummary, Ticket } from "../api/types";
-import { NONE as none, NOTIFY, opened, parseSeen, step, stringifySeen } from "./news";
+import type { PrDetail, PrSummary, Ticket } from "../api/types";
+import { NONE as none, NOTIFY, opened, parseSeen, prOthersCommentAt, sameTickets, step, stringifySeen } from "./news";
 
 const pr = (number: number, more: Partial<PrSummary> = {}) => ({ number, title: `PR ${number}`, state: "open", mine: false, ...more }) as PrSummary;
-const ticket = (key: string) => ({ key, title: `Ticket ${key}` }) as Ticket;
+const ticket = (key: string, more: Partial<Ticket> = {}) => ({ key, title: `Ticket ${key}`, ...more }) as Ticket;
 const f = "true/true";
 
 test("first read is taken in without news", () => {
   const { seen, news } = step(none, { prs: [pr(4), pr(7)], ready: [pr(2, { mine: true })], tickets: [ticket("A-1")], filter: f });
   expect(news).toEqual([]);
-  expect(seen).toEqual({ pr: 7, ready: [2], tickets: ["A-1"], filter: f, unread: { prs: [], tickets: [] } });
+  expect(seen).toEqual({ pr: 7, ready: [2], tickets: ["A-1"], filter: f, ticketComments: { "A-1": "" }, prComments: null, unread: { prs: [], tickets: [] } });
 });
 
 test("a new pull request by someone else is news, the user's own and old ones are not", () => {
@@ -61,6 +61,15 @@ test("news keeps its dot until opened, or until it leaves the list", () => {
   expect(opened(after.seen, "tickets", "A-1").unread).toEqual({ prs: [1], tickets: [] });
 });
 
+test("a ticket opened in one project is the same ticket in another only from the same tracker connection", () => {
+  const t = (key: string, conn: string) => ({ key, conn }) as Ticket;
+  const here = [t("A-1", "jira-1"), t("A-2", "jira-1"), t("B-1", "linear-1")];
+  const there = [t("A-1", "jira-1"), t("A-2", "jira-2"), t("B-1", "linear-1"), t("C-1", "jira-1")];
+  expect(sameTickets(["A-1"], here, there)).toEqual(["A-1"]);
+  // Mark all as seen: A-2 has the same key on another Jira site, a different ticket; C-1 was not opened.
+  expect(sameTickets(["A-1", "A-2", "B-1"], here, there)).toEqual(["A-1", "B-1"]);
+});
+
 test("mark all as seen clears one page only", () => {
   expect(opened({ ...none, unread: { prs: [4, 5], tickets: ["A-1"] } }, "prs").unread).toEqual({ prs: [], tickets: ["A-1"] });
 });
@@ -68,11 +77,56 @@ test("mark all as seen clears one page only", () => {
 test("a kind turned off in Settings tells nothing and loses its dots", () => {
   const was = { ...none, pr: 2, ready: [1], tickets: ["A-1"], filter: f, unread: { prs: [1, 2], tickets: ["A-1"] } };
   const now = { prs: [pr(1, { mine: true }), pr(2), pr(3)], ready: [pr(1, { mine: true })], tickets: [ticket("A-1"), ticket("A-2")], filter: f };
-  const off = step(was, now, { ...NOTIFY, prs: false, tickets: false });
+  const off = step(was, now, { ...NOTIFY, prs: false, tickets: false, comments: false });
   expect(off.news).toEqual([]);
   expect(off.seen.unread).toEqual({ prs: [1], tickets: [] });
   // Back on, what came meanwhile stays quiet: it was read.
   expect(step(off.seen, now).news).toEqual([]);
+});
+
+test("a ticket the user created is not news, someone else's comment on it is", () => {
+  const was = { ...none, tickets: ["A-1"], filter: f, ticketComments: { "A-1": "" } };
+  const { seen, news } = step(was, { tickets: [ticket("A-2", { byMe: true }), ticket("A-1", { byMe: true })], filter: f });
+  expect(news).toEqual([]);
+  expect(seen.unread.tickets).toEqual([]);
+  // Someone comments both; A-2 was read once without a comment, so its first one is news too.
+  const later = step(seen, { tickets: [ticket("A-2", { byMe: true, othersCommentAt: "2026-12-07T10:00:00.000Z" }), ticket("A-1", { othersCommentAt: "2026-12-07T09:00:00.000Z" })], filter: f });
+  expect(later.news).toEqual([{ page: "tickets", title: "New comments on 2 tickets" }]);
+  expect(later.seen.unread.tickets).toEqual(["A-2", "A-1"]);
+  // Read again, or an older comment by someone else once a newer one is deleted: told once.
+  expect(step(later.seen, { tickets: [ticket("A-1", { othersCommentAt: "2026-12-07T08:00:00.000Z" })], filter: f }).news).toEqual([]);
+});
+
+test("comments are news from their second read on, with the same filters", () => {
+  // Saved before comments were read: the first read takes them in quietly.
+  const was = { ...none, tickets: ["A-1"], filter: f };
+  const first = step(was, { tickets: [ticket("A-1", { othersCommentAt: "2026-12-07T09:00:00.000Z" })], filter: f });
+  expect(first.news).toEqual([]);
+  // A ticket new to the list with a comment already is news once, as a new ticket.
+  const second = step(first.seen, { tickets: [ticket("A-3", { othersCommentAt: "2026-12-07T09:30:00.000Z" }), ticket("A-1", { othersCommentAt: "2026-12-07T09:00:00.000Z" })], filter: f });
+  expect(second.news).toEqual([{ page: "tickets", title: "New ticket A-3: Ticket A-3" }]);
+  // Other filters: a list taken in quietly.
+  expect(step(second.seen, { tickets: [ticket("A-1", { othersCommentAt: "2026-12-07T11:00:00.000Z" })], filter: "false/true" }).news).toEqual([]);
+});
+
+test("someone else commenting one of the user's pull requests is news; its dot follows the comments setting", () => {
+  const mine = pr(5, { mine: true });
+  const first = step(none, { prs: [mine], talk: [{ pr: mine, at: "" }], filter: f });
+  expect(first.news).toEqual([]);
+  const { seen, news } = step(first.seen, { prs: [mine], talk: [{ pr: mine, at: "2026-12-07T09:00:00.000Z" }], filter: f });
+  expect(news).toEqual([{ page: "prs", title: "New comment on #5: PR 5" }]);
+  expect(seen.unread.prs).toEqual([5]);
+  expect(step(seen, { prs: [mine], talk: [{ pr: mine, at: "2026-12-07T09:00:00.000Z" }], filter: f }).news).toEqual([]);
+  // Ready to merge off, comments on: the dot stays.
+  expect(step(seen, { prs: [mine], filter: f }, { ...NOTIFY, ready: false }).seen.unread.prs).toEqual([5]);
+  expect(step(seen, { prs: [mine], filter: f }, { ...NOTIFY, ready: false, comments: false }).seen.unread.prs).toEqual([]);
+});
+
+test("a pull request's last comment by someone other than its author, in UTC", () => {
+  const c = (author: string, createdAt: string) => ({ author, createdAt });
+  const d = (comments: { author: string; createdAt: string }[]) => ({ author: "me", threads: [{ comments }] }) as unknown as PrDetail;
+  expect(prOthersCommentAt(d([c("ana", "2026-12-07T10:00:00+01:00"), c("me", "2026-12-07T12:00:00Z"), c("bob", "2026-12-07T08:30:00Z")]))).toBe("2026-12-07T09:00:00.000Z");
+  expect(prOthersCommentAt(d([c("me", "2026-12-07T12:00:00Z")]))).toBe("");
 });
 
 test("a list not read yet keeps its dots", () => {

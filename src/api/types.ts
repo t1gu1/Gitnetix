@@ -946,6 +946,10 @@ export interface Ticket {
   doc?: AdfNode;
   criteria: { text: string; done: boolean }[];
   comments: number;
+  /** When someone other than the user last commented, in UTC; missing when nobody else has or the tracker doesn't say (Asana). */
+  othersCommentAt?: string;
+  /** The user created it: its arrival is not news. Trello doesn't say. */
+  byMe?: boolean;
   url: string;
   whereLabel: string;
   /** The Jira project, Trello board, Asana project, Linear team or GitHub repository it comes from. */

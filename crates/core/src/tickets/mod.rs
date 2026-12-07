@@ -48,6 +48,13 @@ pub struct Ticket {
     pub doc: Value,
     pub criteria: Vec<Criterion>,
     pub comments: u32,
+    /// When someone other than the user last commented, in UTC (`2026-12-01T09:00:00.000Z`), for news. None when nobody
+    /// else has among the comments read, or the tracker's list doesn't say (Asana).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub others_comment_at: Option<String>,
+    /// The user created it: its arrival in the list is not news. Trello's lists don't say.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub by_me: bool,
     pub url: String,
     pub where_label: String,
     /// The Jira project, Trello board, Asana project or GitHub repository it comes from, for switching between them.
@@ -400,7 +407,7 @@ const JIRA_CAP: usize = 1000;
 
 /// `mine` adds `assignee = currentUser()`, so the cap can't hide the user's own tickets;
 /// `sprint` keeps only tickets in an open sprint.
-const JIRA_FIELDS: [&str; 12] = ["summary", "status", "issuetype", "assignee", "description", "comment", "project", "fixVersions", "priority", "timetracking", "parent", "labels"];
+const JIRA_FIELDS: [&str; 13] = ["summary", "status", "issuetype", "assignee", "creator", "description", "comment", "project", "fixVersions", "priority", "timetracking", "parent", "labels"];
 
 pub async fn jira(conf: &JiraConf, token: &str, mine: bool, sprint: bool) -> Result<Vec<Ticket>> {
     // The whole sprint, done tickets included, not just the user's part of it: "Assigned to me" narrows that down.
@@ -485,6 +492,8 @@ fn jira_ticket(conf: &JiraConf, i: &Value, my_id: &str) -> Ticket {
         doc: f["description"].clone(),
         criteria,
         comments: f["comment"]["total"].as_u64().unwrap_or(0) as u32,
+        others_comment_at: latest(f["comment"]["comments"].as_array().into_iter().flatten().filter(|c| c["author"]["accountId"].as_str() != Some(my_id)).map(|c| &c["created"])),
+        by_me: !my_id.is_empty() && f["creator"]["accountId"].as_str() == Some(my_id),
         fix_versions: f["fixVersions"].as_array().into_iter().flatten().filter_map(|v| v["name"].as_str().map(String::from)).collect(),
         labels: jira_labels(f),
         priority: f["priority"]["name"].as_str().unwrap_or("").into(),
@@ -973,6 +982,11 @@ fn jira_date(v: &Value) -> Option<DateTime<Utc>> {
     DateTime::parse_from_rfc3339(s).or_else(|_| DateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S%.f%z")).ok().map(|d| d.with_timezone(&Utc))
 }
 
+/// The latest of `dates` in UTC, written the same way for every tracker so the app compares them as text.
+fn latest<'a>(dates: impl IntoIterator<Item = &'a Value>) -> Option<String> {
+    dates.into_iter().filter_map(jira_date).max().map(|d| d.to_rfc3339_opts(SecondsFormat::Millis, true))
+}
+
 /// The sprints in an issue's Sprint field.
 fn field_sprints(v: &Value) -> Vec<Sprint> {
     v.as_array()
@@ -1136,11 +1150,36 @@ pub async fn trello(conf: &TrelloConf, token: &str) -> Result<Vec<Ticket>> {
         lists.push((format!("/members/me/{cards}"), "Trello · My cards".into()));
     }
     let mut out = Vec::new();
+    let mut boards = BTreeSet::new();
     for (path, place) in lists {
         let v = check(get(path).await?, "Trello").await?;
-        out.extend(v.as_array().into_iter().flatten().filter(|c| c["closed"] != true).map(|c| trello_card(conf, c, &place)));
+        for c in v.as_array().into_iter().flatten().filter(|c| c["closed"] != true) {
+            boards.extend(c["idBoard"].as_str().map(String::from));
+            out.push(trello_card(conf, c, &place));
+        }
+    }
+    // When someone else last commented each card: the last 100 comments of its board. A card drops out of them only
+    // for newer comments, so a date never comes back older. A request failing leaves its cards without one.
+    if let Ok(me) = trello_get(conf, token, "/members/me?fields=id").await {
+        for b in &boards {
+            if let Ok(v) = trello_get(conf, token, &format!("/boards/{b}/actions?filter=commentCard&limit=100&fields=date,idMemberCreator,data&memberCreator=false")).await {
+                trello_others(&v, me["id"].as_str().unwrap_or(""), &mut out);
+            }
+        }
     }
     Ok(out)
+}
+
+async fn trello_get(conf: &TrelloConf, token: &str, path: &str) -> Result<Value> {
+    check(trello_req(conf, token, reqwest::Method::GET, path).send().await?, "Trello").await
+}
+
+/// Sets `others_comment_at` of the cards of `out` from a board's comment actions, newest first, `me` left out.
+fn trello_others(actions: &Value, me: &str, out: &mut [Ticket]) {
+    for t in out.iter_mut() {
+        let at = latest(actions.as_array().into_iter().flatten().filter(|a| a["data"]["card"]["id"] == t.id.as_str() && a["idMemberCreator"] != me).map(|a| &a["date"]));
+        t.others_comment_at = t.others_comment_at.take().max(at);
+    }
 }
 
 /// A Trello card, as listed by `/cards` with its list, checklists and members, as a ticket of `place`.
@@ -1187,6 +1226,8 @@ fn trello_card(conf: &TrelloConf, c: &Value, place: &str) -> Ticket {
         doc: Value::Null,
         criteria,
         comments: c["badges"]["comments"].as_u64().unwrap_or(0) as u32,
+        others_comment_at: None,
+        by_me: false,
         url: c["url"].as_str().unwrap_or("").into(),
         where_label: format!("Trello · {list}"),
         place: place.into(),
@@ -1323,7 +1364,7 @@ pub async fn asana_projects(token: &str, workspace: &str) -> Result<Vec<Value>> 
 
 pub async fn asana(conf: &AsanaConf, token: &str) -> Result<Vec<Ticket>> {
     let api = "https://app.asana.com/api/1.0";
-    let fields = "name,notes,completed,permalink_url,assignee.name,assignee.photo.image_60x60,memberships.section.name,num_likes,custom_fields.name,custom_fields.display_value";
+    let fields = "name,notes,completed,permalink_url,created_by.gid,assignee.name,assignee.photo.image_60x60,memberships.section.name,num_likes,custom_fields.name,custom_fields.display_value";
     // Each picked project's open tasks, or the user's own in the workspace when none is picked.
     let mut urls = Vec::new();
     for p in conf.projects.iter().filter(|p| !p.is_empty()) {
@@ -1338,12 +1379,14 @@ pub async fn asana(conf: &AsanaConf, token: &str) -> Result<Vec<Ticket>> {
     for (url, place) in urls {
         lists.push((check(http().get(url).bearer_auth(token).send().await?, "Asana").await?, place));
     }
-    Ok(asana_tickets(conf, &lists))
+    // Who the user is, to tell their own tasks; without it, every task arriving is news as before.
+    let me = asana_me(token).await.ok().and_then(|v| v["data"]["gid"].as_str().map(String::from)).unwrap_or_default();
+    Ok(asana_tickets(conf, &lists, &me))
 }
 
 /// Task lists from Asana, each with the place it was read from, as tickets. A task in several of
 /// the picked projects is listed once, under the first.
-fn asana_tickets(conf: &AsanaConf, lists: &[(Value, String)]) -> Vec<Ticket> {
+fn asana_tickets(conf: &AsanaConf, lists: &[(Value, String)], me: &str) -> Vec<Ticket> {
     let mut out: Vec<Ticket> = Vec::new();
     for (v, place) in lists {
         for t in v["data"].as_array().into_iter().flatten() {
@@ -1391,6 +1434,8 @@ fn asana_tickets(conf: &AsanaConf, lists: &[(Value, String)]) -> Vec<Ticket> {
                 doc: Value::Null,
                 criteria: vec![],
                 comments: 0,
+                others_comment_at: None,
+                by_me: !me.is_empty() && t["created_by"]["gid"].as_str() == Some(me),
                 url: t["permalink_url"].as_str().unwrap_or("").into(),
                 where_label: "Asana".into(),
                 place: place.clone(),
@@ -1520,7 +1565,7 @@ pub async fn linear_me(token: &str) -> Result<Value> {
 }
 
 /// What a Linear issue is read with, for a `Ticket`.
-const LINEAR_FIELDS: &str = "id identifier title description url priority priorityLabel state { name type } assignee { name isMe avatarUrl } team { name } labels(first: 10) { nodes { name color } } parent { identifier title url } project { name url } cycle { number name }";
+const LINEAR_FIELDS: &str = "id identifier title description url priority priorityLabel state { name type } assignee { name isMe avatarUrl } creator { isMe } comments(last: 10) { nodes { createdAt user { isMe } } } team { name } labels(first: 10) { nodes { name color } } parent { identifier title url } project { name url } cycle { number name }";
 
 /// The issues `filter` finds, last updated first, at most `cap` of them.
 async fn linear_issues(token: &str, fields: &str, filter: Value, cap: usize) -> Result<Vec<Value>> {
@@ -1610,6 +1655,9 @@ fn linear_ticket(conf: &LinearConf, i: &Value) -> Ticket {
         doc: Value::Null,
         criteria: Vec::new(),
         comments: 0,
+        // Bots and integrations have no user: someone else.
+        others_comment_at: latest(i["comments"]["nodes"].as_array().into_iter().flatten().filter(|c| c["user"]["isMe"] != true).map(|c| &c["createdAt"])),
+        by_me: i["creator"]["isMe"] == true,
         url: i["url"].as_str().unwrap_or("").into(),
         where_label: team.clone(),
         place: team,
@@ -1973,6 +2021,8 @@ pub fn github_ticket(i: &Value, repo: &str, me: &str) -> Ticket {
         doc: Value::Null,
         criteria: Vec::new(),
         comments: i["comments"]["totalCount"].as_u64().unwrap_or(0) as u32,
+        others_comment_at: latest(i["comments"]["nodes"].as_array().into_iter().flatten().filter(|c| me.is_empty() || c["author"]["login"].as_str() != Some(me)).map(|c| &c["createdAt"])),
+        by_me: !me.is_empty() && i["author"]["login"].as_str() == Some(me),
         url: i["url"].as_str().unwrap_or("").into(),
         where_label: match card {
             Some(c) => format!("GitHub · {}", c["project"]["title"].as_str().unwrap_or(repo)),
@@ -3610,7 +3660,7 @@ mod tests {
         let conf = AsanaConf { id: "c1".into(), ..Default::default() };
         let web = json!({ "data": [{ "gid": "1", "name": "Login" }, { "gid": "2", "name": "Logout", "completed": true }] });
         let mobile = json!({ "data": [{ "gid": "1", "name": "Login" }, { "gid": "3", "name": "Sign up" }] });
-        let t = asana_tickets(&conf, &[(web, "Asana · Web".into()), (mobile, "Asana · Mobile".into())]);
+        let t = asana_tickets(&conf, &[(web, "Asana · Web".into()), (mobile, "Asana · Mobile".into())], "");
         let got: Vec<_> = t.iter().map(|t| (t.key.as_str(), t.place.as_str(), t.status.as_str())).collect();
         assert_eq!(got, [("AS-1", "Asana · Web", "todo"), ("AS-2", "Asana · Web", "done"), ("AS-3", "Asana · Mobile", "todo")]);
     }
@@ -3777,6 +3827,40 @@ mod tests {
     }
 
     #[test]
+    fn tickets_tell_who_created_them_and_when_someone_else_last_commented() {
+        // Jira: its creator, and comments in its own date form, read in UTC.
+        let conf = JiraConf::default();
+        let c = |who: &str, at: &str| json!({ "author": { "accountId": who }, "created": at });
+        let issue = json!({ "key": "A-1", "fields": { "creator": { "accountId": "me" }, "comment": { "total": 3, "comments": [c("bob", "2026-12-01T10:00:00.000+0100"), c("ana", "2026-12-01T08:30:00.000-0100"), c("me", "2026-12-02T10:00:00.000+0000")] } } });
+        let t = jira_ticket(&conf, &issue, "me");
+        assert!(t.by_me && !jira_ticket(&conf, &issue, "bob").by_me);
+        assert_eq!(t.others_comment_at.as_deref(), Some("2026-12-01T09:30:00.000Z"));
+        assert_eq!(jira_ticket(&conf, &json!({ "key": "A-2", "fields": {} }), "me").others_comment_at, None);
+        // Linear: bots have no user.
+        let lin = LinearConf::default();
+        let i = json!({ "creator": { "isMe": true }, "comments": { "nodes": [{ "createdAt": "2026-12-01T09:00:00.000Z", "user": null }, { "createdAt": "2026-12-02T09:00:00.000Z", "user": { "isMe": true } }] } });
+        let t = linear_ticket(&lin, &i);
+        assert!(t.by_me);
+        assert_eq!(t.others_comment_at.as_deref(), Some("2026-12-01T09:00:00.000Z"));
+        // GitHub: the issue's author and its last comments.
+        let issue = json!({ "number": 1, "author": { "login": "ana" }, "comments": { "nodes": [{ "createdAt": "2026-12-01T09:00:00Z", "author": { "login": "bob" } }, { "createdAt": "2026-12-03T09:00:00Z", "author": { "login": "ana" } }] } });
+        let t = github_ticket(&issue, "o/r", "ana");
+        assert!(t.by_me && !github_ticket(&issue, "o/r", "bob").by_me);
+        assert_eq!(t.others_comment_at.as_deref(), Some("2026-12-01T09:00:00.000Z"));
+        // Trello: from the board's comments, the user's own left out, the latest of several boards kept.
+        let mut cards = vec![trello_card(&TrelloConf::default(), &json!({ "id": "c1", "idShort": 1 }), "T"), trello_card(&TrelloConf::default(), &json!({ "id": "c2", "idShort": 2 }), "T")];
+        let a = |card: &str, who: &str, at: &str| json!({ "idMemberCreator": who, "date": at, "data": { "card": { "id": card } } });
+        trello_others(&json!([a("c1", "me", "2026-12-03T09:00:00.000Z"), a("c1", "bob", "2026-12-02T09:00:00.000Z")]), "me", &mut cards);
+        trello_others(&json!([a("c1", "ana", "2026-12-01T09:00:00.000Z")]), "me", &mut cards);
+        assert_eq!(cards.iter().map(|t| t.others_comment_at.as_deref()).collect::<Vec<_>>(), [Some("2026-12-02T09:00:00.000Z"), None]);
+        assert!(!cards[0].by_me);
+        // Asana: the task's creator.
+        let task = json!({ "data": [{ "gid": "1", "created_by": { "gid": "42" } }, { "gid": "2", "created_by": { "gid": "7" } }] });
+        let by = asana_tickets(&AsanaConf::default(), &[(task, "A".into())], "42").iter().map(|t| t.by_me).collect::<Vec<_>>();
+        assert_eq!(by, [true, false]);
+    }
+
+    #[test]
     fn priorities_rank_across_trackers() {
         let ranks = |names: &[&str]| names.iter().map(|n| priority_rank(n)).collect::<Vec<_>>();
         assert_eq!(ranks(&["Highest", "High", "Medium", "Low", "Lowest", ""]), [0, 1, 2, 3, 4, 5]);
@@ -3791,7 +3875,7 @@ mod tests {
         assert_eq!(trello_card(&conf, &json!({ "labels": [{ "name": "Design" }, { "name": "Urgent" }] }), "T").priority, "Urgent");
         let asana = AsanaConf::default();
         let task = json!({ "data": [{ "gid": "1", "custom_fields": [{ "name": "Effort", "display_value": "S" }, { "name": "Priority", "display_value": "High" }] }] });
-        assert_eq!(asana_tickets(&asana, &[(task, "A".into())])[0].priority, "High");
+        assert_eq!(asana_tickets(&asana, &[(task, "A".into())], "")[0].priority, "High");
         let issue = json!({ "labels": { "nodes": [{ "name": "P3" }] }, "projectItems": { "nodes": [{ "priority": { "name": "P1" } }] } });
         assert_eq!(github_ticket(&issue, "o/r", "").priority, "P1");
         assert_eq!(github_ticket(&json!({ "labels": { "nodes": [{ "name": "P3" }] } }), "o/r", "").priority, "P3");

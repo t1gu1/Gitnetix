@@ -282,7 +282,8 @@ export function Notifications() {
         <div className="sheet-col">
           {sw("prs", "New pull requests", "A pull request someone else opens: a red dot on it and a system notification")}
           {sw("ready", "My pull requests ready to merge", "One of yours approved, with its checks passed and no conflict: a red dot on it and a system notification")}
-          {sw("tickets", "New tickets", "A ticket new in your Tickets list: a red dot on it and a system notification")}
+          {sw("tickets", "New tickets", "A ticket new in your Tickets list, but the ones you created: a red dot on it and a system notification")}
+          {sw("comments", "Comments", "Someone else comments a ticket of your Tickets list or one of your pull requests: a red dot on it and a system notification. Asana tickets don't tell")}
           {sw("agents", "Agents", "An agent is done, failed, hit a usage limit or waits for you: a system notification")}
           {sw("update", "Gitnetix updates", "A newer version: a red dot on the settings gear and a prompt at launch. Check and update in Settings still works")}
         </div>
