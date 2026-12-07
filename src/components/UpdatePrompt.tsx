@@ -3,12 +3,12 @@ import { useQuery } from "@tanstack/react-query";
 import type { Update } from "@tauri-apps/plugin-updater";
 
 import { queryClient } from "../api/hooks";
-import { isLocal, openExternal } from "../api/transport";
+import { isLocal, openExternal, rpc } from "../api/transport";
 import { plural } from "../lib/format";
 import { useIdle } from "../lib/motion";
 import { useNotify } from "../lib/useNews";
 import { notes, releasesBetween, updateRequired, type ReleaseNote } from "../lib/releaseNotes";
-import { toast } from "../lib/toast";
+import { progress, toast } from "../lib/toast";
 import { Icon } from "./Icon";
 import { ErrorBox, Markdown, Modal } from "./ui";
 
@@ -81,6 +81,15 @@ export function CheckAndUpdate() {
       {newer && !checking && <span className="update-dot" aria-hidden />}
       {checking ? "Checking…" : "Check and update"}
     </button>
+  );
+}
+
+/** Off the desktop: updates Gitnetix on the computer this reaches (`app.update`), which restarts by itself once installed. */
+export function updateComputer() {
+  const t = progress("Checking the computer for updates…");
+  rpc<string | null>("app.update").then(
+    (v) => t.end(v ? `Updating the computer to Gitnetix ${v}. It restarts by itself.` : "Gitnetix is up to date on the computer"),
+    (e) => t.end(`Could not update the computer: ${e instanceof Error ? e.message : e}`, "error"),
   );
 }
 

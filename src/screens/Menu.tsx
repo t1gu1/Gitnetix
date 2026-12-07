@@ -7,7 +7,7 @@ import type { Config, DialogPrefs, Project, UserProfile } from "../api/types";
 import { BranchTypesPage } from "../components/BranchTypes";
 import { Icon } from "../components/Icon";
 import { PageToolsSlot, SheetBox, SheetChoice, SheetLabel, SheetLink, SheetSwitch } from "../components/Sheet";
-import { CheckAndUpdate, devVersion } from "../components/UpdatePrompt";
+import { CheckAndUpdate, devVersion, updateComputer } from "../components/UpdatePrompt";
 import { Avatar } from "../components/Avatar";
 import { DeleteProfile, ProfileDialog, useProfiles } from "../components/Profiles";
 import { plural } from "../lib/format";
@@ -112,9 +112,15 @@ export function Menu({ onUnpair }: { onUnpair: () => void }) {
             )}
           </div>
           {view && <div className="hdr-tools" ref={setTools} />}
-          {!view && isLocal && (
+          {!view && (
             <div className="hdr-tools">
-              <CheckAndUpdate />
+              {isLocal ? (
+                <CheckAndUpdate />
+              ) : (
+                <button type="button" className="btn btn-ghost btn-sm" data-tip="Updates Gitnetix on the computer this page is connected to. It restarts by itself." onClick={updateComputer}>
+                  Update computer
+                </button>
+              )}
             </div>
           )}
         </header>

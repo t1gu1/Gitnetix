@@ -13,7 +13,7 @@ import { GitHubSignInPrompt, SignInPrompt } from "./components/SignInPrompt";
 import { PageMenu } from "./components/PageMenu";
 import { TooltipLayer } from "./components/Tooltip";
 import { isPageRoute, TopBar } from "./components/TopBar";
-import { UpdatePrompt } from "./components/UpdatePrompt";
+import { updateComputer, UpdatePrompt } from "./components/UpdatePrompt";
 import { Loading, useThumb } from "./components/ui";
 import { Dictation } from "./lib/dictation";
 import { useAppKeys } from "./lib/keys";
@@ -21,7 +21,7 @@ import { useApplyAnimations, usePauseWhenIdle } from "./lib/motion";
 import { NavProvider, PAGES, ProjectView, useNav, useVisited, WORKTREES, type Route } from "./lib/nav";
 import { newsPages } from "./lib/news";
 import { useNews, useNotify, useUnread } from "./lib/useNews";
-import { progress, Toasts } from "./lib/toast";
+import { Toasts } from "./lib/toast";
 import { trackScreen } from "./lib/usage";
 import { useZoomKeys } from "./lib/zoom";
 import { Analytics } from "./screens/Analytics";
@@ -168,15 +168,6 @@ function Shell({ onUnpair }: { onUnpair: () => void }) {
       {/* Another desktop, or the same one at a new address: reload so events and projects start over against it. */}
       {pairing && <Pair scan onBack={nav.back} onPaired={() => location.reload()} />}
     </>
-  );
-}
-
-/** Off the desktop: updates Gitnetix on the computer this reaches (`app.update`), which restarts by itself once installed. */
-function updateComputer() {
-  const t = progress("Checking the computer for updates…");
-  rpc<string | null>("app.update").then(
-    (v) => t.end(v ? `Updating the computer to Gitnetix ${v}. It restarts by itself.` : "Gitnetix is up to date on the computer"),
-    (e) => t.end(`Could not update the computer: ${e instanceof Error ? e.message : e}`, "error"),
   );
 }
 
