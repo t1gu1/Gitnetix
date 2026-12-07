@@ -244,6 +244,8 @@ export function Workspace() {
     const at = await mapFileOf(pid, b, path);
     if (!at) return false;
     closeFocus();
+    // On a phone the open agent panel covers the map, so it folds to show the file. Not saved, like foldAgent.
+    if (matchMedia(STACKED).matches) setTermOpen(false, false);
     nav.selectBranch(b);
     // With no WIP, the files panel waits for the card's Files button.
     if (at.mode !== "wip") setMapFiles(b);
@@ -3115,7 +3117,7 @@ function Terminal({ pid, branch, cwd, worktree, away, open, setOpen, onCloseWork
           )}
           <div className="term-side" style={{ justifyContent: "flex-end" }}>
             {!shell && cur && !cur.ai && <span className="row faint hide-narrow" style={{ padding: "0 10px", fontSize: 11.5, whiteSpace: "nowrap" }}>{cur.agentLabel}</span>}
-            <button className="btn btn-ghost btn-icon" style={{ width: 34, height: "auto", border: 0, borderLeft: "1px solid var(--line)", borderRadius: 0 }} aria-label={max ? "Restore terminal size" : "Expand terminal"} aria-pressed={max} data-tip={max ? "Restore" : "Expand"} onClick={() => setMax(!max)}>
+            <button className="btn btn-ghost btn-icon term-expand" style={{ width: 34, height: "auto", border: 0, borderLeft: "1px solid var(--line)", borderRadius: 0 }} aria-label={max ? "Restore terminal size" : "Expand terminal"} aria-pressed={max} data-tip={max ? "Restore" : "Expand"} onClick={() => setMax(!max)}>
               <Icon name={max ? "minimize" : "maximize"} size={16} />
             </button>
             <button className="btn btn-ghost btn-icon term-collapse" style={{ width: 34, height: "auto", border: 0, borderLeft: "1px solid var(--line)", borderRadius: 0 }} aria-label="Collapse agents" onClick={() => setOpen(false)}>

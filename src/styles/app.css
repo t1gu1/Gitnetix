@@ -5160,6 +5160,18 @@ input.img-slider {
   border: 0;
   border-radius: 0;
 }
+/* Phones: the open agent panel is always expanded, so it has no Expand button. */
+@media (max-width: 900px) and (pointer: coarse), (max-width: 480px) {
+  .ws-body > .term {
+    flex: 1 1 0;
+  }
+  .ws-body:has(> .term) > :is(.map, .focus),
+  .ws:has(> .ws-body > .term) > .ws-head,
+  .ws:has(> .ws-body > .term) ~ .pane-switch,
+  .term-expand {
+    display: none;
+  }
+}
 .term-tabs {
   display: flex;
   align-items: stretch;
