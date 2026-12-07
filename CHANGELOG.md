@@ -14,14 +14,20 @@ the in-app update prompt.
 
 ## [Unreleased]
 
-### Changed (App)
-- On the phone page, notifications from each computer you pair start on. At launch, the page turns them on by itself when the browser already allows them. Otherwise it asks once, with Turn on notifications, and the browser then asks for its permission. Not now keeps them off for that computer, and Notifications in the menu turns them on later.
-
 ### Added (App)
 - On a paired phone or tablet, Settings now shows the pairing QR code under the computer it is connected to, with the phone page and the Copy pairing link button. Another phone can scan it, or the iPhone Home Screen copy can paste the link. On a phone, the QR code sits above its rows, so the page and the code show whole with their buttons.
+- Touch-holding a branch tile opens its menu on release and selects nothing. A tap still selects.
+- After a merge on a phone, the agent panel collapses under the map.
+
+### Changed (App)
+- On the phone page, notifications from each computer you pair start on. At launch, the page turns them on by itself when the browser already allows them. Otherwise it asks once, with Turn on notifications, and the browser then asks for its permission. Not now keeps them off for that computer, and Notifications in the menu turns them on later.
+- Modal footers no longer have a Back button. The X in the header closes the dialog, and a footer's only remaining button fills the row.
 
 ### Fixed (App)
 - Pairing a phone or tablet that still had to sign in to GitHub no longer drops back to the pairing screen without a word. A pairing code lasts 2 minutes, and signing in to GitHub can take longer. The pairing screen now says why pairing failed after the sign-in. When the code ran out, the phone stays signed in, so a new code pairs right away. Copy pairing link also copies a new code with its full 2 minutes, and its message says to paste it within 2 minutes.
+- The new-item and uncommitted-changes modals no longer focus their text field on open. The dialog itself takes focus, so Ctrl/⌘+Enter and Tab work and Enter no longer presses the button behind it.
+- A touch on the iOS home indicator strip below the tabs no longer opens a tab or changes the switcher. Only a press on a tab enables drag-to-switch.
+- On a phone, the agent panel now folds when its worktree is deleted.
 
 ## [0.44.0] - 2026-12-06
 
