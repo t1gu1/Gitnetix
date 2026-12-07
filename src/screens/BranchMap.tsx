@@ -958,6 +958,8 @@ export function BranchMap({
     };
     const tStart = (e: TouchEvent) => {
       p.on = e.touches.length === 2;
+      // Stops the native scroll a first finger started: it fought the pinch's scroll and left iOS's scrollbars anywhere.
+      c.toggleAttribute("data-pinching", p.on);
       if (!p.on) return;
       if (e.cancelable) e.preventDefault();
       const m = mid(e.touches);
@@ -982,6 +984,7 @@ export function BranchMap({
     const tEnd = (e: TouchEvent) => {
       if (!p.on || e.touches.length > 1) return;
       p.on = false;
+      c.removeAttribute("data-pinching");
       cancelAnimationFrame(p.raf);
       p.raf = 0;
       zoomAt.current(p.nz, p.x, p.y, true, p.from);

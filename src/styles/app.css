@@ -2277,6 +2277,10 @@ body.resizing .term {
 .map-canvas[data-panning] * {
   cursor: grabbing;
 }
+/* Mid-pinch the script alone scrolls the map: no native scroll under the fingers, no scrollbars. */
+.map-canvas[data-pinching] {
+  overflow: hidden;
+}
 .map-size {
   position: relative;
 }
