@@ -104,10 +104,14 @@ impl Phone {
             // The session ran out after 15 minutes, so sign in again.
             Err(e) if e.code == "unauthorized" => return self.sign_in(&l.api).await,
             Err(e) if e.code == "too_many_devices" => return full(&l, &access).await,
-            // The server doesn't say which, so the next scan signs in again in case it was the wrong account.
+            // The server doesn't say which. The account has this computer: its 2-minute code ran out while the phone
+            // signed in to GitHub, so the sign-in stays and a fresh code pairs right away. Otherwise the next code signs in again.
             Err(e) if e.code == "invalid_code" => {
+                if owns(&l, &access).await {
+                    return Err(error("invalid_code", "This pairing code expired while you signed in. On your computer, copy or scan a new one. You're signed in now, so it pairs right away"));
+                }
                 *self.signing.lock().unwrap() = None;
-                return Err(error("invalid_code", "This code expired, or your computer uses another GitHub account. Scan the code again, and sign in with the account your computer uses"));
+                return Err(error("invalid_code", "This code expired, or your computer uses another GitHub account. Scan or paste the code again, and sign in with the account your computer uses"));
             }
             r => r?,
         };
@@ -194,6 +198,11 @@ impl Phone {
         }
         Ok(self.list())
     }
+}
+
+/// Whether `l`'s computer is on the account signed in with `access`.
+async fn owns(l: &Link, access: &str) -> bool {
+    call(Method::GET, &l.api, "/v1/me/computers", Some(access), None).await.is_ok_and(|v| v.as_array().is_some_and(|cs| cs.iter().any(|c| c["id"] == l.host.as_str())))
 }
 
 /// The phones of `l`'s computer when it has as many as the server takes, for the person to pick the one to remove:
@@ -649,6 +658,41 @@ mod tests {
         assert_eq!(p.pair(&link, "Pixel", Some("aaaaaaaaaaaaaaaaaaaaaaa1")).await.unwrap_err().code, "invalid");
         // The one picked goes before the same code is redeemed again; the stand-in's wrong computer then leaves again.
         assert_eq!(*seen.lock().unwrap(), ["redeem", "computers", "DELETE aaaaaaaaaaaaaaaaaaaaaaa1", "redeem", "DELETE bbbbbbbbbbbbbbbbbbbbbbb2"]);
+    }
+
+    /// A code that ran out while the phone signed in to GitHub keeps the sign-in, so a fresh code pairs without GitHub.
+    /// Signed in to another account, the next code signs in again.
+    #[tokio::test]
+    async fn a_code_that_ran_out_during_sign_in_keeps_the_sign_in() {
+        use axum::{extract::State, http::StatusCode, routing::{get, post}, Json, Router};
+        type Mine = Arc<Mutex<bool>>;
+        let mine: Mine = Arc::new(Mutex::new(true));
+        let app = Router::new()
+            .route("/v1/auth/github/device", post(|| async { Json(json!({ "deviceCode": "dc" })) }))
+            .route("/v1/auth/github/token", post(|| async { Json(json!({ "status": "ok", "accessToken": "acc" })) }))
+            .route(
+                "/v1/pairing/redeem",
+                // The old code ran out; the new one pairs as a computer other than the link's, so pairing stops before the relay.
+                post(|Json(b): Json<Value>| async move {
+                    if b["code"] == "OLD2345" { (StatusCode::BAD_REQUEST, Json(json!({ "code": "invalid_code", "message": "expired" }))) } else { (StatusCode::OK, Json(json!({ "device": { "id": "bbbbbbbbbbbbbbbbbbbbbbb2" }, "token": "t", "host": { "id": "other" } }))) }
+                }),
+            )
+            .route("/v1/me/computers", get(|State(m): State<Mine>| async move { Json(if *m.lock().unwrap() { json!([{ "id": "0123456789abcdef01234567" }]) } else { json!([]) }) }))
+            .route("/v1/devices/{id}", axum::routing::delete(|| async { Json(json!({ "ok": true })) }))
+            .with_state(mine.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let api = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let link = |code: &str| Link { api: api.clone(), host: "0123456789abcdef01234567".into(), name: "PC".into(), code: code.into(), key: crate::random32(), psk: crate::random32() }.to_string();
+        let d = dir();
+        let p = Phone::new(&d.0, |_| {});
+        assert!(p.pair(&link("OLD2345"), "iPad", None).await.unwrap()["signIn"].is_object());
+        assert_eq!(p.sign_in_poll("dc").await.unwrap()["status"], "done");
+        assert!(p.pair(&link("OLD2345"), "iPad", None).await.unwrap_err().message.contains("expired while you signed in"));
+        assert_eq!(p.pair(&link("NEW2345"), "iPad", None).await.unwrap_err().code, "invalid", "the fresh code goes straight to the server");
+        *mine.lock().unwrap() = false;
+        assert!(p.pair(&link("OLD2345"), "iPad", None).await.unwrap_err().message.contains("another GitHub account"));
+        assert!(p.pair(&link("NEW2345"), "iPad", None).await.unwrap()["signIn"].is_object(), "another account signs in again");
     }
 
     /// A phone paired with two computers of the account keeps both. Switching makes calls reach the other one, pairing

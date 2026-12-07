@@ -1050,6 +1050,10 @@ function usePhones(watching: boolean | undefined, onPaired: () => void) {
 const usePairLink = (enabled = true) =>
   useQuery({ queryKey: ["phonePair"], queryFn: () => rpc<{ link: string; expiresIn: number }>("phones.pair"), enabled, refetchInterval: 100_000, gcTime: 0, retry: false });
 
+/** Copies a fresh pairing link, its code good for its full 2 minutes (the one on screen may have seconds left), and says so. */
+const copyPairLink = (q: ReturnType<typeof usePairLink>) =>
+  q.refetch().then((r) => r.data && copyToClipboard(r.data.link, "Pairing link copied. Paste it within 2 minutes: it works once", 8000));
+
 const PhoneIcon = () => (
   <span className="phone-icon">
     <Icon name="phone" size={18} />
@@ -1144,7 +1148,7 @@ function ProPhoneCard({ login, open }: { login?: string; open: (id: string) => v
           </button>
           <span>Code</span>
           <span className="ellipsis">Copy it to paste instead of scanning</span>
-          <button className="btn btn-ghost btn-icon btn-sm" aria-label="Copy pairing link" data-tip="Copy pairing link. Paste it on the phone page, on a phone or another computer. It works once, within 2 minutes" disabled={!link.data} onClick={() => link.data && copyToClipboard(link.data.link)}>
+          <button className="btn btn-ghost btn-icon btn-sm" aria-label="Copy pairing link" data-tip="Copy pairing link. Paste it on the phone page, on a phone or another computer. It works once, within 2 minutes" disabled={!link.data} onClick={() => copyPairLink(link)}>
             <Icon name="copy" size={13} />
           </button>
           <span>Phones</span>
@@ -1331,7 +1335,7 @@ function PairPhone({ login, onClose }: { login?: string; onClose: () => void }) 
           {q.data ? (
             <div className="col" style={{ gap: 8, flex: "none" }}>
               <div className="phone-qr" style={{ width: 224 }} role="img" aria-label="QR code to pair your phone" dangerouslySetInnerHTML={{ __html: renderSVG(q.data.link) }} />
-              <button className="btn btn-sm" onClick={() => copyToClipboard(q.data.link)}>
+              <button className="btn btn-sm" onClick={() => copyPairLink(q)}>
                 <Icon name="copy" size={13} />
                 <span>Copy pairing link</span>
               </button>

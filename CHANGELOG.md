@@ -14,6 +14,9 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Fixed (App)
+- Pairing a phone or tablet that still had to sign in to GitHub no longer drops back to the pairing screen without a word. A pairing code lasts 2 minutes, and signing in to GitHub can take longer. The pairing screen now says why pairing failed after the sign-in. When the code ran out, the phone stays signed in, so a new code pairs right away. Copy pairing link also copies a new code with its full 2 minutes, and its message says to paste it within 2 minutes.
+
 ## [0.44.0] - 2026-12-06
 
 ### Added (App)

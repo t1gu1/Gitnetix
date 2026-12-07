@@ -206,10 +206,12 @@ async function pair(link: string, name: string, remove?: string) {
     // The session ran out after 15 minutes, so sign in again.
     if ((e as RelayError).code === "unauthorized") return signIn(l.api);
     if ((e as RelayError).code === "too_many_devices") return full(l, access);
-    // The server doesn't say which, so the next scan signs in again in case it was the wrong account.
+    // The server doesn't say which. The account has this computer: its 2-minute code ran out while the phone signed in
+    // to GitHub, so the sign-in stays and a fresh code pairs right away. Otherwise the next code signs in again.
     if ((e as RelayError).code === "invalid_code") {
+      if (await owns(l, access)) throw error("invalid_code", "This pairing code expired while you signed in. On your computer, copy or scan a new one. You're signed in now, so it pairs right away");
       setSigning(null);
-      throw error("invalid_code", "This code expired, or your computer uses another GitHub account. Scan the code again, and sign in with the account your computer uses");
+      throw error("invalid_code", "This code expired, or your computer uses another GitHub account. Scan or paste the code again, and sign in with the account your computer uses");
     }
     throw e;
   }
@@ -235,6 +237,9 @@ async function pair(link: string, name: string, remove?: string) {
   client = fresh;
   return { name: pairing.name };
 }
+
+/** Whether `l`'s computer is on the account signed in with `access`. */
+const owns = (l: Link, access: string) => call("GET", l.api, "/v1/me/computers", access).then((cs: unknown) => Array.isArray(cs) && cs.some((c: { id?: string }) => c.id === l.host), () => false);
 
 /** The phones of `l`'s computer when it has as many as the server takes, for the person to pick the one to remove. The
  * code stays good meanwhile: the server checks before it uses it up. */

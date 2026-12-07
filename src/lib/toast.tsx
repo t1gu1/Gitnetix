@@ -77,10 +77,10 @@ export function writeClipboard(text: string): Promise<void> {
   return navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject(new Error("this page can't reach the clipboard"));
 }
 
-/** Puts `text` on the clipboard and says how it went. True when it's there. */
-export function copyToClipboard(text: string) {
+/** Puts `text` on the clipboard and says how it went: `said`, for `ms`, when it's there. True when it's there. */
+export function copyToClipboard(text: string, said = "Copied", ms?: number) {
   return writeClipboard(text).then(
-    () => (toast("Copied", "ok"), true),
+    () => (toast(said, "ok", ms), true),
     (e) => (toast(`Could not copy: ${e instanceof Error ? e.message : e}`, "error"), false),
   );
 }

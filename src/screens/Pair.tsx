@@ -210,7 +210,8 @@ export function Pair({ onPaired, error, scan, link, onBack }: { onPaired: () => 
         if (stopped) return;
         if (r.status === "done") {
           wait(null);
-          return await pairAnywhere(scanned.current);
+          // Its own catch: clearing the sign-in just set `stopped`, and the catch below would drop the pairing's error.
+          return void pairAnywhere(scanned.current).catch((e: Error) => setErr(e.message));
         }
         if (r.interval) interval = r.interval;
         timer = setTimeout(tick, interval * 1000);
