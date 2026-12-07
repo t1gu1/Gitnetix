@@ -1793,6 +1793,9 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
         "account.computers" => account::api(Method::GET, "/v1/me/computers", None).await,
         "account.removeComputer" => account::api(Method::DELETE, &format!("/v1/me/computers/{}", account::hex_id(&s(&p, "id")?)?), None).await,
         "account.removePhone" => account::api(Method::DELETE, &format!("/v1/devices/{}", account::hex_id(&s(&p, "id")?)?), None).await,
+        // A computer's name goes on its sessions and relay device, so its phones show it too.
+        "account.renameComputer" => account::api(Method::PATCH, &format!("/v1/me/computers/{}", account::hex_id(&s(&p, "id")?)?), Some(json!({ "name": s(&p, "name")? }))).await,
+        "account.renamePhone" => account::api(Method::PATCH, &format!("/v1/devices/{}", account::hex_id(&s(&p, "id")?)?), Some(json!({ "name": s(&p, "name")? }))).await,
         "account.checkout" => account::api(Method::POST, "/v1/billing/checkout", Some(p.clone())).await,
         "account.portal" => account::api(Method::POST, "/v1/billing/portal", Some(p.clone())).await,
         "account.invitations" => account::api(Method::GET, "/v1/invitations", None).await,

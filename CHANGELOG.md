@@ -22,6 +22,7 @@ the in-app update prompt.
 ### Added (App)
 
 - Comment notifications: someone else commenting a ticket of your Tickets list or one of your pull requests puts a red dot on it and pops a notification, also on tickets and pull requests you created. Your own comments tell nothing. Settings > Notifications > Comments turns them off. Asana tickets don't tell.
+- Settings, Gitnetix account, Computers and phones now has a Rename button on each computer and phone, this computer included. A computer's paired phones show its new name, and the name stays when that computer later turns on your phone from anywhere or live updates. Needs the Gitnetix server with `PATCH /v1/me/computers/:id`.
 
 ## [0.44.1] - 2026-12-07
 

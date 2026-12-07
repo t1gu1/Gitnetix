@@ -1281,6 +1281,7 @@ function ComputersBox() {
   const removeComputer = useAction("account.removeComputer", { ...done, success: "Removed. It signs in again to come back" });
   const removePhone = useAction("account.removePhone", { ...done, success: "Removed. That phone pairs again to come back" });
   const [removing, setRemoving] = useState<AccountComputer | null>(null);
+  const [renaming, setRenaming] = useState<Renaming | null>(null);
   const list = q.data ?? [];
   const row = (c: AccountComputer) => (
     <SheetRow
@@ -1289,11 +1290,18 @@ function ComputersBox() {
       tip={c.kind === "signin" ? "Signed in without Gitnetix's key on a computer, such as a phone while it pairs" : !c.signedIn ? "Signed out, but still on the relay for your phone from anywhere. Remove it to free its place" : c.platform || undefined}
     >
       <span className={`sheet-v${c.current || c.online ? "" : " none"}`}>{computerStatus(c)}</span>
-      {!c.current && (
-        <button className="btn btn-sm btn-ghost" aria-label={`Remove ${c.name}`} data-tip={`Remove ${c.name}`} onClick={() => setRemoving(c)}>
-          <Icon name="trash" size={12} />
-        </button>
-      )}
+      <span className="row-acts">
+        {c.kind === "computer" && (
+          <button className="btn btn-sm btn-ghost btn-icon" aria-label={`Rename ${c.name || "Computer"}`} data-tip="Rename" onClick={() => setRenaming({ id: c.id, name: c.name })}>
+            <Icon name="edit" size={12} />
+          </button>
+        )}
+        {!c.current && (
+          <button className="btn btn-sm btn-ghost btn-icon" aria-label={`Remove ${c.name}`} data-tip={`Remove ${c.name}`} onClick={() => setRemoving(c)}>
+            <Icon name="trash" size={12} />
+          </button>
+        )}
+      </span>
     </SheetRow>
   );
   return (
@@ -1305,9 +1313,14 @@ function ComputersBox() {
           ...c.phones.map((ph) => (
             <SheetRow key={ph.id} className="sub" label={ph.name} tip={`A phone paired with ${c.name}`}>
               <span className={`sheet-v${ph.online ? "" : " none"}`}>{ph.online ? "Connected" : ph.lastSeenAt ? `Seen ${ago(ph.lastSeenAt)}` : "Not connected yet"}</span>
-              <button className="btn btn-sm btn-ghost" aria-label={`Remove ${ph.name}`} data-tip={`Remove ${ph.name}`} disabled={removePhone.isPending} onClick={() => removePhone.mutate({ id: ph.id })}>
-                <Icon name="trash" size={12} />
-              </button>
+              <span className="row-acts">
+                <button className="btn btn-sm btn-ghost btn-icon" aria-label={`Rename ${ph.name}`} data-tip="Rename" onClick={() => setRenaming({ id: ph.id, name: ph.name, phone: true })}>
+                  <Icon name="edit" size={12} />
+                </button>
+                <button className="btn btn-sm btn-ghost btn-icon" aria-label={`Remove ${ph.name}`} data-tip={`Remove ${ph.name}`} disabled={removePhone.isPending} onClick={() => removePhone.mutate({ id: ph.id })}>
+                  <Icon name="trash" size={12} />
+                </button>
+              </span>
             </SheetRow>
           )),
         ])}
@@ -1327,7 +1340,39 @@ function ComputersBox() {
             : `It is signed out of your account and taken off the relay${removing.phones.length ? `, with ${plural(removing.phones.length, "phone")} paired with it` : ""}. It signs in again to come back${removing.phones.length ? ", and its phones pair again" : ""}. Its repositories stay on disk.`}
         </Confirm>
       )}
+      {renaming && <RenameDevice device={renaming} onClose={() => setRenaming(null)} />}
     </SheetBox>
+  );
+}
+
+interface Renaming { id: string; name: string; phone?: boolean }
+
+/** A new name for a computer or a phone of the account. A computer's phones show its new name too. */
+function RenameDevice({ device, onClose }: { device: Renaming; onClose: () => void }) {
+  const rename = useAction(device.phone ? "account.renamePhone" : "account.renameComputer", { invalidate: [["accountComputers"], ["phones"]], success: "Renamed" });
+  const [name, setName] = useState(device.name);
+  const ok = !!name.trim() && name.trim() !== device.name;
+  return (
+    <Modal
+      title={device.phone ? "Rename the phone" : "Rename the computer"}
+      sub={device.name || undefined}
+      onClose={() => !rename.isPending && onClose()}
+      width={420}
+      footer={
+        <button type="submit" form="rename-device" className="btn btn-md btn-primary" disabled={!ok || rename.isPending}>
+          {rename.isPending && <span className="spinner" />}
+          Rename
+        </button>
+      }
+    >
+      <form id="rename-device" className="col" style={{ gap: 14 }} onSubmit={(e) => { e.preventDefault(); if (ok && !rename.isPending) rename.mutate({ id: device.id, name: name.trim() }, { onSuccess: onClose }); }}>
+        <div className="field">
+          <label htmlFor="device-name">Name</label>
+          <input id="device-name" className="input" autoFocus data-no-mic maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
+        </div>
+        <p className="hint">{device.phone ? "Your computers list the phone by this name." : "Your account and the phones paired with it show the computer by this name."}</p>
+      </form>
+    </Modal>
   );
 }
 
@@ -1376,6 +1421,7 @@ const AUDIT: Record<string, string> = {
   device_added: "Added a computer",
   device_paired: "Paired a phone",
   device_removed: "Removed a device",
+  device_renamed: "Renamed a device",
   plan_changed: "Plan changed",
   enterprise_deleted: "Deleted an enterprise",
   enterprise_created: "Created the enterprise",

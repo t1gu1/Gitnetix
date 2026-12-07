@@ -10858,6 +10858,12 @@ button.pr-status-row:hover > .grow {
   padding-block: 4px;
   border-bottom: 1px solid var(--line);
 }
+/* A row's icon buttons (rename, remove) side by side, closer than the row's own gap. */
+.row-acts {
+  display: flex;
+  gap: 2px;
+  flex-shrink: 0;
+}
 .sheet-col > .sheet-row:last-child {
   border-bottom: 0;
 }
