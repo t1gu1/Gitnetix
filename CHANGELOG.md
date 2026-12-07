@@ -14,6 +14,10 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Added (App)
+
+- On a paired phone or browser, a red dot shows on Update computer, in Settings and in the phone's More menu (and on the More tab), when the computer has a newer Gitnetix to install. The phone asks the computer every 15 minutes. Settings > Notifications > Gitnetix updates turns the dot off. Computers on an older version show no dot until they update once.
+
 ## [0.45.0] - 2026-12-07
 
 ### Added (App)

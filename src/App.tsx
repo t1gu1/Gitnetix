@@ -13,7 +13,7 @@ import { GitHubSignInPrompt, SignInPrompt } from "./components/SignInPrompt";
 import { PageMenu } from "./components/PageMenu";
 import { TooltipLayer } from "./components/Tooltip";
 import { isPageRoute, TopBar } from "./components/TopBar";
-import { updateComputer, UpdatePrompt } from "./components/UpdatePrompt";
+import { updateComputer, UpdatePrompt, useComputerNewer } from "./components/UpdatePrompt";
 import { Loading, useThumb } from "./components/ui";
 import { Dictation } from "./lib/dictation";
 import { useAppKeys } from "./lib/keys";
@@ -188,8 +188,9 @@ function MobileTabs() {
   // Off the desktop: the computers paired through the relay, to switch to another, and pairing another one, or again
   // once the desktop's address or port changed.
   const computers = useComputers().data ?? [];
+  const computerNewer = useComputerNewer();
   const pcs: Entry[] = computers.length > 1 ? [{ heading: "Computers" }, ...computers.map((c, i): MenuItem => ({ id: `pc-${c.host}`, label: c.name || "Computer", icon: i ? undefined : "check", run: () => { if (i) switchComputer(c.host); } }))] : [];
-  const pair: Entry[] = isLocal ? [] : ["sep", ...pcs, { id: "update", label: "Update computer", icon: "download", run: updateComputer }, { id: "pair", label: "Scan pairing QR code", icon: "qr", run: () => nav.go({ name: "pair" }) }];
+  const pair: Entry[] = isLocal ? [] : ["sep", ...pcs, { id: "update", label: <>Update computer{computerNewer && <span className="update-dot" aria-hidden />}</>, text: "Update computer", icon: "download", run: updateComputer }, { id: "pair", label: "Scan pairing QR code", icon: "qr", run: () => nav.go({ name: "pair" }) }];
   return (
     <nav
       ref={bar}
@@ -233,6 +234,7 @@ function MobileTabs() {
       <button
         aria-haspopup="menu"
         aria-pressed={!nav.menuOpen && inMore}
+        aria-label={computerNewer ? `More, Gitnetix ${computerNewer} for the computer` : undefined}
         onClick={(e) => {
           const b = e.currentTarget.getBoundingClientRect();
           // Inset from the screen edge, which the menu would otherwise hug at its 8px minimum.
@@ -241,6 +243,7 @@ function MobileTabs() {
       >
         <span>
           <Icon name="more" size={18} />
+          {computerNewer && <span className="update-dot" aria-hidden />}
         </span>
         More
       </button>

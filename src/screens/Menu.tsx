@@ -7,7 +7,7 @@ import type { Config, DialogPrefs, Project, UserProfile } from "../api/types";
 import { BranchTypesPage } from "../components/BranchTypes";
 import { Icon } from "../components/Icon";
 import { PageToolsSlot, SheetBox, SheetChoice, SheetLabel, SheetLink, SheetSwitch } from "../components/Sheet";
-import { CheckAndUpdate, devVersion, updateComputer } from "../components/UpdatePrompt";
+import { CheckAndUpdate, devVersion, updateComputer, useComputerNewer } from "../components/UpdatePrompt";
 import { Avatar } from "../components/Avatar";
 import { DeleteProfile, ProfileDialog, useProfiles } from "../components/Profiles";
 import { plural } from "../lib/format";
@@ -39,6 +39,7 @@ export function Menu({ onUnpair }: { onUnpair: () => void }) {
   const cfg = useConfig().data;
   const project = cfg?.projects.find((p) => p.id === nav.projectId);
   const [closing, setClosing] = useState(false);
+  const computerNewer = useComputerNewer();
   // Pages opened in place inside the panel, newest last; empty shows the menu itself. Back pops one.
   const [views, setViews] = useState<string[]>(() => (nav.menuSection ? [nav.menuSection] : []));
   const view = views[views.length - 1];
@@ -117,7 +118,8 @@ export function Menu({ onUnpair }: { onUnpair: () => void }) {
               {isLocal ? (
                 <CheckAndUpdate />
               ) : (
-                <button type="button" className="btn btn-ghost btn-sm" data-tip="Updates Gitnetix on the computer this page is connected to. It restarts by itself." onClick={updateComputer}>
+                <button type="button" className="btn btn-ghost btn-sm" data-tip={`${computerNewer ? `Gitnetix ${computerNewer} is available. ` : ""}Updates Gitnetix on the computer this page is connected to. It restarts by itself.`} onClick={updateComputer}>
+                  {computerNewer && <span className="update-dot" aria-hidden />}
                   Update computer
                 </button>
               )}

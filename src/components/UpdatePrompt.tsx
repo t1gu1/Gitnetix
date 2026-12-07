@@ -84,11 +84,32 @@ export function CheckAndUpdate() {
   );
 }
 
+const COMPUTER_NEWER = ["computerNewer"];
+
+/** Off the desktop: the newer release the computer this reaches would install (`app.newer`), for the dots on the Update
+ * computer buttons. Asks every 15 minutes, paused while idle; none with Gitnetix updates off in Settings > Notifications,
+ * or from a computer too old to tell. */
+export function useComputerNewer() {
+  const idle = useIdle();
+  const found = useQuery({
+    queryKey: COMPUTER_NEWER,
+    queryFn: () => rpc<string | null>("app.newer"),
+    enabled: !isLocal && !idle,
+    staleTime: EVERY,
+    refetchInterval: EVERY,
+    retry: false,
+  }).data;
+  return useNotify()[0].update ? found : undefined;
+}
+
 /** Off the desktop: updates Gitnetix on the computer this reaches (`app.update`), which restarts by itself once installed. */
 export function updateComputer() {
   const t = progress("Checking the computer for updates…");
   rpc<string | null>("app.update").then(
-    (v) => t.end(v ? `Updating the computer to Gitnetix ${v}. It restarts by itself.` : "Gitnetix is up to date on the computer"),
+    (v) => {
+      queryClient.setQueryData(COMPUTER_NEWER, null);
+      t.end(v ? `Updating the computer to Gitnetix ${v}. It restarts by itself.` : "Gitnetix is up to date on the computer");
+    },
     (e) => t.end(`Could not update the computer: ${e instanceof Error ? e.message : e}`, "error"),
   );
 }

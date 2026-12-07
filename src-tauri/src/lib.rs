@@ -452,12 +452,15 @@ mod desktop {
             use std::sync::atomic::{AtomicBool, Ordering};
             static UPDATING: AtomicBool = AtomicBool::new(false);
             let h = app.handle().clone();
-            let _ = gitnetix_core::rpc::UPDATE.set(Box::new(move || {
+            let _ = gitnetix_core::rpc::UPDATE.set(Box::new(move |install| {
                 let h = h.clone();
                 Box::pin(async move {
                     use tauri_plugin_updater::UpdaterExt;
                     let Some(u) = h.updater().map_err(|e| e.to_string())?.check().await.map_err(|e| e.to_string())? else { return Ok(None) };
                     let version = u.version.clone();
+                    if !install {
+                        return Ok(Some(version));
+                    }
                     // A second ask while the first downloads would write the same app file at once.
                     if UPDATING.swap(true, Ordering::SeqCst) {
                         return Ok(Some(version));
