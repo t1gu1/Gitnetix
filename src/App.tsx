@@ -175,6 +175,8 @@ function MobileTabs() {
   const nav = useNav();
   const r = nav.route;
   const bar = useRef<HTMLElement>(null);
+  // Whether the last touch went down on a tab, which alone lets a drag switch tabs.
+  const pressed = useRef(false);
   const [more, setMore] = useState<{ x: number; y: number } | null>(null);
   const inMore = MORE_PAGES.some((p) => p.route.name === r.name);
   const tab = inMore ? MOBILE_TABS.length : MOBILE_TABS.findIndex((t) => t.route.name === r.name);
@@ -194,10 +196,16 @@ function MobileTabs() {
       className="mobile-tabs"
       aria-label="Sections"
       // Dragging across the bar opens the tab under the pointer, like Seg.
-      // Touch captures the pressed button, whose click on release would undo the drag.
-      onPointerDown={(e) => (e.target as Element).releasePointerCapture(e.pointerId)}
+      onPointerDown={(e) => {
+        const t = e.target as Element;
+        pressed.current = !!t.closest(".mobile-tabs > button");
+        // Touch captures the pressed button, whose click on release would undo the drag. A touch below the tabs keeps its
+        // capture on the bar: that strip is the iOS home indicator, swiped up to leave or switch apps, which must open no
+        // tab here nor change the switcher above.
+        if (pressed.current) t.releasePointerCapture(e.pointerId);
+      }}
       onPointerMove={(e) => {
-        if (!e.buttons) return;
+        if (!e.buttons || !pressed.current) return;
         const btn = document.elementFromPoint(e.clientX, e.clientY)?.closest(".mobile-tabs > button");
         const t = btn && MOBILE_TABS[[...e.currentTarget.querySelectorAll(":scope > button")].indexOf(btn)];
         if (t && (nav.menuOpen || r.name !== t.route.name)) nav.go(t.route);
