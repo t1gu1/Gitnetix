@@ -146,6 +146,8 @@ export function Workspace() {
     else setDialog({ kind, branch, onto });
   });
   const finish = useFinishHandlers(pid, actions.continueOn, (branch, cwd, stay, into) => setDialog({ kind: "merge", branch, cwd, stay, into }));
+  // On a phone, a worktree merged or deleted from the map folds the agent panel stacked under it. Not saved: the desktop shares the flag.
+  const foldAgent = () => !focused && matchMedia(STACKED).matches && setTermOpen(false, false);
   const rebasing = useRebasing(pid);
   const locks = useLocks(pid);
   // Asked to rebase or resolve, before AI has anything to say.
@@ -1082,12 +1084,16 @@ export function Workspace() {
           worktree={dialog.cwd}
           stay={dialog.stay}
           onClose={() => setDialog(null)}
-          // On a phone, a worktree merged from the map folds the agent panel stacked under it. Not saved: the desktop shares the flag.
-          onMerged={dialog.cwd && !focused ? () => matchMedia(STACKED).matches && setTermOpen(false, false) : undefined}
+          onMerged={dialog.cwd ? foldAgent : undefined}
         />
       )}
       {closingSession && (
-        <CloseWorktreeModal session={closingSession} finish={finish} onClose={() => setClosingSession(null)} />
+        <CloseWorktreeModal
+          session={closingSession}
+          // Only the session's own worktree folds the panel, not a subagent's branch deleted from the same modal.
+          finish={{ ...finish, discard: (s) => { finish.discard(s); if (s.cwd === closingSession.cwd) foldAgent(); } }}
+          onClose={() => setClosingSession(null)}
+        />
       )}
       {cleanup && (
         <CleanupModal
@@ -1144,7 +1150,7 @@ export function Workspace() {
         <RebaseOntoBranchModal pid={pid} branch={dialog.branch} onto={dialog.onto} retarget={dialog.kind === "dropOnto"} branches={o.branches} defaultBranch={o.defaultBranch} labelOf={labelOf} onClose={() => setDialog(null)} onChildren={(b) => setDialog({ kind: "children", branch: b })} />
       )}
       {dialog?.kind === "delete" && dialogView?.worktree && (
-        <DiscardWorktreeModal branch={dialog.branch} path={dialogView.worktree} onClose={() => setDialog(null)} onConfirm={() => finish.discard({ projectId: pid, branch: dialog.branch, cwd: dialogView.worktree! })} />
+        <DiscardWorktreeModal branch={dialog.branch} path={dialogView.worktree} onClose={() => setDialog(null)} onConfirm={() => { finish.discard({ projectId: pid, branch: dialog.branch, cwd: dialogView.worktree! }); foldAgent(); }} />
       )}
       {dialog?.kind === "abortSwitch" && o?.inProgress && (
         <AbortSwitchModal op={o.inProgress} branch={dialog.branch} path={o.project.path} onClose={() => setDialog(null)} onConfirm={() => actions.abortAndSwitch(dialog.branch)} />
