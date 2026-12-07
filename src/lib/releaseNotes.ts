@@ -16,3 +16,9 @@ export function releasesBetween(list: GitHubRelease[], from: string, to: string)
     .filter((r) => order(r.version, from) > 0 && order(r.version, to) <= 0)
     .sort((a, b) => order(b.version, a.version));
 }
+
+/** True when the updater feed's `minimum_version`, set by the Kill switch workflow, is past `current`: that version must update. */
+export function updateRequired(feed: Record<string, unknown>, current: string): boolean {
+  const min = typeof feed.minimum_version === "string" ? feed.minimum_version.trim().replace(/^v/, "") : "";
+  return !!min && order(current, min) < 0;
+}

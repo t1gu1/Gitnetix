@@ -265,8 +265,21 @@ jobs:
   publish:
     needs: [build, test]
     runs-on: ubuntu-latest
+    # The kill switch workflow edits the same feed: one at a time, so neither drops the other's minimum_version.
+    concurrency: updater-feed
     steps:
       - uses: actions/checkout@v7
+
+      # Keeps the kill switch on: reads minimum_version from the live feed before this release replaces it as the latest.
+      - name: Read the kill switch
+        id: live
+        run: |
+          code=$(curl -sSL -o live.json -w '%{http_code}' "https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/latest.json")
+          case "$code" in
+            200) echo "minimum_version=$(jq -r '.minimum_version // ""' live.json)" >> "$GITHUB_OUTPUT" ;;
+            404) echo "::warning::The latest release has no latest.json, so the kill switch starts off. Run the Kill switch workflow to turn it back on." ;;
+            *) echo "::error::Could not read the live latest.json (HTTP $code)"; exit 1 ;;
+          esac
 
       # The release notes are this version's CHANGELOG.md section, without its heading,
       # or the Unreleased section when the tag was pushed without dating the changelog.
@@ -308,6 +321,7 @@ jobs:
       - name: Publish updater manifest
         env:
           GH_TOKEN: ${{ github.token }}
+          MINIMUM_VERSION: ${{ steps.live.outputs.minimum_version }}
         run: |
           TAG="${GITHUB_REF_NAME}"
           BASE_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
@@ -327,7 +341,8 @@ jobs:
             --argjson linux "$LINUX" \
             --argjson macos "$MACOS" \
             --argjson windows "$WINDOWS" \
-            '{version: $version, notes: $notes, pub_date: $pub_date,
+            --arg minimum_version "$MINIMUM_VERSION" \
+            '{version: $version, notes: $notes, pub_date: $pub_date, minimum_version: $minimum_version,
               platforms: {
                 "linux-x86_64": $linux,
                 "darwin-aarch64": $macos,

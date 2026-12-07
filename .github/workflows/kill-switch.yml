@@ -1,0 +1,51 @@
+name: Kill switch
+
+# Forces every installed app older than a version to update. Sets minimum_version in the updater feed (latest.json) of
+# the latest release. Apps read it at launch and every 15 minutes, and below it show an update dialog they can't close.
+# The release workflow copies the value into each new release's feed. An empty version turns the switch off.
+# From a terminal: gh workflow run kill-switch.yml -f minimum_version=0.42.0
+on:
+  workflow_dispatch:
+    inputs:
+      minimum_version:
+        description: Oldest version allowed to run, like 0.42.0. Leave empty to turn the kill switch off.
+        type: string
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  set:
+    runs-on: ubuntu-latest
+    # The release workflow's publish job writes the same feed.
+    concurrency: updater-feed
+    steps:
+      - name: Set minimum_version in latest.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MIN: ${{ inputs.minimum_version }}
+        run: |
+          MIN="${MIN#v}"
+          TAG=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern latest.json --dir feed
+          LATEST=$(jq -r .version feed/latest.json)
+          if [ -n "$MIN" ]; then
+            if ! [[ "$MIN" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::\"$MIN\" is not a version like 0.42.0"
+              exit 1
+            fi
+            # Apps update to the latest release: a minimum past it would leave no release that passes.
+            if [ "$(printf '%s\n%s\n' "$MIN" "$LATEST" | sort -V | tail -1)" != "$LATEST" ]; then
+              echo "::error::$MIN is newer than the latest release, $LATEST"
+              exit 1
+            fi
+          fi
+          jq --arg min "$MIN" '.minimum_version = $min' feed/latest.json > latest.json
+          cat latest.json
+          gh release upload "$TAG" latest.json --clobber --repo "$GITHUB_REPOSITORY"
+          if [ -n "$MIN" ]; then
+            echo "Kill switch on: apps older than $MIN must update to $LATEST." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Kill switch off." >> "$GITHUB_STEP_SUMMARY"
+          fi

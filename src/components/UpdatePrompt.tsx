@@ -7,13 +7,16 @@ import { isLocal, openExternal } from "../api/transport";
 import { plural } from "../lib/format";
 import { useIdle } from "../lib/motion";
 import { useNotify } from "../lib/useNews";
-import { notes, releasesBetween, type ReleaseNote } from "../lib/releaseNotes";
+import { notes, releasesBetween, updateRequired, type ReleaseNote } from "../lib/releaseNotes";
 import { toast } from "../lib/toast";
 import { Icon } from "./Icon";
 import { ErrorBox, Markdown, Modal } from "./ui";
 
 /** The version this app runs: a dev build keeps 0.1.0 in its config, so it goes by the newest release tag. */
 export const devVersion = import.meta.env.DEV ? __DEV_TAG__?.replace(/^v/, "") : undefined;
+
+/** The kill switch: the feed names a minimum version past this one, so the prompt can't be closed. */
+const required = (u: Update) => updateRequired(u.rawJson, devVersion ?? u.currentVersion);
 
 let show: (u: Update) => void = () => {};
 
@@ -82,7 +85,8 @@ export function CheckAndUpdate() {
 }
 
 /** On launch, asks to install a newer release published on GitHub; `checkUpdate` asks again on demand.
- *  Then checks again every 15 minutes, only the dots telling of a find. */
+ *  Then checks again every 15 minutes, only the dots telling of a find, unless the kill switch requires it: then the
+ *  prompt opens on any check, past the Notifications setting, and can't be closed. */
 export function UpdatePrompt() {
   const [update, setUpdate] = useState<Update | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
@@ -90,23 +94,24 @@ export function UpdatePrompt() {
   const idle = useIdle();
   const [{ update: tellUpdate }] = useNotify();
   // Paused while idle or hidden, as the animations; back from idle past 15 minutes, it checks at once and the 15 minutes start over.
-  // A find stops it: the update button checks again anyway.
+  // A required update stops it. Any other find doesn't, so a kill switch turned on later still reaches an app left open.
   const found = useQuery({
     queryKey: NEWER,
     queryFn: newer,
-    enabled: (q) => isLocal && !import.meta.env.DEV && !idle && !q.state.data,
+    enabled: (q) => isLocal && !import.meta.env.DEV && !idle && !(q.state.data && required(q.state.data)),
     staleTime: EVERY,
     refetchInterval: EVERY,
     retry: false,
   });
-  // Only the launch check opens the prompt; offline, the next launch tries again.
+  // Only the launch check opens the prompt, or any check of a required update; offline, the next launch tries again.
   const launched = useRef(false);
   useEffect(() => {
-    if (found.isPending || launched.current) return;
+    if (found.isPending) return;
+    const first = !launched.current;
     launched.current = true;
     // Off in Settings > Notifications: Check and update still opens it.
-    if (found.data && tellUpdate) setUpdate(found.data);
-  }, [found.isPending]);
+    if (found.data && (required(found.data) || (first && tellUpdate))) setUpdate(found.data);
+  }, [found.data, found.isPending]);
 
   useEffect(() => {
     show = setUpdate;
@@ -154,12 +159,14 @@ export function UpdatePrompt() {
 
   const busy = progress !== null;
   const close = () => !busy && setUpdate(null);
+  const must = required(update);
 
   return (
     <Modal
-      title={`Gitnetix ${update.version} is available`}
-      sub={`You have ${devVersion ? `a dev build of ${devVersion}` : update.currentVersion}${between.data ? `, ${plural(shown.length, "release")} behind` : ""}`}
-      onClose={close}
+      title={must ? `Update to Gitnetix ${update.version} to keep using it` : `Gitnetix ${update.version} is available`}
+      sub={`You have ${devVersion ? `a dev build of ${devVersion}` : update.currentVersion}${must ? ", which no longer works" : ""}${between.data ? `, ${plural(shown.length, "release")} behind` : ""}`}
+      // No close button, Escape or click outside: the app stays blocked until it updates.
+      onClose={must ? undefined : close}
       width={920}
       height={820}
       footer={

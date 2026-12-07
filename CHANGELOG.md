@@ -21,6 +21,7 @@ the in-app update prompt.
 - Copy the phone pairing code as a link, beside its QR code in Settings and in Pair a phone, and paste it under Or paste the pairing link on the phone page or in the phone app. A phone without a camera, or another computer's browser at app.gitnetix.app, pairs this way. The link works once, within 2 minutes. A computer's browser shows as Browser in your list of phones.
 - The clone dialog is wider and its repository list taller. Filter the list to public, private or forked repositories, and sort it by last update, name or owner. Each row shows when the repository last changed and whether it is a fork.
 - With no Git host linked, the clone dialog offers Sign in with GitHub, and a way to GitLab, Bitbucket and Gitea under Git providers, so your repositories show up to pick from instead of pasting a URL.
+- When a version of Gitnetix stops working, the update prompt can require the update. It opens at launch or within 15 minutes, even with Gitnetix updates off in Settings > Notifications, and has no close button: update and restart to keep using Gitnetix.
 
 ### Fixed (App)
 - GitLab repositories in the clone dialog no longer all show as Private.
