@@ -166,3 +166,23 @@ async fn reads_a_forks_pull_request_from_the_repository_it_went_to() {
     rpc::call(&k, "projects.setPrefs", json!({ "projectId": pid, "prRepo": null })).await.unwrap();
     assert_eq!(pr_repo().await, Value::Null);
 }
+
+/// Pull requests of a project with nothing to read them from (here no origin; in the app, most often no GitHub account):
+/// the window polls them every minute, and the error log line went out in the usage statistics as an error met. A
+/// missing connection is a setup step the window shows, so it is an info line.
+#[tokio::test]
+async fn logs_a_missing_connection_as_info() {
+    let tmp = tempfile::tempdir().unwrap();
+    let repo = tmp.path().join("repo");
+    sh(tmp.path(), &["init", "-q", "-b", "main", repo.to_str().unwrap()]);
+    std::fs::write(repo.join("app.rs"), numbered(3)).unwrap();
+    commit(&repo, "init");
+
+    let k = Gitnetix::open(&tmp.path().join("home")).unwrap();
+    let added = rpc::call(&k, "projects.add", json!({ "paths": [repo.to_string_lossy()] })).await.unwrap();
+    let r = rpc::call(&k, "prs.list", json!({ "projectId": added[0]["id"] })).await;
+    assert!(matches!(r, Err(gitnetix_core::Error::NotConnected(_))), "{r:?}");
+
+    let logged = gitnetix_core::log::all().into_iter().filter(|e| e.text.starts_with("prs.list") && e.text.contains("no origin remote")).map(|e| (e.error, e.text)).collect::<Vec<_>>();
+    assert!(matches!(&logged[..], [(false, t)] if t.starts_with("prs.list skipped after")), "{logged:?}");
+}

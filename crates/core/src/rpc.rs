@@ -528,6 +528,9 @@ pub async fn call(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
         Ok(_) if !quiet => crate::log::info(format!("Done {method} in {ms}ms")),
         // Not a failure: the system asks the user first, and the window reads again once they allow it (`Event::KeychainOpen`).
         Err(Error::KeychainWait) => crate::log::info(format!("{method} waits for keychain access after {ms}ms: answer the system prompt")),
+        // Not a failure either: an account or remote the user hasn't set up. The window says what to connect, and the
+        // minute-by-minute pull request and ticket reads would otherwise report it as an error on every run.
+        Err(e @ Error::NotConnected(_)) => crate::log::info(format!("{method} skipped after {ms}ms: {e}")),
         Err(e) => crate::log::error(format!("{method} failed after {ms}ms: {e}")),
         _ => {}
     }
