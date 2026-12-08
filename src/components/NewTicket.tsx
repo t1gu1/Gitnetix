@@ -317,8 +317,8 @@ function TicketForm({ projectId, branch, study, draft: kept, edit }: TicketAsk) 
       {step === "form" ? (
         <>
           <div className="field">
-            <span className="flabel" id="nt-type">Type</span>
-            <Seg grid label="Type" value={tpl?.id ?? ""} onChange={setTemplate} options={templates.map((t) => ({ value: t.id, label: t.name }))} />
+            <span className="flabel" id="nt-type">Template used to write the ticket</span>
+            <Seg grid label="Template" value={tpl?.id ?? ""} onChange={setTemplate} options={templates.map((t) => ({ value: t.id, label: t.name }))} />
           </div>
           {!edit && destination}
           {branch ? (
