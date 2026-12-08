@@ -4145,8 +4145,9 @@ impl Gitnetix {
             None => self.base_of(&p, branch, &default).await,
         };
         let (local_ref, origin_ref) = (format!("refs/heads/{branch}"), format!("refs/remotes/origin/{branch}"));
-        let (local, origin) = tokio::join!(git.rev_parse(&local_ref), git.rev_parse(&origin_ref));
-        let (local, origin) = (local.ok(), origin.ok());
+        // Listed, not rev-parsed: a branch never pushed (or not pulled yet) lacks one, and rev-parse logs that as an error.
+        let mut tips = git.ref_tips(&[&local_ref, &origin_ref], None).await?;
+        let (local, origin) = (tips.remove(&local_ref), tips.remove(&origin_ref));
         // Both copies' commits, so origin's not-yet-pulled ones show above the local tip.
         let mut revs: Vec<String> = [&local, &origin].into_iter().flatten().cloned().collect();
         if revs.is_empty() {

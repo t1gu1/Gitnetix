@@ -886,6 +886,9 @@ async fn commits_flag_unpushed() {
     assert_eq!(unpushed(&main), [rev(&repo, "main")]);
     let feat = call(&k, "workspace.commits", json!({ "projectId": pid, "branch": "feat/x" })).await;
     assert_eq!(unpushed(&feat), [rev(&repo, "feat/x")]);
+    // Its missing origin copy is no error: the Logs page and the error reports stay clean.
+    let logged = gitnetix_core::log::all().into_iter().filter(|e| e.error && e.text.contains("refs/remotes/origin/feat/x")).map(|e| e.text).collect::<Vec<_>>();
+    assert!(logged.is_empty(), "{logged:?}");
 }
 
 #[tokio::test]
