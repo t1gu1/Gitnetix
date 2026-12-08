@@ -56,6 +56,10 @@ static LIVE: Mutex<Live> = Mutex::new(Live { on: false, connected: false, hooks:
 static RUNNING: AtomicBool = AtomicBool::new(false);
 /// Wakes the relay task when the socket is no longer wanted, instead of at the next message.
 static WAKE: Notify = Notify::const_new();
+/// How a relay handshake answered 502, 503 or 504 starts: its server is down behind its proxy, as while a deploy restarts it.
+const UNAVAILABLE: &str = "the relay is unavailable";
+/// A deploy restarts the server within seconds: the relay unavailable for longer is an error in the log.
+const RESTART: Duration = Duration::from_secs(60);
 
 /// This computer as a host of the account: its device id and the token that opens the relay. An error when the keychain
 /// can't answer, which isn't the same as no host.
@@ -314,7 +318,10 @@ fn start(k: &Gitnetix) {
     }
     tokio::spawn(async move {
         let mut wait = 1;
+        // This outage's error is in the log.
         let mut said = false;
+        // Since when the relay answers it is unavailable.
+        let mut down: Option<std::time::Instant> = None;
         while LIVE.lock().unwrap().on {
             let res = match read_host() {
                 // No host on this server, such as a dev build beside the installed app: nothing to connect as, and nothing
@@ -327,6 +334,10 @@ fn start(k: &Gitnetix) {
                 // The keychain can't answer yet (locked at login, a prompt waiting): tried again like a relay that didn't.
                 Err(e) => Err(e),
             };
+            // Connected this time: the next failure is a new outage.
+            if LIVE.lock().unwrap().connected {
+                (said, down) = (false, None);
+            }
             connected(&k.events, false);
             match res {
                 Ok(true) => wait = 1,
@@ -344,6 +355,13 @@ fn start(k: &Gitnetix) {
                 }
                 // The keychain waits for its prompt: not an outage, tried again without a word.
                 Err(Error::KeychainWait) => {}
+                // A deploy: an error only once it lasts longer than one would.
+                Err(Error::Http(e)) if !said && e.starts_with(UNAVAILABLE) && down.is_none_or(|t| t.elapsed() < RESTART) => {
+                    if down.is_none() {
+                        crate::log::info(format!("Live updates: {e}, as while its server restarts, so this computer tries again"));
+                        down = Some(std::time::Instant::now());
+                    }
+                }
                 // Once per outage in the log, not once per try.
                 Err(e) if !said => {
                     crate::log::error(format!("Live updates: {e}"));
@@ -369,6 +387,7 @@ async fn session(k: &std::sync::Arc<Gitnetix>, token: &str) -> Result<bool> {
     let (ws, _) = match opened {
         Ok(c) => c,
         Err(tungstenite::Error::Http(r)) if r.status() == 401 => return Err(Error::NotConnected("the relay refused this computer's device token".into())),
+        Err(tungstenite::Error::Http(r)) if matches!(r.status().as_u16(), 502..=504) => return Err(Error::Http(format!("{UNAVAILABLE}: {}", r.status()))),
         Err(e) => return Err(Error::Http(format!("the relay: {e}"))),
     };
     connected(&k.events, true);
