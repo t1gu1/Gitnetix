@@ -14,9 +14,14 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Added (App)
+
+- On a tablet or desktop, the header has a computer menu to switch computer, update, and pair.
+
 ### Fixed (App)
 
 - On a phone or tablet, the screen no longer turns off while you dictate. It stays on from the tap on the mic until the words are in the text box, in the Android app and in the phone's browser.
+- The dictation mic stays above the keyboard and is no longer cut off, including in the installed iPhone app.
 
 ## [0.45.1] - 2026-12-07
 
