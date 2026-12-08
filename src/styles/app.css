@@ -383,7 +383,8 @@ a:hover {
   background: transparent;
   color: var(--muted);
 }
-.hdr-gear:hover {
+.hdr-gear:hover,
+.hdr-gear[aria-expanded="true"] {
   background: var(--raised);
   color: var(--fg);
 }

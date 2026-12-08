@@ -3,10 +3,13 @@ import { useQuery } from "@tanstack/react-query";
 
 import { command, isLocal, isPhoneApp, isTauri, saveRelay, saveRemote, testRemote } from "../api/transport";
 import { queryClient } from "../api/hooks";
+import type { Entry, MenuItem } from "../components/ContextMenu";
 import { Icon } from "../components/Icon";
 import { Logo } from "../components/Logo";
 import { ago, Busy, ErrorBox } from "../components/ui";
+import { updateComputer, useComputerNewer } from "../components/UpdatePrompt";
 import { plural } from "../lib/format";
+import { useNav } from "../lib/nav";
 import { copyToClipboard, toast, Toasts, writeClipboard } from "../lib/toast";
 import zxingWasm from "zxing-wasm/reader/zxing_reader.wasm?url";
 
@@ -76,6 +79,17 @@ export function switchComputer(host: string) {
   );
 }
 
+/** Off the desktop: the computers paired through the relay, to switch to another, updating the one in use, and pairing
+ * another one, or again once the desktop's address or port changed. The More tab's menu on a phone, the header's computer
+ * button on a wider screen. */
+export function useComputerItems(): Entry[] {
+  const nav = useNav();
+  const computers = useComputers().data ?? [];
+  const newer = useComputerNewer();
+  const pcs: Entry[] = computers.length > 1 ? [{ heading: "Computers" }, ...computers.map((c, i): MenuItem => ({ id: `pc-${c.host}`, label: c.name || "Computer", icon: i ? undefined : "check", run: () => { if (i) switchComputer(c.host); } }))] : [];
+  return [...pcs, { id: "update", label: <>Update computer{newer && <span className="update-dot" aria-hidden />}</>, text: "Update computer", icon: "download", run: updateComputer }, { id: "pair", label: "Scan pairing QR code", icon: "qr", run: () => nav.go({ name: "pair" }) }];
+}
+
 /** Forgets the computer in use. The page starts over on the next one paired here, or on pairing once none is left. */
 export function forgetComputer() {
   relay<Computer[]>("relay_forget").then(
@@ -113,7 +127,7 @@ function Computers() {
 
 /**
  * Mobile / browser: connect to a desktop running Gitnetix.
- * `scan`: open the camera right away (More › Scan pairing QR code). `link`: pair with it right away (`openedWith`).
+ * `scan`: open the camera right away (Scan pairing QR code, in More or the header's computer menu). `link`: pair with it right away (`openedWith`).
  * `onBack`: opened over the app, which it can return to.
  */
 export function Pair({ onPaired, error, scan, link, onBack }: { onPaired: () => void; error?: string; scan?: boolean; link?: string; onBack?: () => void }) {

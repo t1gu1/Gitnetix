@@ -9,6 +9,7 @@ import {
 import { createPortal } from "react-dom";
 
 import { useAction, useAgents, useConfig, useProjects, useReorderProjects } from "../api/hooks";
+import { currentRelay, isLocal } from "../api/transport";
 import type { ProjectSummary } from "../api/types";
 import { lastWorkIn } from "../lib/agentLog";
 import { plural } from "../lib/format";
@@ -17,9 +18,11 @@ import { animates } from "../lib/motion";
 import { PAGES, useNav, type Route } from "../lib/nav";
 import { newsKey, newsPages, readSeen } from "../lib/news";
 import { useNotify, useUnread } from "../lib/useNews";
+import { useComputerItems } from "../screens/Pair";
+import { ContextMenu } from "./ContextMenu";
 import { Icon } from "./Icon";
 import { ProfileButton } from "./Profiles";
-import { useNewerRelease } from "./UpdatePrompt";
+import { useComputerNewer, useNewerRelease } from "./UpdatePrompt";
 import { FixedWidth, LONG_PRESS, useThumb } from "./ui";
 
 /** Worktrees has its own square button next to the menu instead of a page tab. */
@@ -367,6 +370,7 @@ export function TopBar() {
           </button>
         </nav>
         <div className="hdr-tools">
+          {!isLocal && <ComputerButton />}
           <button
             className="hdr-gear hide-narrow"
             aria-label={newer ? "Settings, update available" : "Settings"}
@@ -403,6 +407,33 @@ export function TopBar() {
           );
         })}
       </nav>
+    </>
+  );
+}
+
+/** Off the desktop, on a screen wide enough to hide the More tab: the computers to switch to, update and pair, as in More. */
+function ComputerButton() {
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const items = useComputerItems();
+  const newer = useComputerNewer();
+  const name = currentRelay() || "your desktop";
+  return (
+    <>
+      <button
+        className="hdr-gear hide-narrow"
+        aria-haspopup="menu"
+        aria-expanded={!!menu}
+        aria-label={`Computer, connected to ${name}${newer ? `, Gitnetix ${newer} available` : ""}`}
+        data-tip={menu ? undefined : `Connected to ${name}. Switch computer, update or pair`}
+        onClick={(e) => {
+          const b = e.currentTarget.getBoundingClientRect();
+          setMenu({ x: b.right - 6, y: b.bottom + 4 });
+        }}
+      >
+        <Icon name="swap" size={16} />
+        {newer && <span className="update-dot" aria-hidden />}
+      </button>
+      {menu && <ContextMenu {...menu} alignRight label="Computers" items={items} onClose={() => setMenu(null)} />}
     </>
   );
 }

@@ -13,7 +13,7 @@ import { GitHubSignInPrompt, SignInPrompt } from "./components/SignInPrompt";
 import { PageMenu } from "./components/PageMenu";
 import { TooltipLayer } from "./components/Tooltip";
 import { isPageRoute, TopBar } from "./components/TopBar";
-import { updateComputer, UpdatePrompt, useComputerNewer } from "./components/UpdatePrompt";
+import { UpdatePrompt, useComputerNewer } from "./components/UpdatePrompt";
 import { Loading, useThumb } from "./components/ui";
 import { Dictation } from "./lib/dictation";
 import { useAppKeys } from "./lib/keys";
@@ -28,7 +28,7 @@ import { Analytics } from "./screens/Analytics";
 import { Menu, PushAsk } from "./screens/Menu";
 import { NewItem } from "./screens/NewItem";
 import { AgentSetup, agentReady, Onboarding } from "./screens/Onboarding";
-import { openedWith, Pair, switchComputer, useComputers } from "./screens/Pair";
+import { openedWith, Pair, useComputerItems } from "./screens/Pair";
 import { RebaseRuns } from "./screens/RebaseRun";
 import { PullRequests } from "./screens/PullRequests";
 import { ReleaseNotes } from "./screens/ReleaseNotes";
@@ -185,12 +185,9 @@ function MobileTabs() {
   const unread: string[] = newsPages(useUnread(nav.projectId)).filter((p) => tabDots && (nav.menuOpen || p !== r.name));
   // The bubble behind the current tab's icon, sliding from the previous one; none while the menu is open.
   const bubble = useThumb(bar, nav.menuOpen ? -1 : tab, MOBILE_TABS.length + 1, ":scope > button > span");
-  // Off the desktop: the computers paired through the relay, to switch to another, and pairing another one, or again
-  // once the desktop's address or port changed.
-  const computers = useComputers().data ?? [];
   const computerNewer = useComputerNewer();
-  const pcs: Entry[] = computers.length > 1 ? [{ heading: "Computers" }, ...computers.map((c, i): MenuItem => ({ id: `pc-${c.host}`, label: c.name || "Computer", icon: i ? undefined : "check", run: () => { if (i) switchComputer(c.host); } }))] : [];
-  const pair: Entry[] = isLocal ? [] : ["sep", ...pcs, { id: "update", label: <>Update computer{computerNewer && <span className="update-dot" aria-hidden />}</>, text: "Update computer", icon: "download", run: updateComputer }, { id: "pair", label: "Scan pairing QR code", icon: "qr", run: () => nav.go({ name: "pair" }) }];
+  const computerItems = useComputerItems();
+  const pair: Entry[] = isLocal ? [] : ["sep", ...computerItems];
   return (
     <nav
       ref={bar}
