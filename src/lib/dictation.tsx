@@ -296,8 +296,9 @@ const coarse = matchMedia("(pointer: coarse)").matches;
 /** Fits mic `b` to `field`, with room made for it on the box's right; `place` puts it inside the box's right edge. */
 function attach(field: Field, b: HTMLElement) {
   // What scrolls the box (a dialog's body, say) hides part of it: the mic stays in the part in view, not over the dialog's footer.
+  // Not the body: CSS gives its overflow to the window, so it cuts nothing of its own.
   const clips: HTMLElement[] = [];
-  for (let el = field.parentElement; el; el = el.parentElement) if (getComputedStyle(el).overflowY !== "visible") clips.push(el);
+  for (let el = field.parentElement; el && el !== document.body; el = el.parentElement) if (getComputedStyle(el).overflowY !== "visible") clips.push(el);
   const one = field.tagName === "INPUT";
   const s = getComputedStyle(field);
   field.dataset.mic = ""; // room for it on the right, in the stylesheet
@@ -309,20 +310,22 @@ function attach(field: Field, b: HTMLElement) {
     // Only on a change: touch screens re-place their mics when the page changes.
     if (field.style.getPropertyValue("--mic-w") !== w) field.style.setProperty("--mic-w", w);
     const r = field.getBoundingClientRect();
-    // The part of the page on screen: a phone's keyboard covers its bottom without resizing it, so the mic stays above the keyboard.
-    const v = visualViewport;
-    let [lo, hi] = v ? [v.offsetTop, v.offsetTop + v.height] : [-Infinity, Infinity];
+    let [lo, hi] = [-Infinity, Infinity];
     for (const c of clips) {
       const top = c.getBoundingClientRect().top + c.clientTop;
       lo = Math.max(lo, top);
       hi = Math.min(hi, top + c.clientHeight);
     }
+    // The bottom of the page on screen: a phone's keyboard covers it without resizing the page, so the mic rises above the keyboard.
+    // It only moves the mic, never cuts it: an installed iPhone app can report it wrong as the keyboard opens (WebKit bug 237851), which cut the mic away.
+    const v = visualViewport;
+    const bottom = Math.min(hi, v ? v.offsetTop + v.height : Infinity);
     // Centered in a one-line box; on the last line of a multi-line one (or of its part in view), so it keeps to the bottom corner as the box grows.
     // As far from the right edge as from the bottom. A multi-line box's last line, from its bottom edge: border, padding, then half a line less half the mic.
     // "normal" lines are about 1.2 times the font.
     const gap = one ? (r.height - b.offsetHeight) / 2 : parseFloat(s.borderBottomWidth) + parseFloat(s.paddingBottom) + ((parseFloat(s.lineHeight) || parseFloat(s.fontSize) * 1.2) - b.offsetHeight) / 2;
     // Never above the box's top corner (a sliver in view): the clip below cuts it there instead of it riding the box's border.
-    const top = one ? r.top + gap : Math.max(r.top + gap, Math.min(r.bottom, hi) - b.offsetHeight - gap);
+    const top = one ? r.top + gap : Math.max(r.top + gap, Math.min(r.bottom, bottom) - b.offsetHeight - gap);
     b.style.transform = `translate(${r.right - b.offsetWidth - gap}px, ${top}px)`;
     // Cut where the box is cut, clicks included.
     b.style.clipPath = `inset(${Math.max(0, lo - top)}px 0 ${Math.max(0, top + b.offsetHeight - hi)}px)`;
