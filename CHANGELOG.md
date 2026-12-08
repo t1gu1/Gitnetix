@@ -14,6 +14,8 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+## [0.45.2] - 2026-12-07
+
 ### Added (App)
 
 - On a tablet or desktop, the header has a computer menu to switch computer, update, and pair.
