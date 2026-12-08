@@ -19,6 +19,7 @@ the in-app update prompt.
 - A Gitnetix server restart no longer logs "Live updates: … 502 Bad Gateway" as an error. A relay that answers 502, 503 or 504 gets one info line in the Logs page, and an error only if it lasts more than a minute. Live updates already came back by themselves within seconds.
 - Each relay outage now gets its own line in the Logs page. Before, only the first outage after the app started did.
 - A project whose pull requests or tickets need an account you haven't connected (GitHub, GitLab, Jira...) or a remote it doesn't have no longer logs "not connected" as an error every 10 minutes. It is now an info line in the Logs page, and the Pull requests page still says what to connect.
+- When Jira, Trello, Asana or Linear answers with an error page, such as Linear's "504 Gateway Timeout", the Tickets page no longer shows the page's HTML code. It shows the status and, for a server error, that the problem is on the tracker's side and to try again in a few minutes.
 
 ### Added (App)
 

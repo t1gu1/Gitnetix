@@ -240,14 +240,19 @@ async fn done(res: reqwest::Response, who: &str) -> Result<()> {
 fn parse(status: reqwest::StatusCode, text: &str, who: &str) -> Result<Value> {
     let v: Value = serde_json::from_str(text).unwrap_or(Value::Null);
     if !status.is_success() {
+        let text = text.trim();
         let msg = v["errorMessages"][0]
             .as_str()
             .or(v["message"].as_str())
             .or(v["errors"][0]["message"].as_str())
             .map(String::from)
-            // Jira answers a bad token with plain text, not JSON.
-            .unwrap_or_else(|| text.trim().chars().take(200).collect());
-        return Err(Error::Http(format!("{who} {status}: {msg}")));
+            // Jira answers a bad token with plain text, not JSON. An HTML page, such as a proxy's 504, says no more than the status.
+            .or_else(|| (!text.is_empty() && !text.starts_with('<')).then(|| text.chars().take(200).collect()));
+        return Err(Error::Http(match msg {
+            Some(m) => format!("{who} {status}: {m}"),
+            None if status.is_server_error() => format!("{who} {status}: the problem is on {who}'s side, try again in a few minutes"),
+            None => format!("{who} {status}"),
+        }));
     }
     // An HTML page (wrong site URL) would otherwise read as "no tickets".
     if v.is_null() {
@@ -3484,6 +3489,10 @@ mod tests {
         use reqwest::StatusCode;
         let e = parse(StatusCode::UNAUTHORIZED, "Client must be authenticated to access this resource.", "Jira").unwrap_err();
         assert!(e.to_string().contains("Client must be authenticated"));
+        // Linear's load balancer answers a timeout with an HTML page: the message keeps the status, not the page.
+        let e = parse(StatusCode::GATEWAY_TIMEOUT, "<!DOCTYPE html>\n<html><head><meta name=\"robots\" content=\"noindex\"></head></html>", "Linear").unwrap_err();
+        assert_eq!(e.to_string(), "http error: Linear 504 Gateway Timeout: the problem is on Linear's side, try again in a few minutes");
+        assert_eq!(parse(StatusCode::NOT_FOUND, "<html>Not found</html>", "Jira").unwrap_err().to_string(), "http error: Jira 404 Not Found");
         assert!(parse(StatusCode::OK, "<html></html>", "Jira").is_err());
         assert_eq!(parse(StatusCode::OK, r#"{"issues":[]}"#, "Jira").unwrap()["issues"], json!([]));
     }
