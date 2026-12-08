@@ -19,6 +19,10 @@ the in-app update prompt.
 - A Gitnetix server restart no longer logs "Live updates: … 502 Bad Gateway" as an error. A relay that answers 502, 503 or 504 gets one info line in the Logs page, and an error only if it lasts more than a minute. Live updates already came back by themselves within seconds.
 - Each relay outage now gets its own line in the Logs page. Before, only the first outage after the app started did.
 
+### Added (App)
+
+- A pull request's changed files have the code view's modes. Full shows the whole file with the changes in place, a Markdown file has Preview, and a picture shows as a picture with its comparison modes. In Full you can comment on lines near a change, the ones the host's diff shows.
+
 ## [0.45.2] - 2026-12-07
 
 ### Added (App)

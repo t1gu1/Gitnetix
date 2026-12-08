@@ -749,7 +749,7 @@ export const usePrDetails = (projectId: string | undefined, numbers: number[]) =
   });
 
 /** What `prs.files` and `prs.diff` need of a pull request: its branches and the commits its host diffs. */
-const prRefs = (pr: PrDetail) => ({ number: pr.number, base: pr.base, head: pr.head, baseSha: pr.baseSha, headSha: pr.headSha });
+export const prRefs = (pr: PrDetail) => ({ number: pr.number, base: pr.base, head: pr.head, baseSha: pr.baseSha, headSha: pr.headSha });
 
 /** The files pull request `pr` changes, read from the clone (which fetches its commits first when missing). Keyed by
  * those commits, it never goes stale: a push gives the pull request a new head. */
@@ -762,12 +762,22 @@ export const usePrFiles = (projectId?: string, pr?: PrDetail) =>
     retry: false,
   });
 
-/** One file's diff in pull request `pr`, as its host draws it. */
-export const usePrDiff = (projectId?: string, pr?: PrDetail, file?: FileChange) =>
+/** One file's diff in pull request `pr`, as its host draws it; `full` keeps the whole file. */
+export const usePrDiff = (projectId?: string, pr?: PrDetail, file?: FileChange, full = false, enabled = true) =>
   useQuery({
-    queryKey: ["prDiff", projectId, pr?.number, pr?.baseSha, pr?.headSha, file?.path, file?.from],
-    queryFn: () => rpc<Hunk[]>("prs.diff", { projectId, ...prRefs(pr!), path: file!.path, from: file!.from }),
-    enabled: !!projectId && !!pr?.headSha && !!file,
+    queryKey: ["prDiff", projectId, pr?.number, pr?.baseSha, pr?.headSha, file?.path, file?.from, full],
+    queryFn: () => rpc<Hunk[]>("prs.diff", { projectId, ...prRefs(pr!), path: file!.path, from: file!.from, full }),
+    enabled: enabled && !!projectId && !!pr?.headSha && !!file,
+    staleTime: Infinity,
+    retry: false,
+  });
+
+/** Both versions of `path` in pull request `pr`, base64, for an image's or a Markdown file's preview. */
+export const usePrBlobs = (projectId?: string, pr?: PrDetail, path?: string, enabled = true) =>
+  useQuery({
+    queryKey: ["prBlobs", projectId, pr?.number, pr?.baseSha, pr?.headSha, path],
+    queryFn: () => rpc<Blobs>("prs.blobs", { projectId, ...prRefs(pr!), path }),
+    enabled: enabled && !!projectId && !!pr?.headSha && !!path,
     staleTime: Infinity,
     retry: false,
   });

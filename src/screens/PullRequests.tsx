@@ -1,18 +1,20 @@
 import { useMutationState, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
-import { useAction, useCommits, useOverview, usePendingBranches, usePr, usePrDiff, usePrFiles, useProjectPrefs, usePrs, useRuns } from "../api/hooks";
+import { prRefs, useAction, useCommits, useOverview, usePendingBranches, usePr, usePrBlobs, usePrDiff, usePrFiles, useProjectPrefs, usePrs, useRuns } from "../api/hooks";
 import { openExternal, rpc, RpcError } from "../api/transport";
-import type { BranchView, FileChange, Overview, PrDetail, PrFork, PrSummary, PrThread } from "../api/types";
+import type { Blobs, BranchView, FileChange, Overview, PrDetail, PrFork, PrSummary, PrThread } from "../api/types";
 import { MenuChoice } from "../components/AgentPicker";
 import { ContextMenu, type MenuItem } from "../components/ContextMenu";
 import { Avatar } from "../components/Avatar";
-import { DiffView, type DiffAt, type Review } from "../components/DiffView";
+import { DiffView, FileModes, type DiffAt, type DiffMode, type Review } from "../components/DiffView";
 import { Icon } from "../components/Icon";
+import { dataUrl, decodeText, ImageDiff, isImage, MARKDOWN, useImageMode } from "../components/ImageDiff";
 import { PictureSource } from "../components/Picture";
 import { Resizer, usePaneWidth } from "../components/Resizer";
-import { ago, Busy, Empty, EmptyState, ErrorBox, Header, Loading, Markdown, MEDIA, MediaAsk, Modal, NewDot, Seg, swipeProps } from "../components/ui";
+import { ago, Busy, Empty, EmptyState, ErrorBox, Header, Loading, Markdown, MarkdownDoc, MEDIA, MediaAsk, Modal, NewDot, repoPath, Seg, swipeProps } from "../components/ui";
 import { plural } from "../lib/format";
+import { hostShows } from "../lib/prStatus";
 import { useNav } from "../lib/nav";
 import { useStored, useStoredFlag } from "../lib/stored";
 import { copyToClipboard, toast } from "../lib/toast";
@@ -1113,7 +1115,8 @@ const MARGIN_ROOM = 760;
 
 /** The pull request's changed files and the diff of one, its conversations in a margin beside their lines (over the
  * code, one at a time, when the pane is narrow). Pressing a line number starts a comment there; on hosts that take
- * ranges, shift-click or a drag takes in more lines. */
+ * ranges, shift-click or a drag takes in more lines. The diff modes are the code view's: Full shows the whole file, a
+ * Markdown file has Preview, a picture shows as one (its conversations above it). */
 function PrFiles({ pid, d, media, focus }: { pid: string; d: PrDetail; media: boolean; focus: PrThread | null }) {
   const host = useHost(pid);
   // Bitbucket's and Gitea's APIs put a comment on one line only.
@@ -1123,8 +1126,18 @@ function PrFiles({ pid, d, media, focus }: { pid: string; d: PrDetail; media: bo
   const list = files.data ?? [];
   const [sel, setSel] = useState(focus?.path ?? undefined);
   const file = list.find((f) => f.path === sel) ?? list[0];
-  const diff = usePrDiff(pid, d, file);
-  const [mode, setMode] = useStored<"unified" | "split">("gnx.prs.diff", "unified", (s) => (s === "split" ? "split" : "unified"), String);
+  const [mode, setMode] = useStored<DiffMode>("gnx.prs.diff", "unified", (s) => (s === "split" || s === "full" ? s : "unified"), String);
+  const diff = usePrDiff(pid, d, file, mode === "full");
+  const [preview, setPreview] = useState(false);
+  const [svgCode, setSvgCode] = useState(false);
+  const [imageMode, setImageMode] = useImageMode();
+  const image = isImage(file?.path) && !(/\.svg$/i.test(file?.path ?? "") && svgCode);
+  const markdown = MARKDOWN.test(file?.path ?? "");
+  const blobs = usePrBlobs(pid, d, file?.path, image || (markdown && preview));
+  const text = markdown && preview && blobs.data ? decodeText(blobs.data.new ?? blobs.data.old) : undefined;
+  const showPreview = typeof text === "string";
+  // The diff's lines are on screen: its conversations go beside them, else above the picture or the preview.
+  const lines = !image && !showPreview;
   const [anyway, setAnyway] = useState(false);
   const [note, setNote] = useState<Note | null>(null);
   // "Collapse all": the margin hidden, for every pull request.
@@ -1163,8 +1176,8 @@ function PrFiles({ pid, d, media, focus }: { pid: string; d: PrDetail; media: bo
   }, [diff.data]);
   // The conversations on drawn lines, in the diff's order: the margin's cards, and what the arrows step through.
   const placed = useMemo(
-    () => here.filter((t) => t.line != null && !t.outdated && drawn.has(lineKey(t))).sort((a, b) => drawn.get(lineKey(a))! - drawn.get(lineKey(b))!),
-    [here, drawn],
+    () => (lines ? here.filter((t) => t.line != null && !t.outdated && drawn.has(lineKey(t))).sort((a, b) => drawn.get(lineKey(a))! - drawn.get(lineKey(b))!) : []),
+    [here, drawn, lines],
   );
   const elsewhere = diff.data ? here.filter((t) => !placed.includes(t)) : [];
   // The conversation picked (in the conversation list, or with the arrows), brought into view once its file's diff is
@@ -1196,7 +1209,8 @@ function PrFiles({ pid, d, media, focus }: { pid: string; d: PrDetail; media: bo
   const shown = wide ? undefined : placed.find((t) => t.id === active);
   const lineThreads = (at: DiffAt) => [...(at.kind !== "+" ? (onLines.get(`o${at.old}`) ?? []) : []), ...(at.kind !== "-" ? (onLines.get(`n${at.new}`) ?? []) : [])];
 
-  const at = `${d.baseSha}...${d.headSha}`;
+  // Full numbers its lines in one hunk, Unified and Split in several: a pick made in one doesn't stand in the other.
+  const at = `${d.baseSha}...${d.headSha}${mode === "full" ? " full" : ""}`;
   const picked = note && file && note.path === file.path && note.drawn === at ? { from: note.from, to: note.to } : null;
   // A suggestion replaces lines of the head: both ends of the picked lines must be there (lines removed in between
   // are left out).
@@ -1224,7 +1238,11 @@ function PrFiles({ pid, d, media, focus }: { pid: string; d: PrDetail; media: bo
   const review: Review = {
     ranges,
     picked,
-    onPick: (from, to) => file && setNote((n) => ({ path: file.path, drawn: at, from, to, text: n?.path === file.path ? n.text : "" })),
+    onPick: (from, to) => {
+      if (!file) return;
+      if (mode === "full" && !hostShows(diff.data?.[from.hunk]?.lines ?? [], from.i, to.i)) return toast(`${host} takes comments only on lines near a change, the ones Unified shows.`);
+      setNote((n) => ({ path: file.path, drawn: at, from, to, text: n?.path === file.path ? n.text : "" }));
+    },
     below: (at) =>
       note &&
       picked &&
@@ -1268,7 +1286,11 @@ function PrFiles({ pid, d, media, focus }: { pid: string; d: PrDetail; media: bo
             <span className="faint">{file.path.slice(0, cut + 1)}</span>
             <b>{file.path.slice(cut + 1)}</b>
           </span>
-          <span className="hint ellipsis hide-narrow">{ranges ? "Click or drag line numbers, or a hunk's Comment, to comment" : "Click a line number to comment"}</span>
+          {lines && (
+            <span className="hint ellipsis hide-narrow">
+              {mode === "full" ? `Click ${ranges ? "or drag " : ""}line numbers near a change to comment` : ranges ? "Click or drag line numbers, or a hunk's Comment, to comment" : "Click a line number to comment"}
+            </span>
+          )}
           {placed.length > 0 && (
             <>
               <StepButtons prev={prev && (() => pick(prev.id, true))} next={next && (() => pick(next.id, true))} />
@@ -1279,7 +1301,7 @@ function PrFiles({ pid, d, media, focus }: { pid: string; d: PrDetail; media: bo
               )}
             </>
           )}
-          <Seg<"unified" | "split"> label="Diff mode" value={mode} onChange={setMode} options={[{ value: "unified", label: "Unified" }, { value: "split", label: "Split" }]} />
+          <FileModes path={file.path} blobs={blobs.data} image={image} unchanged={false} diffMode={mode} setDiffMode={setMode} {...{ imageMode, setImageMode, preview, setPreview, setSvgCode }} />
         </div>
         {elsewhere.length > 0 && (
           <div className="pr-elsewhere">
@@ -1287,10 +1309,13 @@ function PrFiles({ pid, d, media, focus }: { pid: string; d: PrDetail; media: bo
           </div>
         )}
         <div className="diff">
-          {diff.isLoading && <Loading />}
+          {(diff.isLoading || blobs.isLoading) && <Loading />}
           {diff.error && <div style={{ padding: 16 }}><ErrorBox error={diff.error} /></div>}
-          {diff.data && diff.data.length > 0 && <DiffView path={file.path} hunks={diff.data} mode={mode} review={review} anyway={anyway} onAnyway={() => setAnyway(true)} />}
-          {diff.data && diff.data.length === 0 && (
+          {blobs.error && <div style={{ padding: 16 }}><ErrorBox error={blobs.error} /></div>}
+          {image && blobs.data && <ImageDiff key={file.path} path={file.path} blobs={blobs.data} mode={imageMode} />}
+          {showPreview && <MarkdownDoc pid={pid} id={`pr:${JSON.stringify([pid, d.number, d.headSha, file.path])}`} text={text} load={(src) => prPicture(pid, d, file.path, src)} hunks={diff.data} />}
+          {lines && diff.data && diff.data.length > 0 && <DiffView path={file.path} hunks={diff.data} mode={mode} review={review} anyway={anyway} onAnyway={() => setAnyway(true)} />}
+          {lines && diff.data && diff.data.length === 0 && (
             <div className="empty" style={{ fontFamily: "var(--sans)" }}>{file.from ? `Renamed from ${file.from}, no other changes.` : "Binary file, or no changes to its text."}</div>
           )}
         </div>
@@ -1309,6 +1334,16 @@ function PrFiles({ pid, d, media, focus }: { pid: string; d: PrDetail; media: bo
       </div>
     </section>
   );
+}
+
+/** A picture the Markdown file at `file` links to, from pull request `d`'s head, as a data URL. */
+async function prPicture(pid: string, d: PrDetail, file: string, src: string) {
+  const pic = repoPath(file, src);
+  if (!pic || !isImage(pic)) throw new Error("Not a picture of the repository");
+  const b = await rpc<Blobs>("prs.blobs", { projectId: pid, ...prRefs(d), path: pic });
+  const b64 = b.new ?? b.old;
+  if (!b64) throw new Error("Picture not found");
+  return dataUrl(pic, b64);
 }
 
 /** Up and down through a file's open conversations; an arrow with none that way is off. */

@@ -1,4 +1,4 @@
-import type { PrDetail, PrSummary } from "../api/types";
+import type { DiffLine, PrDetail, PrSummary } from "../api/types";
 
 /** A pull request's status on the branch map: the colour and the label of its dot. */
 export type PrTone = "ready" | "changes" | "fail" | "draft" | "pending";
@@ -26,4 +26,11 @@ export function prTone(pr: PrSummary, detail?: PrDetail): PrTone {
   )
     return "ready";
   return "pending";
+}
+
+/** Whether a host's diff (3 lines of context) shows lines `from` to `to` of a hunk with the whole file as context: a
+ * context line is there when a change is at most 3 lines away. Hosts take comments only on the lines their diff shows. */
+export function hostShows(lines: DiffLine[], from: number, to: number): boolean {
+  for (let i = from; i <= to; i++) if (!lines.slice(Math.max(0, i - 3), i + 4).some((l) => l.kind !== " ")) return false;
+  return lines.length > to;
 }

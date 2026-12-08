@@ -171,7 +171,8 @@ pub const METHODS: &[(&str, &str, &str)] = &[
     ("prs.comment", "Comment on a PR", "projectId, number, body"),
     ("prs.editComment", "Edit the text of a comment or review summary", "projectId, commentId (node id), body"),
     ("prs.files", "Files a PR changes, from where its head left its base, read from this clone (it fetches the PR's commits from origin when missing); a renamed one has `from`, its old path", "projectId, number, base, head, baseSha, headSha (as prs.get gives them)"),
-    ("prs.diff", "Diff of one file of a PR as its host draws it (3 lines of context, from where the head left the base); `from` = its old path when renamed", "projectId, number, base, head, baseSha, headSha, path, from?"),
+    ("prs.diff", "Diff of one file of a PR as its host draws it (3 lines of context, from where the head left the base; `full` keeps the whole file); `from` = its old path when renamed", "projectId, number, base, head, baseSha, headSha, path, from?, full?"),
+    ("prs.blobs", "Old and new contents of one file of a PR, base64 (image and Markdown previews); same versions as prs.diff", "projectId, number, base, head, baseSha, headSha, path"),
     ("prs.lineComment", "Comment on lines of a PR's diff, in a new thread: `end` (and `start`, for a range: GitHub, GitLab and Azure DevOps take one) is {kind: \"+\"|\"-\"|\" \", old, new}, the line's numbers in the base and the head as its hunk counts them; `head` = the headSha the diff was drawn at; `endLen` = the end line's length", "projectId, number, path, from?, head, start?, end, endLen?, body"),
     ("prs.reply", "Reply in a review thread", "projectId, number, threadId, commentId, body"),
     ("prs.resolve", "Resolve or reopen a review thread", "projectId, threadId, resolved"),
@@ -1380,7 +1381,11 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
         }
         "prs.diff" => {
             let refs: PrRefs = serde_json::from_value(p.clone())?;
-            to(k.pr_diff(&s(&p, "projectId")?, u(&p, "number")?, &refs, &s(&p, "path")?, os(&p, "from").as_deref()).await?)
+            to(k.pr_diff(&s(&p, "projectId")?, u(&p, "number")?, &refs, &s(&p, "path")?, os(&p, "from").as_deref(), b(&p, "full")).await?)
+        }
+        "prs.blobs" => {
+            let refs: PrRefs = serde_json::from_value(p.clone())?;
+            to(k.pr_blobs(&s(&p, "projectId")?, u(&p, "number")?, &refs, &s(&p, "path")?).await?)
         }
         "prs.lineComment" => {
             let at: LineAnchor = serde_json::from_value(p.clone())?;

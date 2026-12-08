@@ -82,6 +82,18 @@ async fn reads_a_pull_request_it_has_to_fetch() {
     let renamed = diff("docs.txt", Some("notes.txt")).await;
     let lines: Vec<&Value> = renamed[0]["lines"].as_array().unwrap().iter().collect();
     assert_eq!(lines.iter().filter(|l| l["kind"] != " ").count(), 2);
+    // Full: the whole file as one hunk, for reading the change in place.
+    let mut p = pr.clone();
+    p["path"] = json!("app.rs");
+    p["full"] = json!(true);
+    let full = rpc::call(&k, "prs.diff", p.clone()).await.unwrap();
+    assert_eq!(full.as_array().unwrap().len(), 1);
+    assert_eq!(full[0]["lines"].as_array().unwrap().len(), 31, "30 lines, one of them replaced");
+    // Both versions, for the previews.
+    let blobs = rpc::call(&k, "prs.blobs", p).await.unwrap();
+    let b64 = |v: &Value| String::from_utf8(base64::Engine::decode(&base64::engine::general_purpose::STANDARD, v.as_str().unwrap()).unwrap()).unwrap();
+    assert_eq!(b64(&blobs["old"]), numbered(30));
+    assert!(b64(&blobs["new"]).contains("line fifteen\n"));
 
     // A commit origin doesn't have: a clear error, not a diff of something else.
     let mut gone = pr.clone();

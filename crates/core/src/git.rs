@@ -1529,10 +1529,10 @@ impl Git {
     }
 
     /// Diff of one file of a pull request across `range`, with the 3 lines of context its host draws, whatever
-    /// `diff.context` says here: a host takes comments only on the lines its diff shows. `from` is the file's old path
-    /// when the pull request renamed it.
-    pub async fn review_diff(&self, range: &str, path: &str, from: Option<&str>) -> Result<Vec<Hunk>> {
-        let mut args = vec!["diff", "-U3", "-M", range, "--"];
+    /// `diff.context` says here: a host takes comments only on the lines its diff shows. `full` keeps the whole file
+    /// instead. `from` is the file's old path when the pull request renamed it.
+    pub async fn review_diff(&self, range: &str, path: &str, from: Option<&str>, full: bool) -> Result<Vec<Hunk>> {
+        let mut args = vec!["diff", if full { context_flag(true) } else { "-U3" }, "-M", range, "--"];
         args.extend(from);
         args.push(path);
         Ok(parse_unified(&self.run(&args).await?))

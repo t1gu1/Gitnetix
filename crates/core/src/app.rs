@@ -8111,11 +8111,20 @@ impl Gitnetix {
         self.git(&p).range_changes(&range).await
     }
 
-    /// One file's diff in pull request `number`, as its host draws it; `from` is its old path when renamed.
-    pub async fn pr_diff(&self, project_id: &str, number: u64, pr: &PrRefs, path: &str, from: Option<&str>) -> Result<Vec<Hunk>> {
+    /// One file's diff in pull request `number`, as its host draws it (the whole file with `full`); `from` is its old
+    /// path when renamed.
+    pub async fn pr_diff(&self, project_id: &str, number: u64, pr: &PrRefs, path: &str, from: Option<&str>, full: bool) -> Result<Vec<Hunk>> {
         let p = self.store.project(project_id)?;
         let range = self.pr_range(&p, number, pr).await?;
-        self.git(&p).review_diff(&range, path, from).await
+        self.git(&p).review_diff(&range, path, from, full).await
+    }
+
+    /// Both versions of `path` in pull request `number`, base64 (image and Markdown previews), as `pr_diff` picks them.
+    // shortcut: a renamed file's base version is read at its new path (so missing), fine while previews show the head.
+    pub async fn pr_blobs(&self, project_id: &str, number: u64, pr: &PrRefs, path: &str) -> Result<Blobs> {
+        let p = self.store.project(project_id)?;
+        let range = self.pr_range(&p, number, pr).await?;
+        self.git(&p).range_blobs(&range, path).await
     }
 
     /// The title and description AI writes for `branch`'s pull request, from its changes against `base` (its base by
