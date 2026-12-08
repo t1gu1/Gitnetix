@@ -523,7 +523,11 @@ async fn pull_and_tracking() {
     assert_eq!((x["upstreamAhead"].as_u64(), x["upstreamBehind"].as_u64(), x["rewritten"].as_bool()), (Some(1), Some(1), Some(false)), "{x}");
     assert_eq!(x["upstreamRewritten"], false, "a commit of its own: {x}");
     let theirs = rev(&origin, "feat/x");
-    assert!(rpc::call(&k, "workspace.push", json!({ "projectId": pid, "branch": "feat/x", "force": true })).await.is_err());
+    let err = rpc::call(&k, "workspace.push", json!({ "projectId": pid, "branch": "feat/x", "force": true })).await.unwrap_err().to_string();
+    assert!(err.contains("origin/feat/x has commits feat/x never had"), "{err}");
+    // Expected, not a fault of the app: info in the log, so no error report.
+    let said: Vec<_> = gitnetix_core::log::all().into_iter().filter(|e| e.text.contains("remote ref updated since checkout") || e.text.contains("feat/x never had")).collect();
+    assert!(!said.is_empty() && said.iter().all(|e| !e.error), "{said:?}");
     assert_eq!(rev(&origin, "feat/x"), theirs, "teammate's commit kept");
 }
 

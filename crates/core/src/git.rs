@@ -329,6 +329,19 @@ pub fn login_host(stderr: &str) -> Option<String> {
     valid_host(host).then(|| host.to_string())
 }
 
+/// How git refuses a `--force-if-includes` push over commits the branch never had: expected, so logged as info.
+const REMOTE_UPDATED: &str = "remote ref updated since checkout";
+
+/// `out` without ssh's own `** ` notice lines on stderr, e.g. OpenSSH 10.1's post-quantum warning, which came
+/// before git's answer in every push error. Git's lines never start so; the server's start with `remote: `.
+fn without_ssh_notices(mut out: std::process::Output) -> std::process::Output {
+    if out.stderr.starts_with(b"** ") || out.stderr.windows(4).any(|w| w == b"\n** ") {
+        let err = String::from_utf8_lossy(&out.stderr);
+        out.stderr = err.split_inclusive('\n').filter(|l| !l.starts_with("** ")).collect::<String>().into_bytes();
+    }
+    out
+}
+
 /// Host of an ssh remote URL, with the URL's start before its path: `git@host:` or `ssh://git@host[:port]/`.
 fn ssh_prefix(url: &str) -> Option<(&str, &str)> {
     let (host, end) = if let Some(rest) = url.strip_prefix("ssh://") {
@@ -603,10 +616,10 @@ impl Git {
         let out = self.command(args).output().await?;
         let falls_back = matches!(args.get(i), Some(&("fetch" | "pull" | "push" | "ls-remote")));
         if out.status.success() || !falls_back || !String::from_utf8_lossy(&out.stderr).contains("Could not read from remote repository") {
-            return Ok(out);
+            return Ok(if falls_back { without_ssh_notices(out) } else { out });
         }
         // Boxed: inline, the retry made every git call's future big enough to overflow a 2 MB stack in debug tests.
-        Box::pin(self.over_https(args, i, out)).await
+        Box::pin(self.over_https(args, i, out)).await.map(without_ssh_notices)
     }
 
     /// `args` again over HTTPS after its ssh failed with `out`; `out` stands unless HTTPS worked or asks for a sign-in.
@@ -642,7 +655,9 @@ impl Git {
     pub async fn try_run(&self, args: &[&str]) -> Result<(bool, String, String)> {
         let out = self.output(args).await?;
         if !out.status.success() && changes_repo(args) {
-            crate::log::error(format!("git {} failed: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim()));
+            let err = String::from_utf8_lossy(&out.stderr);
+            let line = format!("git {} failed: {}", args.join(" "), err.trim());
+            if err.contains(REMOTE_UPDATED) { crate::log::info(line) } else { crate::log::error(line) }
         }
         Ok((
             out.status.success(),
@@ -1916,7 +1931,12 @@ impl Git {
     /// Refused when the remote has commits that were never on the local branch
     /// (`--force-if-includes`), even if a background fetch already saw them.
     pub async fn force_push_to(&self, remote: &str, branch: &str) -> Result<String> {
-        self.push_with(&["push", "--force-with-lease", "--force-if-includes", remote, &format!("{branch}:refs/heads/{branch}")]).await
+        match self.push_with(&["push", "--force-with-lease", "--force-if-includes", remote, &format!("{branch}:refs/heads/{branch}")]).await {
+            Err(Error::Git { stderr, .. }) if stderr.contains(REMOTE_UPDATED) => Err(Error::Refused(format!(
+                "{remote}/{branch} has commits {branch} never had: someone else may have pushed them. Git refuses to replace them, so pull or reset {branch} first."
+            ))),
+            r => r,
+        }
     }
 
     /// Push several refs to origin: all of them land, or none do. An origin that refuses `--atomic` (Azure DevOps)
@@ -2779,6 +2799,17 @@ mod tests {
         assert_eq!(parse_describe("v1.0.0-rc-1-0-gabc1234"), Some(("v1.0.0-rc-1".into(), 0)));
         assert_eq!(parse_describe("v1.0.0"), None);
         assert_eq!(parse_describe("-3-gabc"), None);
+    }
+
+    #[test]
+    fn ssh_notices_leave_gits_own_lines() {
+        let status = std::process::Command::new("git").arg("--version").output().unwrap().status;
+        let out = |err: &str| std::process::Output { status, stdout: vec![], stderr: err.into() };
+        let pq = "** WARNING: connection is not using a post-quantum key exchange algorithm.\n** This session may be vulnerable to \"store now, decrypt later\" attacks.\n** The server may need to be upgraded. See https://openssh.com/pq.html\n";
+        let git = "To github.com:a/b.git\n ! [rejected]        x -> x (remote ref updated since checkout)\nerror: failed to push some refs to 'github.com:a/b.git'\n";
+        assert_eq!(without_ssh_notices(out(&format!("{pq}{git}"))).stderr, git.as_bytes());
+        assert_eq!(without_ssh_notices(out(&format!("remote: x\n{pq}"))).stderr, b"remote: x\n");
+        assert_eq!(without_ssh_notices(out("remote: ** x\n")).stderr, b"remote: ** x\n");
     }
 
     #[tokio::test]

@@ -116,7 +116,7 @@ The selected branch's card has one main button: the action the user most likely 
 | SA-02 | origin moved on (a teammate pushed), the branch has nothing of its own. | Reset to origin. The reset checks again and refuses if a commit appeared since. | Auto, UI script | `branch_regression.rs::sa02_origin_moved_on_offers_reset_to_origin` |
 | SA-03 | origin was force pushed over the branch, whose own commits were all on origin before. | Reset to origin. A new local commit turns it off. | Auto | `release_flow.rs::origin_force_pushed_over_the_branch` |
 | SA-04 | Rebased or reset after a push. | Force push. A plain push is refused. | Auto, UI script | `branch_regression.rs::br03_…`, `branch_regression.rs::cm03_…`, `release_flow.rs::reset_back_after_push_force_pushes` |
-| SA-05 | Own commits, and origin has a teammate's commit (diverged). | Pull. Force push is refused. | Auto | `release_flow.rs::pull_and_tracking` |
+| SA-05 | Own commits, and origin has a teammate's commit (diverged). | Pull. Force push is refused, saying origin has commits the branch never had. The log has it as info, not error. | Auto | `release_flow.rs::pull_and_tracking` |
 | SA-06 | Commits not pushed yet. | Push. | Auto | `branch_regression.rs::br02_stage_commit_and_push_a_new_branch` |
 | SA-07 | Uncommitted changes in the checkout, and SA-11 does not apply. | Commit, before anything that moves the branch. | To automate | |
 | SA-08 | Merged into its parent, not checked out. | Delete. | Auto | `release_flow.rs::merged_branches_are_flagged` |

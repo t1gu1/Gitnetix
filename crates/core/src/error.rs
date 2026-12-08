@@ -8,6 +8,10 @@ pub enum Error {
     NotFound(String),
     #[error("invalid input: {0}")]
     Invalid(String),
+    /// Git refused because origin moved (a force push over commits the branch never had): the user syncs first.
+    /// Logged as info: nothing in the app went wrong. The window gets it as `invalid`.
+    #[error("{0}")]
+    Refused(String),
     #[error("not connected: {0}")]
     NotConnected(String),
     #[error("unsupported: {0}")]
@@ -70,7 +74,7 @@ impl Error {
             Error::Git { stderr, .. } if crate::git::login_host(stderr).is_some() => "git_login",
             Error::Git { .. } => "git",
             Error::NotFound(_) => "not_found",
-            Error::Invalid(_) => "invalid",
+            Error::Invalid(_) | Error::Refused(_) => "invalid",
             Error::NotConnected(_) => "not_connected",
             Error::Unsupported(_) => "unsupported",
             Error::Http(_) => "http",
