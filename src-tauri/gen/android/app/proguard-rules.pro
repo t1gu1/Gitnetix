@@ -19,3 +19,8 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# The page calls MainActivity's gitnetixScreen.keepScreenOn by name: release builds must not rename or drop it.
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}

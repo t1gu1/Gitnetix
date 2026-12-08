@@ -239,9 +239,30 @@ const BARS = 32;
 /** How far a bar is from the middle of the wave: 0 for the two middle ones. */
 const fromMiddle = (i: number) => Math.floor(Math.abs(i - (BARS - 1) / 2));
 
+/** The Android app's screen switch (MainActivity.kt): its web view has no Screen Wake Lock API. */
+const androidScreen = (window as unknown as { gitnetixScreen?: { keepScreenOn(on: boolean): void } }).gitnetixScreen;
+
 /** The shortcut, anywhere in the app, and the centered card with the live wave while dictating. */
 export function Dictation() {
   const p = useSyncExternalStore(subscribe, () => phase);
+  const busy = p !== "idle";
+  // A phone or tablet that sleeps mid-dictation stops the microphone and the page: the screen stays on until the words are in.
+  useEffect(() => {
+    if (!busy) return;
+    androidScreen?.keepScreenOn(true);
+    let lock: Promise<WakeLockSentinel | void> | undefined;
+    // The browser lets go of the lock when the page is hidden: asked again on coming back.
+    const hold = () => {
+      if (document.visibilityState === "visible") lock = navigator.wakeLock?.request("screen").catch(() => {});
+    };
+    hold();
+    document.addEventListener("visibilitychange", hold);
+    return () => {
+      document.removeEventListener("visibilitychange", hold);
+      androidScreen?.keepScreenOn(false);
+      lock?.then((l) => l?.release());
+    };
+  }, [busy]);
   const keys = useKeys().dictation;
   const nav = useNav();
   const polish = useConfig().data?.ui.dictationPolish;

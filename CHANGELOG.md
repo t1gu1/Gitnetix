@@ -14,6 +14,10 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Fixed (App)
+
+- On a phone or tablet, the screen no longer turns off while you dictate. It stays on from the tap on the mic until the words are in the text box, in the Android app and in the phone's browser.
+
 ## [0.45.1] - 2026-12-07
 
 ### Added (App)

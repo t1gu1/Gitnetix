@@ -3,6 +3,9 @@ package dev.gitnetix.app
 import android.graphics.Color
 import android.os.Bundle
 import android.view.View
+import android.view.WindowManager
+import android.webkit.JavascriptInterface
+import android.webkit.WebView
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.ViewCompat
@@ -22,5 +25,17 @@ class MainActivity : TauriActivity() {
       view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
       WindowInsetsCompat.CONSUMED
     }
+  }
+
+  // The page keeps the screen on while dictating (src/lib/dictation.tsx): Android's web view has no Screen Wake Lock API,
+  // and a screen that turns off stops the microphone mid-sentence.
+  override fun onWebViewCreate(webView: WebView) {
+    webView.addJavascriptInterface(object {
+      @JavascriptInterface
+      fun keepScreenOn(on: Boolean) = runOnUiThread {
+        if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+      }
+    }, "gitnetixScreen")
   }
 }
