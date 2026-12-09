@@ -14,16 +14,20 @@ the in-app update prompt.
 
 ## [Unreleased]
 
-### Fixed (App)
-
-- A Gitnetix server restart no longer logs "Live updates: … 502 Bad Gateway" as an error. A relay that answers 502, 503 or 504 gets one info line in the Logs page, and an error only if it lasts more than a minute. Live updates already came back by themselves within seconds.
-- Each relay outage now gets its own line in the Logs page. Before, only the first outage after the app started did.
-- A project whose pull requests or tickets need an account you haven't connected (GitHub, GitLab, Jira...) or a remote it doesn't have no longer logs "not connected" as an error every 10 minutes. It is now an info line in the Logs page, and the Pull requests page still says what to connect.
-- When Jira, Trello, Asana or Linear answers with an error page, such as Linear's "504 Gateway Timeout", the Tickets page no longer shows the page's HTML code. It shows the status and, for a server error, that the problem is on the tracker's side and to try again in a few minutes.
-
 ### Added (App)
 
 - A pull request's changed files have the code view's modes. Full shows the whole file with the changes in place, a Markdown file has Preview, and a picture shows as a picture with its comparison modes. In Full you can comment on lines near a change, the ones the host's diff shows.
+
+### Fixed (App)
+
+- When Jira, Trello, Asana or Linear answers with an error page, such as Linear's "504 Gateway Timeout", the Tickets page no longer shows the page's HTML code. It shows the status and, for a server error, that the problem is on the tracker's side and to try again in a few minutes.
+- A force push that origin refuses because it has commits the branch never had now shows an error that says so. The Logs page records the refusal as info instead of an error.
+- A Gitnetix server restart no longer logs "Live updates: … 502 Bad Gateway" as an error. A relay that answers 502, 503 or 504 gets one info line in the Logs page, and an error only if it lasts more than a minute. Live updates already came back by themselves within seconds.
+- Each relay outage now gets its own line in the Logs page. Before, only the first outage after the app started did.
+- A project whose pull requests or tickets need an account you haven't connected (GitHub, GitLab, Jira...) or a remote it doesn't have no longer logs "not connected" as an error every 10 minutes. It is now an info line in the Logs page, and the Pull requests page still says what to connect.
+- A branch that was never pushed no longer logs a rev-parse error in the Logs page.
+- Push and fetch errors no longer start with the `** ` lines that OpenSSH prints.
+- The ticket type field now says it is the template the ticket uses.
 
 ## [0.45.2] - 2026-12-07
 
