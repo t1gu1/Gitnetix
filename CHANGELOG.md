@@ -14,6 +14,8 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+## [0.45.3] - 2026-12-09
+
 ### Added (App)
 
 - A pull request's changed files have the code view's modes. Full shows the whole file with the changes in place, a Markdown file has Preview, and a picture shows as a picture with its comparison modes. In Full you can comment on lines near a change, the ones the host's diff shows.
