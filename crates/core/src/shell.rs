@@ -34,6 +34,9 @@ struct Live {
     master: Box<dyn MasterPty + Send>,
     writer: Arc<Mutex<Box<dyn Write + Send>>>,
     killer: Box<dyn ChildKiller + Send + Sync>,
+    /// The shell's process: on Windows, what it started dies with it ([`Shells::remove`]).
+    #[cfg(windows)]
+    pid: Option<u32>,
 }
 
 #[derive(Default)]
@@ -199,6 +202,8 @@ impl Shells {
         let mut child = pair.slave.spawn_command(cmd)?;
         drop(pair.slave);
         let killer = child.clone_killer();
+        #[cfg(windows)]
+        let pid = child.process_id();
         let writer = Arc::new(Mutex::new(pair.master.take_writer()?));
         let mut reader = pair.master.try_clone_reader()?;
 
@@ -231,7 +236,14 @@ impl Shells {
             t.live = None;
             let _ = me.events.send(Event::ShellExit { cwd: k.0, tab });
         });
-        Ok(Live { run, master: pair.master, writer, killer })
+        Ok(Live {
+            run,
+            master: pair.master,
+            writer,
+            killer,
+            #[cfg(windows)]
+            pid,
+        })
     }
 
     /// Types `data` (keystrokes, a paste) into terminal `tab` of `path`.
@@ -263,6 +275,13 @@ impl Shells {
         };
         for (tab, t) in gone {
             if let Some(mut l) = t.live {
+                // Windows kills the shell alone: a dev server or watcher it started would keep files open in the
+                // folder, and deleting the worktree then fails with "Permission denied".
+                #[cfg(windows)]
+                if let Some(pid) = l.pid {
+                    let mut kill = std::process::Command::new("taskkill");
+                    let _ = without_appimage(&mut kill).args(["/T", "/F", "/PID", &pid.to_string()]).status();
+                }
                 let _ = l.killer.kill();
             }
             let _ = self.events.send(Event::ShellExit { cwd: cwd.clone(), tab });

@@ -1340,7 +1340,13 @@ impl Git {
                 _ => return Ok(()),
             }
         }
-        Err(e)
+        // Git forgot the worktree all the same: it leaves the app's lists, and removing it again is refused.
+        let left = path.display();
+        Err(Error::Invalid(if cfg!(windows) {
+            format!("Could not delete all of {left}: a program still has a file open in it (an editor, a terminal, a dev server). Close it, then delete the folder by hand: Git no longer lists the worktree. ({e})")
+        } else {
+            format!("Could not delete all of {left}. Delete the folder by hand: Git no longer lists the worktree. ({e})")
+        }))
     }
 
     // ---------- working tree ----------
@@ -2910,6 +2916,42 @@ mod tests {
         sh(&["worktree", "add", "-q", "-b", "x", wt.to_str().unwrap()]);
         g.worktree_remove(&wt, true).await.unwrap();
         assert!(!wt.exists());
+    }
+
+    /// A folder git can't empty (on Windows a program holding a file; here a read-only folder): git forgets the
+    /// worktree anyway, and the error says what is left.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn worktree_remove_names_the_folder_git_could_not_delete() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let (repo, wt) = (tmp.path().join("repo"), tmp.path().join("wt"));
+        std::fs::create_dir_all(&repo).unwrap();
+        let sh = |args: &[&str]| {
+            let ok = std::process::Command::new("git")
+                .current_dir(&repo)
+                .args(["-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"])
+                .args(args)
+                .status()
+                .unwrap()
+                .success();
+            assert!(ok, "git {args:?}");
+        };
+        sh(&["init", "-q", "-b", "main"]);
+        std::fs::write(repo.join("a.txt"), "1\n").unwrap();
+        sh(&["add", "a.txt"]);
+        sh(&["commit", "-qm", "a"]);
+        sh(&["worktree", "add", "-q", "-b", "x", wt.to_str().unwrap()]);
+        let held = wt.join("held");
+        std::fs::create_dir(&held).unwrap();
+        std::fs::write(held.join("f.txt"), "x\n").unwrap();
+        std::fs::set_permissions(&held, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let g = Git::new(&repo);
+        let err = g.worktree_remove(&wt, true).await.unwrap_err().to_string();
+        std::fs::set_permissions(&held, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(err.contains(&format!("Could not delete all of {}", wt.display())), "{err}");
+        assert!(held.join("f.txt").exists());
+        assert!(!g.worktrees().await.unwrap().iter().any(|w| w.path.ends_with("/wt")));
     }
 
     #[tokio::test]
