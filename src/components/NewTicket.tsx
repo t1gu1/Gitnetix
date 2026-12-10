@@ -6,7 +6,7 @@ import { rpc } from "../api/transport";
 import type { AgentSession, TicketPlace } from "../api/types";
 import { blocks } from "../lib/agentLog";
 import { useNav } from "../lib/nav";
-import { closeNewTicket, openNewTicket, ticketDraft, TRACKERS, useTicketAsk, type TicketAsk } from "../lib/newTicket";
+import { closeNewTicket, kindFor, openNewTicket, sortKinds, sortTemplates, templateFor, ticketDraft, TRACKERS, useTicketAsk, type TicketAsk } from "../lib/newTicket";
 import { useStored } from "../lib/stored";
 import { toast } from "../lib/toast";
 import { markMade } from "../lib/useNews";
@@ -16,29 +16,18 @@ import { Confirm, ErrorBox, LANGS, Loading, Markdown, Modal, Seg } from "./ui";
 
 const placeKey = (p: { source: string; conn: string; id: string }) => `${p.source}|${p.conn}|${p.id}`;
 
-/** Where a ticket of `projectId` can go. Kept a few minutes: every tracker is asked, some once per board or project. */
+/** Where a ticket of `projectId` can go, each with its kinds in the dialog's order. Kept a few minutes: every tracker is asked,
+ *  some once per board or project. */
 const useTicketPlaces = (projectId: string, enabled = true) =>
-  useQuery({ queryKey: ["ticketPlaces", projectId], queryFn: () => rpc<{ places: TicketPlace[]; errors: string[] }>("tickets.places", { projectId }), staleTime: 5 * 60_000, enabled });
-
-// A template's name and the tracker kinds its words point to: "Bug / Issue" files as a Jira Bug, "Feature" as a Story.
-const WORDS: [RegExp, RegExp][] = [
-  [/bug|issue|defect|incident|bogue/i, /bug|defect|incident|bogue|issue/i],
-  [/feature|story|enhancement|improvement|fonctionnalit/i, /story|feature|enhancement|improvement|fonctionnalit/i],
-  [/task|chore|t[aâ]che/i, /task|chore|t[aâ]che|to.?do/i],
-];
-
-/** The kind a ticket written with `template` (its name) is filed as in `place`: the one of the same name, else the first its
- *  words point to, else none (Jira's first type, since Jira needs one). */
-function kindFor(template: string, place: TicketPlace | undefined): string {
-  const kinds = place?.kinds ?? [];
-  const same = kinds.find((k) => k.name.toLowerCase() === template.trim().toLowerCase());
-  if (same) return same.id;
-  for (const [t, k] of WORDS) {
-    const hit = t.test(template) ? kinds.find((x) => k.test(x.name)) : undefined;
-    if (hit) return hit.id;
-  }
-  return place?.kindRequired ? (kinds[0]?.id ?? "") : "";
-}
+  useQuery({
+    queryKey: ["ticketPlaces", projectId],
+    queryFn: async () => {
+      const r = await rpc<{ places: TicketPlace[]; errors: string[] }>("tickets.places", { projectId });
+      return { ...r, places: r.places.map((p) => ({ ...p, kinds: sortKinds(p.kinds) })) };
+    },
+    staleTime: 5 * 60_000,
+    enabled,
+  });
 
 /** The new ticket dialog, opened from a branch's menu, the Tickets screen or a ticket study's draft, and on an existing ticket
  *  to rewrite it (see `openNewTicket`). */
@@ -54,7 +43,7 @@ function TicketForm({ projectId, branch, study, draft: kept, edit }: TicketAsk) 
   const project = cfg?.projects.find((p) => p.id === projectId);
   const others = (cfg?.projects ?? []).filter((p) => p.id !== projectId && !p.hidden);
   const templateList = useTemplates().data?.templates;
-  const templates = (templateList ?? []).filter((t) => t.kind === "ticket" && (t.scope === "all" || t.scope === projectId));
+  const templates = sortTemplates((templateList ?? []).filter((t) => t.kind === "ticket" && (t.scope === "all" || t.scope === projectId)));
   // An existing ticket stays where it is.
   const places = useTicketPlaces(projectId, !edit);
   const tracker = edit && TRACKERS[edit.source];
@@ -73,11 +62,12 @@ function TicketForm({ projectId, branch, study, draft: kept, edit }: TicketAsk) 
   const list = places.data?.places ?? [];
   const [lastPlace, setLastPlace] = useStored(`ticket.place.${projectId}`, "");
   const [template, setTemplate] = useState(study?.to.template ?? "");
-  const tpl = templates.find((t) => t.id === template) ?? templates.find((t) => t.isDefault) ?? templates[0];
   const [picked, setPicked] = useState(kept?.place ?? (study ? placeKey({ source: study.to.source, conn: study.to.conn, id: study.to.place }) : ""));
   const place = list.find((p) => placeKey(p) === (picked || lastPlace)) ?? list[0];
-  // Null until picked by hand: the kind follows the template meanwhile.
+  // Null until picked by hand. Until one of the two is picked by hand, the kind follows the template, and after only the
+  // kind is, the template follows it.
   const [kindPicked, setKind] = useState<string | null>(kept ? kept.kind : study ? (study.to.kind ?? "") : null);
+  const tpl = templates.find((t) => t.id === template) ?? (kindPicked ? templateFor(kindPicked, place, templates) : undefined) ?? templates.find((t) => t.isDefault) ?? templates[0];
   const kind = kindPicked ?? kindFor(tpl?.name ?? "", place);
   const [request, setRequest] = useState("");
   const [studyOn, setStudyOn] = useState(true);

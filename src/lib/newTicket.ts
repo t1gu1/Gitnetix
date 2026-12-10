@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-import type { Ticket, TicketStudy } from "../api/types";
+import type { Ticket, TicketPlace, TicketStudy } from "../api/types";
 
 /** Each tracker's name, by `Ticket["source"]`. */
 export const TRACKERS: Record<Ticket["source"], string> = { jira: "Jira", trello: "Trello", asana: "Asana", linear: "Linear", github: "GitHub" };
@@ -51,4 +51,49 @@ export function ticketDraft(reply: string): { title: string; body: string } | nu
   const first = nl < 0 ? inner : inner.slice(0, nl);
   const title = first.replace(/^#+/, "").trim().replace(/^Title:/, "").trim().replace(/^\*+|\*+$/g, "").trim();
   return title ? { title, body: nl < 0 ? "" : inner.slice(nl + 1).trim() } : null;
+}
+
+// A template's name and the tracker kinds its words point to, in the order the dialog lists them: "Feature" files as a
+// Jira Story (Récit), "Bug / Issue" as a Bug.
+const WORDS: [RegExp, RegExp][] = [
+  [/feature|story|enhancement|improvement|fonctionnalit/i, /story|feature|enhancement|improvement|fonctionnalit|r[ée]cit/i],
+  [/bug|issue|defect|incident|bogue/i, /bug|defect|incident|bogue|issue/i],
+  [/task|chore|t[aâ]che/i, /task|chore|t[aâ]che|to.?do/i],
+];
+
+/** `items` with the ones `order` matches by name first, in its order; the rest keep theirs. */
+function byWords<T extends { name: string }>(items: T[], order: RegExp[]): T[] {
+  const rank = (name: string) => {
+    const i = order.findIndex((r) => r.test(name));
+    return i < 0 ? order.length : i;
+  };
+  return [...items].sort((a, b) => rank(a.name) - rank(b.name));
+}
+
+/** Ticket templates as the dialog lists them: Feature, Bug, Task, then the others. */
+export const sortTemplates = <T extends { name: string }>(templates: T[]) => byWords(templates, WORDS.map(([t]) => t));
+
+/** A place's kinds as the dialog lists them: Story, Bug, Task, Epic, then the tracker's order. */
+export const sortKinds = <T extends { name: string }>(kinds: T[]) => byWords(kinds, [...WORDS.map(([, k]) => k), /epic|[ée]pique/i]);
+
+/** The kind a ticket written with `template` (its name) is filed as in `place`: the one of the same name, else the first its
+ *  words point to, else none (Jira's first type, since Jira needs one). */
+export function kindFor(template: string, place: TicketPlace | undefined): string {
+  const kinds = place?.kinds ?? [];
+  const same = kinds.find((k) => k.name.toLowerCase() === template.trim().toLowerCase());
+  if (same) return same.id;
+  for (const [t, k] of WORDS) {
+    const hit = t.test(template) ? kinds.find((x) => k.test(x.name)) : undefined;
+    if (hit) return hit.id;
+  }
+  return place?.kindRequired ? (kinds[0]?.id ?? "") : "";
+}
+
+/** The template a ticket filed as `kind` (an id of `place`) is written with: the one of the same name, else the first its
+ *  words point to, else none. */
+export function templateFor<T extends { name: string }>(kind: string, place: TicketPlace | undefined, templates: T[]): T | undefined {
+  const name = place?.kinds.find((k) => k.id === kind)?.name.trim().toLowerCase();
+  if (!name) return undefined;
+  const words = WORDS.find(([, k]) => k.test(name));
+  return templates.find((t) => t.name.trim().toLowerCase() === name) ?? (words && templates.find((t) => words[0].test(t.name)));
 }
