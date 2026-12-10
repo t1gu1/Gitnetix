@@ -870,8 +870,9 @@ async fn wt02_open_an_existing_branch_in_a_worktree_and_remove_it() {
 }
 
 /// WT-13: a worktree folder that lost its `.git` (deleted halfway outside the app, as when a locked file on Windows
-/// stops the rest). Git still lists it and holds its branch, but cannot read or remove it. Its WIP reads as empty,
-/// and Delete drops git's record and the files left, which frees the branch.
+/// stops the rest). Git still lists it and holds its branch, but cannot read or remove it. The map reads it without
+/// running git in it (each refresh used to log "git rev-parse --git-path … failed: not a git repository"). Its WIP
+/// reads as empty, and Delete drops git's record and the files left, which frees the branch.
 #[tokio::test]
 async fn wt13_remove_a_worktree_whose_git_file_is_gone() {
     let e = env().await;
@@ -880,12 +881,17 @@ async fn wt13_remove_a_worktree_whose_git_file_is_gone() {
     std::fs::write(wt.join("left.txt"), "left\n").unwrap();
     std::fs::remove_file(wt.join(".git")).unwrap();
 
+    assert!(e.view("feat/half").await["worktree"].is_string(), "git still lists it");
     assert_eq!(e.call("workspace.files", json!({ "branch": "feat/half", "mode": "wip" })).await, json!([]));
     e.call("worktrees.remove", json!({ "branch": "feat/half", "path": path })).await;
     assert!(!wt.exists(), "the files left go too");
     assert!(!git_out(&e.repo, &["worktree", "list"]).contains("feat/half"));
     assert_eq!(rev(&e.repo, "refs/heads/feat/half").len(), 40, "the branch stays");
     sh(&e.repo, &["switch", "-q", "feat/half"]);
+    // The log is shared by the tests running alongside: only what ran in the worktree (in_progress, wip_count).
+    let ran_there = |t: &str| t.contains("not a git repository") && (t.contains("--git-path") || t.starts_with("git status"));
+    let failed: Vec<_> = gitnetix_core::log::all().into_iter().filter(|l| l.error && ran_there(&l.text)).map(|l| l.text).collect();
+    assert!(failed.is_empty(), "{failed:#?}");
 }
 
 /// WT-08: Continue on a branch open in a worktree sends `worktrees.remove`, then `workspace.switch` (`continueOn` in

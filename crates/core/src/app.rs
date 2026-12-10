@@ -3886,7 +3886,8 @@ impl Gitnetix {
         let dirs: Vec<Option<String>> = checkouts.iter().map(|w| w.map(|w| w.path.clone()).filter(|d| Path::new(d).join(".git").exists())).collect();
         let state: Vec<(Option<&'static str>, bool, u32)> = stream::iter(dirs)
             .map(|dir| async move {
-                let Some(dir) = dir else { return (None, false, 0) };
+                // A worktree whose `.git` is gone (deleted by hand, stopped at a locked file) is no checkout: git fails there.
+                let Some(dir) = dir.filter(|d| Path::new(d).join(".git").exists()) else { return (None, false, 0) };
                 let g = Git::new(&dir);
                 let op = g.in_progress().await.ok().flatten();
                 let conflict = op.is_some() && !g.conflicted_files().await.unwrap_or_default().is_empty();
@@ -6232,8 +6233,8 @@ impl Gitnetix {
             }
         }
         // Bisecting detaches HEAD, so no checkout has `branch` then (a rebase's is found above); git would refuse the local rename after origin's.
-        // A folder deleted outside git (still listed, prunable) is skipped: it can't be rebasing anything.
-        for w in git.worktrees().await?.iter().filter(|w| w.branch.is_none() && Path::new(&w.path).exists()) {
+        // A folder or its `.git` deleted outside git (still listed, prunable) is skipped: it can't be rebasing anything.
+        for w in git.worktrees().await?.iter().filter(|w| w.branch.is_none() && Path::new(&w.path).join(".git").exists()) {
             if Git::new(&w.path).detached_from().await?.as_deref() == Some(branch) {
                 return Err(Error::Invalid(format!("{branch} is being rebased or bisected at {}. Finish or abort it first.", w.path)));
             }
@@ -7520,6 +7521,10 @@ impl Gitnetix {
         // One of the project's worktrees, or a folder already gone: any other folder is neither stopped nor deleted.
         if Path::new(path).exists() {
             self.require_own_checkout(&p, path).await?;
+        }
+        // Its `.git` gone (deleted by hand, stopped at a locked file): nothing tells what its files hold.
+        if !force && Path::new(path).exists() && !Path::new(path).join(".git").exists() {
+            return Err(Error::Invalid(format!("{path} is no longer a git checkout: its .git is gone. Delete it with its files to remove it.")));
         }
         // git refuses a dirty worktree; refuse before its shell and agents are stopped for nothing.
         // A folder without its `.git` is no checkout anymore: git can read nothing there, and its files go.

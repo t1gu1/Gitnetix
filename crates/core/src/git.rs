@@ -1324,7 +1324,15 @@ impl Git {
             return Ok(tokio::fs::remove_dir_all(path).await?);
         }
         let p = path.to_string_lossy();
-        let res = if force { self.run(&["worktree", "remove", "--force", &p]).await } else { self.run(&["worktree", "remove", &p]).await };
+        let res = if force && !path.join(".git").exists() {
+            // Its `.git` gone (deleted by hand, stopped at a locked file): git refuses to remove it, but prunes its record.
+            self.run(&["worktree", "prune"]).await?;
+            Err(Error::Invalid(format!("{} is no longer a git checkout, and its folder could not be deleted", path.display())))
+        } else if force {
+            self.run(&["worktree", "remove", "--force", &p]).await
+        } else {
+            self.run(&["worktree", "remove", &p]).await
+        };
         let Err(e) = res else { return Ok(()) };
         // Refused (locked, dirty): git still lists it, and its folder stays as it is.
         if listed(self.worktrees().await?) {
