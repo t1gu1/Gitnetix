@@ -3882,7 +3882,8 @@ impl Gitnetix {
     async fn decorate(&self, p: &Project, views: &mut [BranchView], wts: &[WorktreeInfo], agents: &[AgentSession]) {
         let _settled = self.rewriting(&p.id).read_owned().await;
         let checkouts: Vec<Option<&WorktreeInfo>> = views.iter().map(|b| wts.iter().find(|w| w.branch.as_deref() == Some(b.name.as_str()))).collect();
-        let dirs: Vec<Option<String>> = checkouts.iter().map(|w| w.map(|w| w.path.clone())).collect();
+        // A worktree folder deleted outside git, or only its `.git`, has nothing git can read.
+        let dirs: Vec<Option<String>> = checkouts.iter().map(|w| w.map(|w| w.path.clone()).filter(|d| Path::new(d).join(".git").exists())).collect();
         let state: Vec<(Option<&'static str>, bool, u32)> = stream::iter(dirs)
             .map(|dir| async move {
                 let Some(dir) = dir else { return (None, false, 0) };
@@ -3999,9 +4000,10 @@ impl Gitnetix {
         let p = self.store.project(project_id)?;
         let _settled = if mode == ViewMode::Branch { None } else { Some(self.rewriting(project_id).read_owned().await) };
         if mode == ViewMode::Wip {
+            // A worktree folder that lost its `.git` has nothing git can read.
             return match self.checkout_dir(&p, branch).await? {
-                Some(dir) => Git::new(dir).wip_split().await,
-                None => Ok(Vec::new()),
+                Some(dir) if dir.join(".git").exists() => Git::new(dir).wip_split().await,
+                _ => Ok(Vec::new()),
             };
         }
         let git = self.git(&p);
@@ -4017,7 +4019,7 @@ impl Gitnetix {
                 git.branch_changes(&base_rev, &rev).await
             }
             ViewMode::Project => {
-                let dir = self.checkout_dir(&p, branch).await?;
+                let dir = self.checkout_dir(&p, branch).await?.filter(|d| d.join(".git").exists());
                 let mut known: HashMap<String, FileChange> = HashMap::new();
                 if base != branch {
                     for f in git.branch_changes(&base_rev, &rev).await? {
@@ -7393,7 +7395,8 @@ impl Gitnetix {
                 async move {
                     let (mut add, mut del) = (0, 0);
                     let settled = self.rewriting(&p.id).read_owned().await;
-                    let changes = Git::new(&w.path).wip_changes().await.unwrap_or_default();
+                    // A folder deleted outside git, or only its `.git`, has nothing git can read: still listed, so it can be deleted.
+                    let changes = if Path::new(&w.path).join(".git").exists() { Git::new(&w.path).wip_changes().await.unwrap_or_default() } else { Vec::new() };
                     drop(settled);
                     for f in &changes {
                         add += f.additions;
@@ -7519,11 +7522,13 @@ impl Gitnetix {
             self.require_own_checkout(&p, path).await?;
         }
         // git refuses a dirty worktree; refuse before its shell and agents are stopped for nothing.
-        if !force && Path::new(path).exists() && Git::new(path).wip_count().await? > 0 {
+        // A folder without its `.git` is no checkout anymore: git can read nothing there, and its files go.
+        let checkout = Path::new(path).join(".git").exists();
+        if !force && checkout && Git::new(path).wip_count().await? > 0 {
             return Err(Error::Invalid(format!("{path} has uncommitted or untracked files. Commit or discard them first.")));
         }
         // Removing also deletes the worktree's submodule clones: keep commits that exist nowhere else.
-        if !force && Path::new(path).exists() {
+        if !force && checkout {
             let (_, unpushed, _) = Git::new(path).try_run(&["submodule", "foreach", "--recursive", "--quiet", "git rev-list -n1 HEAD --branches --not --remotes"]).await?;
             if !unpushed.trim().is_empty() {
                 return Err(Error::Invalid(format!("A submodule in {path} has commits that are not pushed. Push them first.")));

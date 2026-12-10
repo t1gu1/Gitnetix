@@ -1289,8 +1289,8 @@ impl Git {
             list.push(w);
         }
         // Rebasing detaches HEAD: the checkout still belongs to the branch being rebased.
-        // A folder deleted outside git (still listed, prunable) is skipped.
-        for w in list.iter_mut().filter(|w| w.branch.is_none() && Path::new(&w.path).exists()) {
+        // A folder deleted outside git, or only its `.git` (still listed, prunable), is skipped.
+        for w in list.iter_mut().filter(|w| w.branch.is_none() && Path::new(&w.path).join(".git").exists()) {
             w.branch = Git::new(&w.path).rebasing_branch().await.ok().flatten().filter(|b| plain_ref(b));
         }
         Ok(list)
@@ -1316,6 +1316,12 @@ impl Git {
         // Only a folder git lists as a worktree may be deleted below: never another repository or any other folder.
         if !listed(self.worktrees().await?) {
             return Err(Error::Invalid(format!("{} is not a worktree of this repository", path.display())));
+        }
+        // Its `.git` deleted outside git (a folder deleted halfway, a locked file on Windows stopping the rest): git
+        // refuses to remove it ("validation failed") but prunes its record. Then the files left go.
+        if !path.join(".git").exists() {
+            self.run(&["worktree", "prune"]).await?;
+            return Ok(tokio::fs::remove_dir_all(path).await?);
         }
         let p = path.to_string_lossy();
         let res = if force { self.run(&["worktree", "remove", "--force", &p]).await } else { self.run(&["worktree", "remove", &p]).await };

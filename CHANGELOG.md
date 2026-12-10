@@ -14,6 +14,10 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Fixed (App)
+
+- A worktree whose folder lost its `.git` file outside the app (a folder deleted halfway, as when a locked file on Windows stops the rest) can now be deleted. Delete removes git's record of it and the files left, so its branch can be checked out again. Before, Delete failed with "not a git repository", and the Logs page showed that error each time the app read the worktree's files.
+
 ## [0.45.3] - 2026-12-09
 
 ### Added (App)

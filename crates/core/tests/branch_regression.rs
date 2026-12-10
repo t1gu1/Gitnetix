@@ -869,6 +869,25 @@ async fn wt02_open_an_existing_branch_in_a_worktree_and_remove_it() {
     assert!(e.view("feat/e").await["worktree"].is_null());
 }
 
+/// WT-13: a worktree folder that lost its `.git` (deleted halfway outside the app, as when a locked file on Windows
+/// stops the rest). Git still lists it and holds its branch, but cannot read or remove it. Its WIP reads as empty,
+/// and Delete drops git's record and the files left, which frees the branch.
+#[tokio::test]
+async fn wt13_remove_a_worktree_whose_git_file_is_gone() {
+    let e = env().await;
+    let path = e.call("worktrees.create", json!({ "branch": "feat/half" })).await["path"].as_str().unwrap().to_string();
+    let wt = PathBuf::from(&path);
+    std::fs::write(wt.join("left.txt"), "left\n").unwrap();
+    std::fs::remove_file(wt.join(".git")).unwrap();
+
+    assert_eq!(e.call("workspace.files", json!({ "branch": "feat/half", "mode": "wip" })).await, json!([]));
+    e.call("worktrees.remove", json!({ "branch": "feat/half", "path": path })).await;
+    assert!(!wt.exists(), "the files left go too");
+    assert!(!git_out(&e.repo, &["worktree", "list"]).contains("feat/half"));
+    assert_eq!(rev(&e.repo, "refs/heads/feat/half").len(), 40, "the branch stays");
+    sh(&e.repo, &["switch", "-q", "feat/half"]);
+}
+
 /// WT-08: Continue on a branch open in a worktree sends `worktrees.remove`, then `workspace.switch` (`continueOn` in
 /// BranchMenu.tsx). The map keeps reading WIP meanwhile, as the watcher's refreshes do: it must never get the files git
 /// is halfway through deleting or rewriting (they flashed on the map as hundreds of changed files).
