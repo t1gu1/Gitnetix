@@ -10092,12 +10092,13 @@ button.pr-status-row:hover > .grow {
 }
 
 /* A pull request's files: the code fills the pane under the tabs (at least 420px, the pane scrolls past that), the
-   list of files beside it, or above it in a narrow pane. */
+   list of files beside it, or above it in a narrow pane. The list's drag handle sits in a 0-wide column over its
+   border; the list never takes more than 60% so the code stays readable. */
 .pr-files {
   flex: 1 1 0;
   min-height: 420px;
   display: grid;
-  grid-template-columns: minmax(200px, 280px) minmax(0, 1fr);
+  grid-template-columns: min(var(--files-w, 280px), 60%) 0 minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   background: var(--bg);
   overflow: hidden;
@@ -10145,6 +10146,9 @@ button.pr-status-row:hover > .grow {
     max-height: 150px;
     border-right: 0;
     border-bottom: 1px solid var(--line);
+  }
+  .pr-files > .resizer {
+    display: none;
   }
 }
 /* Conversations and the comment being written, under their line of the diff. */

@@ -1126,6 +1126,7 @@ function PrFiles({ pid, d, media, focus }: { pid: string; d: PrDetail; media: bo
   const list = files.data ?? [];
   const [sel, setSel] = useState(focus?.path ?? undefined);
   const file = list.find((f) => f.path === sel) ?? list[0];
+  const listW = usePaneWidth("gnx.pane.prFiles", 280, 200, 640);
   const [mode, setMode] = useStored<DiffMode>("gnx.prs.diff", "unified", (s) => (s === "split" || s === "full" ? s : "unified"), String);
   const diff = usePrDiff(pid, d, file, mode === "full");
   const [preview, setPreview] = useState(false);
@@ -1273,12 +1274,13 @@ function PrFiles({ pid, d, media, focus }: { pid: string; d: PrDetail; media: bo
   if (!file) return <EmptyState icon="pr" title="No changes">This pull request changes no files.</EmptyState>;
   const cut = file.path.lastIndexOf("/");
   return (
-    <section className="pr-files" aria-label="Files changed">
+    <section className="pr-files" aria-label="Files changed" style={{ "--files-w": `${listW.width}px` } as CSSProperties}>
       <nav className="pr-files-list" aria-label="Changed files">
         {list.map((f) => (
           <PrFileRow key={f.path} f={f} active={f === file} threads={byFile.get(f.path)?.length ?? 0} onPick={() => { setSel(f.path); setAnyway(false); setActive(null); }} />
         ))}
       </nav>
+      <Resizer pane={listW} label="Resize the changed files list" />
       <div className="pr-code" ref={measure}>
         <div className="code-file pr-code-bar">
           <span className="code-path mono ellipsis grow" data-tip={file.from ? `${file.from} → ${file.path}` : file.path} data-tip-overflow>
