@@ -639,6 +639,16 @@ const START = "new agent session";
 const reopen = (s: Session, pid?: string): Session =>
   !pid || pid === s.pid ? { ...s, min: false } : { ...s, min: false, pid, branch: undefined, from: undefined, mode: undefined, ticket: undefined };
 
+/** Opens the new agent session modal on existing `branch` of project `pid`, `request` typed in. It takes the place of a session left open or minimized. */
+export function useStartOn() {
+  const d = useDraft<Session>(START);
+  return (pid: string, branch: string, request: string) => {
+    d.setForm({ min: false, pid, mode: "existing", branch });
+    d.setText(request);
+    d.setFiles([]);
+  };
+}
+
 /** The new agent session modal, or its chip while minimized. Mounted once, in the app shell. */
 export function StartSession() {
   const nav = useNav();

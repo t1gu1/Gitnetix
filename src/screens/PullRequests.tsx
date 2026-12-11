@@ -1,7 +1,7 @@
 import { useMutationState, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
-import { prRefs, useAction, useCommits, useOverview, usePendingBranches, usePr, usePrBlobs, usePrDiff, usePrFiles, useProjectPrefs, usePrs, useRuns } from "../api/hooks";
+import { prRefs, useAction, useAgents, useCommits, useOverview, usePendingBranches, usePr, usePrBlobs, usePrDiff, usePrFiles, useProjectPrefs, usePrs, useRuns } from "../api/hooks";
 import { openExternal, rpc, RpcError } from "../api/transport";
 import type { Blobs, BranchView, Overview, PrDetail, PrFork, PrSummary, PrThread } from "../api/types";
 import { MenuChoice } from "../components/AgentPicker";
@@ -17,9 +17,11 @@ import { plural } from "../lib/format";
 import { hostShows } from "../lib/prStatus";
 import { useNav } from "../lib/nav";
 import { useStored, useStoredFlag } from "../lib/stored";
+import { agentKey, useHidden, wtKey } from "../lib/tasks";
 import { copyToClipboard, toast } from "../lib/toast";
 import { markOpened, useUnread } from "../lib/useNews";
 import { FileList, fileOrder, useFold } from "./Workspace";
+import { useStartOn } from "./Worktrees";
 
 type Tab = "open" | "review" | "closed";
 type View = "conversation" | "files";
@@ -900,7 +902,7 @@ function Detail({ pid, number }: { pid: string; number: number }) {
                 <PictureSource.Provider value={source}>
                   {threads.map((t) => (
                     <div key={t.id} className="pr-rail-item" data-open={(t.resolvable && !t.resolved) || undefined}>
-                      <ThreadView pid={pid} number={number} t={t} media={media} onShowCode={t.path ? () => showCode(t) : undefined} />
+                      <ThreadView pid={pid} number={number} t={t} media={media} branch={agentBranch(d)} onShowCode={t.path ? () => showCode(t) : undefined} />
                     </div>
                   ))}
                 </PictureSource.Provider>
@@ -1269,7 +1271,7 @@ function PrFiles({ pid, d, media, focus }: { pid: string; d: PrDetail; media: bo
       if (ts.some((t) => t.id === active)) pick(null);
       else pick((ts.find((t) => !t.resolved) ?? ts[0])?.id ?? null);
     },
-    margin: wide && !hidden && placed.length > 0 && <PrMargin pid={pid} number={d.number} threads={placed} active={active} media={media} mode={mode} onPick={(id) => pick(id)} />,
+    margin: wide && !hidden && placed.length > 0 && <PrMargin pid={pid} number={d.number} threads={placed} active={active} media={media} mode={mode} branch={agentBranch(d)} onPick={(id) => pick(id)} />,
   };
 
   if (!d.headSha) return <EmptyState icon="pr" title="Couldn't read the changes">{host} named no head commit for this pull request.</EmptyState>;
@@ -1343,7 +1345,7 @@ function PrFiles({ pid, d, media, focus }: { pid: string; d: PrDetail; media: bo
         </div>
         {elsewhere.length > 0 && (
           <div className="pr-elsewhere">
-            {elsewhere.map((t) => <ThreadView key={t.id} pid={pid} number={d.number} t={t} media={media} />)}
+            {elsewhere.map((t) => <ThreadView key={t.id} pid={pid} number={d.number} t={t} media={media} branch={agentBranch(d)} />)}
           </div>
         )}
         <div className="diff">
@@ -1363,6 +1365,7 @@ function PrFiles({ pid, d, media, focus }: { pid: string; d: PrDetail; media: bo
             number={d.number}
             t={shown}
             media={media}
+            branch={agentBranch(d)}
             count={open.includes(shown) ? `${open.indexOf(shown) + 1} / ${open.length}` : null}
             prev={prev && (() => pick(prev.id, true))}
             next={next && (() => pick(next.id, true))}
@@ -1401,7 +1404,7 @@ function StepButtons({ prev, next }: { prev?: () => void; next?: () => void }) {
 /** The conversations on a file's drawn lines, in a margin beside the diff, each level with its line where it can be:
  * the picked one open, the others as their first lines, the resolved ones folded. A card that would cover the one above
  * moves down; the picked one keeps its line and moves the ones above it up. `mode` redraws the lines it lines up with. */
-function PrMargin({ pid, number, threads, active, media, mode, onPick }: { pid: string; number: number; threads: PrThread[]; active: string | null; media: boolean; mode: string; onPick: (id: string) => void }) {
+function PrMargin({ pid, number, threads, active, media, mode, branch, onPick }: { pid: string; number: number; threads: PrThread[]; active: string | null; media: boolean; mode: string; branch?: string; onPick: (id: string) => void }) {
   const rail = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     const el = rail.current;
@@ -1447,7 +1450,7 @@ function PrMargin({ pid, number, threads, active, media, mode, onPick }: { pid: 
         const on = t.id === active;
         return (
           <div key={t.id} className={`pr-mcard${on ? " on" : ""}`} data-row={rowOf(t)} data-on={on || undefined}>
-            {on || t.resolved ? <ThreadView pid={pid} number={number} t={t} media={media} inline expand={on} /> : <ThreadCard t={t} media={media} onOpen={() => onPick(t.id)} />}
+            {on || t.resolved ? <ThreadView pid={pid} number={number} t={t} media={media} branch={branch} inline expand={on} /> : <ThreadCard t={t} media={media} onOpen={() => onPick(t.id)} />}
           </div>
         );
       })}
@@ -1483,7 +1486,7 @@ function ThreadCard({ t, media, onOpen }: { t: PrThread; media: boolean; onOpen:
 
 /** A conversation over the code pane when the pane has no room for the margin (the whole screen on a phone): the
  * lines it is on, its comments, the reply box kept at the bottom. Back, or Escape, returns to the diff where it was. */
-function PrThreadPane({ pid, number, t, media, count, prev, next, onClose }: { pid: string; number: number; t: PrThread; media: boolean; count: string | null; prev?: () => void; next?: () => void; onClose: () => void }) {
+function PrThreadPane({ pid, number, t, media, branch, count, prev, next, onClose }: { pid: string; number: number; t: PrThread; media: boolean; branch?: string; count: string | null; prev?: () => void; next?: () => void; onClose: () => void }) {
   useEffect(() => {
     // Not from a box being typed in: Escape there would throw its text away.
     const key = (e: KeyboardEvent) => {
@@ -1507,7 +1510,7 @@ function PrThreadPane({ pid, number, t, media, count, prev, next, onClose }: { p
         </div>
       </header>
       <div className="pr-thread-pane-body">
-        <ThreadView key={t.id} pid={pid} number={number} t={t} media={media} expand />
+        <ThreadView key={t.id} pid={pid} number={number} t={t} media={media} branch={branch} expand />
       </div>
     </section>
   );
@@ -1657,7 +1660,19 @@ function ReviewForm({ pid, d, onDone }: { pid: string; d: PrDetail; onDone: () =
 
 /** `inline`: drawn beside its line, so without its file and code. `expand` opens it even when resolved (resolved ones
  * start folded). `onShowCode` opens it in the files view. */
-function ThreadView({ pid, number, t, media, inline, expand, onShowCode }: { pid: string; number: number; t: PrThread; media: boolean; inline?: boolean; expand?: boolean; onShowCode?: () => void }) {
+/** The branch an agent can make a conversation's change on: none for a closed or merged pull request, or a fork's (its branch isn't here). */
+const agentBranch = (d: PrDetail) => ((d.state === "open" || d.state === "draft") && !d.fork ? d.head : undefined);
+
+/** What a new agent gets to make the change conversation `t` of pull request `number` settled on: where, the code, and who said what. */
+function threadRequest(t: PrThread, number: number): string {
+  const at = t.path ? ` on ${t.path}${t.line ? `:${t.line}` : ""}` : "";
+  const fence = "```";
+  const code = t.snippet.length ? `\n\n${fence}diff\n${t.snippet.join("\n")}\n${fence}` : "";
+  const talk = t.comments.map((c) => `${c.author}: ${c.body}`).join("\n\n");
+  return `Make the change agreed on in this review conversation of pull request #${number}${at}.${code}\n\n${talk}`;
+}
+
+function ThreadView({ pid, number, t, media, branch, inline, expand, onShowCode }: { pid: string; number: number; t: PrThread; media: boolean; branch?: string; inline?: boolean; expand?: boolean; onShowCode?: () => void }) {
   const host = useHost(pid);
   // Azure DevOps comments only take likes, Bitbucket's none.
   const emoji = host === "Azure DevOps" ? EMOJI.slice(0, 1) : host === "Bitbucket" ? [] : EMOJI;
@@ -1676,6 +1691,11 @@ function ThreadView({ pid, number, t, media, inline, expand, onShowCode }: { pid
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const ai = useAction<{ text: string }>("prs.draftReply");
   const improve = useAction<{ text: string }>("prs.draftReply");
+  const startOn = useStartOn();
+  // The agent already working on the branch gets the request instead: a second one would edit the same files.
+  const hidden = useHidden();
+  const session = useAgents((l) => (branch ? l.find((a) => a.projectId === pid && a.branch === branch && !hidden.has(agentKey(a.id)) && !hidden.has(wtKey(a.cwd)))?.id : undefined)).data;
+  const tell = useAction("agents.message", { invalidate: [["agents"]], success: `Sent to the agent on ${branch}` });
   const first = t.comments[0];
   const file = t.path ? `${t.path}${t.line ? `:${t.line}` : ""}` : null;
 
@@ -1810,6 +1830,18 @@ function ThreadView({ pid, number, t, media, inline, expand, onShowCode }: { pid
             <Busy on={ai.isPending}><Icon name="sparkle" size={11} className="c-acc" /></Busy>
             {draft.trim() ? "Improve reply" : "Draft reply"}
           </button>
+          {branch && session && (
+            <button className="btn btn-sm" disabled={tell.isPending} data-tip={`Sends this conversation to the agent on ${branch}`} onClick={() => tell.mutate({ id: session, text: threadRequest(t, number), files: [] })}>
+              <Busy on={tell.isPending}><Icon name="send" size={11} /></Busy>
+              Send to agent
+            </button>
+          )}
+          {branch && !session && (
+            <button className="btn btn-sm" data-tip={`New agent session on ${branch}, with this conversation as its request`} onClick={() => startOn(pid, branch, threadRequest(t, number))}>
+              <Icon name="play" size={11} />
+              Start agent
+            </button>
+          )}
           <span className="grow" />
           {resolvable && !t.resolved && (
             <button className="btn btn-sm" onClick={() => resolve.mutate({ projectId: pid, threadId: t.id, resolved: true })}>
