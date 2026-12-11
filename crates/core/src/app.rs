@@ -7534,10 +7534,6 @@ impl Gitnetix {
         if Path::new(path).exists() {
             self.require_own_checkout(&p, path).await?;
         }
-        // Its `.git` gone (deleted by hand, stopped at a locked file): nothing tells what its files hold.
-        if !force && Path::new(path).exists() && !Path::new(path).join(".git").exists() {
-            return Err(Error::Invalid(format!("{path} is no longer a git checkout: its .git is gone. Delete it with its files to remove it.")));
-        }
         // git refuses a dirty worktree; refuse before its shell and agents are stopped for nothing.
         // A folder without its `.git` is no checkout anymore: git can read nothing there, and its files go.
         let checkout = Path::new(path).join(".git").exists();
