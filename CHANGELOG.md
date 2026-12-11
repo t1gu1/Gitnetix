@@ -14,33 +14,22 @@ the in-app update prompt.
 
 ## [Unreleased]
 
-### Added (App)
-- Link related projects, such as a front end and its back end, in project settings. Work started in a linked project gets each linked project's folder and description in its prompt. It may read those folders but must not edit them, and it reports any change they need. Links are stored on both projects and cleared when a project is removed.
-- Add the `projects.setLinked` and `projects.setDescription` RPC methods.
-- Resize the changed files list in pull requests.
-
-### Changed (App)
-- Sort Jira kinds and ticket templates in the new ticket dialog as Story/Feature, Bug, Task, then the rest, with epics last. Picking a kind selects its template, and picking a template selects its kind.
-
-### Fixed (App)
-- Remove worktrees whose `.git` file was deleted by hand. Deleting one removes the leftover files, drops git's record, and frees the branch.
-- Stop the "not a git repository" errors in the UI and logs for worktrees whose `.git` file is gone.
-- Report a leftover folder after removing a worktree, and stop its shell process trees, on Windows.
-
 ## [0.46.0] - 2026-12-10
 
 ### Added (App)
 
-- Related projects, such as a front end and its back end, can now be linked in a Linked projects section in project settings. Work started in a linked project gets each linked project's folder and description in its prompt. It may read those folders but must not edit them, and it reports any change they would need.
+- Related projects, such as a front end and its back end, can now be linked in a Linked projects section in project settings. Work started in a linked project gets each linked project's folder and description in its prompt. It may read those folders but must not edit them, and it reports any change they would need. Links are stored on both projects and cleared when a project is removed.
 - The changed files list in pull requests can now be resized.
+- The `projects.setLinked` and `projects.setDescription` RPC methods were added.
 
 ### Changed (App)
 
-- The new ticket dialog now sorts Jira kinds and ticket templates as Story/Feature, Bug, Task, then the rest, with epics after the tracker's own order. Picking a kind selects the matching template, and picking a template selects its kind.
+- The new ticket dialog now sorts Jira kinds and ticket templates as Story/Feature, Bug, Task, then the rest, with epics last. Picking a kind selects the matching template, and picking a template selects its kind.
 
 ### Fixed (App)
 
-- A worktree whose folder lost its `.git` file outside the app (a folder deleted halfway, as when a locked file on Windows stops the rest) can now be deleted. Delete removes git's record of it and the files left, so its branch can be checked out again. Before, Delete failed with "not a git repository", and the Logs page showed that error each time the app read the worktree's files.
+- A worktree whose folder lost its `.git` file outside the app (a folder deleted halfway, as when a locked file on Windows stops the rest) can now be deleted. Delete removes git's record of it and the files left, so its branch can be checked out again. Before, Delete failed with "not a git repository", and the Logs page and UI showed that error each time the app read the worktree's files.
+- On Windows, removing a worktree now reports a leftover folder and stops the shell process trees running in it.
 
 ## [0.45.3] - 2026-12-09
 
