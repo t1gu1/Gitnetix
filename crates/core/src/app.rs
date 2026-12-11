@@ -3561,6 +3561,28 @@ impl Gitnetix {
         Ok(())
     }
 
+    /// What project `id` holds, in one line written by AI from its top-level files, README and manifests:
+    /// a suggestion for its description (`projects.setDescription`).
+    pub async fn describe_project(&self, id: &str) -> Result<String> {
+        let p = self.store.project(id)?;
+        let dir = Path::new(&p.path);
+        let mut names: Vec<String> = std::fs::read_dir(dir)?.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| !n.starts_with('.')).collect();
+        names.sort();
+        let mut files = String::new();
+        for n in names.iter().filter(|n| MANIFESTS.contains(&n.as_str()) || n.to_lowercase().starts_with("readme")) {
+            if let Ok(s) = std::fs::read_to_string(dir.join(n)) {
+                files.push_str(&format!("{n}:\n{}\n\n", s.chars().take(3_000).collect::<String>()));
+            }
+        }
+        let body = format!(
+            "Say in one short line what the {} project holds, for a developer in another project of the same product: which part of the product it is and its main technologies, like \"Back end, Elysia API and MongoDB\" or \"Desktop app, Tauri and React\". At most 12 words, no project name, no period. Answer with the line only.\n\nTop-level files:\n{}\n\n{files}",
+            p.name,
+            names.join("\n")
+        );
+        let t = Template { kind: "branch".into(), body, ..Default::default() };
+        Ok(self.ask("branch", &t, BTreeMap::new(), "en", None).await?.split_whitespace().collect::<Vec<_>>().join(" "))
+    }
+
     // ---------- user profiles ----------
 
     /// Use profile `id`: its projects, connections, tokens, AI setup and settings.

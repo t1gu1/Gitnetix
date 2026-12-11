@@ -43,6 +43,7 @@ pub const METHODS: &[(&str, &str, &str)] = &[
     ("projects.setGenLang", "Language AI writes in for a project", "projectId, commit?, pr?, release?, ticket?"),
     ("projects.setLinked", "Link a project to other projects, both ways, and unlink it from the rest: an agent started in one knows where the others are and reads them when its work needs it", "projectId, linked: string[]"),
     ("projects.setDescription", "What a project holds, in one line: the agents of the projects linked to it read it to know when its code matters", "projectId, description"),
+    ("projects.describe", "AI-written line saying what a project holds, from its top-level files, README and manifests (not saved)", "projectId"),
     ("projects.setPrefs", "Remembered merge, commit and dialog options for a project", "projectId, merge?: {squash?, squashMessage?: branch|ai, rebase?, deleteBranch?, push?, resolveConflicts?}, commit?: {autoPush?}, dialogs?: {finish?: continue|merge, finishSwitch?, newWorktree?, newAgent?, shipPush?, shipChangelog?, deleteOrigin?, cleanupOrigin?, prMedia? (pictures and HTML in pull requests and tickets)}, worktreeFiles?: string[] (paths copied from the main checkout into new worktrees), worktreeLinks?: string[] (paths linked instead), branchTypes?: {list?: [{id, pinned?}] (the new branch dialogs' types in order, the first 12 shown; release = the new release dialog, always kept), oneRow? (6 shown), tagV?: bool|null (release tags start with v; null follows the project's existing tags)}, prRepo?: {origin, to}|null (a GitHub fork's pull requests go to `to`, owner/repo, while origin is `origin`), agent?: {provider?, model?, effort?, permission?, ultracode?} (the agent last picked here; empty = the profile's agent routing), hooks?: {[moment]: {commands: string[], keepGoing?, off?}} (terminal commands run at each moment: branchCreated, branchSwitched, branchMerged, branchDeleted, worktreeCreated, worktreeRemoved, releaseCreated, releasePublished; replaces them all)"),
     ("hooks.runs", "Each hook's last run in a project since the app started, by moment: {at, branch, ok, steps: [{command, output, code}]}", "projectId"),
     ("workspace.overview", "Releases, their branches and repo state; `quick` skips history checks when nothing is cached", "projectId, quick?"),
@@ -784,6 +785,7 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
             })?;
             ok()
         }
+        "projects.describe" => to(json!({ "text": k.describe_project(&s(&p, "projectId")?).await? })),
         "projects.setGenLang" => {
             k.store.with_project(&s(&p, "projectId")?, |pr| {
                 if let Some(x) = os(&p, "commit") {

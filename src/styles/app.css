@@ -17460,3 +17460,31 @@ label.sheet-row {
     flex: 1 1 120px;
   }
 }
+/* A one-line box with an AI button in its right edge, where the dictation mic would be (Menu.tsx LinkDescription):
+   the mic's size and look, in the box's row. */
+.field-ai {
+  position: relative;
+}
+.field-ai > .input {
+  flex: 1;
+  padding-right: 32px;
+}
+.field-ai > button {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  translate: 0 -50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: var(--raised);
+  color: var(--fg);
+}
+.field-ai > button:hover:not(:disabled) {
+  background: var(--sel);
+}

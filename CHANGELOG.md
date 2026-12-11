@@ -14,6 +14,10 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Added (App)
+- A linked project's description box in project settings has an AI button in place of the dictation mic. It writes the line from the project's top-level files, README and manifest (package.json, Cargo.toml and the like) and saves it.
+- The `projects.describe` RPC method was added.
+
 ### Changed (App)
 - The default ticket templates (Feature, Task and Bug) now end with "Write the result in English with the ## titles too. Every word should be in English, except some technical words.", in the project's ticket language. Ticket templates you never edited get the new ending.
 

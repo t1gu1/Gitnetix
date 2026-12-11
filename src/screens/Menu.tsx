@@ -12,7 +12,7 @@ import { Avatar } from "../components/Avatar";
 import { DeleteProfile, ProfileDialog, useProfiles } from "../components/Profiles";
 import { plural } from "../lib/format";
 import { useTermDefault } from "../components/Shell";
-import { Confirm, LANGS, Modal, RELEASE_LANGS } from "../components/ui";
+import { Busy, Confirm, LANGS, Modal, RELEASE_LANGS } from "../components/ui";
 import { DEFAULTS, SHORTCUTS, useKeys } from "../lib/keys";
 import { animates, useAnimations } from "../lib/motion";
 import { useNav } from "../lib/nav";
@@ -452,27 +452,40 @@ function ProjectSettings({ project: p, open }: { project: Project; open: (id: st
   );
 }
 
-/** What a linked project holds, in one line, for the agents of the projects linked to it: saved when the field is left. */
+/** What a linked project holds, in one line, for the agents of the projects linked to it: saved when the field is left,
+ *  or written by AI from the project's files with the button in its right edge (in place of the dictation mic). */
 function LinkDescription({ project: o }: { project: Project }) {
   const save = useAction("projects.setDescription", { invalidate: [["config"]] });
+  const describe = useAction<{ text: string }>("projects.describe");
   const [text, setText] = useState(o.description ?? "");
-  const done = () => {
-    const line = text.replace(/\s+/g, " ").trim();
+  const keep = (raw: string) => {
+    const line = raw.replace(/\s+/g, " ").trim();
     setText(line);
     if (line !== (o.description ?? "")) save.mutate({ projectId: o.id, description: line });
   };
   return (
-    <div className="sheet-row sub">
+    <div className="sheet-row sub field-ai">
       <input
         className="input"
-        style={{ flex: 1, marginLeft: 14 }}
+        style={{ marginLeft: 14 }}
+        data-no-mic
         aria-label={`What ${o.name} holds`}
         placeholder="What it holds: Back end, Elysia API and MongoDB…"
         value={text}
+        disabled={describe.isPending}
         onChange={(e) => setText(e.target.value)}
-        onBlur={done}
+        onBlur={() => keep(text)}
         onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
       />
+      <button
+        type="button"
+        aria-label={`Write what ${o.name} holds with AI`}
+        title="Write it with AI from the project's files"
+        disabled={describe.isPending}
+        onClick={() => describe.mutate({ projectId: o.id }, { onSuccess: (r) => keep(r.text) })}
+      >
+        <Busy on={describe.isPending}><Icon name="sparkle" size={12} className="c-acc" /></Busy>
+      </button>
     </div>
   );
 }
