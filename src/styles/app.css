@@ -10036,6 +10036,8 @@ button.pr-status-row:hover > .grow {
   position: absolute;
   left: -21px;
   top: 12px;
+  /* `* { box-sizing }` skips pseudo-elements: without this the ring is 11px wide and sits 1px right of the line. */
+  box-sizing: border-box;
   width: 9px;
   height: 9px;
   border: 1px solid var(--faint);
