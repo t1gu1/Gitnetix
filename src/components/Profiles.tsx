@@ -1,10 +1,11 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { type QueryClient, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 
 import { useAction, useConfig } from "../api/hooks";
-import { rpc, subscribe } from "../api/transport";
-import type { GitProfile, ProjectSummary, UserProfile } from "../api/types";
+import { rpc } from "../api/transport";
+import type { GitProfile, UserProfile } from "../api/types";
+import { arrival, arriveAt } from "../lib/arrive";
 import { plural } from "../lib/format";
 import { showKeys, useKeys } from "../lib/keys";
 import { useNav } from "../lib/nav";
@@ -20,18 +21,6 @@ import { useNewerRelease } from "./UpdatePrompt";
 /** The avatar older versions saved as "gravatar:" and an email: that email fills an empty identity. */
 const GRAVATAR = "gravatar:";
 const EMAIL = /^\S+@\S+\.\S+$/;
-
-/** The profile the app opens on after a switch, greeted once by ProfileSplash. `menu`: the settings were open, open them again. */
-let arriving: { profile: UserProfile; menu: boolean } | null = null;
-
-/** Once the engine is on `p`: drop all that was on screen, the other profile's, and start over on `p` (App keys the screens by profile). */
-async function arriveAt(qc: QueryClient, p: UserProfile, menu = false) {
-  arriving = { profile: p, menu };
-  qc.removeQueries({ predicate: (q) => q.queryKey[0] !== "config" });
-  // Its project tabs then show with the first frame instead of popping in.
-  await qc.prefetchQuery({ queryKey: ["projects"], queryFn: () => rpc<ProjectSummary[]>("projects.list") });
-  await qc.refetchQueries({ queryKey: ["config"] });
-}
 
 /** The profiles, the active one, and moving the whole app over to another. */
 export function useProfiles() {
@@ -319,20 +308,11 @@ export function DeleteProfile({ profile, onClose }: { profile: UserProfile; onCl
 /** Right after a switch: the profile's avatar and name, a moment, over the app it opened on. */
 export function ProfileSplash() {
   const nav = useNav();
-  const qc = useQueryClient();
-  // Another window switched the app's profile, and the engine followed: so does this one.
-  useEffect(
-    () =>
-      subscribe((e) => {
-        if (e.type === "profileSwitched") void arriveAt(qc, e.profile);
-      }),
-    [qc],
-  );
-  const [shown] = useState(() => arriving);
+  const [shown] = useState(() => arrival.next);
   const [on, setOn] = useState(!!shown);
   const list = useConfig().data?.userProfiles;
   useEffect(() => {
-    arriving = null;
+    arrival.next = null;
     if (!shown) return;
     if (shown.menu) nav.go({ name: "menu" });
     const t = setTimeout(() => setOn(false), 1400);

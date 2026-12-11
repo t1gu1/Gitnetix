@@ -48,6 +48,7 @@ import type {
   WorktreeView,
 } from "./types";
 import { limitLabel, questions, shownStatus } from "../lib/agentLog";
+import { arriveAt, followEngine } from "../lib/arrive";
 import { askFork } from "../lib/forkAsk";
 import { askGitLogin } from "../lib/gitLogin";
 import { askRoom } from "../lib/makeRoom";
@@ -219,14 +220,27 @@ export function useEngineEvents() {
             // The user allowed the keychain: what failed while the system asked them (pull requests, tickets…) reads again.
             qc.invalidateQueries({ predicate: (q) => q.state.error instanceof RpcError && q.state.error.code === "keychain_wait" });
             break;
-          case "missed":
-            // The engine's events outran this window: anything shown may be stale.
-            qc.invalidateQueries();
+          case "missed": {
+            // The engine's events outran this window, or it slept: it may be on another profile now, else anything shown may be stale.
+            const stale = () => void qc.invalidateQueries();
+            followEngine(qc).then((moved) => moved || stale(), stale);
             break;
-          case "configChanged":
-            qc.invalidateQueries({ queryKey: ["config"] });
-            qc.invalidateQueries({ queryKey: ["projects"] });
-            qc.invalidateQueries({ queryKey: ["ai"] });
+          }
+          case "configChanged": {
+            // Its profile first: refreshed with the rest, the new profile's config would land before its projects.
+            const rest = () => {
+              qc.invalidateQueries({ queryKey: ["projects"] });
+              qc.invalidateQueries({ queryKey: ["ai"] });
+            };
+            followEngine(qc).then((moved) => moved || rest(), () => {
+              qc.invalidateQueries({ queryKey: ["config"] });
+              rest();
+            });
+            break;
+          }
+          case "profileSwitched":
+            // Another Gitnetix on the same settings switched the app's profile, and the engine followed: so does this window.
+            void arriveAt(qc, e.profile);
             break;
         }
       }),
