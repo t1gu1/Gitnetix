@@ -14,6 +14,8 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+## [0.46.1] - 2026-12-10
+
 ### Changed (Website)
 - The home page leads with agents: the headline is "Run your agents in parallel. See all their work in one place.", and the agents section comes right after the demo. Next comes a new section on pull requests, tickets and analytics that says what AI does in each, in place of "Fits your stack". The page title, search description and header links follow the same order.
 - On phones, the header takes two short rows instead of three. The logo, theme, GitHub and Download sit on the first, and the links scroll sideways on the second, with the current page's link in view. The release note above the headline stays on one line, the headline gives each sentence two lines, and the download buttons span the width.
