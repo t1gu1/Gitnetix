@@ -14,6 +14,15 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Added (App)
+
+- Related projects, such as a front end and its back end, can now be linked in a Linked projects section in project settings. Work started in a linked project gets each linked project's folder and description in its prompt. It may read those folders but must not edit them, and it reports any change they would need.
+- The changed files list in pull requests can now be resized.
+
+### Changed (App)
+
+- The new ticket dialog now sorts Jira kinds and ticket templates as Story/Feature, Bug, Task, then the rest, with epics after the tracker's own order. Picking a kind selects the matching template, and picking a template selects its kind.
+
 ### Fixed (App)
 
 - A worktree whose folder lost its `.git` file outside the app (a folder deleted halfway, as when a locked file on Windows stops the rest) can now be deleted. Delete removes git's record of it and the files left, so its branch can be checked out again. Before, Delete failed with "not a git repository", and the Logs page showed that error each time the app read the worktree's files.
