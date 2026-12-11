@@ -18,7 +18,7 @@ A Git client with no commit graph. It shows work as branches, releases and agent
 
 ## Positioning
 
-"See your work, not your commits." Branches on a map inferred from intent (parent detection, release sections, falling behind, shipped, likely merged), releases as a button, an agent on every branch. Neighbouring Git clients center the commit graph; Gitnetix does not have one. Commits appear only inside the branch or release they belong to, never as a global graph.
+"Run your agents in parallel. See all their work in one place." (home page headline since 2026-12-10.) AI agents run in parallel lead the pitch: one per branch, each in its own worktree, with pull requests, tickets and analytics beside them and AI in each. The branch map stays the core view: branches on a map inferred from intent (parent detection, release sections, falling behind, shipped, likely merged), releases as a button, an agent on every branch. Neighbouring Git clients center the commit graph; Gitnetix does not have one. Commits appear only inside the branch or release they belong to, never as a global graph.
 
 ## Operating Context
 
@@ -44,7 +44,7 @@ A Git client with no commit graph. It shows work as branches, releases and agent
 
 ## Brand Commitments
 
-- Name: Gitnetix. Tagline: "See your work, not your commits."
+- Name: Gitnetix. Headline: "Run your agents in parallel. See all their work in one place." The earlier tagline "See your work, not your commits." still sits on the social card (`website/public/og.png`) and in the README.
 - Logo: faceted "G" (`src/lib/logo.ts`), one color shaded facet by facet so it takes each theme's accent. The app icon is a white G on a slate tile, in the Black & White theme's colors. `gitnetix-logo.jpg` is the earlier gold rendering.
 - Redesign direction from the owner (2026-11-18), shipped in 0.26.0: modern and clean; less multi-colored, less rounded; the old look read as generic. Every view and what it does stayed; only the visual signature changed.
 - Branch type reads by its label, not by its own hue. Color is reserved for meaning (added, deleted, warning, selection, status).

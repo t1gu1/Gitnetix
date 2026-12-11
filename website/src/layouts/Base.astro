@@ -114,6 +114,10 @@ const og = ogImage(Astro.site);
 <body>
 <a class="skip" href="#content">Skip to content</a>
 <Header page={page} />
+<script is:inline>
+  // On phones the header links scroll sideways: centre the current page's link. scrollLeft, not scrollIntoView, so the page itself never moves.
+  (() => { const a = document.querySelector('.hdr-links [aria-current]'); if (!a) return; const l = a.parentElement; l.scrollLeft = a.offsetLeft - l.offsetLeft - (l.clientWidth - a.offsetWidth) / 2; })();
+</script>
 
 <main id="content">
 <slot />

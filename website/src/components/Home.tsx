@@ -59,15 +59,15 @@ export default function Home({ version, demo, agents, phone }: { version: string
   return (
     <>
     {/* HERO */}
-    <section aria-labelledby="hero-h" className="hero" style={{ padding: '80px 24px 40px' }}>
+    <section aria-labelledby="hero-h" className="hero">
     <div style={{ maxWidth: '1080px', margin: '0 auto', display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', gap: '26px' }}>
-    <a className="muted" href={u(`releases/${releases[0].version}/`)} style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', fontSize: '14px', padding: '4px 12px 4px 4px', border: '1px solid var(--line2)', borderRadius: '3px' }}>
-    <span className="vtag inv" style={{ fontFamily: 'var(--mono)', fontWeight: '500', letterSpacing: '0', textTransform: 'none', fontSize: '12px' }}>v{releases[0].version}</span>
-    <span>{releases[0].title}</span>
+    <a className="muted" href={u(`releases/${releases[0].version}/`)} style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', maxWidth: '100%', boxSizing: 'border-box', fontSize: '14px', padding: '4px 12px 4px 4px', border: '1px solid var(--line2)', borderRadius: '3px' }}>
+    <span className="vtag inv" style={{ flex: 'none', fontFamily: 'var(--mono)', fontWeight: '500', letterSpacing: '0', textTransform: 'none', fontSize: '12px' }}>v{releases[0].version}</span>
+    <span style={{ minWidth: '0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{releases[0].title}</span>
     <span aria-hidden="true">→</span>
     </a>
-    <h1 id="hero-h" className="display" style={{ maxWidth: '1000px' }}>See your work, <span className="dim">not your commits.</span></h1>
-    <p className="lead" style={{ margin: '0', fontSize: 'clamp(18px, 2vw, 21px)', maxWidth: '660px' }}>Gitnetix is a Git client with no commit graph. Your branches on a map. Releases from any branch. An agent on every branch.</p>
+    <h1 id="hero-h" className="display" style={{ maxWidth: '1000px' }}>Run your agents in parallel. <span className="dim">See all their work in one place.</span></h1>
+    <p className="lead" style={{ margin: '0', fontSize: 'clamp(18px, 2vw, 21px)', maxWidth: '660px' }}>Gitnetix is a free Git client for running AI agents in parallel: Claude Code, Codex, Copilot or Ollama on every branch, each in its own worktree. Pull requests, tickets and analytics sit beside them, and AI writes the commits, PRs and release notes.</p>
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', justifyContent: 'center', marginTop: '6px' }}>
     <a className="btn-p btn-xl" data-dl href={u('download/')}>
     <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 21h16"></path></svg>
@@ -98,6 +98,52 @@ export default function Home({ version, demo, agents, phone }: { version: string
 
     {/* SPINE: the page's trunk, every section a station on it */}
     <div className="spine" style={{ maxWidth: '1240px', margin: '0 auto', padding: '24px 24px 0' }}>
+
+    {/* AGENTS */}
+    <section id="agents" className="sec" aria-labelledby="ag-h">
+    <Head id="ag-h" eyebrow="Parallel workstations" title="One branch. One worktree. One agent.">
+    Open any branch in its own worktree with one click, put an AI agent on it, and keep a shell beside it. Run them side by side. When you close a worktree, Gitnetix can merge it into the branch you choose. Ignored files you list, like <code>.env</code>, are copied into every new worktree. While Gitnetix is behind another window, your computer says when an agent asks you something or ends its turn.
+    </Head>
+    {/* the three agent cards, playing (AgentCards.tsx, an island from index.astro) */}
+    {agents}
+    <div className="chips" style={{ marginTop: '28px', alignItems: 'center' }}>
+    <span style={{ fontSize: '14px', color: 'var(--faint)', marginRight: '6px' }}>Bring your agent:</span>
+    <span className="chip">Claude Code</span>
+    <span className="chip">Codex</span>
+    <span className="chip">Antigravity</span>
+    <span className="chip">Copilot</span>
+    <span className="chip">Ollama</span>
+    <span className="chip ghost">or an API key</span>
+    </div>
+    <p style={{ margin: '18px 0 0', fontSize: '16px', color: 'var(--muted)' }}>Every action is also an <strong style={{ color: 'var(--fg)' }}>MCP tool</strong>, so another agent can drive Gitnetix too: <code style={{ color: 'var(--fg)', padding: '2px 8px', border: '1px solid var(--line)', borderRadius: '3px', background: 'var(--panel)' }}>claude mcp add gitnetix</code></p>
+    </section>
+
+    {/* PRS, TICKETS, ANALYTICS: the rest of the job, each with what AI does there */}
+    <section id="work" className="sec" aria-labelledby="st-h">
+    <Head id="st-h" eyebrow="Pull requests · Tickets · Analytics" title={<>The rest of the job. <span className="dim">AI in every part.</span></>}>
+    Review, plan and measure the work in the same app, next to the branches and agents doing it.
+    </Head>
+    <div className="cards" style={{ marginTop: '40px' }}>
+    <div className="box feat" style={{ gap: '14px' }}>
+    <h3 className="eyebrow" style={{ margin: '0' }}>Pull requests</h3>
+    <div className="chips"><span className="chip">GitHub</span><span className="chip">GitLab</span><span className="chip">Bitbucket</span><span className="chip">Gitea</span><span className="chip">Azure DevOps</span></div>
+    <p style={{ fontSize: '15px' }}>List, review, comment, reply, resolve, merge and close, without leaving the app. Diffs come from your local clone.</p>
+    <p style={{ fontSize: '15px' }}><strong style={{ color: 'var(--fg)' }}>AI</strong> writes the description from the branch's real diff and drafts your review replies.</p>
+    </div>
+    <div className="box feat" style={{ gap: '14px' }}>
+    <h3 className="eyebrow" style={{ margin: '0' }}>Tickets</h3>
+    <div className="chips"><span className="chip">Jira</span><span className="chip">Linear</span><span className="chip">Trello</span><span className="chip">Asana</span><span className="chip">GitHub issues</span></div>
+    <p style={{ fontSize: '15px' }}>Branches matched to tickets by key, with mine and sprint filters. Each ticket shows its way to a release: branch, pull request, release, shipped. Give an agent a ticket and it is linked to the agent's branch.</p>
+    <p style={{ fontSize: '15px' }}><strong style={{ color: 'var(--fg)' }}>AI</strong> rewrites the title and description from the branch's work and checks the acceptance criteria.</p>
+    </div>
+    <div className="box feat" style={{ gap: '14px' }}>
+    <h3 className="eyebrow" style={{ margin: '0' }}>Analytics</h3>
+    <div className="chips"><span className="chip">Commits</span><span className="chip">Releases</span><span className="chip">Sprints</span><span className="chip">Weekly</span></div>
+    <p style={{ fontSize: '15px' }}>Commits, merges and releases per day and per person. Each Jira sprint's burndown and velocity, and the tickets done per week, person and label. Every chart opens as a table and exports to CSV.</p>
+    <p style={{ fontSize: '15px' }}><strong style={{ color: 'var(--fg)' }}>Ask AI</strong> answers questions about the sprints or weeks on screen.</p>
+    </div>
+    </div>
+    </section>
 
     {/* BRANCH FIRST */}
     <section id="map" className="sec" aria-labelledby="first-h">
@@ -153,25 +199,6 @@ export default function Home({ version, demo, agents, phone }: { version: string
     <p className="flow"><b>release/2.4.0</b> → <b>CHANGELOG [2.4.0] - 2026-10-22</b> → <b>v2.4.0</b> → <b>origin</b></p>
     </section>
 
-    {/* AGENTS */}
-    <section id="agents" className="sec" aria-labelledby="ag-h">
-    <Head id="ag-h" eyebrow="Parallel workstations" title="One branch. One worktree. One agent.">
-    Open any branch in its own worktree with one click, put an AI agent on it, and keep a shell beside it. Run them side by side. When you close a worktree, Gitnetix can merge it into the branch you choose. Ignored files you list, like <code>.env</code>, are copied into every new worktree. While Gitnetix is behind another window, your computer says when an agent asks you something or ends its turn.
-    </Head>
-    {/* the three agent cards, playing (AgentCards.tsx, an island from index.astro) */}
-    {agents}
-    <div className="chips" style={{ marginTop: '28px', alignItems: 'center' }}>
-    <span style={{ fontSize: '14px', color: 'var(--faint)', marginRight: '6px' }}>Bring your agent:</span>
-    <span className="chip">Claude Code</span>
-    <span className="chip">Codex</span>
-    <span className="chip">Antigravity</span>
-    <span className="chip">Copilot</span>
-    <span className="chip">Ollama</span>
-    <span className="chip ghost">or an API key</span>
-    </div>
-    <p style={{ margin: '18px 0 0', fontSize: '16px', color: 'var(--muted)' }}>Every action is also an <strong style={{ color: 'var(--fg)' }}>MCP tool</strong>, so another agent can drive Gitnetix too: <code style={{ color: 'var(--fg)', padding: '2px 8px', border: '1px solid var(--line)', borderRadius: '3px', background: 'var(--panel)' }}>claude mcp add gitnetix</code></p>
-    </section>
-
     {/* MOBILE */}
     <section className="sec" aria-labelledby="mo-h">
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '48px', alignItems: 'center' }}>
@@ -205,28 +232,6 @@ export default function Home({ version, demo, agents, phone }: { version: string
     </div>
     </section>
 
-    {/* STACK */}
-    <section className="sec" aria-labelledby="st-h">
-    <Head id="st-h" title="Fits your stack." />
-    <div className="cards" style={{ marginTop: '40px' }}>
-    <div className="box feat" style={{ gap: '14px' }}>
-    <h3 className="eyebrow" style={{ margin: '0' }}>Pull requests</h3>
-    <div className="chips"><span className="chip">GitHub</span><span className="chip">GitLab</span><span className="chip">Bitbucket</span><span className="chip">Gitea</span><span className="chip">Azure DevOps</span></div>
-    <p style={{ fontSize: '15px' }}>List, review, comment, reply, resolve, merge and close, without leaving the app.</p>
-    </div>
-    <div className="box feat" style={{ gap: '14px' }}>
-    <h3 className="eyebrow" style={{ margin: '0' }}>Tickets</h3>
-    <div className="chips"><span className="chip">Jira</span><span className="chip">Linear</span><span className="chip">Trello</span><span className="chip">Asana</span><span className="chip">GitHub issues</span></div>
-    <p style={{ fontSize: '15px' }}>Branches matched to tickets by key, mine and sprint filters, status changes from the detail pane. Analytics charts each Jira sprint, and the tickets done per week, person and label.</p>
-    </div>
-    <div className="box feat" style={{ gap: '14px' }}>
-    <h3 className="eyebrow" style={{ margin: '0' }}>Platforms</h3>
-    <div className="chips"><span className="chip">macOS</span><span className="chip">Windows</span><span className="chip">Linux</span><span className="chip ghost">Headless server</span></div>
-    <p style={{ fontSize: '15px' }}>With Pro, your phone pairs with your desktop to manage it from anywhere.</p>
-    </div>
-    </div>
-    </section>
-
     {/* BUILT IN PUBLIC */}
     <section className="sec" aria-labelledby="bip-h">
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '32px 40px', alignItems: 'flex-end', justifyContent: 'space-between' }}>
@@ -257,7 +262,7 @@ export default function Home({ version, demo, agents, phone }: { version: string
     </div>
     <dl style={{ flex: '1 1 380px', margin: '0', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(170px, 100%), 1fr))', gap: '22px 28px' }}>
     {[
-      ['Rust', 'Engine on the real git CLI'],
+      ['Rust', 'Engine on the real git CLI, also runs as a headless server'],
       ['Tauri 2', 'Native shell, small download'],
       ['React', 'One UI for desktop, phone and browser'],
       ['Keychain', 'API keys and tokens in your OS keychain'],
@@ -310,7 +315,7 @@ export default function Home({ version, demo, agents, phone }: { version: string
     <section aria-labelledby="cta-h" style={{ padding: '112px 24px 120px', textAlign: 'center' }}>
     <div style={{ maxWidth: '900px', margin: '0 auto', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '24px' }}>
     <span className="stn-main" aria-hidden="true"></span>
-    <h2 id="cta-h" className="display" style={{ fontSize: 'clamp(44px, 6.4vw, 84px)', lineHeight: '.96' }}>Stop reading the commit graph.</h2>
+    <h2 id="cta-h" className="display" style={{ fontSize: 'clamp(44px, 6.4vw, 84px)', lineHeight: '.96' }}>Put an agent on every branch.</h2>
     <p style={{ margin: '0', fontSize: '19px', color: 'var(--muted)' }}>Free download for macOS, Windows and Linux.</p>
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', justifyContent: 'center', marginTop: '4px' }}>
     <a className="btn-p btn-xl" data-dl href={u('download/')}><span data-dl-label>Download Gitnetix</span></a>
