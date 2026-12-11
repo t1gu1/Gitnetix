@@ -16,10 +16,14 @@ the in-app update prompt.
 
 ### Added (App)
 - A linked project's description box in project settings has an AI button in place of the dictation mic. It writes the line from the project's top-level files, README and manifest (package.json, Cargo.toml and the like) and saves it.
+- Review threads on open pull requests have two new buttons. One sends the conversation to the session working on the branch. The other opens a new session on the branch with the conversation as its request.
 - The `projects.describe` RPC method was added.
 
 ### Changed (App)
 - The default ticket templates (Feature, Task and Bug) now end with "Write the result in English with the ## titles too. Every word should be in English, except some technical words.", in the project's ticket language. Ticket templates you never edited get the new ending.
+
+### Fixed (App)
+- A window now checks the engine's active profile after config changes and missed events. If the profile differs, it reloads its projects and config before reading pull requests, so stale project ids no longer cause "project not found" errors.
 
 ## [0.46.1] - 2026-12-10
 
