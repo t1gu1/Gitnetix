@@ -14,6 +14,8 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+## [0.47.0] - 2026-12-11
+
 ### Added (App)
 - A linked project's description box in project settings has an AI button in place of the dictation mic. It writes the line from the project's top-level files, README and manifest (package.json, Cargo.toml and the like) and saves it.
 - Review threads on open pull requests have two new buttons. One sends the conversation to the session working on the branch. The other opens a new session on the branch with the conversation as its request.
