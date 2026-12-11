@@ -307,6 +307,12 @@ pub fn ticket_study(folders: &str) -> String {
     format!("Before you write, study the code in these folders. Each is a fresh checkout of a project's default branch, made for this ticket and deleted after it:\n{folders}\n\n- Read the code the request touches, so the ticket says where and how the work fits, with the real names of its screens, files and functions.\n- When seeing it helps, install what a project needs and run it (the app, the site or the tests) from its folder, and look at it. Use free ports, and stop everything you started before you finish.\n- Change no tracked file, and never commit or push.\n- Ask the user when the request leaves open a choice that changes the ticket.\n\nEnd your final reply with the ticket, between a line {TICKET_START} and a line {TICKET_END}.")
 }
 
+/// Appended to an agent's prompt when its project is linked to others, a "- name in folder: description" line each in
+/// `folders`: like a skill list, it tells the agent they exist, where and what they hold, to read only when the work needs it.
+pub fn linked_projects(folders: &str) -> String {
+    format!("Linked projects. These other parts of the product work with this project. Each line gives one, the folder of its code and, when the user described it, what it holds:\n{folders}\n\n- Read one only when the work needs it: to see how it uses something you change here, such as an API, types, a schema or configuration, or how it already does something. Otherwise leave them alone.\n- Never change anything there. They are the user's own checkouts, maybe on another branch.\n- When this work would need a change in one of them too, tell the user which files and why.")
+}
+
 /// The title and description of an answer laid out as [`TICKET_FORMAT`] asks: between its last [`TICKET_START`] and
 /// [`TICKET_END`] when it has them (a ticket study's reply), else the whole answer.
 pub fn split_ticket(text: &str) -> (String, String) {

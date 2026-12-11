@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useAction, useConfig, useProjectPrefs } from "../api/hooks";
@@ -373,6 +373,12 @@ function ProjectSettings({ project: p, open }: { project: Project; open: (id: st
   const types = prefs.branchTypes.list.map((t) => t.id);
   const paths = (l: string[]) => (l.length > 2 ? `${l.slice(0, 2).join(" ")} +${l.length - 2}` : l.join(" ") || "None");
   const hooked = Object.values(prefs.hooks).filter((h) => !h.off && h.commands.length).length;
+  const all = useConfig().data?.projects ?? [];
+  const setLinked = useAction("projects.setLinked", { invalidate: [["config"]] });
+  const linked = p.linked ?? [];
+  // A closed project stays listed while linked, so it can be unlinked.
+  const linkable = all.filter((o) => o.id !== p.id && (!o.hidden || linked.includes(o.id)));
+  const flipLink = (id: string) => setLinked.mutate({ projectId: p.id, linked: linked.includes(id) ? linked.filter((x) => x !== id) : [...linked, id] });
   return (
     <SheetBox className="sheet-project" title={p.name} sub="this project" path={p.path}>
       <div className="sheet-cols">
@@ -429,9 +435,45 @@ function ProjectSettings({ project: p, open }: { project: Project; open: (id: st
           {dialogSwitch("cleanupOrigin", "Clean up on origin too", "Also delete cleaned-up behind branches on origin")}
           <SheetLabel tip="Terminal commands this project runs when Gitnetix creates, switches, merges or deletes a branch, creates or removes a worktree, or creates or tags a release.">Hooks</SheetLabel>
           <SheetLink label="Commands" tip="Terminal commands run at each moment" value={hooked ? plural(hooked, "moment") : "None"} none={!hooked} onClick={() => open("hooks")} />
+          <SheetLabel tip="Projects that often change together with this one, like its front end or back end. An agent started in either knows the other exists, where it is and what its line under the switch says, like a skill's description, and reads its code only when the work needs it. It never edits it. A link works both ways.">Linked projects</SheetLabel>
+          {linkable.length ? (
+            linkable.map((o) => (
+              <Fragment key={o.id}>
+                <SheetSwitch label={o.name} tip={`Link ${o.name} to ${p.name}`} on={linked.includes(o.id)} disabled={setLinked.isPending} flip={() => flipLink(o.id)} />
+                {linked.includes(o.id) && <LinkDescription project={o} />}
+              </Fragment>
+            ))
+          ) : (
+            <span className="hint">Add another project to link it.</span>
+          )}
         </div>
       </div>
     </SheetBox>
+  );
+}
+
+/** What a linked project holds, in one line, for the agents of the projects linked to it: saved when the field is left. */
+function LinkDescription({ project: o }: { project: Project }) {
+  const save = useAction("projects.setDescription", { invalidate: [["config"]] });
+  const [text, setText] = useState(o.description ?? "");
+  const done = () => {
+    const line = text.replace(/\s+/g, " ").trim();
+    setText(line);
+    if (line !== (o.description ?? "")) save.mutate({ projectId: o.id, description: line });
+  };
+  return (
+    <div className="sheet-row sub">
+      <input
+        className="input"
+        style={{ flex: 1, marginLeft: 14 }}
+        aria-label={`What ${o.name} holds`}
+        placeholder="What it holds: Back end, Elysia API and MongoDB…"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={done}
+        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+      />
+    </div>
   );
 }
 

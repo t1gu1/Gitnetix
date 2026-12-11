@@ -138,6 +138,10 @@ export interface Project {
   branchTypes: BranchTypes;
   /** Terminal commands run at each moment, by moment id (see MOMENTS in screens/Hooks.tsx). */
   hooks?: Record<string, Hook>;
+  /** Ids of the projects linked to this one, each linking back: an agent here knows where they are and reads them when its work needs it. */
+  linked: string[];
+  /** What this project holds, in one line, for the agents of the projects linked to it. */
+  description?: string;
   releases: Release[];
   branches: Record<string, BranchMeta>;
   ticketReleases: Record<string, string>;

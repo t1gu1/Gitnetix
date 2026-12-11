@@ -2150,6 +2150,9 @@ export function RequestField({ value, onChange, files, onFiles, onSubmit, projec
   const skills = useSkillMenu(box, value, onChange, projectId, provider);
   const chooser = useRef<HTMLInputElement>(null);
   const { over, add } = useAttach(() => field.current?.closest<HTMLElement>(".modal"), files, onFiles, false);
+  const all = useConfig().data?.projects ?? [];
+  const mine = all.find((p) => p.id === projectId)?.linked ?? [];
+  const linked = all.filter((p) => mine.includes(p.id)).map((p) => p.name);
   // A file just pasted, dropped or picked can land below the modal's fold: its chip scrolls into view.
   const chips = useRef<HTMLDivElement>(null);
   const shown = useRef(files.length);
@@ -2206,6 +2209,11 @@ export function RequestField({ value, onChange, files, onFiles, onSubmit, projec
         </button>
         <span className="hint">⌘↵ to start · / for skills · drop files to attach</span>
       </div>
+      {linked.length > 0 && (
+        <span className="hint" data-tip="Linked in the project's settings. The agent knows where they are and reads their code only when the work needs it, without editing them.">
+          Knows about the linked {linked.length > 1 ? "projects" : "project"} {linked.join(", ")}
+        </span>
+      )}
       <input
         ref={chooser}
         type="file"

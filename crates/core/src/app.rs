@@ -3542,9 +3542,21 @@ impl Gitnetix {
     pub fn remove_project(&self, id: &str) -> Result<()> {
         self.store.write(|c| {
             c.projects.retain(|p| p.id != id);
+            link_projects(&mut c.projects, id, &[]);
             Ok(())
         })?;
         self.rewatch();
+        self.config_changed();
+        Ok(())
+    }
+
+    /// Links project `id` to the projects in `linked` and unlinks it from the others, on both sides of each link.
+    pub fn set_linked(&self, id: &str, linked: &[String]) -> Result<()> {
+        self.store.project(id)?;
+        self.store.write(|c| {
+            link_projects(&mut c.projects, id, linked);
+            Ok(())
+        })?;
         self.config_changed();
         Ok(())
     }
@@ -7663,6 +7675,18 @@ impl Gitnetix {
         let (ticket, mut notes) = self.agent_ticket(project_id, &branch, cwd).await;
         // Last, so nothing in the ticket is taken for a placeholder.
         prompt = insert_ticket(&prompt, &ticket);
+        let linked: Vec<Project> = self.store.read(|c| c.projects.iter().filter(|q| p.linked.contains(&q.id)).cloned().collect());
+        if !linked.is_empty() {
+            let folders: Vec<String> = linked
+                .iter()
+                .map(|q| match q.description.as_str() {
+                    "" => format!("- {} in {}", q.name, q.path),
+                    d => format!("- {} in {}: {d}", q.name, q.path),
+                })
+                .collect();
+            prompt = format!("{prompt}\n\n{}", templates::linked_projects(&folders.join("\n")));
+            notes.extend(linked.iter().map(|q| LogLine::new("dim", format!("  ↳ Knows about linked project {} in {}", q.name, q.path))));
+        }
         // Where the agent saves the images and audio it shows: the log reads them from there only.
         let shots = attach_root(cwd).await?.join("shared");
         std::fs::create_dir_all(&shots)?;
@@ -9829,6 +9853,21 @@ impl Gitnetix {
     }
 }
 
+/// Links `id` to the other `projects` named in `linked` and unlinks it from the rest, each link written on both sides.
+fn link_projects(projects: &mut [Project], id: &str, linked: &[String]) {
+    let ids: Vec<String> = projects.iter().map(|p| p.id.clone()).filter(|q| q != id && linked.contains(q)).collect();
+    for p in projects.iter_mut() {
+        if p.id == id {
+            p.linked = ids.clone();
+        } else {
+            p.linked.retain(|l| l != id);
+            if ids.contains(&p.id) {
+                p.linked.push(id.into());
+            }
+        }
+    }
+}
+
 /// The projects any of `jira` shows in: where the code of its tickets is looked for.
 fn linked_projects(projects: &[Project], jira: &[crate::store::JiraConf]) -> Vec<Project> {
     projects.iter().filter(|p| jira.iter().any(|j| crate::store::shows_in(&j.repos, &p.id))).cloned().collect()
@@ -10532,6 +10571,20 @@ mod tests {
         // A connection limited to no project shows in all of them.
         assert_eq!(ids(linked_projects(&projects, &[jira(&["cms"]), jira(&[])])).len(), 4);
         assert!(linked_projects(&projects, &[]).is_empty());
+    }
+
+    #[test]
+    fn linking_a_project_links_both_sides() {
+        let p = |id: &str| Project { id: id.into(), ..Default::default() };
+        let mut projects = [p("web"), p("api"), p("cms")];
+        let s = |l: &[&str]| l.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        let linked = |ps: &[Project]| ps.iter().map(|p| p.linked.clone()).collect::<Vec<_>>();
+        link_projects(&mut projects, "web", &s(&["api", "cms", "web", "gone"]));
+        assert_eq!(linked(&projects), [s(&["api", "cms"]), s(&["web"]), s(&["web"])], "itself and unknown ids left out");
+        link_projects(&mut projects, "api", &s(&["cms"]));
+        assert_eq!(linked(&projects), [s(&["cms"]), s(&["cms"]), s(&["web", "api"])], "unlinking web from api unlinks api from web");
+        link_projects(&mut projects, "cms", &[]);
+        assert!(projects.iter().all(|p| p.linked.is_empty()));
     }
 
     #[tokio::test]

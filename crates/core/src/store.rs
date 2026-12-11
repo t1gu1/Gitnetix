@@ -121,6 +121,10 @@ pub struct Project {
     pub pr_repo: Option<PrRepo>,
     /// Terminal commands run at each moment ([`crate::hooks::MOMENTS`]), by moment id.
     pub hooks: BTreeMap<String, crate::hooks::Hook>,
+    /// Ids of the projects that work with this one, each linking back: an agent here knows where they are and reads them when its work needs it.
+    pub linked: Vec<String>,
+    /// What this project holds, in one line, for the agents of the projects linked to it.
+    pub description: String,
     #[serde(flatten)]
     pub newer: Newer,
 }
