@@ -1444,7 +1444,7 @@ function buildTree(list: FileChange[]) {
 }
 
 /** The files in the order their list shows them: staged ones before unstaged, and in a tree, folders before files at each level. */
-function fileOrder(list: FileChange[], tree: boolean): FileChange[] {
+export function fileOrder(list: FileChange[], tree: boolean): FileChange[] {
   const walk = (d: Dir): FileChange[] => [...[...d.dirs].sort(([a], [b]) => a.localeCompare(b)).flatMap(([, s]) => walk(s)), ...d.files];
   return [true, false, undefined].flatMap((s) => {
     const side = list.filter((f) => f.staged === s);
@@ -1472,14 +1472,14 @@ type FileTarget = { path: string; dir: boolean; files: FileChange[] };
 
 /** Collapse/expand all for the file lists showing `list` (a mode, or a commit or stash SHA): a new `n` remounts them,
  *  dropping per-folder toggles. Each new list starts expanded, the Project one collapsed: the whole repo. */
-function useFold(list: string) {
+export function useFold(list: string) {
   const [fold, setFold] = useState({ closed: list === "project", n: 0, list });
   if (fold.list !== list) setFold({ closed: list === "project", n: fold.n + 1, list });
   return [fold, () => setFold((f) => ({ ...f, closed: !f.closed, n: f.n + 1 }))] as const;
 }
 
-/** Changed files as a flat list, or nested under their folders. */
-function FileList({
+/** Changed files as a flat list, or nested under their folders. `badge` goes before a file's counts. */
+export function FileList({
   list,
   current,
   tree,
@@ -1487,6 +1487,7 @@ function FileList({
   onPick,
   actions,
   menu,
+  badge,
 }: {
   list: FileChange[];
   current?: FileChange;
@@ -1495,6 +1496,7 @@ function FileList({
   onPick: (f: FileChange) => void;
   actions?: (t: FileTarget) => ReactNode;
   menu?: (t: FileTarget) => MenuItem[];
+  badge?: (f: FileChange) => ReactNode;
 }) {
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const [all, setAll] = useState(false);
@@ -1511,7 +1513,7 @@ function FileList({
     const t: FileTarget = { path: f.path, dir: false, files: [f] };
     return (
       <li key={fileKey(f)} onContextMenu={(e) => openMenu(t, e)}>
-        <FileRow f={f} depth={depth} active={f === current} onPick={() => onPick(f)} actions={actions?.(t)} />
+        <FileRow f={f} depth={depth} active={f === current} onPick={() => onPick(f)} actions={actions?.(t)} badge={badge?.(f)} />
       </li>
     );
   };
@@ -1581,7 +1583,7 @@ function FileList({
 }
 
 /** `depth` set = shown in a tree, where the folder rows already name the directory. */
-function FileRow({ f, active, onPick, actions, depth }: { f: FileChange; active: boolean; onPick: () => void; actions?: ReactNode; depth?: number }) {
+function FileRow({ f, active, onPick, actions, depth, badge }: { f: FileChange; active: boolean; onPick: () => void; actions?: ReactNode; depth?: number; badge?: ReactNode }) {
   const cut = f.path.lastIndexOf("/");
   const base = cut >= 0 ? f.path.slice(cut + 1) : f.path;
   const dir = cut >= 0 && depth === undefined ? f.path.slice(0, cut) : "";
@@ -1589,9 +1591,10 @@ function FileRow({ f, active, onPick, actions, depth }: { f: FileChange; active:
   const btn = (
     <button className="file-btn" style={depth ? { paddingLeft: 14 + depth * 14 } : undefined} aria-pressed={active} onClick={onPick}>
       <span className={`file-st ${color}`}>{f.status === " " ? "·" : f.status}</span>
-      <span className="grow ellipsis" data-tip={f.path} data-tip-overflow>
+      <span className="grow ellipsis" data-tip={f.from ? `${f.from} → ${f.path}` : f.path} data-tip-overflow>
         <span style={{ color: f.status === " " ? "var(--muted)" : "var(--fg)" }}>{base}</span> <span className="faint" style={{ fontSize: 11.5 }}>{dir}</span>
       </span>
+      {badge}
       <span className="row mono file-nums">
         <span className="c-add">{f.additions > 0 && `+${f.additions}`}</span>
         <span className="c-del">{f.deletions > 0 && `−${f.deletions}`}</span>

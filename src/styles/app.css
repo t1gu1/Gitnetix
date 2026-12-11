@@ -10105,9 +10105,27 @@ button.pr-status-row:hover > .grow {
 }
 .pr-files-list {
   min-height: 0;
-  overflow-y: auto;
-  padding: 6px 0;
+  display: flex;
+  flex-direction: column;
   border-right: 1px solid var(--line);
+}
+/* The list's Collapse all and List/Tree view buttons, over the files, as tall as the code bar beside it. */
+.pr-files-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-height: 41px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--line);
+}
+.pr-files-list > ul {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 6px 0;
+  list-style: none;
 }
 .pr-file-threads {
   display: inline-flex;

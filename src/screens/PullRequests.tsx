@@ -3,7 +3,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 
 import { prRefs, useAction, useCommits, useOverview, usePendingBranches, usePr, usePrBlobs, usePrDiff, usePrFiles, useProjectPrefs, usePrs, useRuns } from "../api/hooks";
 import { openExternal, rpc, RpcError } from "../api/transport";
-import type { Blobs, BranchView, FileChange, Overview, PrDetail, PrFork, PrSummary, PrThread } from "../api/types";
+import type { Blobs, BranchView, Overview, PrDetail, PrFork, PrSummary, PrThread } from "../api/types";
 import { MenuChoice } from "../components/AgentPicker";
 import { ContextMenu, type MenuItem } from "../components/ContextMenu";
 import { Avatar } from "../components/Avatar";
@@ -19,6 +19,7 @@ import { useNav } from "../lib/nav";
 import { useStored, useStoredFlag } from "../lib/stored";
 import { copyToClipboard, toast } from "../lib/toast";
 import { markOpened, useUnread } from "../lib/useNews";
+import { FileList, fileOrder, useFold } from "./Workspace";
 
 type Tab = "open" | "review" | "closed";
 type View = "conversation" | "files";
@@ -1125,7 +1126,10 @@ function PrFiles({ pid, d, media, focus }: { pid: string; d: PrDetail; media: bo
   const files = usePrFiles(pid, d);
   const list = files.data ?? [];
   const [sel, setSel] = useState(focus?.path ?? undefined);
-  const file = list.find((f) => f.path === sel) ?? list[0];
+  // The same list or tree as the code view's files.
+  const [asTree, setAsTree] = useStoredFlag("gnx.files.tree");
+  const [fold, toggleFold] = useFold(String(d.number));
+  const file = list.find((f) => f.path === sel) ?? fileOrder(list, asTree)[0];
   const listW = usePaneWidth("gnx.pane.prFiles", 280, 200, 640);
   const [mode, setMode] = useStored<DiffMode>("gnx.prs.diff", "unified", (s) => (s === "split" || s === "full" ? s : "unified"), String);
   const diff = usePrDiff(pid, d, file, mode === "full");
@@ -1276,9 +1280,41 @@ function PrFiles({ pid, d, media, focus }: { pid: string; d: PrDetail; media: bo
   return (
     <section className="pr-files" aria-label="Files changed" style={{ "--files-w": `${listW.width}px` } as CSSProperties}>
       <nav className="pr-files-list" aria-label="Changed files">
-        {list.map((f) => (
-          <PrFileRow key={f.path} f={f} active={f === file} threads={byFile.get(f.path)?.length ?? 0} onPick={() => { setSel(f.path); setAnyway(false); setActive(null); }} />
-        ))}
+        <div className="pr-files-head">
+          {asTree && (
+            <button
+              className="btn btn-sm btn-icon"
+              aria-label={fold.closed ? "Expand all folders" : "Collapse all folders"}
+              data-tip={fold.closed ? "Expand all" : "Collapse all"}
+              aria-expanded={!fold.closed}
+              onClick={toggleFold}
+            >
+              <Icon name="chevronDown" size={12} className="chev" />
+            </button>
+          )}
+          <button className="btn btn-sm btn-icon" aria-label={asTree ? "Show files as a list" : "Show files as a tree"} data-tip={asTree ? "List view" : "Tree view"} onClick={() => setAsTree(!asTree)}>
+            <Icon name={asTree ? "menu" : "folder"} size={12} />
+          </button>
+        </div>
+        <ul className="scroll">
+          <FileList
+            key={fold.n}
+            list={list}
+            current={file}
+            tree={asTree}
+            allClosed={fold.closed}
+            onPick={(f) => { setSel(f.path); setAnyway(false); setActive(null); }}
+            badge={(f) => {
+              const n = byFile.get(f.path)?.length ?? 0;
+              return n > 0 && (
+                <span className="pr-file-threads" aria-label={plural(n, "conversation")}>
+                  <Icon name="comment" size={11} />
+                  {n}
+                </span>
+              );
+            }}
+          />
+        </ul>
       </nav>
       <Resizer pane={listW} label="Resize the changed files list" />
       <div className="pr-code" ref={measure}>
@@ -1474,29 +1510,6 @@ function PrThreadPane({ pid, number, t, media, count, prev, next, onClose }: { p
         <ThreadView key={t.id} pid={pid} number={number} t={t} media={media} expand />
       </div>
     </section>
-  );
-}
-
-function PrFileRow({ f, active, threads, onPick }: { f: FileChange; active: boolean; threads: number; onPick: () => void }) {
-  const cut = f.path.lastIndexOf("/");
-  const color = ({ A: "c-add", D: "c-del", C: "c-acc", M: "c-mod", R: "c-mod" } as Record<string, string>)[f.status] ?? "faint";
-  return (
-    <button className="file-btn" aria-pressed={active} onClick={onPick}>
-      <span className={`file-st ${color}`}>{f.status}</span>
-      <span className="grow ellipsis" data-tip={f.from ? `${f.from} → ${f.path}` : f.path} data-tip-overflow>
-        <span>{f.path.slice(cut + 1)}</span> <span className="faint" style={{ fontSize: 11.5 }}>{f.path.slice(0, Math.max(cut, 0))}</span>
-      </span>
-      {threads > 0 && (
-        <span className="pr-file-threads" aria-label={plural(threads, "conversation")}>
-          <Icon name="comment" size={11} />
-          {threads}
-        </span>
-      )}
-      <span className="row mono file-nums">
-        <span className="c-add">{f.additions > 0 && `+${f.additions}`}</span>
-        <span className="c-del">{f.deletions > 0 && `−${f.deletions}`}</span>
-      </span>
-    </button>
   );
 }
 
