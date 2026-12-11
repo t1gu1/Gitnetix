@@ -14,6 +14,8 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+## [0.46.0] - 2026-12-10
+
 ### Added (App)
 
 - Related projects, such as a front end and its back end, can now be linked in a Linked projects section in project settings. Work started in a linked project gets each linked project's folder and description in its prompt. It may read those folders but must not edit them, and it reports any change they would need.
