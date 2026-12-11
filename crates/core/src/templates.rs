@@ -420,6 +420,9 @@ pub const OLD_BODIES: &[(&str, &str)] = &[
     ("conflict", "Resolve the merge conflicts in {path} between {ours} and {theirs}.\n\n- Keep the structure from {theirs} (the release branch)\n- Re-apply the intent of the change from {ours} on top\n- Never drop a change silently\n\nReturn the COMPLETE resolved text below, every line of it, with no conflict markers left.\n\nText with conflict markers:\n{conflict}"),
     ("agent", "You work for the user in {worktree} on branch {branch}.\n\nBefore acting, state the plan and the exact commands.\nNever force-push to main or release/* branches.\nStop and ask if the request is ambiguous.\n\nRequest:\n{request}"),
     ("branch", "Name a git branch for this work.\n\nFormat: {type}/[slug]\n- slug: 2 to {maxWords} lowercase English words joined by hyphens, ASCII only\n- no ticket key unless asked\n\nWork description:\n{description}"),
+    ("ticket-feature", "Write a feature ticket for {project}.\n\nTitle: what users get, in a few words.\n\nDescription in Markdown, with these sections:\n## Context\nWho needs it and why, in 1 to 3 sentences.\n## User story\nAs a [kind of user], I want [goal], so that [benefit].\n## Acceptance criteria\nOne testable behavior per item: \"Given …, when …, then …\".\n## Out of scope\nWhat this ticket leaves out. Skip the section when nothing needs saying.\n## Technical notes\nThe screens, files, APIs or data involved, when known. Skip the section otherwise.\n\nWrite the result in {language}."),
+    ("ticket-task", "Write a task ticket for {project}.\n\nTitle: the work to do, starting with a verb.\n\nDescription in Markdown, with these sections:\n## Goal\nWhat the task achieves and why, in 1 to 3 sentences.\n## Steps\nThe work, in order, as a short numbered list.\n## Done when\nWhat must be true once the task is finished, one check per item.\n## Notes\nFiles, commands or links that help. Skip the section when there are none.\n\nWrite the result in {language}."),
+    ("ticket-bug", "Write a bug ticket for {project}.\n\nTitle: the problem as users see it, not its cause.\n\nDescription in Markdown, with these sections:\n## Problem\nWhat goes wrong, and who it affects.\n## Steps to reproduce\nA numbered list, from a clear starting point.\n## Expected\nWhat should happen.\n## Actual\nWhat happens instead.\n## Acceptance criteria\nThe checks that prove it is fixed: the steps above give the expected result, what is around it still works, and a test covers it.\n## Notes\nLikely cause, logs, versions or environment, when known. Skip the section otherwise.\n\nWrite the result in {language}."),
 ];
 
 /// Body of the Unslop global skill: plain writing without the patterns that give machine-written text away.
@@ -563,21 +566,21 @@ pub fn default_templates() -> Vec<Template> {
             kind: "ticket".into(),
             name: "Feature".into(),
             is_default: true,
-            body: "Write a feature ticket for {project}.\n\nTitle: what users get, in a few words.\n\nDescription in Markdown, with these sections:\n## Context\nWho needs it and why, in 1 to 3 sentences.\n## User story\nAs a [kind of user], I want [goal], so that [benefit].\n## Acceptance criteria\nOne testable behavior per item: \"Given …, when …, then …\".\n## Out of scope\nWhat this ticket leaves out. Skip the section when nothing needs saying.\n## Technical notes\nThe screens, files, APIs or data involved, when known. Skip the section otherwise.\n\nWrite the result in {language}.".into(),
+            body: "Write a feature ticket for {project}.\n\nTitle: what users get, in a few words.\n\nDescription in Markdown, with these sections:\n## Context\nWho needs it and why, in 1 to 3 sentences.\n## User story\nAs a [kind of user], I want [goal], so that [benefit].\n## Acceptance criteria\nOne testable behavior per item: \"Given …, when …, then …\".\n## Out of scope\nWhat this ticket leaves out. Skip the section when nothing needs saying.\n## Technical notes\nThe screens, files, APIs or data involved, when known. Skip the section otherwise.\n\nWrite the result in {language} with the ## titles too.\nEvery word should be in {language}, except some technical words.".into(),
             ..Default::default()
         },
         Template {
             id: "ticket-task".into(),
             kind: "ticket".into(),
             name: "Task".into(),
-            body: "Write a task ticket for {project}.\n\nTitle: the work to do, starting with a verb.\n\nDescription in Markdown, with these sections:\n## Goal\nWhat the task achieves and why, in 1 to 3 sentences.\n## Steps\nThe work, in order, as a short numbered list.\n## Done when\nWhat must be true once the task is finished, one check per item.\n## Notes\nFiles, commands or links that help. Skip the section when there are none.\n\nWrite the result in {language}.".into(),
+            body: "Write a task ticket for {project}.\n\nTitle: the work to do, starting with a verb.\n\nDescription in Markdown, with these sections:\n## Goal\nWhat the task achieves and why, in 1 to 3 sentences.\n## Steps\nThe work, in order, as a short numbered list.\n## Done when\nWhat must be true once the task is finished, one check per item.\n## Notes\nFiles, commands or links that help. Skip the section when there are none.\n\nWrite the result in {language} with the ## titles too.\nEvery word should be in {language}, except some technical words.".into(),
             ..Default::default()
         },
         Template {
             id: "ticket-bug".into(),
             kind: "ticket".into(),
             name: "Bug / Issue".into(),
-            body: "Write a bug ticket for {project}.\n\nTitle: the problem as users see it, not its cause.\n\nDescription in Markdown, with these sections:\n## Problem\nWhat goes wrong, and who it affects.\n## Steps to reproduce\nA numbered list, from a clear starting point.\n## Expected\nWhat should happen.\n## Actual\nWhat happens instead.\n## Acceptance criteria\nThe checks that prove it is fixed: the steps above give the expected result, what is around it still works, and a test covers it.\n## Notes\nLikely cause, logs, versions or environment, when known. Skip the section otherwise.\n\nWrite the result in {language}.".into(),
+            body: "Write a bug ticket for {project}.\n\nTitle: the problem as users see it, not its cause.\n\nDescription in Markdown, with these sections:\n## Problem\nWhat goes wrong, and who it affects.\n## Steps to reproduce\nA numbered list, from a clear starting point.\n## Expected\nWhat should happen.\n## Actual\nWhat happens instead.\n## Acceptance criteria\nThe checks that prove it is fixed: the steps above give the expected result, what is around it still works, and a test covers it.\n## Notes\nLikely cause, logs, versions or environment, when known. Skip the section otherwise.\n\nWrite the result in {language} with the ## titles too.\nEvery word should be in {language}, except some technical words.".into(),
             ..Default::default()
         },
         Template {
@@ -820,7 +823,7 @@ mod tests {
         assert!(out.starts_with("Write a feature ticket for Atlas."), "{out}");
         assert!(out.contains("What the user asked for:\nExport the report as CSV"), "{out}");
         assert!(out.contains(TICKET_FORMAT) && !out.contains("Commits on") && !out.contains("is done already"), "{out}");
-        assert!(out.contains("Write the result in French."), "{out}");
+        assert!(out.contains("Write the result in French with the ## titles too.\nEvery word should be in French, except some technical words."), "{out}");
         assert!(!out.contains("exists already"), "{out}");
 
         let mut rewrite = BTreeMap::from([("title".to_string(), "CSV export".to_string()), ("description".to_string(), "(empty)".to_string())]);

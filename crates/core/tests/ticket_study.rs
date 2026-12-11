@@ -137,7 +137,7 @@ async fn wt10_tickets_from_a_branch_and_from_a_study_of_each_default_branch() {
     let session = k.agents.get(&id).unwrap();
     assert!(session.lines.iter().any(|l| l.text.contains("[[TICKET]]")), "{:?}", session.lines);
     let p = prompt(1);
-    for part in ["Write a feature ticket for atlas.", "What the user asked for:\nLet people export the report as CSV", &format!("- {} (atlas)", checkouts[0].1), &format!("- {} (docs)", checkouts[1].1), "between a line [[TICKET]] and a line [[END]]", "Write the result in English."] {
+    for part in ["Write a feature ticket for atlas.", "What the user asked for:\nLet people export the report as CSV", &format!("- {} (atlas)", checkouts[0].1), &format!("- {} (docs)", checkouts[1].1), "between a line [[TICKET]] and a line [[END]]", "Write the result in English with the ## titles too."] {
         assert!(p.contains(part), "missing {part:?} in {p}");
     }
     assert!(!p.contains("Reply with the result only"), "an agent explains, then gives the ticket: {p}");

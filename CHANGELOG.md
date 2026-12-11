@@ -14,6 +14,9 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Changed (App)
+- The default ticket templates (Feature, Task and Bug) now end with "Write the result in English with the ## titles too. Every word should be in English, except some technical words.", in the project's ticket language. Ticket templates you never edited get the new ending.
+
 ## [0.46.1] - 2026-12-10
 
 ### Changed (Website)
