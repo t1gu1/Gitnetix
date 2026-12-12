@@ -2,10 +2,10 @@ import { useMemo, useState, type MouseEvent } from "react";
 
 import { committed, droppedWorktree, patchOverview, patchWip, pushed, queryClient, settle, switchedOverview, useAction, useAgents, useAiOn, useBranchWork, useOverview, usePendingBranches, useProjectPrefs, useTagV } from "../api/hooks";
 import { RpcError } from "../api/transport";
-import type { BranchView, MergeResult, Overview, PrFork, PrSummary, RenameResult, Stash, StashApplied } from "../api/types";
+import type { BranchView, InProgress, MergeResult, Overview, PrFork, PrSummary, RenameResult, Stash, StashApplied } from "../api/types";
 import { ContextMenu, type MenuItem } from "../components/ContextMenu";
 import { Icon } from "../components/Icon";
-import { plural } from "../lib/format";
+import { t, tn, tx } from "../i18n";
 import { useNav } from "../lib/nav";
 import { showRun, useLocks, useRebasing } from "../lib/rebaseRuns";
 import { call, runTask, wtKey } from "../lib/tasks";
@@ -48,28 +48,52 @@ interface BranchMutation {
 export const offersRebase = (v?: BranchView) => !!v && v.role === "branch" && v.checkedOut && !v.worktree;
 
 /** Each git action on a branch, by method, as its locked box says it while it runs ("Pushing…"). */
-const WORK: Readonly<Record<string, string>> = {
-  "workspace.switch": "Switching",
-  "worktrees.create": "Adding a worktree",
-  "worktrees.remove": "Deleting its worktree",
-  "branches.pull": "Pulling",
-  "workspace.push": "Pushing",
-  "branches.reset": "Resetting",
-  "branches.sync": "Syncing",
-  "branches.stash": "Stashing",
-  "stashes.apply": "Applying a stash",
-  "prs.create": "Opening a PR",
-  "changelog.update": "Writing the changelog",
-  "changelog.release": "Writing the changelog",
-  "changelog.latest": "Writing the changelog",
-  "branches.rename": "Renaming",
-  "workspace.commit": "Committing",
-  "branches.merge": "Merging",
-  "branches.delete": "Deleting",
-  "branches.publish": "Publishing",
-  "workspace.rebase": "Rebasing",
-  "workspace.rebaseContinue": "Rebasing",
-};
+const work = (): Readonly<Record<string, string>> => ({
+  "workspace.switch": t("Switching"),
+  "worktrees.create": t("Adding a worktree"),
+  "worktrees.remove": t("Deleting its worktree"),
+  "branches.pull": t("Pulling"),
+  "workspace.push": t("Pushing"),
+  "branches.reset": t("Resetting"),
+  "branches.sync": t("Syncing"),
+  "branches.stash": t("Stashing"),
+  "stashes.apply": t("Applying a stash"),
+  "prs.create": t("Opening a PR"),
+  "changelog.update": t("Writing the changelog"),
+  "changelog.release": t("Writing the changelog"),
+  "changelog.latest": t("Writing the changelog"),
+  "branches.rename": t("Renaming"),
+  "workspace.commit": t("Committing"),
+  "branches.merge": t("Merging"),
+  "branches.delete": t("Deleting"),
+  "branches.publish": t("Publishing"),
+  "workspace.rebase": t("Rebasing"),
+  "workspace.rebaseContinue": t("Rebasing"),
+});
+
+// The texts naming the operation a checkout is stopped in: one whole sentence per operation, as the words around it
+// change with it in other languages.
+const finishFirst = (op: InProgress) =>
+  ({ rebase: t("Finish or abort the rebase first"), merge: t("Finish or abort the merge first"), "cherry-pick": t("Finish or abort the cherry-pick first"), revert: t("Finish or abort the revert first") })[op];
+const finishFirstOn = (op: InProgress, branch: string) =>
+  ({
+    rebase: t("Finish or abort the rebase on {branch} first", { branch }),
+    merge: t("Finish or abort the merge on {branch} first", { branch }),
+    "cherry-pick": t("Finish or abort the cherry-pick on {branch} first", { branch }),
+    revert: t("Finish or abort the revert on {branch} first", { branch }),
+  })[op];
+const inProgressHint = (op: InProgress) => ({ rebase: t("rebase in progress"), merge: t("merge in progress"), "cherry-pick": t("cherry-pick in progress"), revert: t("revert in progress") })[op];
+const abortLabel = (op?: InProgress | null) =>
+  op ? { rebase: t("Abort rebase…"), merge: t("Abort merge…"), "cherry-pick": t("Abort cherry-pick…"), revert: t("Abort revert…") }[op] : t("Abort operation…");
+const abortedAndSwitched = (op: InProgress | null | undefined, branch: string) =>
+  op
+    ? {
+        rebase: t("Aborted the rebase and switched to {branch}", { branch }),
+        merge: t("Aborted the merge and switched to {branch}", { branch }),
+        "cherry-pick": t("Aborted the cherry-pick and switched to {branch}", { branch }),
+        revert: t("Aborted the revert and switched to {branch}", { branch }),
+      }[op]
+    : t("Aborted the operation and switched to {branch}", { branch });
 
 /** Origin and local each have commits the other lacks (e.g. rebased): origin only takes it forced. */
 const isDiverged = (v: BranchView) => !!v.upstream && v.upstreamAhead > 0 && v.upstreamBehind > 0;
@@ -87,9 +111,12 @@ export function useCommit(pid: string) {
       patchWip(qc, pid, v.branch, (l) => (v.all ? [] : l.filter((f) => !f.staged)));
       patchOverview(qc, pid, v.branch, committed);
     },
-    success: (r) => `${r.aiWritten ? "AI wrote: " : "Committed: "}${r.message.split("\n")[0]}`,
+    success: (r) => {
+      const message = r.message.split("\n")[0];
+      return r.aiWritten ? t("AI wrote: {message}", { message }) : t("Committed: {message}", { message });
+    },
   });
-  const push = useAction<unknown, { projectId: string; branch: string }>("workspace.push", { invalidate: inv, patch: (qc, v) => patchOverview(qc, pid, v.branch, pushed), success: (_, v) => `Pushed ${v.branch}` });
+  const push = useAction<unknown, { projectId: string; branch: string }>("workspace.push", { invalidate: inv, patch: (qc, v) => patchOverview(qc, pid, v.branch, pushed), success: (_, v) => t("Pushed {branch}", { branch: v.branch }) });
   // Saved with the project, like the merge options.
   const autoPush = useProjectPrefs(pid).commit.autoPush;
   // mutateAsync, not mutate callbacks: those are dropped if the user switches branch before the commit ends.
@@ -117,7 +144,7 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
       return true;
     },
   });
-  const wt = useAction<{ path: string }, { projectId: string; branch: string }>("worktrees.create", { invalidate: [...inv, ["worktrees"]], success: (r) => `Worktree at ${r.path}` });
+  const wt = useAction<{ path: string }, { projectId: string; branch: string }>("worktrees.create", { invalidate: [...inv, ["worktrees"]], success: (r) => t("Worktree at {path}", { path: r.path }) });
   // Pull, push and stash show on the row at once; counts against the parent wait for the overview.
   const pull = useAction<{ output: string; conflicts: string[] }, { projectId: string; branch: string; wip?: "stash" | "carry" }>("branches.pull", {
     invalidate: inv,
@@ -145,10 +172,10 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
   });
   const unstash = useAction<StashApplied, { projectId: string; branch: string; sha: string; pop: boolean }>("stashes.apply", {
     invalidate: inv,
-    success: (r) => (r.conflicts.length ? undefined : "Popped the latest stash"),
+    success: (r) => (r.conflicts.length ? undefined : t("Popped the latest stash")),
   });
   // Opening one where the user can't push forks origin first: the head then lives in their fork.
-  const pr = useAction<PrSummary, { projectId: string; branch: string }>("prs.create", { invalidate: [["prs", pid]], success: (r) => (r.fork ? `Forked origin and opened PR #${r.number}` : `Opened PR #${r.number}`) });
+  const pr = useAction<PrSummary, { projectId: string; branch: string }>("prs.create", { invalidate: [["prs", pid]], success: (r) => (r.fork ? t("Forked origin and opened PR #{number}", { number: r.number }) : t("Opened PR #{number}", { number: r.number })) });
   // Known once the Pull requests page has asked GitHub: a fork to go through, and the pull requests already open.
   const prs = queryClient.getQueryData<{ items: PrSummary[]; fork?: PrFork | null }>(["prs", pid]);
   const viaFork = prs?.fork?.canPush === false;
@@ -171,11 +198,11 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
 
   // Every git action running on a branch, wherever it was started (the commit box's auto push, merges and deletes in the
   // background), with what it reads as: it locks the branch's box on the map, spins its buttons and empties its menu.
-  const busy = useBranchWork(pid, WORK);
+  const busy = useBranchWork(pid, work());
   // A switch rewrites the main checkout: the branch it leaves waits for git too.
   const switching = usePendingBranches("workspace.switch", pid);
   const leaving = switching.length ? ov?.currentBranch : undefined;
-  if (leaving && !busy.has(leaving)) busy.set(leaving, WORK["workspace.switch"]);
+  if (leaving && !busy.has(leaving)) busy.set(leaving, work()["workspace.switch"]);
   // Its worktree going or its checkout switching ("Continue on branch"): nothing else touches it until git is done.
   const moving = new Set([...usePendingBranches("worktrees.remove", pid), ...switching, leaving]);
   // Branches AI is rebasing: nothing else touches them, or their checkout, until it is done. Nor the branches they go onto.
@@ -187,8 +214,8 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
   const offerChildren = (b: string) => ov && childrenOf(ov.branches, b, ov.defaultBranch).length > 0 && openDialog("children", b);
   // Git refuses to switch in the middle of a rebase, merge…: ask to abort it first. One AI is carrying through is left alone.
   const switchOrAsk = (b: string, ok: string) =>
-    inMain ? toast(`AI is rebasing ${inMain} in this checkout: wait for it to finish, or abort it`, "error") : ov?.inProgress ? openDialog("abortSwitch", b) : run(sw, b, ok);
-  const abortAndSwitch = (b: string) => sw.mutate({ projectId: pid, branch: b, abort: true }, { onSuccess: () => toast(`Aborted the ${ov?.inProgress ?? "operation"} and switched to ${b}`, "ok") });
+    inMain ? toast(t("AI is rebasing {branch} in this checkout: wait for it to finish, or abort it", { branch: inMain }), "error") : ov?.inProgress ? openDialog("abortSwitch", b) : run(sw, b, ok);
+  const abortAndSwitch = (b: string) => sw.mutate({ projectId: pid, branch: b, abort: true }, { onSuccess: () => toast(abortedAndSwitched(ov?.inProgress, b), "ok") });
   /** Switches with the uncommitted changes git refused to switch with: carried along, or left in a stash. */
   const switchWith = (b: string, wip: "stash" | "carry") =>
     sw.mutate(
@@ -196,8 +223,8 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
       {
         onSuccess: (r) =>
           r.conflicts.length
-            ? toast(`Switched to ${b} with ${plural(r.conflicts.length, "conflict")}: resolve them in the WIP files. The stash is kept.`, "error")
-            : toast(wip === "carry" ? `Switched to ${b}, your changes came along` : `Stashed your changes, switched to ${b}`, "ok"),
+            ? toast(tn(r.conflicts.length, "Switched to {branch} with {n} conflict: resolve them in the WIP files. The stash is kept.", "Switched to {branch} with {n} conflicts: resolve them in the WIP files. The stash is kept.", { branch: b }), "error")
+            : toast(wip === "carry" ? t("Switched to {branch}, your changes came along", { branch: b }) : t("Stashed your changes, switched to {branch}", { branch: b }), "ok"),
       },
     );
   /** Pulls with the uncommitted changes git refused to pull with: kept on the pulled branch, or left in a stash. */
@@ -206,8 +233,8 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
       { projectId: pid, branch: b, wip },
       {
         onSuccess: (r) => {
-          if (r.conflicts.length) toast(`Pulled ${b} with ${plural(r.conflicts.length, "conflict")}: resolve them in the WIP files. The stash is kept.`, "error");
-          else toast(wip === "carry" ? `Pulled ${b}, your changes are back on top` : `Stashed your changes, pulled ${b}`, "ok");
+          if (r.conflicts.length) toast(tn(r.conflicts.length, "Pulled {branch} with {n} conflict: resolve them in the WIP files. The stash is kept.", "Pulled {branch} with {n} conflicts: resolve them in the WIP files. The stash is kept.", { branch: b }), "error");
+          else toast(wip === "carry" ? t("Pulled {branch}, your changes are back on top", { branch: b }) : t("Stashed your changes, pulled {branch}", { branch: b }), "ok");
           // Git only stops a pull that brings commits: the branch moved.
           offerChildren(b);
         },
@@ -218,7 +245,7 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
     // Mid rebase, merge… here: the worktree still goes, then the abort dialog asks.
     const ask = !!ov?.inProgress;
     void runTask({
-      label: `Deleting the worktree of ${branch}…`,
+      label: t("Deleting the worktree of {branch}…", { branch }),
       hide: [wtKey(path)],
       invalidate: [...inv, ["worktrees"], ["agents"]],
       run: async (say) => {
@@ -226,14 +253,14 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
         await call("worktrees.remove", { projectId: pid, branch, path });
         await droppedWorktree(queryClient, pid, branch, path);
         if (ask) return false;
-        say(`Switching to ${branch}…`);
+        say(t("Switching to {branch}…", { branch }));
         await call("workspace.switch", { projectId: pid, branch }).catch((e: Error) => {
-          throw new Error(`Worktree deleted, but switching to ${branch} failed: ${e.message}`);
+          throw new Error(t("Worktree deleted, but switching to {branch} failed: {error}", { branch, error: e.message }));
         });
         await settle(queryClient, [["overview", pid]], () => queryClient.setQueryData<Overview>(["overview", pid], (o) => o && switchedOverview(o, branch)));
         return true;
       },
-      done: (switched) => (switched ? `Worktree deleted, continuing on ${branch}` : `Deleted the worktree of ${branch}`),
+      done: (switched) => (switched ? t("Worktree deleted, continuing on {branch}", { branch }) : t("Deleted the worktree of {branch}", { branch })),
     }).then((switched) => switched === false && openDialog("abortSwitch", branch));
   };
 
@@ -247,10 +274,10 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
     return x?.role === "release" && x.release ? label(x.release) : name;
   };
 
-  const all = (t: BranchTarget) => {
-    const v = t.view;
+  const all = (bt: BranchTarget) => {
+    const v = bt.view;
     const b = v.name;
-    const parent = t.baseLabel;
+    const parent = bt.baseLabel;
     const originOnly = v.remote && !v.local;
     const diverged = isDiverged(v);
     const openPr = openPrOf(prs?.items, b);
@@ -260,27 +287,27 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
     return {
       switch: {
         id: "switch",
-        label: originOnly ? "Check out from origin" : "Switch to branch",
-        short: originOnly ? "Check out" : "Switch",
-        tip: originOnly ? `Only on origin: create a local ${b} that tracks it and switch to it` : `Check out ${b}`,
+        label: originOnly ? t("Check out from origin") : t("Switch to branch"),
+        short: originOnly ? t("Check out") : t("Switch"),
+        tip: originOnly ? t("Only on origin: create a local {branch} that tracks it and switch to it", { branch: b }) : t("Check out {branch}", { branch: b }),
         icon: "swap",
-        run: () => switchOrAsk(b, `Switched to ${b}`),
+        run: () => switchOrAsk(b, t("Switched to {branch}", { branch: b })),
       },
       continue: {
         id: "continue",
-        label: "Continue on branch & delete worktree",
-        short: "Continue",
-        tip: `Delete the worktree of ${b} and check ${b} out here. Uncommitted changes there get committed or discarded first`,
+        label: t("Continue on branch & delete worktree"),
+        short: t("Continue"),
+        tip: t("Delete the worktree of {branch} and check {branch} out here. Uncommitted changes there get committed or discarded first", { branch: b }),
         icon: "swap",
         warn: true,
         run: () => openDialog("continue", b),
       },
-      worktree: { id: "worktree", label: "Open in worktree", tip: `Open ${b} in its own worktree`, icon: "layers", run: () => wt.mutate({ projectId: pid, branch: b }) },
+      worktree: { id: "worktree", label: t("Open in worktree"), tip: t("Open {branch} in its own worktree", { branch: b }), icon: "layers", run: () => wt.mutate({ projectId: pid, branch: b }) },
       pull: {
         id: "pull",
-        label: v.upstream ? <>Pull from <span className="mono">{v.upstream}</span></> : "Pull",
-        short: v.upstreamBehind ? `Pull ${v.upstreamBehind}` : "Pull",
-        tip: !v.upstream ? "No upstream to pull from" : v.upstreamBehind ? `Pull ${plural(v.upstreamBehind, "commit")} from ${v.upstream}` : `Pull from ${v.upstream}`,
+        label: v.upstream ? tx("Pull from {upstream}", { upstream: <span className="mono">{v.upstream}</span> }) : t("Pull"),
+        short: v.upstreamBehind ? tn(v.upstreamBehind, "Pull {n}", "Pull {n}") : t("Pull"),
+        tip: !v.upstream ? t("No upstream to pull from") : v.upstreamBehind ? tn(v.upstreamBehind, "Pull {n} commit from {upstream}", "Pull {n} commits from {upstream}", { upstream: v.upstream }) : t("Pull from {upstream}", { upstream: v.upstream }),
         icon: "refresh",
         hint: v.upstreamBehind ? `↓${v.upstreamBehind}` : undefined,
         disabled: !v.upstream,
@@ -289,7 +316,7 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
             { projectId: pid, branch: b },
             {
               onSuccess: () => {
-                toast(`Pulled ${b}`, "ok");
+                toast(t("Pulled {branch}", { branch: b }), "ok");
                 if (v.upstreamBehind) offerChildren(b);
               },
             },
@@ -297,26 +324,28 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
       },
       reset: {
         id: "reset",
-        label: <>Reset to <span className="mono">{v.upstream}</span>…</>,
-        tip: `Move ${b} to where ${v.upstream} is, dropping what differs locally`,
+        label: tx("Reset to {upstream}…", { upstream: <span className="mono">{v.upstream}</span> }),
+        tip: t("Move {branch} to where {upstream} is, dropping what differs locally", { branch: b, upstream: v.upstream ?? "" }),
         icon: "undo",
         danger: true,
         run: () => openDialog("reset", b),
       },
       push: {
         id: "push",
-        label: v.upstream ? "Push" : "Publish to origin",
-        short: v.upstream ? `Push ${v.upstreamAhead || ""}`.trim() : "Publish",
-        tip: !v.upstream ? `Publish ${b} to origin` : v.upstreamAhead ? `Push ${plural(v.upstreamAhead, "commit")} to ${v.upstream}` : `Push to ${v.upstream}`,
+        label: v.upstream ? t("Push") : t("Publish to origin"),
+        short: !v.upstream ? t("Publish") : v.upstreamAhead ? tn(v.upstreamAhead, "Push {n}", "Push {n}") : t("Push"),
+        tip: !v.upstream ? t("Publish {branch} to origin", { branch: b }) : v.upstreamAhead ? tn(v.upstreamAhead, "Push {n} commit to {upstream}", "Push {n} commits to {upstream}", { upstream: v.upstream }) : t("Push to {upstream}", { upstream: v.upstream }),
         icon: "push",
         hint: v.upstreamAhead ? `↑${v.upstreamAhead}` : undefined,
-        run: () => run(push, b, v.upstream ? `Pushed ${b}` : `Published ${b}`),
+        run: () => run(push, b, v.upstream ? t("Pushed {branch}", { branch: b }) : t("Published {branch}", { branch: b })),
       },
       forcePush: {
         id: "forcePush",
-        label: <>Force push to <span className="mono">{v.upstream}</span></>,
-        short: "Force push",
-        tip: `${v.rewritten ? `${b} was rewritten (rebased, reset): r` : "R"}eplace ${v.upstream} with ${b}. Refused if origin has commits that were never on ${b}`,
+        label: tx("Force push to {upstream}", { upstream: <span className="mono">{v.upstream}</span> }),
+        short: t("Force push"),
+        tip: v.rewritten
+          ? t("{branch} was rewritten (rebased, reset): replace {upstream} with {branch}. Refused if origin has commits that were never on {branch}", { branch: b, upstream: v.upstream ?? "" })
+          : t("Replace {upstream} with {branch}. Refused if origin has commits that were never on {branch}", { branch: b, upstream: v.upstream ?? "" }),
         icon: "push",
         hint: diverged ? `↑${v.upstreamAhead} ↓${v.upstreamBehind}` : undefined,
         danger: true,
@@ -324,108 +353,126 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
       },
       commit: {
         id: "commit",
-        label: "Stage & commit all",
+        label: t("Stage & commit all"),
         tip: !v.checkedOut
-          ? `Check out ${b} to commit its changes`
+          ? t("Check out {branch} to commit its changes", { branch: b })
           : v.inProgress
-            ? `Finish or abort the ${v.inProgress} first`
+            ? finishFirst(v.inProgress)
             : !v.wip
-              ? "No uncommitted changes"
-              : `Stage the ${plural(v.wip, "uncommitted file")} on ${b} and commit them${aiCommit ? ". AI writes the message" : ", with a message you write"}`,
+              ? t("No uncommitted changes")
+              : aiCommit
+                ? tn(v.wip, "Stage the {n} uncommitted file on {branch} and commit them. AI writes the message", "Stage the {n} uncommitted files on {branch} and commit them. AI writes the message", { branch: b })
+                : tn(v.wip, "Stage the {n} uncommitted file on {branch} and commit them, with a message you write", "Stage the {n} uncommitted files on {branch} and commit them, with a message you write", { branch: b }),
         icon: aiCommit ? "sparkle" : "commit",
-        hint: !v.checkedOut ? "check out first" : v.inProgress ? `${v.inProgress} in progress` : v.wip ? plural(v.wip, "file") : "nothing to commit",
+        hint: !v.checkedOut ? t("check out first") : v.inProgress ? inProgressHint(v.inProgress) : v.wip ? tn(v.wip, "{n} file", "{n} files") : t("nothing to commit"),
         disabled: !v.checkedOut || !v.wip || !!v.inProgress || locks.has(b),
         run: () => (aiCommit ? void commit(b, "", true).catch(() => {}) : openDialog("commit", b)),
       },
       stash: {
         id: "stash",
-        label: "Stash changes",
-        tip: !v.checkedOut ? `Check out ${b} to stash its changes` : v.wip ? `Set aside ${plural(v.wip, "uncommitted file")} on ${b}` : "No uncommitted changes",
+        label: t("Stash changes"),
+        tip: !v.checkedOut
+          ? t("Check out {branch} to stash its changes", { branch: b })
+          : v.wip
+            ? tn(v.wip, "Set aside {n} uncommitted file on {branch}", "Set aside {n} uncommitted files on {branch}", { branch: b })
+            : t("No uncommitted changes"),
         icon: "stash",
-        hint: v.checkedOut ? (v.wip ? plural(v.wip, "file") : "nothing to stash") : "check out first",
+        hint: v.checkedOut ? (v.wip ? tn(v.wip, "{n} file", "{n} files") : t("nothing to stash")) : t("check out first"),
         disabled: !v.checkedOut || !v.wip,
-        run: () => run(stash, b, `Stashed changes on ${b}`),
+        run: () => run(stash, b, t("Stashed changes on {branch}", { branch: b })),
       },
       unstash: {
         id: "unstash",
-        label: "Pop latest stash",
-        tip: t.latestStash ? `Put back “${t.latestStash.message}” and drop the stash` : `No stash made on ${b}`,
+        label: t("Pop latest stash"),
+        tip: bt.latestStash ? t("Put back “{message}” and drop the stash", { message: bt.latestStash.message }) : t("No stash made on {branch}", { branch: b }),
         icon: "unstash",
-        hint: t.latestStash?.message,
-        disabled: !t.latestStash,
+        hint: bt.latestStash?.message,
+        disabled: !bt.latestStash,
         run: () =>
-          t.latestStash &&
+          bt.latestStash &&
           unstash.mutate(
-            { projectId: pid, branch: b, sha: t.latestStash.sha, pop: true },
+            { projectId: pid, branch: b, sha: bt.latestStash.sha, pop: true },
             {
               onSuccess: (r) =>
-                r.conflicts.length > 0 && toast(`Popped with ${plural(r.conflicts.length, "conflict")}: resolve them in the WIP files. The stash is kept.`, "error"),
+                r.conflicts.length > 0 && toast(tn(r.conflicts.length, "Popped with {n} conflict: resolve them in the WIP files. The stash is kept.", "Popped with {n} conflicts: resolve them in the WIP files. The stash is kept."), "error"),
             },
           ),
       },
       rebase: {
         id: "rebase",
-        label: <>Rebase onto <span className="mono">{parent}</span></>,
-        short: "Rebase",
-        tip: !v.checkedOut ? `Check out ${b} to rebase it` : v.behind ? `Replay ${b} on top of ${parent} (${plural(v.behind, "commit")} behind)` : `Rebase onto ${parent}`,
+        label: tx("Rebase onto {parent}", { parent: <span className="mono">{parent}</span> }),
+        short: t("Rebase"),
+        tip: !v.checkedOut
+          ? t("Check out {branch} to rebase it", { branch: b })
+          : v.behind
+            ? tn(v.behind, "Replay {branch} on top of {parent} ({n} commit behind)", "Replay {branch} on top of {parent} ({n} commits behind)", { branch: b, parent })
+            : t("Rebase onto {parent}", { parent }),
         icon: "branch",
-        hint: v.checkedOut ? (v.behind ? `${v.behind} behind` : undefined) : "check out first",
-        disabled: !v.checkedOut || !t.base,
+        hint: v.checkedOut ? (v.behind ? tn(v.behind, "{n} behind", "{n} behind") : undefined) : t("check out first"),
+        disabled: !v.checkedOut || !bt.base,
         run: () => void startRebase(pid, b),
       },
       rebaseActive: {
         id: "rebaseActive",
-        label: <>Rebase <span className="mono">{cur && labelOf(cur)}</span> onto <span className="mono">{labelOf(b)}</span>…</>,
-        tip: ov?.inProgress ? `Finish or abort the ${ov.inProgress} first` : `Replay the commits of ${cur} on top of ${labelOf(b)}. Its target stays as it is`,
+        label: tx("Rebase {branch} onto {onto}…", { branch: <span className="mono">{cur && labelOf(cur)}</span>, onto: <span className="mono">{labelOf(b)}</span> }),
+        tip: ov?.inProgress ? finishFirst(ov.inProgress) : t("Replay the commits of {branch} on top of {onto}. Its target stays as it is", { branch: cur ?? "", onto: labelOf(b) }),
         icon: "branch",
-        hint: ov?.inProgress ? `${ov.inProgress} in progress` : undefined,
+        hint: ov?.inProgress ? inProgressHint(ov.inProgress) : undefined,
         disabled: !!ov?.inProgress,
         run: () => cur && openDialog("rebaseOnto", cur, b),
       },
       // The other way: this branch onto the checked-out one, in its own checkout or a throwaway one.
       rebaseOntoActive: {
         id: "rebaseOntoActive",
-        label: <>Rebase <span className="mono">{labelOf(b)}</span> onto <span className="mono">{cur && labelOf(cur)}</span>…</>,
-        tip: v.inProgress ? `Finish or abort the ${v.inProgress} on ${b} first` : agentBusy ? `Wait until the agent working on ${b} finishes` : `Replay the commits of ${labelOf(b)} on top of ${cur}. Its target stays as it is`,
+        label: tx("Rebase {branch} onto {onto}…", { branch: <span className="mono">{labelOf(b)}</span>, onto: <span className="mono">{cur && labelOf(cur)}</span> }),
+        tip: v.inProgress
+          ? finishFirstOn(v.inProgress, b)
+          : agentBusy
+            ? t("Wait until the agent working on {branch} finishes", { branch: b })
+            : t("Replay the commits of {branch} on top of {onto}. Its target stays as it is", { branch: labelOf(b), onto: cur ?? "" }),
         icon: "branch",
-        hint: v.inProgress ? `${v.inProgress} in progress` : agentBusy ? "agent working" : undefined,
+        hint: v.inProgress ? inProgressHint(v.inProgress) : agentBusy ? t("agent working") : undefined,
         disabled: !!v.inProgress || agentBusy,
         run: () => cur && openDialog("rebaseOnto", b, cur),
       },
       rebasePick: {
         id: "rebasePick",
-        label: "Rebase onto a specific branch…",
-        tip: ov?.inProgress ? `Finish or abort the ${ov.inProgress} first` : `Pick a branch to replay the commits of ${b} on top of. Its target stays as it is`,
+        label: t("Rebase onto a specific branch…"),
+        tip: ov?.inProgress ? finishFirst(ov.inProgress) : t("Pick a branch to replay the commits of {branch} on top of. Its target stays as it is", { branch: b }),
         icon: "branch",
-        hint: ov?.inProgress ? `${ov.inProgress} in progress` : undefined,
+        hint: ov?.inProgress ? inProgressHint(ov.inProgress) : undefined,
         disabled: !!ov?.inProgress,
         run: () => openDialog("rebaseOnto", b),
       },
       // Releases and trunks catch up the way work branches do: rebased onto the parent, asked first, then force pushed.
       update: {
         id: "update",
-        label: <>Rebase onto <span className="mono">{parent}</span>…</>,
-        short: "Update",
-        tip: v.behind ? `Rebase ${b} onto the ${plural(v.behind, "new commit")} of ${parent}, AI resolving the conflicts${v.upstream ? ", then force push it" : ""}` : `${b} already has everything in ${parent}`,
+        label: tx("Rebase onto {parent}…", { parent: <span className="mono">{parent}</span> }),
+        short: t("Update"),
+        tip: !v.behind
+          ? t("{branch} already has everything in {parent}", { branch: b, parent })
+          : v.upstream
+            ? tn(v.behind, "Rebase {branch} onto the {n} new commit of {parent}, AI resolving the conflicts, then force push it", "Rebase {branch} onto the {n} new commits of {parent}, AI resolving the conflicts, then force push it", { branch: b, parent })
+            : tn(v.behind, "Rebase {branch} onto the {n} new commit of {parent}, AI resolving the conflicts", "Rebase {branch} onto the {n} new commits of {parent}, AI resolving the conflicts", { branch: b, parent }),
         icon: "refresh",
         hint: v.behind ? `↓${v.behind}` : undefined,
-        disabled: !t.base || !v.behind,
-        run: () => openDialog("rebaseOnto", b, t.base),
+        disabled: !bt.base || !v.behind,
+        run: () => openDialog("rebaseOnto", b, bt.base),
       },
       sync: {
         id: "sync",
-        label: <>Merge <span className="mono">{parent}</span> into this</>,
-        short: "Update",
-        tip: v.behind ? `Merge the ${plural(v.behind, "new commit")} from ${parent} into ${b}` : `${b} already has everything in ${parent}`,
+        label: tx("Merge {parent} into this", { parent: <span className="mono">{parent}</span> }),
+        short: t("Update"),
+        tip: v.behind ? tn(v.behind, "Merge the {n} new commit from {parent} into {branch}", "Merge the {n} new commits from {parent} into {branch}", { parent, branch: b }) : t("{branch} already has everything in {parent}", { branch: b, parent }),
         icon: "refresh",
         hint: v.behind ? `↓${v.behind}` : undefined,
-        disabled: !t.base || !v.behind,
+        disabled: !bt.base || !v.behind,
         run: () =>
           sync.mutate(
             { projectId: pid, branch: b },
             {
               onSuccess: (r) => {
-                toast(`${b} is up to date with ${parent}`, "ok");
+                toast(t("{branch} is up to date with {parent}", { branch: b, parent }), "ok");
                 if (!r.alreadyMerged) offerChildren(b);
               },
             },
@@ -433,47 +480,51 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
       },
       merge: {
         id: "merge",
-        label: <>{v.worktree ? "Finish and merge" : "Merge"} into <span className="mono">{parent}</span>…</>,
-        short: v.worktree ? "Finish and merge" : "Merge",
+        label: v.worktree ? tx("Finish and merge into {parent}…", { parent: <span className="mono">{parent}</span> }) : tx("Merge into {parent}…", { parent: <span className="mono">{parent}</span> }),
+        short: v.worktree ? t("Finish and merge") : t("Merge"),
         tip: agentBusy
-          ? `The agent is still working in the worktree of ${b}`
+          ? t("The agent is still working in the worktree of {branch}", { branch: b })
           : !toMerge
-            ? `Nothing to merge into ${parent}`
+            ? t("Nothing to merge into {parent}", { parent })
             : v.worktree
-              ? `Merge ${b} into ${parent}, then delete its worktree. Uncommitted changes get committed or discarded first`
-              : `Merge ${plural(v.ahead, "commit")} into ${parent}`,
+              ? t("Merge {branch} into {parent}, then delete its worktree. Uncommitted changes get committed or discarded first", { branch: b, parent })
+              : tn(v.ahead, "Merge {n} commit into {parent}", "Merge {n} commits into {parent}", { parent }),
         icon: "merged",
-        hint: agentBusy ? "agent working" : !toMerge ? "nothing to merge" : v.ahead ? plural(v.ahead, "commit") : plural(v.wip, "file"),
-        disabled: !t.base || !toMerge || agentBusy,
+        hint: agentBusy ? t("agent working") : !toMerge ? t("nothing to merge") : v.ahead ? tn(v.ahead, "{n} commit", "{n} commits") : tn(v.wip, "{n} file", "{n} files"),
+        disabled: !bt.base || !toMerge || agentBusy,
         run: () => openDialog("merge", b),
       },
       conflicts: {
         id: "conflicts",
-        label: "Resolve with AI",
-        short: "Resolve",
-        tip: `AI resolves the conflicts with ${parent} and carries the rebase through every commit`,
+        label: t("Resolve with AI"),
+        short: t("Resolve"),
+        tip: t("AI resolves the conflicts with {parent} and carries the rebase through every commit", { parent }),
         icon: "sparkle",
         run: () => void startRebase(pid, b, { resume: true }),
       },
       progress: {
         id: "progress",
-        label: "Show rebase progress",
-        short: "Progress",
-        tip: locks.get(b) && `Rebase & conflict resolving is running: AI is rebasing ${locks.get(b)?.branch}. Show how far it is`,
+        label: t("Show rebase progress"),
+        short: t("Progress"),
+        tip: locks.get(b) && t("Rebase & conflict resolving is running: AI is rebasing {branch}. Show how far it is", { branch: locks.get(b)?.branch ?? "" }),
         icon: "sparkle",
         run: () => {
           const r = locks.get(b);
           if (r) showRun(r.projectId, r.branch);
         },
       },
-      abort: { id: "abort", label: `Abort ${v.inProgress ?? "operation"}…`, icon: "undo", danger: true, run: () => openDialog("abort", b) },
+      abort: { id: "abort", label: abortLabel(v.inProgress), icon: "undo", danger: true, run: () => openDialog("abort", b) },
       pr: {
         id: "pr",
-        label: openPr ? `Show pull request #${openPr.number}` : <>{viaFork ? "Fork and open pull request into" : "Open pull request into"} <span className="mono">{parent}</span></>,
+        label: openPr
+          ? t("Show pull request #{number}", { number: openPr.number })
+          : viaFork
+            ? tx("Fork and open pull request into {parent}", { parent: <span className="mono">{parent}</span> })
+            : tx("Open pull request into {parent}", { parent: <span className="mono">{parent}</span> }),
         icon: "pr",
-        hint: !openPr && diverged ? "force push first" : undefined,
+        hint: !openPr && diverged ? t("force push first") : undefined,
         // Origin has a different history: the PR would show it, and pushing first is refused.
-        disabled: !openPr && (!t.base || diverged),
+        disabled: !openPr && (!bt.base || diverged),
         // A new one shows opening on the Pull requests page, which picks it once open.
         run: () => {
           if (!openPr) pr.mutate({ projectId: pid, branch: b });
@@ -483,29 +534,32 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
       // An open release takes new work as a feature or fix in it; any other branch just starts one off itself.
       create: {
         id: "create",
-        label: "Create a branch from here",
-        tip: "Create a branch from here",
+        label: t("Create a branch from here"),
+        tip: t("Create a branch from here"),
         icon: "plus",
         run: () => nav.openNewItem(v.role === "release" && v.release ? { release: v.release } : { from: b }),
       },
       changelog: {
         id: "changelog",
-        label: "Update changelog",
-        tip: `AI adds what ${b} changes${t.base && v.ahead ? ` over ${parent}` : " since its latest tag"} to the Unreleased section of CHANGELOG.md, committed on ${b}`,
+        label: t("Update changelog"),
+        tip:
+          bt.base && v.ahead
+            ? t("AI adds what {branch} changes over {parent} to the Unreleased section of CHANGELOG.md, committed on {branch}", { branch: b, parent })
+            : t("AI adds what {branch} changes since its latest tag to the Unreleased section of CHANGELOG.md, committed on {branch}", { branch: b }),
         icon: "sparkle",
         run: () => changelog.mutate({ projectId: pid, branch: b }),
       },
       stampChangelog: {
         id: "stampChangelog",
-        label: `Move unreleased changelog into ${v.release && label(v.release)}`,
-        tip: `Rename the Unreleased section of CHANGELOG.md to ${v.release}, dated today, committed on ${b}. When ${v.release} already has entries, AI merges both, highlights first`,
+        label: t("Move unreleased changelog into {version}", { version: v.release ? label(v.release) : "" }),
+        tip: t("Rename the Unreleased section of CHANGELOG.md to {version}, dated today, committed on {branch}. When {version} already has entries, AI merges both, highlights first", { version: v.release ?? "", branch: b }),
         icon: "tag",
         run: () => v.release && stampChangelog.mutate({ projectId: pid, branch: b, version: v.release }),
       },
       latestChangelog: {
         id: "latestChangelog",
-        label: `Add unreleased changelog to ${ov?.changelogVersion && label(ov.changelogVersion)}`,
-        tip: `Merge the Unreleased section of CHANGELOG.md into ${ov?.changelogVersion}, committed on ${b}. AI combines it with the entries already there, highlights first`,
+        label: t("Add unreleased changelog to {version}", { version: ov?.changelogVersion ? label(ov.changelogVersion) : "" }),
+        tip: t("Merge the Unreleased section of CHANGELOG.md into {version}, committed on {branch}. AI combines it with the entries already there, highlights first", { version: ov?.changelogVersion ?? "", branch: b }),
         icon: "tag",
         run: () => latestChangelog.mutate({ projectId: pid, branch: b }),
       },
@@ -513,51 +567,62 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
         id: "publish",
         label: `${publishName(hasChangelog)}…`,
         tip: v.inProgress
-          ? `Finish or abort the ${v.inProgress} first`
+          ? finishFirst(v.inProgress)
           : busy.has(b)
-            ? `Wait for what is running on ${b} to finish`
+            ? t("Wait for what is running on {branch} to finish", { branch: b })
             : hasChangelog
-            ? `Turn the Unreleased section of CHANGELOG.md into a version dated today, tag the tip of ${b} with it, and push ${b} and the tag to origin`
-            : `Tag the tip of ${b} with a version and push ${b} and the tag to origin`,
+            ? t("Turn the Unreleased section of CHANGELOG.md into a version dated today, tag the tip of {branch} with it, and push {branch} and the tag to origin", { branch: b })
+            : t("Tag the tip of {branch} with a version and push {branch} and the tag to origin", { branch: b }),
         icon: "ship",
-        hint: v.inProgress ? `${v.inProgress} in progress` : undefined,
+        hint: v.inProgress ? inProgressHint(v.inProgress) : undefined,
         // A publish still running on it (its dialog closed): a second one would race it.
         disabled: !!v.inProgress || busy.has(b),
         run: () => openDialog("publish", b),
       },
-      copy: { id: "copy", label: "Copy branch name", icon: "edit", run: () => copyToClipboard(b) },
+      copy: { id: "copy", label: t("Copy branch name"), icon: "edit", run: () => copyToClipboard(b) },
       // `worktree` is the folder path; its last segment is the workspace name.
-      copyWorkspace: { id: "copyWorkspace", label: "Copy workspace name", icon: "copy", run: () => v.worktree && copyToClipboard(v.worktree.split(/[\\/]/).pop() ?? v.worktree) },
+      copyWorkspace: { id: "copyWorkspace", label: t("Copy workspace name"), icon: "copy", run: () => v.worktree && copyToClipboard(v.worktree.split(/[\\/]/).pop() ?? v.worktree) },
       rename: {
         id: "rename",
-        label: v.role === "release" ? "Rename release…" : "Rename branch…",
-        tip: v.role === "release" ? `Give ${v.release} another version, its branch and planned work along` : `Rename ${b}${v.remote ? ", on origin too for everyone" : ""}`,
+        label: v.role === "release" ? t("Rename release…") : t("Rename branch…"),
+        tip:
+          v.role === "release"
+            ? t("Give {version} another version, its branch and planned work along", { version: v.release ?? "" })
+            : v.remote
+              ? t("Rename {branch}, on origin too for everyone", { branch: b })
+              : t("Rename {branch}", { branch: b }),
         icon: "edit",
         run: () => openDialog("rename", b),
       },
       follow: {
         id: "follow",
-        label: <>Follow rename to <span className="mono">{v.renamedTo}</span></>,
-        short: "Follow rename",
-        tip: `${v.upstream} is gone and origin/${v.renamedTo} is at the same commit: rename ${b} to ${v.renamedTo} and track it`,
+        label: tx("Follow rename to {name}", { name: <span className="mono">{v.renamedTo}</span> }),
+        short: t("Follow rename"),
+        tip: t("{upstream} is gone and origin/{name} is at the same commit: rename {branch} to {name} and track it", { upstream: v.upstream ?? "", name: v.renamedTo ?? "", branch: b }),
         icon: "swap",
         warn: true,
         run: () => v.renamedTo && follow.mutate({ projectId: pid, branch: b, name: v.renamedTo }, {
               onSuccess: (r) => {
                 if (nav.selectedBranch === b) nav.selectBranch(v.renamedTo!);
-                toast(`Renamed ${b} to ${v.renamedTo}`, "ok");
-                if (r.changelogError) toast(`Renamed, but committing CHANGELOG.md failed: ${r.changelogError}`, "error");
+                toast(t("Renamed {branch} to {name}", { branch: b, name: v.renamedTo ?? "" }), "ok");
+                if (r.changelogError) toast(t("Renamed, but committing CHANGELOG.md failed: {error}", { error: r.changelogError }), "error");
               },
             }),
       },
       // The key can come from the branch name alone: the Tickets screen offers to create a ticket when no tracker has it.
-      ticket: { id: "ticket", label: "Show or create ticket", hint: <span className="mono">{v.ticket}</span>, tip: `Open ${v.ticket}, or create a ticket for ${b} if no tracker has it`, icon: "ticket", run: () => v.ticket && nav.go({ name: "tickets", key: v.ticket }) },
-      newTicket: { id: "newTicket", label: "Create ticket from branch…", tip: `AI writes a ticket from the work on ${b}, and ${b} gets it`, icon: "ticket", run: () => openNewTicket({ projectId: pid, branch: b }) },
+      ticket: { id: "ticket", label: t("Show or create ticket"), hint: <span className="mono">{v.ticket}</span>, tip: t("Open {ticket}, or create a ticket for {branch} if no tracker has it", { ticket: v.ticket ?? "", branch: b }), icon: "ticket", run: () => v.ticket && nav.go({ name: "tickets", key: v.ticket }) },
+      newTicket: { id: "newTicket", label: t("Create ticket from branch…"), tip: t("AI writes a ticket from the work on {branch}, and {branch} gets it", { branch: b }), icon: "ticket", run: () => openNewTicket({ projectId: pid, branch: b }) },
       delete: {
         id: "delete",
-        label: v.exists ? "Delete branch…" : "Forget branch…",
-        short: v.exists ? "Delete" : "Forget",
-        tip: !v.exists ? `${b} no longer exists: remove it from the list` : originOnly ? `Delete ${b} on origin` : v.merged && !v.likelyMerged ? `${b} is merged into ${parent}: delete the local branch` : `Delete ${b}`,
+        label: v.exists ? t("Delete branch…") : t("Forget branch…"),
+        short: v.exists ? t("Delete") : t("Forget"),
+        tip: !v.exists
+          ? t("{branch} no longer exists: remove it from the list", { branch: b })
+          : originOnly
+            ? t("Delete {branch} on origin", { branch: b })
+            : v.merged && !v.likelyMerged
+              ? t("{branch} is merged into {parent}: delete the local branch", { branch: b, parent })
+              : t("Delete {branch}", { branch: b }),
         icon: "trash",
         danger: true,
         run: () => openDialog("delete", b),
@@ -565,14 +630,14 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
     } satisfies Record<string, Action>;
   };
 
-  const items = (t: BranchTarget): MenuItem[] => {
-    const a = all(t);
-    const v = t.view;
+  const items = (bt: BranchTarget): MenuItem[] => {
+    const a = all(bt);
+    const v = bt.view;
     if (!v.exists) return [a.delete];
     // Nothing that would touch it until AI is done rebasing it, or rebasing a branch onto it; the run's window offers the abort.
     if (locks.has(v.name)) return [a.progress, "sep", a.copy];
     if (moving.has(v.name) || busy.has(v.name)) return [a.copy];
-    const list: MenuItem[] = t.extra?.length ? [...t.extra, "sep"] : [];
+    const list: MenuItem[] = bt.extra?.length ? [...bt.extra, "sep"] : [];
     // The conflict dialog carries a rebase on; other operations are finished from the WIP files.
     if (v.conflict && v.inProgress === "rebase") list.push(a.conflicts);
     if (v.inProgress) list.push(a.abort, "sep");
@@ -589,8 +654,8 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
       // Work branches can replace origin's copy; shared ones only once rewritten here.
       if (!v.protected && v.upstream && (v.rewritten || (v.role === "branch" && v.upstreamAhead))) list.push(a.forcePush);
       if (v.checkedOut) list.push(a.commit, a.stash);
-      if (v.checkedOut && t.latestStash) list.push(a.unstash);
-      if (t.base) {
+      if (v.checkedOut && bt.latestStash) list.push(a.unstash);
+      if (bt.base) {
         list.push("sep");
         // Releases and trunks rebase through the dialog (Update) or merge; work branches rebase in their checkout; worktrees merge.
         if (v.role === "branch" && !v.worktree) list.push(a.rebase);
@@ -602,7 +667,7 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
     // Rebase the checked-out branch onto this one, or this one onto it; on the checked-out branch itself, onto one picked.
     if (cur) {
       // Joins the rebase group; otherwise starts its own.
-      if (v.local && !t.base) list.push("sep");
+      if (v.local && !bt.base) list.push("sep");
       if (v.name === cur) list.push(a.rebasePick);
       else {
         list.push(a.rebaseActive);
@@ -612,35 +677,35 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
     }
     if (v.local && hasChangelog && v.role === "release" && v.release) list.push(a.stampChangelog);
     if (v.local && hasChangelog && v.name === ov?.defaultBranch && ov.changelogVersion) list.push(a.latestChangelog);
-    if (t.moveTo?.length || t.pickTarget) {
+    if (bt.moveTo?.length || bt.pickTarget) {
       list.push("sep");
-      for (const m of t.moveTo ?? []) {
-        list.push({ id: `move-${m.branch}`, label: <>Target <span className="mono">{m.label}</span></>, icon: "merged", run: () => move.mutate({ projectId: pid, branch: v.name, parent: m.branch }, { onSuccess: () => offersRebase(v) && openDialog("rebase", v.name, m.branch) }) });
+      for (const m of bt.moveTo ?? []) {
+        list.push({ id: `move-${m.branch}`, label: tx("Target {branch}", { branch: <span className="mono">{m.label}</span> }), icon: "merged", run: () => move.mutate({ projectId: pid, branch: v.name, parent: m.branch }, { onSuccess: () => offersRebase(v) && openDialog("rebase", v.name, m.branch) }) });
       }
-      if (t.pickTarget) list.push({ id: "move-any", label: "Target a specific branch…", icon: "merged", run: () => openDialog("target", v.name) });
+      if (bt.pickTarget) list.push({ id: "move-any", label: t("Target a specific branch…"), icon: "merged", run: () => openDialog("target", v.name) });
     }
     list.push("sep");
     if (v.ticket) list.push(a.ticket);
     else if (v.role === "branch" && v.local) list.push(a.newTicket);
     // A worktree's branch ends by merging or deleting it, not through a PR.
-    if (t.base && !v.worktree) list.push(a.pr);
-    if (t.showStashes) list.push({ id: "stashes", label: "Show stashes", icon: "stash", hint: v.stashes ? String(v.stashes) : undefined, run: t.showStashes });
+    if (bt.base && !v.worktree) list.push(a.pr);
+    if (bt.showStashes) list.push({ id: "stashes", label: t("Show stashes"), icon: "stash", hint: v.stashes ? String(v.stashes) : undefined, run: bt.showStashes });
     if (v.local && canChangelog) list.push(a.changelog);
     // The only way to tag a branch, a worktree's too: it is tagged where it stands.
     if (v.local) list.push(a.publish);
     list.push(a.copy);
     if (v.worktree) list.push(a.copyWorkspace);
     // Shipped releases keep their branch's name.
-    if (!t.isDefault && !v.shipped) list.push(a.rename);
+    if (!bt.isDefault && !v.shipped) list.push(a.rename);
     // Any branch but the default one, unless the git host protects it.
-    if (!t.isDefault && !v.protected) list.push("sep", a.delete);
+    if (!bt.isDefault && !v.protected) list.push("sep", a.delete);
     return list;
   };
 
   /** What the user most likely wants next for this branch. */
-  const primary = (t: BranchTarget): Action => {
-    const a = all(t);
-    const v = t.view;
+  const primary = (bt: BranchTarget): Action => {
+    const a = all(bt);
+    const v = bt.view;
     if (!v.exists) return a.delete;
     if (locks.has(v.name)) return a.progress;
     if (v.conflict && v.inProgress === "rebase") return a.conflicts;
@@ -656,9 +721,11 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
     if (takeOrigin)
       return {
         ...a.reset,
-        label: <>Reset to <span className="mono">{v.upstream}</span></>,
-        short: "Reset to origin",
-        tip: `Reset ${v.name} to ${v.upstream}: it has nothing of its own to lose${v.wip ? ". Your uncommitted changes are set aside and put back on top" : ""}`,
+        label: tx("Reset to {upstream}", { upstream: <span className="mono">{v.upstream}</span> }),
+        short: t("Reset to origin"),
+        tip: v.wip
+          ? t("Reset {branch} to {upstream}: it has nothing of its own to lose. Your uncommitted changes are set aside and put back on top", { branch: v.name, upstream: v.upstream ?? "" })
+          : t("Reset {branch} to {upstream}: it has nothing of its own to lose", { branch: v.name, upstream: v.upstream ?? "" }),
         danger: false,
         run: () =>
           reset.mutate(
@@ -666,8 +733,8 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
             {
               onSuccess: (r) =>
                 r.conflicts.length
-                  ? toast(`Reset ${v.name} to ${v.upstream} with ${plural(r.conflicts.length, "conflict")}: resolve them in the WIP files. The stash is kept.`, "error")
-                  : toast(`Reset ${v.name} to ${v.upstream}${v.wip ? ", your changes are back on top" : ""}`, "ok"),
+                  ? toast(tn(r.conflicts.length, "Reset {branch} to {upstream} with {n} conflict: resolve them in the WIP files. The stash is kept.", "Reset {branch} to {upstream} with {n} conflicts: resolve them in the WIP files. The stash is kept.", { branch: v.name, upstream: v.upstream ?? "" }), "error")
+                  : toast(v.wip ? t("Reset {branch} to {upstream}, your changes are back on top", { branch: v.name, upstream: v.upstream ?? "" }) : t("Reset {branch} to {upstream}", { branch: v.name, upstream: v.upstream ?? "" }), "ok"),
             },
           ),
       };
@@ -675,10 +742,10 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
     const needsPush = v.upstreamAhead > 0 || (!v.upstream && v.ahead > 0);
     if (v.role !== "branch") {
       // Releases and trunks catch up with the base by a rebase, no checkout needed.
-      if (v.behind > 0 && t.base) return a.update;
+      if (v.behind > 0 && bt.base) return a.update;
       if (needsPush) return a.push;
       // Nothing to pull or push: like work branches, suggest merging what is ahead into the base.
-      if (t.base && v.ahead > 0) return a.merge;
+      if (bt.base && v.ahead > 0) return a.merge;
       if (!v.checkedOut) return a.switch;
       return v.upstream ? a.pull : a.push;
     }
@@ -701,12 +768,12 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
     else setMenu({ x: fromKey ? r.left : e.clientX, y: fromKey ? r.bottom + 2 : e.clientY, alignRight: false, t });
   };
 
-  const switchTo = (b: string) => switchOrAsk(b, `Switched to ${b}`);
+  const switchTo = (b: string) => switchOrAsk(b, t("Switched to {branch}", { branch: b }));
 
   /** Start a new branch off this one; gone branches have nothing to start from. */
   const create = (t: BranchTarget): Action | undefined => (t.view.exists ? all(t).create : undefined);
 
-  const menuEl = menu && <ContextMenu x={menu.x} y={menu.y} alignRight={menu.alignRight} label={`Actions for ${menu.t.view.name}`} items={items(menu.t)} onClose={() => setMenu(null)} />;
+  const menuEl = menu && <ContextMenu x={menu.x} y={menu.y} alignRight={menu.alignRight} label={t("Actions for {branch}", { branch: menu.t.view.name })} items={items(menu.t)} onClose={() => setMenu(null)} />;
 
   /** One action of the menu, for a button of its own. */
   const action = (t: BranchTarget, id: "stash" | "pr" | "merge"): Action => all(t)[id];
@@ -725,18 +792,18 @@ export type BranchActions = ReturnType<typeof useBranchActions>;
  * Icon-only actions filling the row's height: the primary action for the branch's state,
  * then a "+" to start a branch off it stacked over a "…" with every action.
  */
-export function BranchSplit({ t, actions }: { t: BranchTarget; actions: BranchActions }) {
-  const p = actions.primary(t);
-  const add = actions.create(t);
+export function BranchSplit({ t: bt, actions }: { t: BranchTarget; actions: BranchActions }) {
+  const p = actions.primary(bt);
+  const add = actions.create(bt);
   // AI rebasing it: the button spins, still there to show how far it is. Rebasing a branch onto it: a lock.
-  const rebasing = actions.rebasing.has(t.view.name);
-  const held = actions.locks.has(t.view.name) && !rebasing;
-  const busy = actions.busy.has(t.view.name) && !rebasing;
+  const rebasing = actions.rebasing.has(bt.view.name);
+  const held = actions.locks.has(bt.view.name) && !rebasing;
+  const busy = actions.busy.has(bt.view.name) && !rebasing;
   const spin = busy || rebasing;
   const tip = p.tip ?? (typeof p.label === "string" ? p.label : undefined);
-  const more = `More actions for ${t.view.name}`;
+  const more = t("More actions for {branch}", { branch: bt.view.name });
   // Commits waiting to go to origin: the Push button shakes now and then so they aren't forgotten.
-  const v = t.view;
+  const v = bt.view;
   const nudge = p.id === "push" && !busy && !p.disabled && (v.upstreamAhead > 0 || (!v.upstream && v.ahead > 0));
   return (
     <span className="acts" onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
@@ -749,7 +816,7 @@ export function BranchSplit({ t, actions }: { t: BranchTarget; actions: BranchAc
             <Icon name="plus" size={14} />
           </button>
         )}
-        <button className="act" aria-label={more} data-tip={more} aria-haspopup="menu" onClick={(e) => actions.openMenu(t, e)}>
+        <button className="act" aria-label={more} data-tip={more} aria-haspopup="menu" onClick={(e) => actions.openMenu(bt, e)}>
           <Icon name="more" size={14} />
         </button>
       </span>

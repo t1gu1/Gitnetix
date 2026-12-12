@@ -1,6 +1,7 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
 import { rpc } from "../api/transport";
+import { t } from "../i18n";
 import type { Kind } from "./kinds";
 import { applyTheme, DEFAULT_THEME, resolveTheme } from "./themes";
 
@@ -19,13 +20,14 @@ export type Route =
   | { name: "pair" };
 
 /** The page tabs of a project, in their order. */
+// Labels are getters: translated when a screen reads them, not when this module loads.
 export const PAGES: { label: string; icon: string; route: Route }[] = [
-  { label: "Workspace", icon: "home", route: { name: "workspace" } },
-  { label: "Pull requests", icon: "pr", route: { name: "prs" } },
-  { label: "Tickets", icon: "ticket", route: { name: "tickets" } },
-  { label: "Release notes", icon: "tag", route: { name: "notes" } },
-  { label: "Submodules", icon: "box", route: { name: "submodules" } },
-  { label: "Analytics", icon: "chart", route: { name: "analytics" } },
+  { get label() { return t("Workspace"); }, icon: "home", route: { name: "workspace" } },
+  { get label() { return t("Pull requests"); }, icon: "pr", route: { name: "prs" } },
+  { get label() { return t("Tickets"); }, icon: "ticket", route: { name: "tickets" } },
+  { get label() { return t("Release notes"); }, icon: "tag", route: { name: "notes" } },
+  { get label() { return t("Submodules"); }, icon: "box", route: { name: "submodules" } },
+  { get label() { return t("Analytics"); }, icon: "chart", route: { name: "analytics" } },
 ];
 
 /** Screens opened from a link, with no tab bar of their own: leaving them goes back to where the user came from. */

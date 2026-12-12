@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { createPortal } from "react-dom";
 
 import { Icon } from "./Icon";
+import { t } from "../i18n";
 import { composing } from "../lib/keys";
 
 export type MenuItem =
@@ -176,7 +177,7 @@ export function ContextMenu({ x, y, items, label, alignRight, columns, search, o
   const q = query.trim().toLowerCase();
   // While filtering, only the matching choices show: no headings or separators.
   const matching = q ? items.filter((it) => it !== "sep" && !("heading" in it) && (it.text ?? (typeof it.label === "string" ? it.label : "")).toLowerCase().includes(q)) : items;
-  const shown: Entry[] = matching.length || !q ? matching : [{ id: "none", label: `No match for “${query.trim()}”`, icon: null, disabled: true, run: () => {} }];
+  const shown: Entry[] = matching.length || !q ? matching : [{ id: "none", label: t("No match for “{query}”", { query: query.trim() }), icon: null, disabled: true, run: () => {} }];
 
   const item = (it: Exclude<MenuItem, "sep">) => (
     <button

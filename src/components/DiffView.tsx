@@ -2,7 +2,8 @@ import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
 
 import { isLocal, revealPath } from "../api/transport";
 import type { Blame, Blobs, DiffLine, Hunk, LinePick } from "../api/types";
-import { ago, plural } from "../lib/format";
+import { t, tn } from "../i18n";
+import { ago } from "../lib/format";
 import { code, useTokens } from "../lib/highlight";
 import type { Token, Tokens } from "../lib/highlight.worker";
 import { showKeys, useKeys } from "../lib/keys";
@@ -10,7 +11,7 @@ import { copyToClipboard, toast } from "../lib/toast";
 import { Avatar } from "./Avatar";
 import { ContextMenu, type MenuItem } from "./ContextMenu";
 import { Icon } from "./Icon";
-import { comparable, IMAGE_MODES, MARKDOWN, type ImageMode } from "./ImageDiff";
+import { comparable, imageModes, MARKDOWN, type ImageMode } from "./ImageDiff";
 import { ErrorBox, FindBar, findRanges, Modal, Seg, useFindKey } from "./ui";
 
 const MARKER = /^(<<<<<<<|=======|>>>>>>>)/;
@@ -65,8 +66,8 @@ const LARGE_CHARS = 2_000_000;
 export function LargeDiff({ lines, onShow }: { lines: number; onShow: () => void }) {
   return (
     <div className="empty" style={{ fontFamily: "var(--sans)" }}>
-      <p style={{ margin: "0 0 12px" }}>Large diff — {lines.toLocaleString()} lines. Drawing it can slow the app down.</p>
-      <button className="btn btn-sm" onClick={onShow}>Show anyway</button>
+      <p style={{ margin: "0 0 12px" }}>{tn(lines, "Large diff — {n} line.", "Large diff — {n} lines.")} {t("Drawing it can slow the app down.")}</p>
+      <button className="btn btn-sm" onClick={onShow}>{t("Show anyway")}</button>
     </div>
   );
 }
@@ -103,8 +104,8 @@ export function FileModes(p: {
       <Seg<ImageMode | "code">
         value={p.imageMode}
         onChange={(v) => (v === "code" ? p.setSvgCode(true) : p.setImageMode(v))}
-        label="Image comparison"
-        options={[...(compare ? IMAGE_MODES : [{ value: p.imageMode, label: "Image" }]), ...(svg ? [{ value: "code" as const, label: "Code" }] : [])]}
+        label={t("Image comparison")}
+        options={[...(compare ? imageModes() : [{ value: p.imageMode, label: t("Image") }]), ...(svg ? [{ value: "code" as const, label: t("Code") }] : [])]}
       />
     );
   }
@@ -117,17 +118,17 @@ export function FileModes(p: {
         if (v === "image") p.setSvgCode(false);
         else if (v !== "preview" && v !== "raw") p.setDiffMode(v);
       }}
-      label="Diff mode"
+      label={t("Diff mode")}
       options={[
         ...(p.unchanged
-          ? [{ value: "raw" as const, label: "Raw" }]
+          ? [{ value: "raw" as const, label: t("Raw") }]
           : [
-              { value: "split" as const, label: "Split" },
-              { value: "unified" as const, label: "Unified" },
-              { value: "full" as const, label: "Full" },
+              { value: "split" as const, label: t("Split") },
+              { value: "unified" as const, label: t("Unified") },
+              { value: "full" as const, label: t("Full") },
             ]),
-        ...(markdown ? [{ value: "preview" as const, label: "Preview" }] : []),
-        ...(svg ? [{ value: "image" as const, label: "Image" }] : []),
+        ...(markdown ? [{ value: "preview" as const, label: t("Preview") }] : []),
+        ...(svg ? [{ value: "image" as const, label: t("Image") }] : []),
       ]}
     />
   );
@@ -167,12 +168,12 @@ function Diff({ path, root, hunks, mode, staging, blame, review }: { path: strin
     const half = row?.classList.contains("diff-half") ? row.parentElement!.lastElementChild! : row;
     const num = row && !row.classList.contains("del") && [...half!.querySelectorAll(".ln")].at(-1)?.textContent;
     const items: MenuItem[] = [];
-    if (picked) items.push({ id: "copy", label: "Copy", icon: "copy", run: () => copyToClipboard(picked) });
-    if (line != null) items.push({ id: "line", label: "Copy line", icon: "copy", run: () => copyToClipboard(line) });
-    items.push({ id: "path", label: "Copy file path", icon: "file", run: () => copyToClipboard(path) });
-    if (num) items.push({ id: "ref", label: "Copy path and line", icon: "link", hint: <span className="mono">:{num}</span>, run: () => copyToClipboard(`${path}:${num}`) });
-    items.push("sep", { id: "find", label: "Find in file", icon: "search", hint: showKeys(keys.find), run: openFind });
-    if (isLocal && root) items.push({ id: "reveal", label: "Open in file explorer", icon: "folder", run: () => revealPath(`${root}/${path}`).catch((e) => toast(String(e), "error")) });
+    if (picked) items.push({ id: "copy", label: t("Copy"), icon: "copy", run: () => copyToClipboard(picked) });
+    if (line != null) items.push({ id: "line", label: t("Copy line"), icon: "copy", run: () => copyToClipboard(line) });
+    items.push({ id: "path", label: t("Copy file path"), icon: "file", run: () => copyToClipboard(path) });
+    if (num) items.push({ id: "ref", label: t("Copy path and line"), icon: "link", hint: <span className="mono">:{num}</span>, run: () => copyToClipboard(`${path}:${num}`) });
+    items.push("sep", { id: "find", label: t("Find in file"), icon: "search", hint: showKeys(keys.find), run: openFind });
+    if (isLocal && root) items.push({ id: "reveal", label: t("Open in file explorer"), icon: "folder", run: () => revealPath(`${root}/${path}`).catch((e) => toast(String(e), "error")) });
     setMenu({ x: e.clientX, y: e.clientY, items });
   };
   return (
@@ -190,7 +191,7 @@ function Diff({ path, root, hunks, mode, staging, blame, review }: { path: strin
       {picking && picking.picked.size > 0 && <PickBar picking={picking} />}
       {picking?.discarding && <DiscardLines path={path} picking={picking} />}
       {find}
-      {menu && <ContextMenu {...menu} label="Code" onClose={() => setMenu(null)} />}
+      {menu && <ContextMenu {...menu} label={t("Code")} onClose={() => setMenu(null)} />}
     </>
   );
 }
@@ -256,7 +257,7 @@ function useFind(scroller: RefObject<HTMLDivElement | null>, drawn: unknown[]): 
     <FindBar
       key="find"
       className="diff-find"
-      label="Find in file"
+      label={t("Find in file")}
       query={query}
       onQuery={(q) => {
         setQuery(q);
@@ -494,7 +495,7 @@ function Bubble({ reviewing, at }: { reviewing?: Reviewing; at?: DiffAt }) {
   return (
     <span className="bq">
       {t && (
-        <button className={`bub${t.resolved ? " done" : ""}`} aria-pressed={t.on} aria-label={`${plural(t.count, "conversation")}${t.resolved ? ", resolved" : ""}`} onClick={() => review.onThreads?.(at)}>
+        <button className={`bub${t.resolved ? " done" : ""}`} aria-pressed={t.on} aria-label={t.resolved ? tn(t.count, "{n} conversation, resolved", "{n} conversations, resolved") : tn(t.count, "{n} conversation", "{n} conversations")} onClick={() => review.onThreads?.(at)}>
           <Icon name={t.resolved ? "check" : "comment"} size={10} stroke={1.5} />
           {t.count > 1 && t.count}
         </button>
@@ -531,13 +532,13 @@ function HunkComment({ reviewing, hunk }: { reviewing: Reviewing; hunk: number }
   return (
     <button
       className="btn btn-ghost hunk-act"
-      aria-label={`Comment on this hunk (${plural(lines.length, "line")})`}
-      data-tip="Comment on every line of this hunk. To comment on some lines, drag over the line numbers"
+      aria-label={tn(lines.length, "Comment on this hunk ({n} line)", "Comment on this hunk ({n} lines)")}
+      data-tip={t("Comment on every line of this hunk. To comment on some lines, drag over the line numbers")}
       onMouseDown={(e) => e.stopPropagation()}
       onClick={() => reviewing.review.onPick(lines[0], lines[lines.length - 1])}
     >
       <Icon name="comment" size={11} />
-      Comment
+      {t("Comment")}
     </button>
   );
 }
@@ -557,21 +558,24 @@ function hunkActs(picking: Picking | undefined, reviewing: Reviewing | undefined
 /** Stages, unstages or discards a whole hunk, from its header. */
 function HunkAction({ picking, hunk }: { picking: Picking; hunk: number }) {
   const { staging } = picking;
-  const what = staging.staged ? "Unstage" : "Stage";
   const lines = picking.lines[hunk].filter((p) => p !== undefined);
   return (
     <span className="hunk-acts">
       <button
         className="btn btn-ghost hunk-act"
         disabled={staging.busy}
-        data-tip={`${what} this hunk. To ${what.toLowerCase()} only some lines, select them in the line numbers`}
+        data-tip={
+          staging.staged
+            ? t("Unstage this hunk. To unstage only some lines, select them in the line numbers")
+            : t("Stage this hunk. To stage only some lines, select them in the line numbers")
+        }
         onClick={() => picking.apply(lines)}
       >
         <Icon name={staging.staged ? "minus" : "plus"} size={11} />
-        {what} hunk
+        {staging.staged ? t("Unstage hunk") : t("Stage hunk")}
       </button>
       {staging.discard && (
-        <button className="btn btn-ghost btn-act btn-danger hunk-act" disabled={staging.busy} aria-label="Discard hunk" data-tip="Discard this hunk" onClick={() => picking.askDiscard(lines)}>
+        <button className="btn btn-ghost btn-act btn-danger hunk-act" disabled={staging.busy} aria-label={t("Discard hunk")} data-tip={t("Discard this hunk")} onClick={() => picking.askDiscard(lines)}>
           <Icon name="undo" size={11} />
         </button>
       )}
@@ -583,18 +587,18 @@ function HunkAction({ picking, hunk }: { picking: Picking; hunk: number }) {
 function PickBar({ picking }: { picking: Picking }) {
   const { staging, picked } = picking;
   return (
-    <div className="diff-picks" role="toolbar" aria-label="Selected lines">
-      <span>{plural(picked.size, "line")} selected</span>
+    <div className="diff-picks" role="toolbar" aria-label={t("Selected lines")}>
+      <span>{tn(picked.size, "{n} line selected", "{n} lines selected")}</span>
       <button className="btn btn-sm btn-primary" disabled={staging.busy} onClick={() => picking.apply([...picked.values()])}>
         {staging.busy ? <span className="spinner" /> : <Icon name={staging.staged ? "minus" : "plus"} size={12} />}
-        {staging.staged ? "Unstage" : "Stage"}
+        {staging.staged ? t("Unstage") : t("Stage")}
       </button>
       {staging.discard && (
-        <button className="btn btn-ghost btn-act btn-danger" disabled={staging.busy} aria-label="Discard selected lines" data-tip="Discard lines" onClick={() => picking.askDiscard([...picked.values()])}>
+        <button className="btn btn-ghost btn-act btn-danger" disabled={staging.busy} aria-label={t("Discard selected lines")} data-tip={t("Discard lines")} onClick={() => picking.askDiscard([...picked.values()])}>
           <Icon name="undo" size={12} />
         </button>
       )}
-      <button className="btn btn-ghost btn-act" aria-label="Clear selection" data-tip="Clear selection (Esc)" onClick={picking.clear}>
+      <button className="btn btn-ghost btn-act" aria-label={t("Clear selection")} data-tip={t("Clear selection (Esc)")} onClick={picking.clear}>
         <Icon name="close" size={12} />
       </button>
     </div>
@@ -607,24 +611,24 @@ function DiscardLines({ path, picking }: { path: string; picking: Picking }) {
   const lines = picking.discarding ?? [];
   return (
     <Modal
-      title={`Discard ${plural(lines.length, "unstaged line")}`}
+      title={tn(lines.length, "Discard {n} unstaged line", "Discard {n} unstaged lines")}
       sub={<span className="mono">{path}</span>}
       onClose={() => picking.askDiscard(null)}
-      hint="This cannot be undone."
+      hint={t("This cannot be undone.")}
       footer={
         <>
           <button className="btn btn-md" autoFocus onClick={() => picking.askDiscard(null)}>
-            Back
+            {t("Back")}
           </button>
           <button className="btn btn-md btn-danger" disabled={picking.staging.busy} onClick={() => picking.discard(lines).catch(setError)}>
           {picking.staging.busy && <span className="spinner" />}
-          Discard
+          {t("Discard")}
           </button>
         </>
       }
     >
       <p style={{ margin: 0, lineHeight: 1.55 }}>
-        Throws away the selected edits — staged changes are kept, and an untracked file left with no lines is deleted.
+        {t("Throws away the selected edits — staged changes are kept, and an untracked file left with no lines is deleted.")}
       </p>
       <ErrorBox error={error} />
     </Modal>
@@ -816,8 +820,8 @@ function BlameMarks({ scroller, blamed: { blame, old, onPick }, drawn }: { scrol
             key={m.top}
             className="blame-ic"
             style={{ top: m.top, left: m.left, width: m.width }}
-            aria-label={`${c.subject}, by ${c.author}: show in file history`}
-            data-tip={`${c.subject}\n${c.author} · ${m.sha.slice(0, 7)} · ${ago(c.date)}\nShow in file history`}
+            aria-label={t("{subject}, by {author}: show in file history", { subject: c.subject, author: c.author })}
+            data-tip={`${c.subject}\n${c.author} · ${m.sha.slice(0, 7)} · ${ago(c.date)}\n${t("Show in file history")}`}
             // Keeps the text selection, whose marks would go with it before the click.
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => onPick(m.sha)}

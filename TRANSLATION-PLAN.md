@@ -68,6 +68,33 @@ Most seen first: onboarding and welcome, workspace (branch map, branch card and 
 
 Each batch is one change. Wrap the texts in `t()`, translate them into the five catalogs following the skill, run `check:i18n`, and screenshot the batch in each language and in the pseudo-language with the headless setup of `scripts/ui-branch-check.mjs`. The owner reads the French screenshots.
 
+Batch 1, first run and welcome (done 2026-12-11): the six first-run steps, Welcome with its add and drop area, the Clone and Create repository dialogs, First branch, the profile menu and profile form, the theme and dictation shortcut rows they share with Settings, and all of `src/screens/Connections.tsx`: the Git host and tracker forms of first-run steps 4 and 5, which are also Settings › Git providers and Ticket trackers, and Settings › Companion & MCP. 316 texts in each catalog.
+
+- `tx(text, nodes)` puts React nodes, such as a word in code font, in a sentence's placeholders, so the sentence stays one text.
+- The dev builds' pseudo-language stays in the window (`localStorage`), never in the config: there it would reach the account and the language AI writes in.
+
+Left for later batches:
+
+- The Settings menu's links and page titles, such as Git providers and Companion & MCP: with menu and settings, named as in the glossary.
+- `lasted()` and `clock()` in `src/lib/format.ts`: with tickets and the agent panel, their only screens.
+- Shortcut names (`SHORTCUTS`), which "{keys} is {shortcut}" shows: with menu and settings.
+- 28 German texts are more than 1.5 times the English, all short labels and buttons ("Überspringen", "Hinzufügen", "Speichern"). Those on screen fit in the screenshots. The others show only during an action, such as a clone or a shortcut that is taken, or in a connected account's rows.
+
+Batch 2, workspace (done 2026-12-12): the branch map with its toolbar, boxes, commit rows and legend, the selected branch's card, the branch menu and the commit menu, the new branch dialog with its type picker and type editor, the merge, rebase, reset, rename, delete, cleanup, publish and abort dialogs, the changed files, the commit box, the diff view with image diffs, the terminal panel and the worktree cards in the workspace, the shared dialogs and buttons of `src/components/ui.tsx`, First branch's map preview, and the project's page tabs. 1,200 texts in each catalog, 1,561 in all.
+
+- `ago()` writes relative times with `Intl` in the interface language. English keeps "5m ago"; the other languages take `Intl`'s short style, since its narrow French is "-5 min". Commit rows show compact ages ("35 min", "2 j"). `bytes()` takes its unit from the catalog: "{n} KB" is "{n} ko" in French.
+- `tn()` and `num()` make one `Intl` object per language: the branch map counts thousands of times in one redraw.
+- `withNodes()` puts React nodes in the placeholders of a `tn()` text, for a count next to a branch name in code font.
+- Branch types take the `branch type|` context ("Test" is also a button). French, German and Spanish keep them English, as the branch prefixes are; Japanese and Chinese translate them.
+- English fixed on the way: "The 1 newer commit leaves the branch", no forced push for a reset that drops no commit, "If AI can't resolve a conflict, the branch goes back as it was.", and the cleanup toast with one sentence per kind of branch.
+
+Left for later batches:
+
+- Usage statistics (`src/lib/usage.ts`) record button labels and dialog titles as shown, so translated, and `scrub()` turns words with accents and Japanese or Chinese ones into "…".
+- English the workspace shows from modules of other batches: `tasksLabel`, `limitLabel` and `terminalHint` in `src/lib/agentLog.ts` (agent panel: Workspace lowercases the first letter of `limitLabel`, which German nouns can't take), `PR_TONE_LABEL` in `src/lib/prStatus.ts` (pull requests), and the engine's messages (step 3).
+- The stash list, file history and docs screens: their own batches.
+- 85 German texts are more than 1.5 times the English (28 before this batch), all short labels.
+
 ### Step 3. Engine messages
 
 - `msg!("{branch} is checked out in {path}", branch = …, path = …)` keeps the English template and its values apart. `Display` stays English, so logs stay English. `rpc.rs` translates the message for the window into the interface language, from catalogs in the same format (`crates/core/i18n/*.json`, built in with `include_str!`).

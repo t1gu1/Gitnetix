@@ -5,13 +5,14 @@ import { createPortal } from "react-dom";
 import { useCleanupLeft } from "../lib/cleanups";
 import { useAction, useAgents, useCommitBranches, useCommits, useConfig, useFiles, useMapCommits, useOverviewProgress, usePrDetails, useProjects, usePrs, useReleaseCommitLists, useReleaseCommits, useReleaseCounts, useTagV, useTeamActivity } from "../api/hooks";
 import { rpc } from "../api/transport";
-import type { BranchView, Commit, MapCommits, Overview, RebaseRun, ReleaseCount, ReleaseView, TeamMate } from "../api/types";
+import type { BranchView, Commit, InProgress, MapCommits, Overview, RebaseRun, ReleaseCount, ReleaseView, TeamMate } from "../api/types";
 import { Avatar } from "../components/Avatar";
 import { ContextMenu, type MenuItem } from "../components/ContextMenu";
 import { Icon } from "../components/Icon";
 import { FindBar, LONG_PRESS, Modal, releaseTagLabel, Seg, useFindKey } from "../components/ui";
+import { locale, num, t, tn, tx } from "../i18n";
 import { lastWorkIn, shownStatus, subagents, subState, worktreeTask, type ShownStatus } from "../lib/agentLog";
-import { ago, plural, stashCount } from "../lib/format";
+import { ago, stashCount } from "../lib/format";
 import { showKeys, useKeys } from "../lib/keys";
 import { useNav } from "../lib/nav";
 import { PR_TONE_LABEL, prTone, type PrTone } from "../lib/prStatus";
@@ -105,7 +106,7 @@ function useMapPrefs() {
 function useMe() {
   const prof = useConfig().data?.profiles[0];
   const git = useQuery({ queryKey: ["gitIdentity"], queryFn: () => rpc<{ name: string; email: string }>("git.identity"), staleTime: Infinity, enabled: !prof?.email }).data;
-  return { name: prof?.name || git?.name || "You", email: (prof?.email || git?.email || "").toLowerCase() };
+  return { name: prof?.name || git?.name || t("You"), email: (prof?.email || git?.email || "").toLowerCase() };
 }
 
 /** Per project, a branch to scroll into view once the map shows it (one just created). */
@@ -517,9 +518,9 @@ export function useAgentOf(pid: string, branches: BranchView[] = []) {
     // Where the agent is: its project, or here its branch.
     const where = x.projectId === pid ? (branches.find((y) => y.worktree === x.cwd)?.name ?? x.branch) : (projects?.find((p) => p.id === x.projectId)?.name ?? x.branch);
     const sub = x.subs.find((y) => y.id === by && (y.state === "running" || y.state === "asking"));
-    if (sub) return { label: `Subagent ${sub.n} of ${where}`, state: sub.state === "running" ? "working" : "waiting", row: `${x.id}:${sub.id}`, away: true };
+    if (sub) return { label: t("Subagent {n} of {where}", { n: sub.n, where }), state: sub.state === "running" ? "working" : "waiting", row: `${x.id}:${sub.id}`, away: true };
     const state = x.status === "running" ? (x.shown === "waiting" ? "waiting" : "working") : x.shown === "done" ? "done" : x.shown === "limited" ? "limit" : "waiting";
-    return { label: `Agent of ${where}`, state, row: x.worktree ? x.cwd : x.id, away: true };
+    return { label: t("Agent of {where}", { where }), state, row: x.worktree ? x.cwd : x.id, away: true };
   };
   return (b: BranchView): AgentInfo | undefined => {
     // A subagent's own worktree: done once its agent is done too, which may still use, rename or delete it until then.
@@ -528,13 +529,13 @@ export function useAgentOf(pid: string, branches: BranchView[] = []) {
     const sub = parent?.subs.find((y) => y.id === task);
     if (parent && sub) {
       const state = sub.state === "running" ? "working" : sub.state === "asking" ? "waiting" : parent.busy ? undefined : "done";
-      return { label: `Subagent ${sub.n}`, state, row: `${parent.id}:${task}` };
+      return { label: t("Subagent {n}", { n: sub.n }), state, row: `${parent.id}:${task}` };
     }
     // Off a worktree, the agent works in the main checkout.
     const a = list?.find((x) => x.projectId === pid && (b.worktree ? x.cwd === b.worktree : x.branch === b.name));
     // Running, it may still wait for you: its turn ended on questions while its background work goes on.
     const state = b.running ? (a?.shown === "waiting" ? "waiting" : "working") : b.waiting ? (a?.shown === "done" ? "done" : a?.shown === "limited" ? "limit" : "waiting") : undefined;
-    const own: AgentInfo | undefined = a || state ? { label: a?.label || "Agent", state, row: b.worktree ?? a?.id } : undefined;
+    const own: AgentInfo | undefined = a || state ? { label: a?.label || t("Agent"), state, row: b.worktree ?? a?.id } : undefined;
     // An idle session of its own leaves room for an agent at work in it from elsewhere.
     return own?.state ? own : ((b.worktree && workingIn(b.worktree)) || own);
   };
@@ -545,30 +546,30 @@ export function BranchTags({ o, b }: { o: Overview; b: BranchView }) {
   const rel = b.role === "release" ? o.releases.find((r) => r.open && r.branch === b.name) : undefined;
   return (
     <>
-      {b.name === o.currentBranch && <span className="tag inv">Checked out</span>}
-      {b.name === o.defaultBranch && b.name !== o.currentBranch && <span className="tag">Default</span>}
+      {b.name === o.currentBranch && <span className="tag inv">{t("Checked out")}</span>}
+      {b.name === o.defaultBranch && b.name !== o.currentBranch && <span className="tag">{t("Default")}</span>}
       {rel && <span className={rel.tag === "next" ? "tag inv" : "tag"}>{releaseTagLabel(rel.tag)}</span>}
-      {b.likelyMerged && <span className="tag" title="A pull request carrying its ticket went into its base after its last commit. Not proof: it is never cleaned up as merged.">likely merged</span>}
-      {b.local && !b.remote && b.exists && o.remote && <span className="tag" title={`${b.name} doesn't exist on origin. Push it to share it.`}>local</span>}
-      {b.remote && !b.local && <span className="tag" title={`${b.name} was never fetched into a local branch. Check it out to work on it locally.`}>origin</span>}
-      {!b.exists && <span className="tag c-del">deleted</span>}
+      {b.likelyMerged && <span className="tag" title={t("A pull request carrying its ticket went into its base after its last commit. Not proof: it is never cleaned up as merged.")}>{t("likely merged")}</span>}
+      {b.local && !b.remote && b.exists && o.remote && <span className="tag" title={t("{branch} doesn't exist on origin. Push it to share it.", { branch: b.name })}>{t("local")}</span>}
+      {b.remote && !b.local && <span className="tag" title={t("{branch} was never fetched into a local branch. Check it out to work on it locally.", { branch: b.name })}>{t("origin")}</span>}
+      {!b.exists && <span className="tag c-del">{t("deleted")}</span>}
     </>
   );
 }
 
 /** Where the branch stands with origin, in a few words, and its colour. */
 export function originOf(b: BranchView, remote: boolean): [string, string] {
-  if (!remote) return ["no origin", "faint"];
-  if (b.local && !b.remote) return ["local only, never pushed", ""];
-  if (b.remote && !b.local) return ["only on origin, never fetched", ""];
-  if (b.upstreamAhead && b.upstreamBehind) return [`diverged: ↑${b.upstreamAhead} ↓${b.upstreamBehind}`, "c-warn"];
-  if (b.upstreamAhead) return [`↑${b.upstreamAhead} to push`, ""];
-  if (b.upstreamBehind) return [`↓${b.upstreamBehind} to pull`, "c-del"];
-  return [b.upstream ? "synced with origin" : "not tracking origin", b.upstream ? "" : "faint"];
+  if (!remote) return [t("no origin"), "faint"];
+  if (b.local && !b.remote) return [t("local only, never pushed"), ""];
+  if (b.remote && !b.local) return [t("only on origin, never fetched"), ""];
+  if (b.upstreamAhead && b.upstreamBehind) return [t("diverged: ↑{ahead} ↓{behind}", { ahead: num(b.upstreamAhead), behind: num(b.upstreamBehind) }), "c-warn"];
+  if (b.upstreamAhead) return [tn(b.upstreamAhead, "↑{n} to push", "↑{n} to push"), ""];
+  if (b.upstreamBehind) return [tn(b.upstreamBehind, "↓{n} to pull", "↓{n} to pull"), "c-del"];
+  return [b.upstream ? t("synced with origin") : t("not tracking origin"), b.upstream ? "" : "faint"];
 }
 
 export const agentWords = (a: AgentInfo) =>
-  a.state === "working" ? "working" : a.state === "waiting" ? "waiting for you" : a.state === "done" ? "done, ready to review" : a.state === "limit" ? "at a usage limit" : "idle";
+  a.state === "working" ? t("working") : a.state === "waiting" ? t("waiting for you") : a.state === "done" ? t("done, ready to review") : a.state === "limit" ? t("at a usage limit") : t("idle");
 
 /** A branch's `TeamLine` on its box or card: the person's avatar, then what they do; an agent at work in ink. */
 function TeamWords({ team }: { team: TeamLine }) {
@@ -581,8 +582,19 @@ function TeamWords({ team }: { team: TeamLine }) {
 }
 
 /** "5m", "3h", "2d": how old a commit is, short. */
-const age = (iso: string) => ago(iso).replace(" ago", "").replace("just now", "now");
-const branches = (n: number, what = "branch") => `${n} ${what}${n === 1 ? "" : "es"}`;
+const ages = new Map<string, Intl.NumberFormat>();
+/** A commit row's age: "now", "35m", "4h", "2d", then the date. Units in the interface language: "35 min", "2 j" in French. */
+function age(iso: string) {
+  const s = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);
+  if (Number.isNaN(s)) return "";
+  if (s < 60) return t("age|now");
+  if (s >= 30 * 86400) return ago(iso);
+  const unit = s < 3600 ? "minute" : s < 86400 ? "hour" : "day";
+  const key = `${locale()} ${unit}`;
+  // Made once per language and unit: a map shows hundreds of commit rows.
+  if (!ages.has(key)) ages.set(key, new Intl.NumberFormat(locale(), { style: "unit", unit, unitDisplay: "narrow" }));
+  return ages.get(key)!.format(Math.floor(s / (unit === "minute" ? 60 : unit === "hour" ? 3600 : 86400)));
+}
 
 /** `name` with the search marked in it. */
 function marked(name: string, q: string, at: boolean): ReactNode {
@@ -600,7 +612,7 @@ function MapUpdating({ pid }: { pid: string }) {
   return (
     <span className="map-updating faint" role="status">
       <span className="spinner" />
-      {progress && progress.done < progress.total ? `Updating ${progress.done}/${progress.total}…` : "Updating…"}
+      {progress && progress.done < progress.total ? t("Updating {done}/{total}…", { done: num(progress.done), total: num(progress.total) }) : t("Updating…")}
     </span>
   );
 }
@@ -610,7 +622,7 @@ function CleanupButton({ pid, section, title, onClick, text }: { pid: string; se
   const left = useCleanupLeft(pid, section);
   const busy = left !== undefined;
   return (
-    <button className="map-clean" aria-label={busy ? `Cleaning up, ${branches(left)} left` : title} data-tip={busy ? `Deleting branches… ${branches(left)} left` : title} disabled={busy} aria-busy={busy || undefined} onClick={onClick}>
+    <button className="map-clean" aria-label={busy ? tn(left, "Cleaning up, {n} branch left", "Cleaning up, {n} branches left") : title} data-tip={busy ? tn(left, "Deleting branches… {n} branch left", "Deleting branches… {n} branches left") : title} disabled={busy} aria-busy={busy || undefined} onClick={onClick}>
       {busy ? <span className="spinner" /> : <Icon name="brush" size={12} />}
       {busy ? left : text}
     </button>
@@ -646,7 +658,7 @@ export function BranchMap({
   /** Clean up the merged children of `parent`, shown as `label`. */
   onCleanup: (parent: string, label: string, branches: BranchView[]) => void;
   /** Clean up (delete) branches falling behind `base`; `section` stays locked meanwhile. */
-  onCleanupBehind: (section: string, base: string, branches: BranchView[]) => void;
+  onCleanupBehind: (section: string, branches: BranchView[]) => void;
   /** Clean up (delete) shipped release branches still around; their tags stay. */
   onCleanupShipped: (branches: BranchView[]) => void;
   /** Whether a cleanup runs on a section ("merged:<parent>", "behind", "shipped"). */
@@ -752,7 +764,7 @@ export function BranchMap({
   };
   const agentOf = useAgentOf(pid, o.branches);
   const rebasing = useRebasing(pid);
-  const fetchOrigin = useAction("branches.fetch", { invalidate: [["overview", pid]], success: () => "Fetched origin" });
+  const fetchOrigin = useAction("branches.fetch", { invalidate: [["overview", pid]], success: () => t("Fetched origin") });
 
   // A filter hiding the selected branch: the map shows the checked-out one as selected instead.
   // Where a box's commits start: further right when its merged line runs down past their avatars.
@@ -1120,7 +1132,7 @@ export function BranchMap({
   const shippedDate = (r: ReleaseView) => {
     const iso = o.project.releases.find((x) => x.version === r.version)?.shippedAt ?? /tagged (\d{4}-\d{2}-\d{2})/.exec(r.base)?.[1];
     const t = iso ? Date.parse(iso) : NaN;
-    return Number.isNaN(t) ? "" : new Date(t).toLocaleDateString([], { month: "short", day: "numeric" });
+    return Number.isNaN(t) ? "" : new Date(t).toLocaleDateString(locale(), { month: "short", day: "numeric" });
   };
   const staleLeft = o.branches.filter((b) => layout.stale(b) && !b.protected && !b.checkedOut && !b.running && b.wip === 0);
   const sel = shown ? byName.get(shown) : undefined;
@@ -1128,12 +1140,12 @@ export function BranchMap({
   // A big map draws the tiles near the view, plus the selected one and the search's hit, which the code scrolls to.
   const pinned = new Set([shown, atHit?.tile, atHit?.b && (atHit.chip ? layout.parent(atHit.b.name) : atHit.b.name)]);
   const drawn = tiles.length > CULL_FROM ? tiles.filter((t) => seen.has(t.b.name) || pinned.has(t.b.name)) : tiles;
-  const cols = Array.from({ length: layout.depth + 1 }, (_, d) => (d === 0 ? "Trunk" : d === 1 ? `Releases & straight to ${o.defaultBranch}` : d === 2 ? "Branches" : "Stacked"));
+  const cols = Array.from({ length: layout.depth + 1 }, (_, d) => (d === 0 ? t("Trunk") : d === 1 ? t("Releases & straight to {branch}", { branch: o.defaultBranch }) : d === 2 ? t("Branches") : t("Stacked")));
   // What the search looks through, one at least: a filter beside its box, with what it found there.
   const findKind = (key: "findBranches" | "findCommits", text: string, n: number, busy = false) => {
     const last = prefs[key] && !prefs[key === "findBranches" ? "findCommits" : "findBranches"];
     return (
-      <button key={key} className="map-toggle" aria-pressed={prefs[key]} data-tip={last ? "The search needs one of them at least" : undefined} onClick={() => !last && setPrefs({ [key]: !prefs[key] })}>
+      <button key={key} className="map-toggle" aria-pressed={prefs[key]} data-tip={last ? t("The search needs one of them at least") : undefined} onClick={() => !last && setPrefs({ [key]: !prefs[key] })}>
         <span className="map-box" aria-hidden>
           <Icon name="check" size={10} stroke={2.4} />
         </span>
@@ -1151,51 +1163,51 @@ export function BranchMap({
   );
 
   return (
-    <section className="map" aria-label="Branch map" aria-busy={building || undefined}>
+    <section className="map" aria-label={t("Branch map")} aria-busy={building || undefined}>
       {building && (
         <div className="map-building" role="status">
           <span className="spinner" />
-          <span>Sorting branches…</span>
+          <span>{t("Sorting branches…")}</span>
         </div>
       )}
       {bar && createPortal(
       <div className="map-bar">
-        <h2 className="map-title">Branch map</h2>
+        <h2 className="map-title">{t("Branch map")}</h2>
         <span className="map-acts">
-          <button className="btn btn-sm btn-icon" aria-label="Fetch origin" data-tip="Fetch origin" disabled={fetchOrigin.isPending || !o.remote} onClick={() => fetchOrigin.mutate({ projectId: pid })}>
+          <button className="btn btn-sm btn-icon" aria-label={t("Fetch origin")} data-tip={t("Fetch origin")} disabled={fetchOrigin.isPending || !o.remote} onClick={() => fetchOrigin.mutate({ projectId: pid })}>
             {fetchOrigin.isPending ? <span className="spinner" /> : <Icon name="refresh" size={14} />}
           </button>
-          <button className="btn btn-sm btn-icon" aria-label="Search the map" data-tip={`Search branches, tags and commits (${showKeys(keys.find)})`} onClick={openFind}>
+          <button className="btn btn-sm btn-icon" aria-label={t("Search the map")} data-tip={t("Search branches, tags and commits ({keys})", { keys: showKeys(keys.find) })} onClick={openFind}>
             <Icon name="search" size={14} />
           </button>
         </span>
         <span className="map-sep" aria-hidden />
         <Seg<Who>
-          label="Branches by person"
+          label={t("Branches by person")}
           value={prefs.who}
           onChange={(who) => setPrefs({ who })}
           options={[
-            { value: "all", label: <>Everyone <span className="faint">{layout.counts.open}</span></> },
-            { value: "me", label: <><Avatar name={me.name} email={me.email} size={16} />Mine <span className="faint">{layout.counts.mine}</span></> },
+            { value: "all", label: <>{t("Everyone")} <span className="faint">{layout.counts.open}</span></> },
+            { value: "me", label: <><Avatar name={me.name} email={me.email} size={16} />{t("Mine")} <span className="faint">{layout.counts.mine}</span></> },
           ]}
         />
-        <div className="map-toggles" role="group" aria-label="Show on the map">
-          {toggleBtn("merged", "Merged", layout.counts.merged)}
+        <div className="map-toggles" role="group" aria-label={t("Show on the map")}>
+          {toggleBtn("merged", t("Merged"), layout.counts.merged)}
           {staleLeft.length > 0 || cleaning("behind") ? (
             // Its Clean up as the toggle's right side: one control.
             <span className="map-toggle-split">
-              {toggleBtn("behind", "Falling behind", layout.counts.behind)}
-              <CleanupButton pid={pid} section="behind" title={`Pick which of the ${branches(staleLeft.length)} falling behind to delete`} onClick={() => onCleanupBehind("behind", "their base", staleLeft)} />
+              {toggleBtn("behind", t("Falling behind"), layout.counts.behind)}
+              <CleanupButton pid={pid} section="behind" title={tn(staleLeft.length, "Pick which of the {n} branch falling behind to delete", "Pick which of the {n} branches falling behind to delete")} onClick={() => onCleanupBehind("behind", staleLeft)} />
             </span>
           ) : (
-            toggleBtn("behind", "Falling behind", layout.counts.behind)
+            toggleBtn("behind", t("Falling behind"), layout.counts.behind)
           )}
-          {toggleBtn("shipped", "Shipped", layout.shippedAll.length)}
+          {toggleBtn("shipped", t("Shipped"), layout.shippedAll.length)}
         </div>
         {o.stashes.length > 0 && (
           <>
             <span className="map-sep" aria-hidden />
-            <button className="btn btn-sm" aria-label={`Show ${stashCount(o.stashes.length)}`} data-tip={`${stashCount(o.stashes.length)} set aside`} onClick={() => onStashes()}>
+            <button className="btn btn-sm" aria-label={tn(o.stashes.length, "Show {n} stash", "Show {n} stashes")} data-tip={tn(o.stashes.length, "{n} stash set aside", "{n} stashes set aside")} onClick={() => onStashes()}>
               <Icon name="stash" size={14} />
               {stashCount(o.stashes.length)}
             </button>
@@ -1203,15 +1215,15 @@ export function BranchMap({
         )}
         {!building && <MapUpdating pid={pid} />}
         <span className="grow" />
-        <div className="map-group map-zoom" role="group" aria-label="Zoom">
-          <button className="btn btn-ghost btn-sm btn-icon" aria-label="Zoom out" disabled={zoom <= 0.4} onClick={() => setZoom(zoom - 0.1)}>
+        <div className="map-group map-zoom" role="group" aria-label={t("Zoom")}>
+          <button className="btn btn-ghost btn-sm btn-icon" aria-label={t("Zoom out")} disabled={zoom <= 0.4} onClick={() => setZoom(zoom - 0.1)}>
             <Icon name="minus" size={13} />
           </button>
-          <span aria-live="polite">{Math.round(zoom * 100)}%</span>
-          <button className="btn btn-ghost btn-sm btn-icon" aria-label="Zoom in" disabled={zoom >= 1.4} onClick={() => setZoom(zoom + 0.1)}>
+          <span aria-live="polite">{num(zoom, { style: "percent" })}</span>
+          <button className="btn btn-ghost btn-sm btn-icon" aria-label={t("Zoom in")} disabled={zoom >= 1.4} onClick={() => setZoom(zoom + 0.1)}>
             <Icon name="plus" size={13} />
           </button>
-          <button className="btn btn-ghost btn-sm" data-tip="Fit the whole map in view" onClick={fit}>Fit</button>
+          <button className="btn btn-ghost btn-sm" data-tip={t("Fit the whole map in view")} onClick={fit}>{t("Fit")}</button>
         </div>
       </div>,
       bar,
@@ -1219,7 +1231,7 @@ export function BranchMap({
       {finding && (
         <FindBar
           className="map-find"
-          label="Search branches, tags and commits"
+          label={t("Search branches, tags and commits")}
           icon={<Icon name="search" size={14} className="faint" />}
           query={query}
           onQuery={(v) => {
@@ -1240,9 +1252,9 @@ export function BranchMap({
           inputRef={findInput}
           escapeAnywhere
           filters={
-            <span className="map-find-kinds" role="group" aria-label="Search in">
-              {findKind("findBranches", "Branches", hits.filter((h) => !h.commit).length)}
-              {findKind("findCommits", "Commits", hits.filter((h) => h.commit).length, !!qc && (found.isFetching || holders.isFetching))}
+            <span className="map-find-kinds" role="group" aria-label={t("Search in")}>
+              {findKind("findBranches", t("Branches"), hits.filter((h) => !h.commit).length)}
+              {findKind("findCommits", t("Commits"), hits.filter((h) => h.commit).length, !!qc && (found.isFetching || holders.isFetching))}
             </span>
           }
         />
@@ -1253,7 +1265,7 @@ export function BranchMap({
             <span className="map-moving-grip">
               <Icon name="grip" />
             </span>
-            <span>{moving.to ? <>Rebase <span className="mono">{labelOf(moving.from)}</span> onto <span className="mono">{labelOf(moving.to)}</span></> : <span className="mono">{labelOf(moving.from)}</span>}</span>
+            <span>{moving.to ? tx("Rebase {branch} onto {base}", { branch: <span className="mono">{labelOf(moving.from)}</span>, base: <span className="mono">{labelOf(moving.to)}</span> }) : <span className="mono">{labelOf(moving.from)}</span>}</span>
           </div>,
           document.body,
         )}
@@ -1262,7 +1274,7 @@ export function BranchMap({
           ref={scroller}
           className="map-canvas"
           role="region"
-          aria-label="Branches"
+          aria-label={t("Branches")}
           onScroll={onScroll}
           onDragStart={(e) => e.preventDefault()}
           onPointerDown={(e) => {
@@ -1363,12 +1375,12 @@ export function BranchMap({
               {trunk && layout.shipped.length > 0 && (
                 <>
                   <span className="map-history-head" style={{ left: TRUNK_X - 6, top: TOP - 6 }}>
-                    Shipped from {layout.root} · {layout.shippedAll.length}
+                    {t("Shipped from {branch}", { branch: layout.root })} · {layout.shippedAll.length}
                     {(layout.shippedLeft.length > 0 || cleaning("shipped")) && (
                       <CleanupButton
                         pid={pid}
                         section="shipped"
-                        title={`Delete the ${branches(layout.shippedLeft.length, "shipped release branch")}, locally and on origin. Their tags stay.`}
+                        title={tn(layout.shippedLeft.length, "Delete the {n} shipped release branch, locally and on origin. Their tags stay.", "Delete the {n} shipped release branches, locally and on origin. Their tags stay.")}
                         onClick={() => onCleanupShipped(layout.shippedLeft)}
                       />
                     )}
@@ -1380,7 +1392,7 @@ export function BranchMap({
                       aria-expanded={!!toggles.get("shipped:all")}
                       onClick={() => toggle("shipped:all", !toggles.get("shipped:all"))}
                     >
-                      {toggles.get("shipped:all") ? "Show the latest" : `+${plural(layout.shippedEarlier, "earlier release")}`}
+                      {toggles.get("shipped:all") ? t("Show the latest") : tn(layout.shippedEarlier, "+{n} earlier release", "+{n} earlier releases")}
                     </button>
                   )}
                   {layout.shipped.map(({ r, y, b, list }, i) => {
@@ -1391,7 +1403,14 @@ export function BranchMap({
                     const latest = i === layout.shipped.length - 1;
                     // Its commits fold and unfold from the count on its right, or from the row itself when no branch is left to select.
                     const unfold = () => tag && toggle(`rel:${tag}`, !list);
-                    const words = count ? `the ${plural(count.commits, "commit")} ${name} shipped${count.since ? `, since ${count.since}` : ", its whole history"}` : `the commits ${name} shipped`;
+                    const v = { release: name, since: count?.since ?? "" };
+                    const tip = !count
+                      ? (list ? t("Hide the commits {release} shipped", v) : t("See the commits {release} shipped", v))
+                      : count.since
+                        ? (list ? tn(count.commits, "Hide the {n} commit {release} shipped, since {since}", "Hide the {n} commits {release} shipped, since {since}", v) : tn(count.commits, "See the {n} commit {release} shipped, since {since}", "See the {n} commits {release} shipped, since {since}", v))
+                        : list
+                          ? tn(count.commits, "Hide the {n} commit {release} shipped, its whole history", "Hide the {n} commits {release} shipped, its whole history", v)
+                          : tn(count.commits, "See the {n} commit {release} shipped, its whole history", "See the {n} commits {release} shipped, its whole history", v);
                     return (
                       <Fragment key={`${r.version}-${r.tag}`}>
                         <span className="map-stn" data-lit={latest || undefined} style={{ left: TRUNK_X, top: y }} />
@@ -1401,7 +1420,7 @@ export function BranchMap({
                             data-new={latest || undefined}
                             data-find-at={atHit?.r === r || undefined}
                             aria-pressed={!!b && b.name === shown}
-                            data-tip={`${r.base}${r.note ? ` · ${r.note}` : ""}${r.checkedOut ? " · checked out" : ""}`}
+                            data-tip={`${r.base}${r.note ? ` · ${r.note}` : ""}${r.checkedOut ? ` · ${t("checked out")}` : ""}`}
                             // A double-click checks the tag out: its second click leaves the list as the first one set it.
                             onClick={(e) => e.detail < 2 && (b ? select(b.name) : unfold())}
                             onDoubleClick={() => checkout && checkout !== "sep" && !checkout.disabled && checkout.run()}
@@ -1415,15 +1434,15 @@ export function BranchMap({
                             <span className="map-ship-date">{shippedDate(r)}</span>
                           </button>
                           {tag && (
-                            <button className="map-ship-count" aria-expanded={!!list} aria-label={`${list ? "Hide" : "See"} the commits in ${name}`} data-tip={`${list ? "Hide" : "See"} ${words}`} onClick={unfold}>
-                              {count ? `${countLabel(count.commits)} commit${count.commits === 1 ? "" : "s"}` : "…"}
+                            <button className="map-ship-count" aria-expanded={!!list} aria-label={list ? t("Hide the commits in {release}", v) : t("See the commits in {release}", v)} data-tip={tip} onClick={unfold}>
+                              {count ? tn(count.commits, "{count} commit", "{count} commits", { count: countLabel(count.commits) }) : "…"}
                               <Icon name="chevronDown" size={12} className="chev" />
                             </button>
                           )}
-                          {r.checkedOut && <span className="tag inv">Checked out</span>}
+                          {r.checkedOut && <span className="tag inv">{t("Checked out")}</span>}
                         </div>
                         {tag && list && (
-                          <div className="map-ship-list" role="group" aria-label={`Commits in ${name}`} style={{ top: y + SHIPPED_LIST_TOP, left: TRUNK_X + 18, width: colX(0) + colW(0) - TRUNK_X - 18, height: list.box }}>
+                          <div className="map-ship-list" role="group" aria-label={t("Commits in {release}", v)} style={{ top: y + SHIPPED_LIST_TOP, left: TRUNK_X + 18, width: colX(0) + colW(0) - TRUNK_X - 18, height: list.box }}>
                             <ShippedCommits
                               pid={pid}
                               tag={tag}
@@ -1451,50 +1470,50 @@ export function BranchMap({
               {/* The default branch's station: where the route starts. */}
               {trunk && <span className="map-stn" data-main="" style={{ left: TRUNK_X, top: trunk.y + trunk.a }} />}
 
-              {drawn.map((t) => {
-                const key = `merged:${t.b.name}`;
-                if (!t.mergedAll.length && !cleaning(key)) return null;
+              {drawn.map((tile) => {
+                const key = `merged:${tile.b.name}`;
+                if (!tile.mergedAll.length && !cleaning(key)) return null;
                 // The default branch's merged branches sit on the trunk; any other box's on the hairline under its station.
-                const sx = t.b.name === layout.root ? TRUNK_X : t.x;
-                const open = t.merged.length > 0;
-                const likely = t.mergedAll.filter((m) => m.likelyMerged).length;
-                const w = t.x + t.w - sx - 14;
+                const sx = tile.b.name === layout.root ? TRUNK_X : tile.x;
+                const open = tile.merged.length > 0;
+                const likely = tile.mergedAll.filter((m) => m.likelyMerged).length;
+                const w = tile.x + tile.w - sx - 14;
                 return (
-                  <Fragment key={`mg${t.b.name}`}>
-                    <span className="map-stn" data-small="" style={{ left: sx, top: t.mergedY }} />
-                    <div className="map-merged-head" style={{ left: sx + 14, top: t.mergedY - 12, width: w }}>
-                      {t.mergedAll.length > 0 && (
+                  <Fragment key={`mg${tile.b.name}`}>
+                    <span className="map-stn" data-small="" style={{ left: sx, top: tile.mergedY }} />
+                    <div className="map-merged-head" style={{ left: sx + 14, top: tile.mergedY - 12, width: w }}>
+                      {tile.mergedAll.length > 0 && (
                         <button className="map-merged-fold" aria-expanded={open} onClick={() => toggle(key, !open)}>
                           <Icon name="check" size={12} />
-                          {branches(t.mergedAll.length, "merged branch")}
+                          {tn(tile.mergedAll.length, "{n} merged branch", "{n} merged branches")}
                           <Icon name="chevronDown" size={12} className="chev" />
-                          {likely > 0 && <span className="map-merged-likely">· {likely} likely</span>}
+                          {likely > 0 && <span className="map-merged-likely">· {tn(likely, "{n} likely", "{n} likely")}</span>}
                         </button>
                       )}
-                      {(t.removable.length > 0 || cleaning(key)) && (
+                      {(tile.removable.length > 0 || cleaning(key)) && (
                         <CleanupButton
                           pid={pid}
                           section={key}
-                          text="Clean up"
-                          title={`Delete the ${branches(t.removable.length, "merged branch")} under ${labelOf(t.b.name)}, locally and on origin`}
-                          onClick={() => onCleanup(t.b.name, labelOf(t.b.name), t.removable)}
+                          text={t("Clean up")}
+                          title={tn(tile.removable.length, "Delete the {n} merged branch under {branch}, locally and on origin", "Delete the {n} merged branches under {branch}, locally and on origin", { branch: labelOf(tile.b.name) })}
+                          onClick={() => onCleanup(tile.b.name, labelOf(tile.b.name), tile.removable)}
                         />
                       )}
                     </div>
-                    {t.merged.map((m, i) => (
+                    {tile.merged.map((m, i) => (
                       <button
                         key={m.name}
                         className="map-merged"
                         data-likely={m.likelyMerged || undefined}
                         aria-pressed={m.name === shown}
                         data-find-at={atHit?.b === m || undefined}
-                        aria-label={`Select ${m.name}, ${m.likelyMerged ? "likely merged" : "merged"}`}
-                        style={{ left: sx + 14, top: t.mergedY + (i + 1) * MERGED_ROW - 12, width: w }}
+                        aria-label={m.likelyMerged ? t("Select {branch}, likely merged", { branch: m.name }) : t("Select {branch}, merged", { branch: m.name })}
+                        style={{ left: sx + 14, top: tile.mergedY + (i + 1) * MERGED_ROW - 12, width: w }}
                         onClick={() => select(m.name)}
                         onContextMenu={(e) => actions.openMenu(target(m.name), e)}
                       >
                         <span className="mono ellipsis">{marked(m.name, qb, atHit?.b === m)}</span>
-                        {m.likelyMerged && <span className="tag">Likely</span>}
+                        {m.likelyMerged && <span className="tag">{t("Likely")}</span>}
                         <i>{age(m.date)}</i>
                       </button>
                     ))}
@@ -1546,22 +1565,28 @@ export function BranchMap({
                   )}
                 </Fragment>
               ))}
-              {lineChips.map(({ x, y, t, onto, cls }) => {
-                const b = t.b;
+              {lineChips.map(({ x, y, t: tile, onto, cls }) => {
+                const b = tile.b;
                 const text = <span className="c-del">↓{b.behind}</span>;
-                const words = `${b.ahead ? `${plural(b.ahead, "commit")} ahead of ${labelOf(onto)}` : ""}${b.ahead && b.behind ? ", " : ""}${b.behind ? `${b.behind} behind` : ""}`;
+                // Every chip is behind its base; each tip is one sentence per case.
+                const v = { base: labelOf(onto), branch: labelOf(b.name), behind: num(b.behind) };
+                const words = b.ahead ? tn(b.ahead, "{n} commit ahead of {base}, {behind} behind", "{n} commits ahead of {base}, {behind} behind", v) : tn(b.behind, "{n} behind", "{n} behind");
                 const props = { className: "map-line-chip", "data-line": cls || undefined, style: { left: x, top: y } };
                 // A local branch behind its parent, a release too, rebases from its chip (checked out or not: rebased aside then), unless its agent works.
                 if (b.behind > 0 && b.local) {
                   if (b.running)
                     // Still focusable so keyboard users get the reason too.
                     return (
-                      <button key={b.name} {...props} aria-disabled="true" aria-label={`Can't rebase ${labelOf(b.name)} onto ${labelOf(onto)} while its agent is working`} data-tip={`${words}. Can't rebase ${labelOf(b.name)} onto ${labelOf(onto)} while its agent is working.`} data-tip-strong="Wait until the agent finishes or asks you a question.">
+                      <button key={b.name} {...props} aria-disabled="true" aria-label={t("Can't rebase {branch} onto {base} while its agent is working", v)}
+                        data-tip={b.ahead ? tn(b.ahead, "{n} commit ahead of {base}, {behind} behind. Can't rebase {branch} onto {base} while its agent is working.", "{n} commits ahead of {base}, {behind} behind. Can't rebase {branch} onto {base} while its agent is working.", v) : tn(b.behind, "{n} behind. Can't rebase {branch} onto {base} while its agent is working.", "{n} behind. Can't rebase {branch} onto {base} while its agent is working.", v)}
+                        data-tip-strong={t("Wait until the agent finishes or asks you a question.")}>
                         {text}
                       </button>
                     );
                   return (
-                    <button key={b.name} {...props} aria-label={`Rebase ${labelOf(b.name)} onto ${labelOf(onto)}`} data-tip={`${words}. Click to rebase onto ${labelOf(onto)}.`} onClick={() => actions.askRebase(b.name, onto)}>
+                    <button key={b.name} {...props} aria-label={t("Rebase {branch} onto {base}", v)}
+                      data-tip={b.ahead ? tn(b.ahead, "{n} commit ahead of {base}, {behind} behind. Click to rebase onto {base}.", "{n} commits ahead of {base}, {behind} behind. Click to rebase onto {base}.", v) : tn(b.behind, "{n} behind. Click to rebase onto {base}.", "{n} behind. Click to rebase onto {base}.", v)}
+                      onClick={() => actions.askRebase(b.name, onto)}>
                       {text}
                     </button>
                   );
@@ -1599,7 +1624,7 @@ export function BranchMap({
         )}
         {openFile}
       </div>
-      {tagMenu && <ContextMenu x={tagMenu.x} y={tagMenu.y} label={`Actions for ${tagMenu.tag}`} items={tagItems(tagMenu.tag, tagMenu.checkedOut)} onClose={() => setTagMenu(null)} />}
+      {tagMenu && <ContextMenu x={tagMenu.x} y={tagMenu.y} label={t("Actions for {tag}", { tag: tagMenu.tag })} items={tagItems(tagMenu.tag, tagMenu.checkedOut)} onClose={() => setTagMenu(null)} />}
       {commitMenu.el}
     </section>
   );
@@ -1608,11 +1633,11 @@ export function BranchMap({
 type TileFlags = { head: boolean; stale: boolean };
 
 /** What the map's line styles and chips mean, a mark then its words. */
-const LEGEND_KEYS: [ReactNode, string][] = [
-  [<svg width="20" height="8" aria-hidden><path d="M2 4h16" className="map-key-head" /></svg>, "You are here"],
-  [<svg width="20" height="8" aria-hidden><path d="M2 4h16" /></svg>, "Other lines"],
-  [<svg width="20" height="8" aria-hidden><path d="M2 4h16" className="map-key-stale" /></svg>, "Falling behind"],
-  [<span className="map-line-chip"><span className="c-del">↓</span></span>, "on a line, click to rebase"],
+const legendKeys = (): [ReactNode, string][] => [
+  [<svg width="20" height="8" aria-hidden><path d="M2 4h16" className="map-key-head" /></svg>, t("You are here")],
+  [<svg width="20" height="8" aria-hidden><path d="M2 4h16" /></svg>, t("Other lines")],
+  [<svg width="20" height="8" aria-hidden><path d="M2 4h16" className="map-key-stale" /></svg>, t("Falling behind")],
+  [<span className="map-line-chip"><span className="c-del">↓</span></span>, t("on a line, click to rebase")],
 ];
 
 /** The legend on one line: keys past its width wrap out of sight, and "See all" lists every one in a modal. */
@@ -1631,19 +1656,19 @@ function MapLegend({ ref }: { ref: Ref<HTMLDivElement> }) {
   return (
     <div ref={ref} className="map-legend map-legend-box">
       <div ref={keys} className="map-legend-keys">
-        {LEGEND_KEYS.map(([mark, words]) => (
+        {legendKeys().map(([mark, words]) => (
           <span key={words}>{mark}{words}</span>
         ))}
       </div>
       {cut && (
         <button className="link-btn map-legend-all" aria-haspopup="dialog" onClick={() => setAll(true)}>
-          See all
+          {t("See all")}
         </button>
       )}
       {all && (
-        <Modal title="Legend" width={360} onClose={() => setAll(false)}>
+        <Modal title={t("Legend")} width={360} onClose={() => setAll(false)}>
           <ul className="map-legend-list">
-            {LEGEND_KEYS.map(([mark, words]) => (
+            {legendKeys().map(([mark, words]) => (
               <li key={words}>{mark}{words}</li>
             ))}
           </ul>
@@ -1670,13 +1695,22 @@ function WipLines({ pid, b, enabled }: { pid: string; b: BranchView; enabled: bo
 /** A branch's open pull request and its status (see `prTone`). */
 type BranchPr = { number: number; tone: PrTone };
 
+/** A Git operation stopped midway: the card's label, the box's words and its conflict tip, one string per operation. */
+const opWords = (op: InProgress) =>
+  ({
+    rebase: { label: t("noun|Rebase"), mid: t("mid-rebase"), conflicts: t("Its rebase stopped on conflicts") },
+    merge: { label: t("noun|Merge"), mid: t("mid-merge"), conflicts: t("Its merge stopped on conflicts") },
+    "cherry-pick": { label: t("noun|Cherry-pick"), mid: t("mid-cherry-pick"), conflicts: t("Its cherry-pick stopped on conflicts") },
+    revert: { label: t("noun|Revert"), mid: t("mid-revert"), conflicts: t("Its revert stopped on conflicts") },
+  })[op];
+
 /**
  * One branch on the map: a box with a header row (its type, name and the state worth a tag) and one info row (its agent,
  * uncommitted work and other facts, never commits). Its station sits on its left border where its line comes in, its "+"
  * on its right where lines leave; its commits float under it, drawn apart (TileCommits).
  */
 function TileView({
-  t,
+  t: tile,
   o,
   label,
   labelOf,
@@ -1720,7 +1754,7 @@ function TileView({
   quietAdd: boolean;
   shippedTip?: string;
 }) {
-  const { b } = t;
+  const { b } = tile;
   const current = b.name === o.currentBranch;
   const lock = actions.locks.get(b.name);
   // A git action running on it (push, merge, switch…): locked until git is done, its veil says which.
@@ -1735,25 +1769,25 @@ function TileView({
   const info: ReactNode[] = [];
   if (run)
     info.push(
-      <button key="run" className="map-info-btn" data-tip={`AI is rebasing it onto ${run.onto}. Click to see how far it is.`} onClick={() => showRun(run.projectId, run.branch)}>
+      <button key="run" className="map-info-btn" data-tip={t("AI is rebasing it onto {onto}. Click to see how far it is.", { onto: run.onto })} onClick={() => showRun(run.projectId, run.branch)}>
         <span className="spinner" />
-        AI rebase{run.steps ? ` ${run.step}/${run.steps}` : ""}
+        {run.steps ? t("AI rebase {step}/{steps}", { step: run.step, steps: run.steps }) : t("AI rebase")}
       </button>,
     );
   else if (b.conflict)
     info.push(
-      <span key="op" className="c-del" title={`Its ${b.inProgress ?? "operation"} stopped on conflicts`}>
+      <span key="op" className="c-del" title={b.inProgress ? opWords(b.inProgress).conflicts : t("Its operation stopped on conflicts")}>
         <Icon name="alert" size={12} />
-        conflict
+        {t("conflict")}
       </span>,
     );
-  else if (b.inProgress) info.push(<span key="op" className="c-warn">mid-{b.inProgress}</span>);
+  else if (b.inProgress) info.push(<span key="op" className="c-warn">{opWords(b.inProgress).mid}</span>);
   if (agent?.state === "working")
     info.push(
       <span key="agent">
         <span className="pulse glow-dot" />
         <span className="glow-working">
-          <span>{agent.label} working</span>
+          <span>{t("{agent} working", { agent: agent.label })}</span>
         </span>
       </span>,
     );
@@ -1761,24 +1795,28 @@ function TileView({
     info.push(
       <span key="agent">
         {agent.state === "waiting" ? <span className="pulse map-wait" /> : <Icon name={agent.state === "done" ? "check" : "pause"} size={12} className={agent.state === "limit" ? "c-warn" : agent.state === "done" ? "c-add" : undefined} />}
-        {agent.label} {agentWords(agent)}
+        {agent.state === "waiting"
+          ? t("{agent} waiting for you", { agent: agent.label })
+          : agent.state === "done"
+            ? t("{agent} done, ready to review", { agent: agent.label })
+            : t("{agent} at a usage limit", { agent: agent.label })}
       </span>,
     );
   if (b.wip > 0)
     info.push(
       <span key="wip" className="map-wip">
         <span className="map-wip-dot" />
-        WIP {b.wip}
+        {t("WIP {n}", { n: num(b.wip) })}
         <WipLines pid={o.project.id} b={b} enabled={b.checkedOut || current} />
       </span>,
     );
   if (trunk) {
-    if (b.lastTag) info.push(own ? `${countLabel(own)} commit${own === 1 ? "" : "s"} since ${b.lastTag}` : `at ${b.lastTag}`);
-    else if (shippedTip) info.push(`tip ${shippedTip}`);
-    if (openReleases) info.push(`${plural(openReleases, "release")} open`);
+    if (b.lastTag) info.push(own ? tn(own, "{count} commit since {tag}", "{count} commits since {tag}", { count: countLabel(own), tag: b.lastTag }) : t("at {tag}", { tag: b.lastTag }));
+    else if (shippedTip) info.push(t("tip {release}", { release: shippedTip }));
+    if (openReleases) info.push(tn(openReleases, "{n} release open", "{n} releases open"));
   } else if (b.role === "release") {
     info.push(b.name);
-    if (parent) info.push(`from ${labelOf(parent)}`);
+    if (parent) info.push(t("from {branch}", { branch: labelOf(parent) }));
     info.push(ago(b.date));
   } else if (b.role === "trunk") info.push(ago(b.date));
   if (b.role === "branch") {
@@ -1786,33 +1824,34 @@ function TileView({
       info.push(
         <span key="wt">
           <Icon name="layers" size={12} />
-          worktree
+          {t("worktree")}
         </span>,
       );
-    if (!b.exists) info.push(<span key="gone" className="c-del">deleted</span>);
+    if (!b.exists) info.push(<span key="gone" className="c-del">{t("deleted")}</span>);
     if (flags.stale) {
       const days = Math.floor((Date.now() - Date.parse(b.date)) / 86_400_000);
       info.push(
-        <span key="idle" title={`${labelOf(parent)} is ${plural(b.behind, "commit")} ahead`}>
+        <span key="idle" title={tn(b.behind, "{branch} is {n} commit ahead", "{branch} is {n} commits ahead", { branch: labelOf(parent) })}>
           <Icon name="alert" size={12} className="c-warn" />
-          {days > 1 ? `idle ${days} days · ` : ""}falling behind {labelOf(parent)}
+          {days > 1 ? `${tn(days, "idle {n} day", "idle {n} days")} · ` : ""}
+          {t("falling behind {branch}", { branch: labelOf(parent) })}
         </span>,
       );
     }
-    if (b.exists && !b.ahead && !b.wip && !agent && !team?.working) info.push("no commits yet");
+    if (b.exists && !b.ahead && !b.wip && !agent && !team?.working) info.push(t("no commits yet"));
   }
-  if (b.upstreamAhead > 0) info.push(`↑${b.upstreamAhead} to push`);
-  if (b.upstreamBehind > 0) info.push(<span className="c-del">↓{b.upstreamBehind} to pull</span>);
+  if (b.upstreamAhead > 0) info.push(tn(b.upstreamAhead, "↑{n} to push", "↑{n} to push"));
+  if (b.upstreamBehind > 0) info.push(<span className="c-del">{tn(b.upstreamBehind, "↓{n} to pull", "↓{n} to pull")}</span>);
   if (b.stashes > 0)
     info.push(
-      <button key="stash" className="map-info-btn" data-tip={`${stashCount(b.stashes)} made on ${b.name}`} onClick={() => onStashes(b.name)}>
+      <button key="stash" className="map-info-btn" data-tip={tn(b.stashes, "{n} stash made on {branch}", "{n} stashes made on {branch}", { branch: b.name })} onClick={() => onStashes(b.name)}>
         <Icon name="stash" size={12} />
         {b.stashes}
       </button>,
     );
   if (b.ticket) info.push(<span key="ticket" className="mono">{b.ticket}</span>);
-  if (b.remote && !b.local) info.push("only on origin");
-  else if (b.local && !b.remote && b.exists && o.remote && b.role === "branch") info.push("local only");
+  if (b.remote && !b.local) info.push(t("only on origin"));
+  else if (b.local && !b.remote && b.exists && o.remote && b.role === "branch") info.push(t("local only"));
   if (team) info.push(<TeamWords key="team" team={team} />);
   // Nothing else to say: when it last moved.
   if (!info.length) info.push(ago(b.date));
@@ -1825,7 +1864,7 @@ function TileView({
       data-trunk={trunk || undefined}
       data-sel={selected || undefined}
       data-head={current || undefined}
-      data-ghost={t.ghost || undefined}
+      data-ghost={tile.ghost || undefined}
       data-stale={flags.stale || undefined}
       data-far={(b.remote && !b.local) || undefined}
       data-gone={!b.exists || undefined}
@@ -1834,13 +1873,13 @@ function TileView({
       data-find-at={hitAt || undefined}
       data-branch={b.name}
       data-move={move}
-      style={{ left: t.x, top: t.y, width: t.w, height: t.h }}
+      style={{ left: tile.x, top: tile.y, width: tile.w, height: tile.h }}
       onContextMenu={(e) => actions.openMenu(target(b.name), e)}
     >
       <button
         className="map-hitbox"
         aria-pressed={selected}
-        aria-label={`Select ${b.name}${t.ghost ? ", shown for what is under it" : ""}`}
+        aria-label={tile.ghost ? t("Select {branch}, shown for what is under it", { branch: b.name }) : t("Select {branch}", { branch: b.name })}
         onClick={() => onSelect(b.name)}
         onDoubleClick={() => b.exists && !b.checkedOut && actions.switchTo(b.name)}
       />
@@ -1856,7 +1895,7 @@ function TileView({
               <span className="map-name mono ellipsis">{marked(b.role === "branch" && b.kind ? b.short : b.name, q, hitAt)}</span>
             </>
           )}
-          {b.name === o.defaultBranch && !current && <span className="tag">Default</span>}
+          {b.name === o.defaultBranch && !current && <span className="tag">{t("Default")}</span>}
           {rel && <span className={rel.tag === "next" ? "tag inv" : "tag"}>{releaseTagLabel(rel.tag)}</span>}
         </span>
         <span className="map-foot">
@@ -1872,7 +1911,7 @@ function TileView({
             // Not a link here: a click on the tile selects the branch, its card on the right opens the PR.
             <span className="map-pr">
               <i className="pr-dot" data-tone={pr.tone} />
-              PR #{pr.number}
+              {t("PR #{number}", { number: pr.number })}
               <span className="sr-only">, {PR_TONE_LABEL[pr.tone]}</span>
             </span>
           )}
@@ -1880,7 +1919,7 @@ function TileView({
       </div>
       {/* Starts a branch off it, where its lines leave. */}
       {add && (
-        <button className="map-out" data-quiet={quietAdd || undefined} aria-label={`Create a branch from ${b.name}`} data-tip={add.tip} onClick={add.run}>
+        <button className="map-out" data-quiet={quietAdd || undefined} aria-label={t("Create a branch from {branch}", { branch: b.name })} data-tip={add.tip} onClick={add.run}>
           <Icon name="plus" size={12} />
         </button>
       )}
@@ -1888,12 +1927,12 @@ function TileView({
         <span className="lock-veil" data-tip={lockTip(lock, b.name, lock.onto === b.name ? labelOf(b.name) : labelOf(lock.onto))} onClick={() => showRun(lock.projectId, lock.branch)} onDoubleClick={(e) => e.stopPropagation()}>
           <span className="lock-badge">
             <Icon name="lock" size={12} />
-            Locked
+            {t("Locked")}
           </span>
         </span>
       )}
       {work && (
-        <span className="lock-veil" data-tip={`${work}: ${labelOf(b.name)} stays locked until git is done`} aria-busy onClick={() => onSelect(b.name)} onDoubleClick={(e) => e.stopPropagation()}>
+        <span className="lock-veil" data-tip={t("{action}: {branch} stays locked until git is done", { action: work, branch: labelOf(b.name) })} aria-busy onClick={() => onSelect(b.name)} onDoubleClick={(e) => e.stopPropagation()}>
           <span className="lock-badge">
             <Icon name="lock" size={12} />
             {work}…
@@ -1963,12 +2002,12 @@ function TileCommits({
             // The commit checked out: the newest local one.
             data-on={(current && c?.local) || undefined}
             data-find-at={i === at || undefined}
-            aria-label={c ? `Look at commit ${c.sha.slice(0, 7)}, ${c.subject}${c.merged?.length ? `, bringing in ${plural(c.merged.length, "commit")}` : ""}${c.unpulled ? ", not pulled yet" : ""}` : undefined}
+            aria-label={c ? lookAt(c) : undefined}
             onClick={() => c && onFocus(b.name, c)}
             onContextMenu={menu(c)}
           >
             {c && <Avatar name={c.author} email={c.email} size={12} />}
-            {c?.unpulled && <span className="c-warn" title="On origin, not pulled yet">↓</span>}
+            {c?.unpulled && <span className="c-warn" title={t("On origin, not pulled yet")}>↓</span>}
             <span className="ellipsis">{c ? marked(c.subject, find, i === at) : "…"}</span>
             {c && sha(c, i === at)}
             {!!c?.merged?.length && (
@@ -1987,8 +2026,12 @@ function TileCommits({
         <button
           className="map-crow map-crow-tag"
           disabled={!since}
-          aria-label={`Look at ${b.lastTag}'s commit${since ? `, ${since.subject}` : ""}`}
-          data-tip={`${b.lastTag}, the latest release: ${since ? `"${since.subject}", ${ago(since.date)}. ` : ""}The commits above came after it.`}
+          aria-label={since ? t("Look at {tag}'s commit, {subject}", { tag: b.lastTag ?? "", subject: since.subject }) : t("Look at {tag}'s commit", { tag: b.lastTag ?? "" })}
+          data-tip={
+            since
+              ? t("{tag}, the latest release: \"{subject}\", {when}. The commits above came after it.", { tag: b.lastTag ?? "", subject: since.subject, when: ago(since.date) })
+              : t("{tag}, the latest release: The commits above came after it.", { tag: b.lastTag ?? "" })
+          }
           onClick={() => since && onFocus(b.name, since)}
           onContextMenu={menu(since)}
         >
@@ -1999,7 +2042,7 @@ function TileCommits({
       )}
       {total > COMMITS_SHOWN && onAll && (
         <button className="map-crow-more" aria-expanded={!!all} onClick={() => onAll(!all)}>
-          {all ? (total > n ? `Show fewer · ${plural(total - n, "older commit")} not listed` : "Show fewer") : `See all ${countLabel(total)}`}
+          {all ? (total > n ? tn(total - n, "Show fewer · {n} older commit not listed", "Show fewer · {n} older commits not listed") : t("Show fewer")) : tn(total, "See all {count}", "See all {count}", { count: countLabel(total) })}
         </button>
       )}
     </>
@@ -2011,10 +2054,21 @@ const FOLD_TIP_MAX = 8;
 /** A merge row's fold: the commits it brought in, newest first. */
 const foldTip = (merged: Commit[]) =>
   [
-    `Brought in ${plural(merged.length, "commit")}, folded under this merge:`,
+    tn(merged.length, "Brought in {n} commit, folded under this merge:", "Brought in {n} commits, folded under this merge:"),
     ...merged.slice(0, FOLD_TIP_MAX).map((m) => `• ${m.subject}`),
-    ...(merged.length > FOLD_TIP_MAX ? [`and ${merged.length - FOLD_TIP_MAX} more`] : []),
+    ...(merged.length > FOLD_TIP_MAX ? [tn(merged.length - FOLD_TIP_MAX, "and {n} more", "and {n} more")] : []),
   ].join("\n");
+
+/** A commit row's name for screen readers: its SHA and subject, what its merge brought in, and whether it is on origin only. */
+const lookAt = (c: Commit) => {
+  const v = { sha: c.sha.slice(0, 7), subject: c.subject };
+  const n = c.merged?.length ?? 0;
+  if (n)
+    return c.unpulled
+      ? tn(n, "Look at commit {sha}, {subject}, bringing in {n} commit, not pulled yet", "Look at commit {sha}, {subject}, bringing in {n} commits, not pulled yet", v)
+      : tn(n, "Look at commit {sha}, {subject}, bringing in {n} commit", "Look at commit {sha}, {subject}, bringing in {n} commits", v);
+  return c.unpulled ? t("Look at commit {sha}, {subject}, not pulled yet", v) : t("Look at commit {sha}, {subject}", v);
+};
 
 /** A commit the search finds: by its subject, the start of its SHA (4 characters or more), or a tag (but `skip`, its list's own). */
 const commitMatches = (c: { sha: string; subject: string; tags: string[] }, q: string, skip?: string) =>
@@ -2026,7 +2080,7 @@ function TagChips({ tags, skip, q = "" }: { tags: string[]; skip?: string; q?: s
   const shown = tags.filter((t) => t !== skip).sort((a, b) => Number(found(b)) - Number(found(a)));
   if (!shown.length) return null;
   return (
-    <span className="map-tags" data-tip={shown.length > 1 ? `Tags ${shown.join(", ")}` : `Tag ${shown[0]}`}>
+    <span className="map-tags" data-tip={tn(shown.length, "Tag {tags}", "Tags {tags}", { tags: shown.join(", ") })}>
       <span className="map-tagchip mono">
         <span className="ellipsis">{marked(shown[0], q, false)}</span>
       </span>
@@ -2085,12 +2139,12 @@ function ShippedCommits({
           <div key={c?.sha ?? i} className="map-relrow" data-find-at={here || undefined} data-fork={fork ? "" : undefined}>
             {/* Where the line from the trunk comes in, as on a box's left border. */}
             {fork && <span className="map-stn" data-on={forks.get(fork) ? "via" : undefined} />}
-            <button className="map-hitbox" disabled={!c} aria-label={c ? `Look at commit ${c.sha.slice(0, 7)}, ${c.subject}` : "Loading"} onClick={() => c && onFocus(c)} onContextMenu={menu(c)} />
+            <button className="map-hitbox" disabled={!c} aria-label={c ? t("Look at commit {sha}, {subject}", { sha: c.sha.slice(0, 7), subject: c.subject }) : t("Loading")} onClick={() => c && onFocus(c)} onContextMenu={menu(c)} />
             <span className="map-relrow-subject ellipsis">{c ? marked(c.subject, q, here) : "…"}</span>
             {c && (
               <span className="map-relrow-meta">
                 <span className="map-who"><Avatar name={c.author} email={c.email} size={14} />{ago(c.date)}</span>
-                <button className="map-sha mono" data-tip="Copy SHA" aria-label={`Copy SHA ${c.sha.slice(0, 7)}`} onClick={() => copyToClipboard(c.sha)}>
+                <button className="map-sha mono" data-tip={t("Copy SHA")} aria-label={t("Copy SHA {sha}", { sha: c.sha.slice(0, 7) })} onClick={() => copyToClipboard(c.sha)}>
                   {marked(c.sha.slice(0, 7), q.length >= 4 ? q : "", here)}
                 </button>
                 <TagChips tags={c.tags} skip={tag} q={q} />
@@ -2101,7 +2155,7 @@ function ShippedCommits({
       })}
       {total > COMMITS_SHOWN && (
         <button className="map-crow-more" aria-expanded={all} onClick={() => onAll(!all)}>
-          {all ? (total > n ? `Show fewer · ${plural(total - n, "older commit")} not listed` : "Show fewer") : `See all ${countLabel(total)}`}
+          {all ? (total > n ? tn(total - n, "Show fewer · {n} older commit not listed", "Show fewer · {n} older commits not listed") : t("Show fewer")) : tn(total, "See all {count}", "See all {count}", { count: countLabel(total) })}
         </button>
       )}
     </>
@@ -2112,7 +2166,7 @@ function ShippedCommits({
 function SelectedCard({
   o,
   b,
-  t,
+  t: target,
   labelOf,
   agent,
   team,
@@ -2148,8 +2202,8 @@ function SelectedCard({
   }
   const folded = chosen ?? phone;
   // Once the worktree's agent is done, suggest wrapping it up: merge into the parent and delete the worktree.
-  const finish = b.worktree && agent?.state === "done" && !agent.away ? actions.action(t, "merge") : undefined;
-  const p = finish && !finish.disabled ? finish : actions.primary(t);
+  const finish = b.worktree && agent?.state === "done" && !agent.away ? actions.action(target, "merge") : undefined;
+  const p = finish && !finish.disabled ? finish : actions.primary(target);
   const tone = p.danger ? "btn-danger" : "btn-primary";
   const busy = actions.busy.has(b.name) || actions.rebasing.has(b.name);
   const trunk = b.role === "trunk";
@@ -2158,39 +2212,39 @@ function SelectedCard({
 
   const nav = useNav();
   const rows: [string, ReactNode, string?][] = [];
-  if (b.parent) rows.push(["Parent", labelOf(b.parent)]);
-  if (run) rows.push(["Rebase", `AI rebasing onto ${labelOf(run.onto)}${run.steps ? `, ${run.step} of ${run.steps}` : ""}`]);
-  else if (b.conflict) rows.push([b.inProgress ? b.inProgress[0].toUpperCase() + b.inProgress.slice(1) : "Operation", "stopped on conflicts", "c-del"]);
-  else if (b.inProgress) rows.push([b.inProgress[0].toUpperCase() + b.inProgress.slice(1), "paused in the middle", "c-warn"]);
-  if (b.merged) rows.push([b.likelyMerged ? "Likely in" : "Merged into", t.baseLabel]);
-  else if (b.role === "release" && b.release) rows.push(["Ships as", labelOf(b.name)]);
+  if (b.parent) rows.push([t("Parent"), labelOf(b.parent)]);
+  if (run) rows.push([t("noun|Rebase"), run.steps ? t("AI rebasing onto {onto}, {step} of {steps}", { onto: labelOf(run.onto), step: run.step, steps: run.steps }) : t("AI rebasing onto {onto}", { onto: labelOf(run.onto) })]);
+  else if (b.conflict) rows.push([b.inProgress ? opWords(b.inProgress).label : t("Operation"), t("stopped on conflicts"), "c-del"]);
+  else if (b.inProgress) rows.push([opWords(b.inProgress).label, t("paused in the middle"), "c-warn"]);
+  if (b.merged) rows.push([b.likelyMerged ? t("Likely in") : t("Merged into"), target.baseLabel]);
+  else if (b.role === "release" && b.release) rows.push([t("Ships as"), labelOf(b.name)]);
   if (b.role === "branch" && b.exists && !b.merged) {
     const text = agent && `${agent.label} · ${agentWords(agent)}`;
     // While its agent works, the row wears the agent chip's flowing colours.
     const words = agent?.state === "working" ? <span className="glow-working"><span>{text}</span></span> : text;
     rows.push([
-      "Agent",
+      t("Agent"),
       agent?.row ? (
-        <button className="link-btn agent-link" style={{ color: "inherit", textAlign: "left" }} data-tip="Open its session in Worktrees & agents" onClick={() => nav.go({ name: "worktrees", key: agent.row })}>
+        <button className="link-btn agent-link" style={{ color: "inherit", textAlign: "left" }} data-tip={t("Open its session in Worktrees & agents")} onClick={() => nav.go({ name: "worktrees", key: agent.row })}>
           {words}
         </button>
       ) : (
-        (words ?? "none")
+        (words ?? t("none"))
       ),
       agent?.state === "waiting" || agent?.state === "limit" ? "c-warn" : undefined]);
   }
-  if (team) rows.push(["Activity", <TeamWords team={team} />]);
-  if (b.stashes) rows.push(["Stashes", <button className="link-btn" onClick={() => onStashes(b.name)}>{stashCount(b.stashes)}</button>]);
+  if (team) rows.push([t("Activity"), <TeamWords team={team} />]);
+  if (b.stashes) rows.push([t("Stashes"), <button className="link-btn" onClick={() => onStashes(b.name)}>{stashCount(b.stashes)}</button>]);
 
   // Its headline numbers, in the display face: how far it is from its base and what is uncommitted on it; for the default
   // branch, what the next release ships and how many are open.
   const big: [string, number, string?][] =
     trunk && !b.parent
-      ? [["Unreleased", b.unreleased ?? 0], ["Releases open", o.releases.filter((r) => r.open).length], ["WIP files", b.wip]]
-      : [["Ahead", b.ahead], ["Behind", b.behind, b.behind ? "c-del" : undefined], ["WIP files", b.wip]];
+      ? [[t("Unreleased"), b.unreleased ?? 0], [t("Releases open"), o.releases.filter((r) => r.open).length], [t("WIP files"), b.wip]]
+      : [[t("Ahead"), b.ahead], [t("Behind"), b.behind, b.behind ? "c-del" : undefined], [t("WIP files"), b.wip]];
 
   return (
-    <aside className="map-card" aria-label={`Selected branch ${b.name}`} data-folded={folded || undefined}>
+    <aside className="map-card" aria-label={t("Selected branch {branch}", { branch: b.name })} data-folded={folded || undefined}>
       <div className="map-card-head">
         {/* Its kind and tags on one line above the name. */}
         <div className="map-card-tags">
@@ -2198,14 +2252,14 @@ function SelectedCard({
           <BranchTags o={o} b={b} />
         </div>
         <h3 className="mono">{name}</h3>
-        <button className="btn btn-icon map-card-fold" aria-expanded={!folded} aria-label={folded ? "Show the selected branch" : "Fold the selected branch"} onClick={() => setFolded(!folded)}>
+        <button className="btn btn-icon map-card-fold" aria-expanded={!folded} aria-label={folded ? t("Show the selected branch") : t("Fold the selected branch")} onClick={() => setFolded(!folded)}>
           <Icon name="chevronDown" size={14} className="chev" />
         </button>
       </div>
       {(pr || b.ticket) && (
         <div className="map-card-keys">
           {pr && (
-            <button className="map-card-pr" aria-label={`Open PR #${pr.number}, ${PR_TONE_LABEL[pr.tone]}`} data-tip={`PR #${pr.number}, ${PR_TONE_LABEL[pr.tone]}. Click to open it.`} onClick={() => nav.go({ name: "prs", number: pr.number })}>
+            <button className="map-card-pr" aria-label={t("Open PR #{number}, {status}", { number: pr.number, status: PR_TONE_LABEL[pr.tone] })} data-tip={t("PR #{number}, {status}. Click to open it.", { number: pr.number, status: PR_TONE_LABEL[pr.tone] })} onClick={() => nav.go({ name: "prs", number: pr.number })}>
               <span className="map-card-pr-n">#{pr.number}</span>
               <span className="map-card-pr-s">
                 <i className="pr-dot" data-tone={pr.tone} />
@@ -2216,9 +2270,9 @@ function SelectedCard({
           )}
           {/* Not asked of the tracker here: the Tickets screen says when it has no such ticket, and offers to create one. */}
           {b.ticket && (
-            <button className="map-card-key" aria-label={`Open ticket ${b.ticket}`} data-tip={`Ticket ${b.ticket}. Click to open it.`} onClick={() => nav.go({ name: "tickets", key: b.ticket! })}>
+            <button className="map-card-key" aria-label={t("Open ticket {ticket}", { ticket: b.ticket })} data-tip={t("Ticket {ticket}. Click to open it.", { ticket: b.ticket })} onClick={() => nav.go({ name: "tickets", key: b.ticket! })}>
               <span className="map-card-pr-n">{b.ticket}</span>
-              Ticket
+              {t("Ticket")}
               <Icon name="eye" size={12} className="map-card-open" />
             </button>
           )}
@@ -2254,7 +2308,7 @@ function SelectedCard({
           {busy ? <span className="spinner" /> : <Icon name={p.icon ?? "check"} size={14} />}
           <span className="ellipsis">{p.short ?? p.label}</span>
         </button>
-        <button className={`btn btn-icon ${tone} split-more`} aria-label={`More actions for ${b.name}`} data-tip={`More actions for ${b.name}`} aria-haspopup="menu" onClick={(e) => actions.openMenu(t, e)}>
+        <button className={`btn btn-icon ${tone} split-more`} aria-label={t("More actions for {branch}", { branch: b.name })} data-tip={t("More actions for {branch}", { branch: b.name })} aria-haspopup="menu" onClick={(e) => actions.openMenu(target, e)}>
           <Icon name="more" size={14} />
         </button>
         {extra}

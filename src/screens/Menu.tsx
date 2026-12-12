@@ -13,7 +13,7 @@ import { DeleteProfile, ProfileDialog, useProfiles } from "../components/Profile
 import { plural } from "../lib/format";
 import { useTermDefault } from "../components/Shell";
 import { Busy, Confirm, LANGS, Modal, RELEASE_LANGS } from "../components/ui";
-import { t, tn, UI_LANGS, useLang } from "../i18n";
+import { pick, t, tn, UI_LANGS, useLang } from "../i18n";
 import { composing, DEFAULTS, SHORTCUTS, useKeys } from "../lib/keys";
 import { animates, useAnimations } from "../lib/motion";
 import { useNav } from "../lib/nav";
@@ -531,7 +531,7 @@ function RemoveProject({ project: p }: { project: Project }) {
 
 /** Every app setting, in a box for the app and one for AI and connections: a value picked in place, or a row opening its page. */
 function AppSettings({ cfg, open }: { cfg?: Config; open: (id: string) => void }) {
-  useLang();
+  const lang = useLang();
   const nav = useNav();
   const setUi = useAction("ui.set", { invalidate: [["config"]] });
   const keys = useKeys();
@@ -551,7 +551,7 @@ function AppSettings({ cfg, open }: { cfg?: Config; open: (id: string) => void }
       <SheetBox title={t("App")} sub={t("every project")}>
         <div className="sheet-col">
           <SheetLabel>{t("Look & feel")}</SheetLabel>
-          <SheetChoice label={t("Language")} value={cfg?.ui.language ?? "en"} options={UI_LANGS} onChange={(v) => setUi.mutate({ language: v })} />
+          <SheetChoice label={t("Language")} value={lang === "pseudo" ? lang : (cfg?.ui.language ?? "en")} options={UI_LANGS} onChange={(v) => pick(v, (language) => setUi.mutate({ language }))} />
           <SheetLink label={t("Theme")} value={THEMES.find((th) => th.id === nav.themePref)?.name ?? t("theme|System")} onClick={() => open("appearance")} />
           <SheetLink label={t("Animations")} value={off.length ? tn(off.length, "{n} off", "{n} off") : t("All on")} onClick={() => open("animations")} />
           <SheetLink label={t("Notifications")} tip={t("Red dots, system notifications and update prompts")} value={notifyOff ? tn(notifyOff, "{n} off", "{n} off") : t("All on")} onClick={() => open("notifications")} />

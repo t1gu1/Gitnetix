@@ -4,7 +4,7 @@ import { useAction, useTagV } from "../api/hooks";
 import type { BranchView, Commit } from "../api/types";
 import { ContextMenu, type Entry, type MenuItem } from "../components/ContextMenu";
 import { ErrorBox, Modal } from "../components/ui";
-import { plural } from "../lib/format";
+import { t, tn, tx, withNodes } from "../i18n";
 import { useNav } from "../lib/nav";
 import { copyToClipboard } from "../lib/toast";
 
@@ -54,8 +54,8 @@ export function useCommitMenu({
   const [deletingTag, setDeletingTag] = useState<string | null>(null);
   const [tagging, setTagging] = useState<Commit | null>(null);
   const inv = [["overview", pid], ["files", pid], ["diff", pid], ["commits", pid]];
-  const revert = useAction<{ sha: string }>("commits.revert", { invalidate: inv, success: (r) => `Reverted · ${r.sha.slice(0, 7)}` });
-  const pick = useAction<{ sha: string }>("commits.cherryPick", { invalidate: inv, success: (r) => `Cherry-picked onto ${current} · ${r.sha.slice(0, 7)}` });
+  const revert = useAction<{ sha: string }>("commits.revert", { invalidate: inv, success: (r) => t("Reverted · {sha}", { sha: r.sha.slice(0, 7) }) });
+  const pick = useAction<{ sha: string }>("commits.cherryPick", { invalidate: inv, success: (r) => t("Cherry-picked onto {branch} · {sha}", { branch: current ?? "", sha: r.sha.slice(0, 7) }) });
   // Commits of the local branch; origin's unpulled ones are listed too: they can't be reverted, only hard reset to.
   const local = list.filter((c) => !c.unpulled);
   const unpulled = list.filter((c) => c.unpulled);
@@ -74,48 +74,48 @@ export function useCommitMenu({
 
   const items = (c: Commit): Entry[] => {
     const short = c.sha.slice(0, 7);
-    const needCheckout = shipped ? (current ? undefined : "nothing checked out") : checkedOut ? undefined : "check out first";
+    const needCheckout = shipped ? (current ? undefined : t("nothing checked out")) : checkedOut ? undefined : t("check out first");
     // Origin's unpulled commits can't be reverted, and a soft or mixed reset forward onto one would
     // leave the commits it brings back as reversed changes: only a hard reset goes there.
-    const needLocal = c.unpulled ? "pull first" : needCheckout;
-    const onto = !current ? "nothing checked out" : current === branch ? "already on it" : undefined;
+    const needLocal = c.unpulled ? t("pull first") : needCheckout;
+    const onto = !current ? t("nothing checked out") : current === branch ? t("already on it") : undefined;
     const resets: MenuItem[] = [
-      { id: "soft", label: "Reset here · soft", icon: "back", hint: needLocal ?? "keep staged", disabled: !!needLocal, run: () => setReset({ c, mode: "soft" }) },
-      { id: "mixed", label: "Reset here · mixed", icon: "back", hint: needLocal ?? "keep unstaged", disabled: !!needLocal, run: () => setReset({ c, mode: "mixed" }) },
-      { id: "hard", label: "Reset here · hard", icon: "trash", hint: needCheckout ?? "discard", danger: true, disabled: !!needCheckout, run: () => setReset({ c, mode: "hard" }) },
+      { id: "soft", label: t("Reset here · soft"), icon: "back", hint: needLocal ?? t("keep staged"), disabled: !!needLocal, run: () => setReset({ c, mode: "soft" }) },
+      { id: "mixed", label: t("Reset here · mixed"), icon: "back", hint: needLocal ?? t("keep unstaged"), disabled: !!needLocal, run: () => setReset({ c, mode: "mixed" }) },
+      { id: "hard", label: t("Reset here · hard"), icon: "trash", hint: needCheckout ?? t("discard"), danger: true, disabled: !!needCheckout, run: () => setReset({ c, mode: "hard" }) },
     ];
-    const copy: MenuItem = { id: "copy", label: "Copy SHA", icon: "edit", hint: <span className="mono">{short}</span>, run: () => copyToClipboard(c.sha) };
+    const copy: MenuItem = { id: "copy", label: t("Copy SHA"), icon: "edit", hint: <span className="mono">{short}</span>, run: () => copyToClipboard(c.sha) };
     // Every commit listed is in `branch`'s history (a shipped release's: the default branch's), so the new branch merges there.
     const branchFrom: MenuItem = {
       id: "branchFrom",
-      label: "Create a branch from that commit",
+      label: t("Create a branch from that commit"),
       icon: "plus",
       run: () => nav.openNewItem({ from: branch, at: { sha: c.sha, subject: c.subject, shipped: !!shipped } }),
     };
     // The base's commit: only there to reset back past the whole branch.
     if (c.base) return [copy, branchFrom, "sep", ...resets];
     const tags: MenuItem[] = [
-      { id: "tag", label: "Create tag…", icon: "tag", run: () => setTagging(c) },
-      ...c.tags.map((t): MenuItem => ({ id: `deleteTag:${t}`, label: <>Delete tag <span className="mono">{t}</span>…</>, icon: "trash", danger: true, run: () => setDeletingTag(t) })),
+      { id: "tag", label: t("Create tag…"), icon: "tag", run: () => setTagging(c) },
+      ...c.tags.map((tag): MenuItem => ({ id: `deleteTag:${tag}`, label: tx("Delete tag {tag}…", { tag: <span className="mono">{tag}</span> }), icon: "trash", danger: true, run: () => setDeletingTag(tag) })),
     ];
     const pickItem: MenuItem = {
       id: "pick",
-      label: <>Cherry-pick onto <span className="mono">{current ?? "…"}</span></>,
+      label: tx("Cherry-pick onto {branch}", { branch: <span className="mono">{current ?? "…"}</span> }),
       icon: "commit",
       hint: onto,
       disabled: !!onto,
       run: () => pick.mutate({ projectId: pid, onto: current, sha: c.sha }),
     };
     const rebaseItem: MenuItem[] = onRebase
-      ? [{ id: "rebaseHere", label: <>Rebase <span className="mono">{current ?? "…"}</span> onto this commit…</>, icon: "branch", hint: onto, disabled: !!onto, run: () => onRebase(c.sha) }]
+      ? [{ id: "rebaseHere", label: tx("Rebase {branch} onto this commit…", { branch: <span className="mono">{current ?? "…"}</span> }), icon: "branch", hint: onto, disabled: !!onto, run: () => onRebase(c.sha) }]
       : [];
     // A shipped commit's resets move the checked-out branch, not the list's own: named above them.
-    if (shipped) return [copy, branchFrom, "sep", pickItem, "sep", ...(current ? [{ heading: <>Resets move <span className="mono">{current}</span></> }] : []), ...resets, "sep", ...tags];
+    if (shipped) return [copy, branchFrom, "sep", pickItem, "sep", ...(current ? [{ heading: tx("Resets move {branch}", { branch: <span className="mono">{current}</span> }) }] : []), ...resets, "sep", ...tags];
     return [
       copy,
       branchFrom,
       "sep",
-      { id: "revert", label: "Revert commit", icon: "undo", hint: needLocal, disabled: !!needLocal, run: () => revert.mutate({ projectId: pid, branch, sha: c.sha }) },
+      { id: "revert", label: t("Revert commit"), icon: "undo", hint: needLocal, disabled: !!needLocal, run: () => revert.mutate({ projectId: pid, branch, sha: c.sha }) },
       pickItem,
       ...rebaseItem,
       "sep",
@@ -127,7 +127,7 @@ export function useCommitMenu({
 
   const el = (
     <>
-      {menu && <ContextMenu x={menu.x} y={menu.y} label={`Actions for ${menu.c.sha.slice(0, 7)}`} items={items(menu.c)} onClose={() => setMenu(null)} />}
+      {menu && <ContextMenu x={menu.x} y={menu.y} label={t("Actions for {sha}", { sha: menu.c.sha.slice(0, 7) })} items={items(menu.c)} onClose={() => setMenu(null)} />}
       {reset && shipped && current && (
         <ResetModal
           pid={pid}
@@ -171,10 +171,10 @@ export function useCommitMenu({
 /** Commits of `b` origin never got: with no upstream, its own (the default branch's: those past the latest tag). */
 const unpushedOf = (b: BranchView) => (b.upstream ? b.upstreamAhead : b.parent ? b.ahead : (b.unreleased ?? 0));
 
-const RESET_MODES: { mode: ResetMode; label: string; hint: string }[] = [
-  { mode: "soft", label: "Soft", hint: "Their changes stay staged, ready to commit again" },
-  { mode: "mixed", label: "Mixed", hint: "Their changes stay in your files, unstaged" },
-  { mode: "hard", label: "Hard", hint: "Their changes and any uncommitted work are thrown away" },
+const resetModes = (): { mode: ResetMode; label: string; hint: string }[] => [
+  { mode: "soft", label: t("Soft"), hint: t("Their changes stay staged, ready to commit again") },
+  { mode: "mixed", label: t("Mixed"), hint: t("Their changes stay in your files, unstaged") },
+  { mode: "hard", label: t("Hard"), hint: t("Their changes and any uncommitted work are thrown away") },
 ];
 
 function ResetModal({
@@ -212,25 +212,26 @@ function ResetModal({
   onClose: () => void;
 }) {
   const short = commit.sha.slice(0, 7);
+  const mono = <span className="mono">{branch}</span>;
   const reset = useAction("commits.reset", {
     invalidate: [["overview", pid], ["files", pid], ["diff", pid], ["commits", pid]],
-    success: `Reset ${branch} to ${short} (${mode})`,
+    success: t("Reset {branch} to {sha} ({mode})", { branch, sha: short, mode }),
   });
   const [forcePush, setForcePush] = useState(false);
   // At origin's tip, the branch already matches origin: nothing to push.
   const canPush = upstream && !commit.origin;
-  const push = useAction("workspace.push", { invalidate: [["overview", pid], ["commits", pid]], success: `Force pushed ${branch}` });
+  const push = useAction("workspace.push", { invalidate: [["overview", pid], ["commits", pid]], success: t("Force pushed {branch}", { branch }) });
   const done = () => { onDone(); onClose(); };
   const pending = reset.isPending || push.isPending;
   return (
     <Modal
-      title={`Reset ${branch}`}
+      title={t("Reset {branch}", { branch })}
       sub={<><span className="mono">{short}</span> {commit.subject}</>}
       onClose={onClose}
       footer={
         <>
           <button className="btn btn-md" autoFocus={mode === "hard"} onClick={onClose}>
-            Back
+            {t("Back")}
           </button>
           <button
             className={`btn btn-md ${mode === "hard" ? "btn-danger" : "btn-primary"}`}
@@ -244,36 +245,37 @@ function ResetModal({
             }
           >
             {pending && <span className="spinner" />}
-            Reset ({mode}){forcePush && canPush && " & force push"}
+            {forcePush && canPush ? t("Reset ({mode}) & force push", { mode }) : t("Reset ({mode})", { mode })}
           </button>
         </>
       }
     >
       {restored > 0 ? (
         <p style={{ margin: 0, lineHeight: 1.55 }}>
-          Moves <span className="mono">{branch}</span> forward to this commit, bringing back {plural(restored, "commit")} from origin.
-          Uncommitted work is thrown away.
+          {/* The plural leaves {branch} unfilled, for tx to put in code font. */}
+          {withNodes(tn(restored, "Moves {branch} forward to this commit, bringing back {n} commit from origin. Uncommitted work is thrown away.", "Moves {branch} forward to this commit, bringing back {n} commits from origin. Uncommitted work is thrown away."), { branch: mono })}
         </p>
       ) : (
         <>
           {shipped ? (
             <p style={{ margin: 0, lineHeight: 1.55 }}>
-              Moves <span className="mono">{branch}</span> to this commit, shipped in <span className="mono">{shipped.tag}</span>, to try that release.
-              Its newer commits leave the branch{shipped.upstream ? "; Reset to origin brings them back" : ""}. Nothing is pushed.
+              {shipped.upstream
+                ? tx("Moves {branch} to this commit, shipped in {tag}, to try that release. Its newer commits leave the branch; Reset to origin brings them back. Nothing is pushed.", { branch: mono, tag: <span className="mono">{shipped.tag}</span> })
+                : tx("Moves {branch} to this commit, shipped in {tag}, to try that release. Its newer commits leave the branch. Nothing is pushed.", { branch: mono, tag: <span className="mono">{shipped.tag}</span> })}
             </p>
           ) : fork ? (
             <p style={{ margin: 0, lineHeight: 1.55 }}>
-              Moves <span className="mono">{branch}</span> back to where it left <span className="mono">{fork}</span>.{" "}
-              {dropped === 1 ? "Its commit leaves" : <>All {dropped} of its commits leave</>} the branch. If they were pushed, the next push must be forced.
+              {withNodes(tn(dropped, "Moves {branch} back to where it left {base}. Its commit leaves the branch. If it was pushed, the next push must be forced.", "Moves {branch} back to where it left {base}. All {n} of its commits leave the branch. If they were pushed, the next push must be forced."), { branch: mono, base: <span className="mono">{fork}</span> })}
             </p>
           ) : (
             <p style={{ margin: 0, lineHeight: 1.55 }}>
-              Moves <span className="mono">{branch}</span> back to this commit.{" "}
-              {dropped > 0 ? <>The {plural(dropped, "newer commit")} leave the branch.</> : "No commits leave the branch."} If they were pushed, the next push must be forced.
+              {dropped > 0
+                ? withNodes(tn(dropped, "Moves {branch} back to this commit. The {n} newer commit leaves the branch. If it was pushed, the next push must be forced.", "Moves {branch} back to this commit. The {n} newer commits leave the branch. If they were pushed, the next push must be forced."), { branch: mono })
+                : tx("Moves {branch} back to this commit. No commits leave the branch.", { branch: mono })}
             </p>
           )}
-          <div role="radiogroup" aria-label="Reset mode" className="col" style={{ gap: 6 }}>
-            {RESET_MODES.map((m) => (
+          <div role="radiogroup" aria-label={t("Reset mode")} className="col" style={{ gap: 6 }}>
+            {resetModes().map((m) => (
               <button key={m.mode} className="radio-card" role="radio" aria-checked={mode === m.mode} onClick={() => onMode(m.mode)}>
                 <span className="radio-dot" />
                 <span className="col" style={{ gap: 2 }}>
@@ -287,13 +289,12 @@ function ResetModal({
       )}
       {shipped && mode === "hard" && shipped.unpushed > 0 && (
         <div className="err-box warn">
-          {shipped.unpushed === 1 ? "1 commit" : `${shipped.unpushed} commits`} on <span className="mono">{branch}</span> never pushed: a hard reset loses{" "}
-          {shipped.unpushed === 1 ? "it" : "them"}.
+          {withNodes(tn(shipped.unpushed, "{n} commit on {branch} never pushed: a hard reset loses it.", "{n} commits on {branch} never pushed: a hard reset loses them."), { branch: mono })}
         </div>
       )}
       {mode === "hard" && lost.length > 0 && (
         <div className="err-box warn">
-          {lost.length === 1 ? "This commit was" : `These ${lost.length} commits were`} never pushed: a hard reset loses {lost.length === 1 ? "it" : "them"}.
+          {tn(lost.length, "This commit was never pushed: a hard reset loses it.", "These {n} commits were never pushed: a hard reset loses them.")}
           <ul className="lost-commits">
             {lost.map((c) => (
               <li key={c.sha} className="ellipsis">
@@ -306,7 +307,7 @@ function ResetModal({
       {canPush && (
         <label className="check">
           <input type="checkbox" checked={forcePush} onChange={() => setForcePush(!forcePush)} />
-          <span>Force push to origin after the reset</span>
+          <span>{t("Force push to origin after the reset")}</span>
         </label>
       )}
       {reset.error && <ErrorBox error={reset.error} />}
@@ -321,30 +322,30 @@ export function TagModal({ pid, commit, onClose }: { pid: string; commit: Commit
   const [message, setMessage] = useState("");
   const { label } = useTagV(pid);
   const what = commit.sha.slice(0, 7);
-  const tag = useAction("commits.tag", { invalidate: [["overview", pid], ["commits", pid]], success: `Tagged ${what} as ${name.trim()} and pushed it` });
+  const tag = useAction("commits.tag", { invalidate: [["overview", pid], ["commits", pid]], success: t("Tagged {sha} as {tag} and pushed it", { sha: what, tag: name.trim() }) });
   const submit = () => name.trim() && tag.mutate({ projectId: pid, sha: commit.sha, name: name.trim(), message }, { onSuccess: onClose });
   return (
     <Modal
-      title="Create tag"
+      title={t("Create tag")}
       sub={<><span className="mono">{what}</span> {commit.subject}</>}
       onClose={onClose}
       footer={
         <>
           <button className="btn btn-md btn-primary" disabled={!name.trim() || tag.isPending} onClick={submit}>
             {tag.isPending && <span className="spinner" />}
-            Create and push
+            {t("Create and push")}
           </button>
         </>
       }
     >
       <form className="col" style={{ gap: 14 }} onSubmit={(e) => { e.preventDefault(); submit(); }}>
         <div className="field">
-          <label htmlFor="tag-name">Name</label>
+          <label htmlFor="tag-name">{t("Name")}</label>
           <input id="tag-name" className="input mono" placeholder={label("1.2.0")} autoFocus value={name} onChange={(e) => setName(e.target.value)} />
         </div>
         <div className="field">
-          <label htmlFor="tag-msg">Message</label>
-          <input id="tag-msg" className="input" placeholder="Defaults to the name" value={message} onChange={(e) => setMessage(e.target.value)} />
+          <label htmlFor="tag-msg">{t("Message")}</label>
+          <input id="tag-msg" className="input" placeholder={t("Defaults to the name")} value={message} onChange={(e) => setMessage(e.target.value)} />
         </div>
       </form>
       {tag.error && <ErrorBox error={tag.error} />}
@@ -353,26 +354,26 @@ export function TagModal({ pid, commit, onClose }: { pid: string; commit: Commit
 }
 
 export function DeleteTagModal({ pid, tag, onClose }: { pid: string; tag: string; onClose: () => void }) {
-  const del = useAction("tags.delete", { invalidate: [["overview", pid], ["commits", pid]], success: `Deleted tag ${tag}` });
+  const del = useAction("tags.delete", { invalidate: [["overview", pid], ["commits", pid]], success: t("Deleted tag {tag}", { tag }) });
   return (
     <Modal
-      title="Delete tag"
+      title={t("Delete tag")}
       sub={<span className="mono">{tag}</span>}
       onClose={onClose}
       footer={
         <>
           <button className="btn btn-md" autoFocus onClick={onClose}>
-            Back
+            {t("Back")}
           </button>
           <button className="btn btn-md btn-danger" disabled={del.isPending} onClick={() => del.mutate({ projectId: pid, name: tag }, { onSuccess: onClose })}>
             {del.isPending && <span className="spinner" />}
-            Delete tag
+            {t("Delete tag")}
           </button>
         </>
       }
     >
       <p style={{ margin: 0, lineHeight: 1.55 }}>
-        Deletes <span className="mono">{tag}</span> locally and on origin, for everyone who uses it. The commits it points at stay.
+        {tx("Deletes {tag} locally and on origin, for everyone who uses it. The commits it points at stay.", { tag: <span className="mono">{tag}</span> })}
       </p>
       {del.error && <ErrorBox error={del.error} />}
     </Modal>

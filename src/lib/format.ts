@@ -1,7 +1,17 @@
+import { locale, num, t, tn } from "../i18n";
+
+/** English only, for screens not translated yet: translated text counts with tn. */
 export const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+/** "1.5 KB" in the interface language: "1,5 ko" in French. */
 export const bytes = (n: number) =>
-  n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : n < 1024 ** 3 ? `${(n / 1024 / 1024).toFixed(2)} MB` : `${+(n / 1024 ** 3).toFixed(2)} GB`;
-export const stashCount = (n: number) => `${n} stash${n === 1 ? "" : "es"}`;
+  n < 1024
+    ? t("{n} B", { n })
+    : n < 1024 * 1024
+      ? t("{n} KB", { n: num(n / 1024, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) })
+      : n < 1024 ** 3
+        ? t("{n} MB", { n: num(n / 1024 / 1024, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) })
+        : t("{n} GB", { n: num(n / 1024 ** 3, { maximumFractionDigits: 2 }) });
+export const stashCount = (n: number) => tn(n, "{n} stash", "{n} stashes");
 /** How long since `iso`, after a status: "for 20 min", "for 5 h", "for 3 days", then "since Nov 2". */
 export function lasted(iso: string) {
   const t = Date.parse(iso);
@@ -14,9 +24,9 @@ export function lasted(iso: string) {
 }
 /** Rough time to go, for a progress line. */
 export function timeLeft(secs: number) {
-  if (secs < 10) return "a few seconds left";
-  if (secs < 60) return `about ${Math.round(secs / 5) * 5} s left`;
-  return `about ${Math.round(secs / 60)} min left`;
+  if (secs < 10) return t("a few seconds left");
+  if (secs < 60) return t("about {n} s left", { n: Math.round(secs / 5) * 5 });
+  return t("about {n} min left", { n: Math.round(secs / 60) });
 }
 
 /** "14:32" today, else "Nov 2, 14:32", in the user's locale. */
@@ -26,16 +36,22 @@ export function clock(at: number) {
   return d.toDateString() === new Date().toDateString() ? t : `${d.toLocaleDateString([], { month: "short", day: "numeric" })}, ${t}`;
 }
 
-/** "just now", "5m ago", "3h ago", "2d ago", then the date. */
+let relative: [string, Intl.RelativeTimeFormat] | undefined;
+/** "just now", "5m ago", "3h ago", "2d ago", then the date, in the interface language: "il y a 5 min" in French. */
 export function ago(iso: string) {
-  const t = Date.parse(iso);
-  if (!t) return "";
-  const s = Math.max(0, (Date.now() - t) / 1000);
-  if (s < 60) return "just now";
-  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
-  if (s < 30 * 86400) return `${Math.floor(s / 86400)}d ago`;
-  return new Date(t).toLocaleDateString();
+  const at = Date.parse(iso);
+  if (!at) return "";
+  const s = Math.max(0, (Date.now() - at) / 1000);
+  if (s < 60) return t("just now");
+  const l = locale();
+  // English narrow is "5m ago", but French narrow is "-5 min": the other languages take the short style.
+  // Made once per language: the branch map asks for thousands.
+  if (relative?.[0] !== l) relative = [l, new Intl.RelativeTimeFormat(l, { style: l === "en" ? "narrow" : "short" })];
+  const r = relative[1];
+  if (s < 3600) return r.format(-Math.floor(s / 60), "minute");
+  if (s < 86400) return r.format(-Math.floor(s / 3600), "hour");
+  if (s < 30 * 86400) return r.format(-Math.floor(s / 86400), "day");
+  return new Date(at).toLocaleDateString(l);
 }
 
 /** Saves `rows` as the CSV file `name`; cells holding a comma, a quote or a line break are quoted. */

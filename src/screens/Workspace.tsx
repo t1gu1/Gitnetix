@@ -31,7 +31,7 @@ import {
   useWorktrees,
 } from "../api/hooks";
 import { isLocal, revealPath, rpc } from "../api/transport";
-import type { AgentSession, Blobs, BranchView, Commit, FileChange, FileCommit, Hunk, LinePick, MergeResult, Overview, RenameResult, Stash } from "../api/types";
+import type { AgentSession, Blobs, BranchView, Commit, FileChange, FileCommit, Hunk, InProgress, LinePick, MergeResult, Overview, RenameResult, Stash } from "../api/types";
 import { AgentInput, AgentLog, type Choice, type Upload } from "../components/AgentLog";
 import { AgentPicker, useAgentPick, type AgentPick } from "../components/AgentPicker";
 import { Avatar } from "../components/Avatar";
@@ -42,9 +42,10 @@ import { Icon } from "../components/Icon";
 import { Resizer, usePaneWidth } from "../components/Resizer";
 import { ShellPane, TermTabs, useTermView } from "../components/Shell";
 import { Busy, Confirm, EnterHint, ErrorBox, Loading, MarkdownDoc, Modal, repoPath, Route, Seg, Stop, swipeProps } from "../components/ui";
-import { ago, plural, timeLeft } from "../lib/format";
-import { limitLabel, shownStatus, STATUS_SHOWN, subagents, subName, tasksLabel, terminalHint, worktreeTask, yourTurn } from "../lib/agentLog";
-import { startCleanup, useCleaning } from "../lib/cleanups";
+import { num, t, tn, tx, withNodes } from "../i18n";
+import { ago, timeLeft } from "../lib/format";
+import { limitLabel, shownStatus, STATUS_SHOWN, subagents, subName, tasksLabel, terminalHint, worktreeTask, yourTurn, type ShownStatus } from "../lib/agentLog";
+import { startCleanup, useCleaning, type Cleanup } from "../lib/cleanups";
 import { useDraft } from "../lib/drafts";
 import { useIdle } from "../lib/motion";
 import { useNav } from "../lib/nav";
@@ -117,7 +118,7 @@ export function Workspace() {
     patch: (qc, v) => qc.setQueryData<Overview>(["overview", pid], (o) => o && switchedOverview(o, null, v.name)),
   });
   const [cleanup, setCleanup] = useState<{ parent: string; label: string; branches: BranchView[] } | null>(null);
-  const [cleanupBehind, setCleanupBehind] = useState<{ section: string; base: string; branches: BranchView[] } | null>(null);
+  const [cleanupBehind, setCleanupBehind] = useState<{ section: string; branches: BranchView[] } | null>(null);
   const [cleanupShipped, setCleanupShipped] = useState<BranchView[] | null>(null);
   const cleaning = useCleaning(pid);
   // The commit picked in the timeline (none = all the branch's changes).
@@ -183,7 +184,7 @@ export function Workspace() {
     return b === o?.defaultBranch ? "" : (v?.parent ?? (v?.role === "trunk" ? (o?.defaultBranch ?? "") : ""));
   };
   /** Delete `branches` in the background: `section` stays locked on the map until it is done, whatever screen or project the user is on. */
-  const cleanUp = (section: string, branches: string[], opts: { force?: boolean; remote: boolean }, what: string) =>
+  const cleanUp = (section: string, branches: string[], opts: { force?: boolean; remote: boolean }, what: Cleanup["what"]) =>
     startCleanup({ projectId: pid, projectName: o?.project.name ?? "", section, branches, ...opts, what, onDeleted: (gone) => nav.forgetBranches(pid, gone) });
   // Releases and trunks a work branch can be re-targeted to.
   const targets = useMemo(() => (o?.branches ?? []).filter((x) => x.exists && x.role !== "branch"), [o]);
@@ -215,16 +216,16 @@ export function Workspace() {
   const tagItems = (tag: string, checkedOut: boolean): MenuItem[] => [
     {
       id: "checkoutTag",
-      label: <>Check out <span className="mono">{tag}</span></>,
+      label: tx("Check out {tag}", { tag: <span className="mono">{tag}</span> }),
       icon: "swap",
-      hint: checkedOut ? "checked out" : "detached HEAD",
+      hint: checkedOut ? t("checked out") : t("detached HEAD"),
       disabled: checkedOut || checkoutTag.isPending,
-      run: () => checkoutTag.mutate({ projectId: pid, name: tag }, { onSuccess: () => toast(`Checked out ${tag} (detached HEAD)`, "ok") }),
+      run: () => checkoutTag.mutate({ projectId: pid, name: tag }, { onSuccess: () => toast(t("Checked out {tag} (detached HEAD)", { tag }), "ok") }),
     },
-    { id: "createFromTag", label: "Create a branch from here", icon: "plus", run: () => nav.openNewItem({ tag }) },
-    { id: "copyTag", label: "Copy tag name", icon: "edit", run: () => copyToClipboard(tag) },
+    { id: "createFromTag", label: t("Create a branch from here"), icon: "plus", run: () => nav.openNewItem({ tag }) },
+    { id: "copyTag", label: t("Copy tag name"), icon: "edit", run: () => copyToClipboard(tag) },
     "sep",
-    { id: "deleteTag", label: <>Delete tag <span className="mono">{tag}</span>…</>, icon: "trash", danger: true, run: () => setDeletingTag(tag) },
+    { id: "deleteTag", label: tx("Delete tag {tag}…", { tag: <span className="mono">{tag}</span> }), icon: "trash", danger: true, run: () => setDeletingTag(tag) },
   ];
   /** Branch `b` full screen, on `item`. */
   const openFocus = (b: string, item: FocusItem) => {
@@ -353,37 +354,37 @@ export function Workspace() {
   const root = view?.worktree ?? projects?.find((p) => p.id === pid)?.path;
   const ignore = useAction<unknown, { projectId: string; branch: string; path: string; dir: boolean }>("workspace.ignore", {
     invalidate: [["files", pid], ["diff", pid], ["overview", pid]],
-    success: "Added to .gitignore",
+    success: t("Added to .gitignore"),
   });
   const junk = useMemo(() => (mode === "wip" && !commit && !stash && checkedOut ? junkFolder(list) : undefined), [mode, commit, stash, checkedOut, list]);
-  const fileMenu = (t: FileTarget): MenuItem[] => {
-    const notOut = checkedOut ? undefined : "check out first";
-    const open = () => setFile(fileKey(t.files[0]));
+  const fileMenu = (ft: FileTarget): MenuItem[] => {
+    const notOut = checkedOut ? undefined : t("check out first");
+    const open = () => setFile(fileKey(ft.files[0]));
     return [
-      ...(t.dir
+      ...(ft.dir
         ? []
         : ([
-            { id: "history", label: "File history", icon: "history", run: () => { open(); openFileLog(t.path, commit?.sha); } },
+            { id: "history", label: t("File history"), icon: "history", run: () => { open(); openFileLog(ft.path, commit?.sha); } },
             "sep",
           ] satisfies MenuItem[])),
-      { id: "copy", label: "Copy path", icon: "copy", run: () => copyToClipboard(t.path) },
+      { id: "copy", label: t("Copy path"), icon: "copy", run: () => copyToClipboard(ft.path) },
       ...(isLocal
         ? [{
             id: "reveal",
-            label: "Open in file explorer",
+            label: t("Open in file explorer"),
             icon: "folder",
             hint: notOut,
-            disabled: !checkedOut || !root || t.files.every((f) => f.status === "D"),
-            run: () => revealPath(`${root}/${t.path}`).catch((e) => toast(String(e), "error")),
+            disabled: !checkedOut || !root || ft.files.every((f) => f.status === "D"),
+            run: () => revealPath(`${root}/${ft.path}`).catch((e) => toast(String(e), "error")),
           }]
         : []),
       {
         id: "ignore",
-        label: "Add to .gitignore",
+        label: t("Add to .gitignore"),
         icon: "edit",
         hint: notOut,
         disabled: !checkedOut || !branch || ignore.isPending,
-        run: () => branch && ignore.mutate({ projectId: pid, branch, path: t.path, dir: t.dir }),
+        run: () => branch && ignore.mutate({ projectId: pid, branch, path: ft.path, dir: ft.dir }),
       },
     ];
   };
@@ -463,7 +464,7 @@ export function Workspace() {
   const rebasingOnto = (b: string) => labelOf(b === o?.currentBranch && o?.rebaseOnto ? o.rebaseOnto : baseFor(b));
 
   if (ov.isLoading) return <Loading />;
-  const t = branch ? target(branch) : undefined;
+  const tgt = branch ? target(branch) : undefined;
   const agent = view ? agentOf(view) : undefined;
   const chain = layout && branch ? lineageOf(layout, branch).flatMap((n) => byName.get(n) ?? []) : [];
   const hasBase = !!base && base !== branch;
@@ -472,7 +473,7 @@ export function Workspace() {
     <span key="add" className="mono c-add">+{sum(l, "additions")}</span>,
     <span key="del" className="mono c-del">−{sum(l, "deletions")}</span>,
   ];
-  const where = view?.worktree ? "in its own worktree" : checkedOut ? "checked out here" : "not checked out";
+  const where = view?.worktree ? t("in its own worktree") : checkedOut ? t("checked out here") : t("not checked out");
   const pickFile = (f: FileChange) => {
     setFile(fileKey(f));
     setPane("code");
@@ -511,69 +512,69 @@ export function Workspace() {
       {!files.isLoading && list.length === 0 && (
         <li className="empty engraved">
           {stash
-            ? "This stash holds no files."
+            ? t("This stash holds no files.")
             : commit
-              ? "This commit changes no files."
+              ? t("This commit changes no files.")
               : mode === "wip"
                 ? checkedOut
-                  ? "No uncommitted changes."
-                  : "This branch is not checked out."
-                : "No changes on this branch yet."}
+                  ? t("No uncommitted changes.")
+                  : t("This branch is not checked out.")
+                : t("No changes on this branch yet.")}
         </li>
       )}
     </ul>
   );
 
   // What the code shows, above it: the item picked, and what can be done with it.
-  const stashAct = t && actions.action(t, "stash");
-  const prAct = t && hasBase && !view?.worktree && o?.remote ? actions.action(t, "pr") : undefined;
+  const stashAct = tgt && actions.action(tgt, "stash");
+  const prAct = tgt && hasBase && !view?.worktree && o?.remote ? actions.action(tgt, "pr") : undefined;
   let eyebrow = "";
   let title: ReactNode = "";
   let meta: ReactNode[] = [];
   let acts: ReactNode = null;
   if (logged) {
-    eyebrow = "File history";
+    eyebrow = t("File history");
     title = logged.subject;
     meta = [<span key="who" className="row code-who"><Avatar name={logged.author} email={logged.email} size={18} />{logged.author}</span>, <span key="when">{ago(logged.date)}</span>, <span key="sha" className="mono">{logged.sha.slice(0, 7)}</span>];
   } else if (stash) {
-    eyebrow = "Stash";
+    eyebrow = t("noun|Stash");
     title = stash.message;
-    meta = [<span key="sha" className="mono">{stash.sha.slice(0, 7)}</span>, stash.branch ? <span key="on" className="mono">on {stash.branch}</span> : null, <span key="when">{ago(stash.date)}</span>];
+    meta = [<span key="sha" className="mono">{stash.sha.slice(0, 7)}</span>, stash.branch ? <span key="on" className="mono">{t("on {branch}", { branch: stash.branch })}</span> : null, <span key="when">{ago(stash.date)}</span>];
   } else if (commit) {
     // No header (eyebrow stays empty): the files panel already shows the commit.
   } else if (mode === "wip") {
-    eyebrow = "Not committed";
-    title = agent?.state === "working" ? `${agent.label} is still changing these files` : agent?.state ? `${agent.label} changed these files` : "Your changes since the last commit";
-    meta = [<span key="n">{plural(wipCount, "file")}</span>, ...nums(wipList), <span key="where">{where}</span>];
+    eyebrow = t("Not committed");
+    title = agent?.state === "working" ? t("{agent} is still changing these files", { agent: agent.label }) : agent?.state ? t("{agent} changed these files", { agent: agent.label }) : t("Your changes since the last commit");
+    meta = [<span key="n">{tn(wipCount, "{n} file", "{n} files")}</span>, ...nums(wipList), <span key="where">{where}</span>];
     acts = stashAct && (
       <button className="btn btn-sm" disabled={stashAct.disabled} data-tip={stashAct.tip} onClick={stashAct.run}>
         <Icon name="stash" size={12} />
-        Stash
+        {t("verb|Stash")}
       </button>
     );
   } else if (mode === "branch") {
-    eyebrow = hasBase ? "All changes on this branch" : "History";
+    eyebrow = hasBase ? t("All changes on this branch") : t("History");
     title = branch ? labelOf(branch) : "";
     meta = [
-      <span key="c">{plural(view?.ahead ?? 0, "commit")}</span>,
-      <span key="f">{plural(list.length, "file")}</span>,
+      <span key="c">{tn(view?.ahead ?? 0, "{n} commit", "{n} commits")}</span>,
+      <span key="f">{tn(list.length, "{n} file", "{n} files")}</span>,
       ...nums(list),
-      hasBase ? <span key="m">what merging into <span className="mono">{labelOf(base)}</span> brings</span> : null,
+      hasBase ? <span key="m">{tx("what merging into {base} brings", { base: <span className="mono">{labelOf(base)}</span> })}</span> : null,
     ];
     acts = prAct && (
-      <button className="btn btn-sm" disabled={prAct.disabled} data-tip={`Open a pull request into ${labelOf(base)}`} onClick={prAct.run}>
+      <button className="btn btn-sm" disabled={prAct.disabled} data-tip={t("Open a pull request into {base}", { base: labelOf(base) })} onClick={prAct.run}>
         <Icon name="pr" size={12} />
-        Open PR
+        {t("Open PR")}
       </button>
     );
   } else {
-    eyebrow = "Project · files at this branch";
-    title = shown?.path ?? "Files";
-    meta = [<span key="as">as it is on <span className="mono">{branch}</span>{checkedOut ? ", with your changes" : ""}</span>];
+    eyebrow = t("Project · files at this branch");
+    title = shown?.path ?? t("Files");
+    meta = [<span key="as">{checkedOut ? tx("as it is on {branch}, with your changes", { branch: <span className="mono">{branch}</span> }) : tx("as it is on {branch}", { branch: <span className="mono">{branch}</span> })}</span>];
     acts = shown && (
       <button className="btn btn-sm" onClick={() => copyToClipboard(shown.path)}>
         <Icon name="copy" size={12} />
-        Copy path
+        {t("Copy path")}
       </button>
     );
   }
@@ -581,20 +582,23 @@ export function Workspace() {
   const note = !shown
     ? ""
     : logged
-      ? `as of ${logged.sha.slice(0, 7)}`
+      ? t("as of {sha}", { sha: logged.sha.slice(0, 7) })
       : stash
-        ? `in the stash`
+        ? t("in the stash")
         : commit
-          ? `in ${commit.sha.slice(0, 7)}`
+          ? t("in {sha}", { sha: commit.sha.slice(0, 7) })
           : mode === "wip"
             ? shown.staged
-              ? "staged"
-              : "not staged"
+              ? t("staged")
+              : t("not staged")
             : mode === "branch"
-              ? `all ${plural(view?.ahead ?? 0, "commit")}${hasBase ? ` vs ${labelOf(base)}` : ""}`
+              ? hasBase
+                ? tn(view?.ahead ?? 0, "all {n} commit vs {base}", "all {n} commits vs {base}", { base: labelOf(base) })
+                : tn(view?.ahead ?? 0, "all {n} commit", "all {n} commits")
               : unchanged
-                ? "unchanged on this branch"
-                : "changed on this branch";
+                ? t("unchanged on this branch")
+                : t("changed on this branch");
+  const paused = op && branch ? pausedOp(op, branch, opConflicts, !!view?.conflict, <span className="mono">{rebasingOnto(branch)}</span>) : undefined;
 
   return (
     <>
@@ -623,12 +627,12 @@ export function Workspace() {
           <div className="ws-head">
             {focused ? (
               <div className="focus-head">
-                <button className="btn btn-sm focus-back" data-tip="Back to the branch map (Esc)" onClick={closeFocus}>
+                <button className="btn btn-sm focus-back" data-tip={t("Back to the branch map (Esc)")} onClick={closeFocus}>
                   <Icon name="back" size={14} />
-                  <span className="hide-narrow">Branch map</span>
+                  <span className="hide-narrow">{t("Branch map")}</span>
                   <kbd className="hide-narrow">Esc</kbd>
                 </button>
-                <nav className="focus-crumbs" aria-label="Where it comes from">
+                <nav className="focus-crumbs" aria-label={t("Where it comes from")}>
                   {chain.map((c, i) => (
                     <Fragment key={c.name}>
                       {i > 0 && <span className="faint" aria-hidden>›</span>}
@@ -648,26 +652,43 @@ export function Workspace() {
                   <span className="focus-pills hide-narrow">
                     {view.role === "branch" && hasBase && !view.merged && view.exists && (
                       <span>
-                        ↑{view.ahead}
-                        {view.behind > 0 && <span className="c-del"> ↓{view.behind}</span>} vs {labelOf(base)}
+                        {tx("{counts} vs {base}", { counts: <>↑{view.ahead}{view.behind > 0 && <span className="c-del"> ↓{view.behind}</span>}</>, base: labelOf(base) })}
                       </span>
                     )}
-                    {view.conflict && <span className="c-del">{op ?? "operation"} stopped on a conflict</span>}
+                    {view.conflict && (
+                      <span className="c-del">
+                        {op === "rebase"
+                          ? t("rebase stopped on a conflict")
+                          : op === "merge"
+                            ? t("merge stopped on a conflict")
+                            : op === "cherry-pick"
+                              ? t("cherry-pick stopped on a conflict")
+                              : op === "revert"
+                                ? t("revert stopped on a conflict")
+                                : t("operation stopped on a conflict")}
+                      </span>
+                    )}
                     {agent &&
                       (agent.state === "working" ? (
                         <span>
                           <span className="pulse glow-dot" />
                           <span className="glow-working">
-                            <span>{agent.label} working</span>
+                            <span>{t("{agent} working", { agent: agent.label })}</span>
                           </span>
                         </span>
                       ) : (
                         <span className={agent.state === "waiting" || agent.state === "limit" ? "c-warn" : undefined}>
                           {agent.state === "waiting" && <span className="pulse map-wait" />}
-                          {agent.label} {agentWords(agent)}
+                          {agent.state === "waiting"
+                            ? t("{agent} waiting for you", { agent: agent.label })
+                            : agent.state === "done"
+                              ? t("{agent} done, ready to review", { agent: agent.label })
+                              : agent.state === "limit"
+                                ? t("{agent} at a usage limit", { agent: agent.label })
+                                : t("{agent} idle", { agent: agent.label })}
                         </span>
                       ))}
-                    {view.merged && <span>merged into {labelOf(base)}</span>}
+                    {view.merged && <span>{t("merged into {base}", { base: labelOf(base) })}</span>}
                     {view.exists && !view.merged && <span className={originCls}>{originText}</span>}
                   </span>
                 )}
@@ -689,7 +710,7 @@ export function Workspace() {
                 onSelect={(b) => nav.selectBranch(b)}
                 onFocus={openFocus}
                 onCleanup={(parent, label, branches) => setCleanup({ parent, label, branches })}
-                onCleanupBehind={(section, base, branches) => setCleanupBehind({ section, base, branches })}
+                onCleanupBehind={(section, branches) => setCleanupBehind({ section, branches })}
                 onCleanupShipped={setCleanupShipped}
                 cleaning={cleaning}
                 tagItems={tagItems}
@@ -707,7 +728,7 @@ export function Workspace() {
                       checkedOut={b.checkedOut || b.name === o.currentBranch}
                       hasBase={m.hasBase}
                       midOp={!!o.inProgress || !!b.inProgress}
-                      locked={rebasing.get(b.name) ? "AI is rebasing this branch" : locks.get(b.name) ? "Locked while AI rebases a branch onto this one" : undefined}
+                      locked={rebasing.get(b.name) ? t("AI is rebasing this branch") : locks.get(b.name) ? t("Locked while AI rebases a branch onto this one") : undefined}
                       mode={m.mode}
                       open={m.file}
                       onMode={(mode) => setMapAt({ branch: b.name, mode })}
@@ -739,7 +760,7 @@ export function Workspace() {
                   if (!b.exists) return null;
                   const shown = mapFiles === b.name;
                   const docs = (
-                    <button className="btn btn-sm map-card-docs" aria-label="Docs" data-tip="Read the branch's READMEs and other Markdown files" onClick={() => setDocsOf(b.name)}>
+                    <button className="btn btn-sm map-card-docs" aria-label={t("Docs")} data-tip={t("Read the branch's READMEs and other Markdown files")} onClick={() => setDocsOf(b.name)}>
                       <Icon name="book" size={14} />
                     </button>
                   );
@@ -749,9 +770,9 @@ export function Workspace() {
                     <>
                       <button
                         className="btn btn-sm map-card-files"
-                        aria-label="Files"
+                        aria-label={t("Files")}
                         aria-pressed={shown}
-                        data-tip={shown ? "Hide the files" : "Show the branch's files"}
+                        data-tip={shown ? t("Hide the files") : t("Show the branch's files")}
                         onClick={() => {
                           setMapFiles(shown ? "" : b.name);
                           // Hidden, its open file goes too.
@@ -766,9 +787,9 @@ export function Workspace() {
                 }}
               />
             ) : (
-              <section className="focus" aria-label={`${branch} full screen`}>
+              <section className="focus" aria-label={t("{branch} full screen", { branch: branch ?? "" })}>
                 <div className="focus-body">
-                  <aside className="rail" aria-label="Changed files" data-pane data-active={pane === "rail"}>
+                  <aside className="rail" aria-label={t("Changed files")} data-pane data-active={pane === "rail"}>
                     {fileLog !== null && branch ? (
                       <FileHistory
                         key={fileLog}
@@ -805,15 +826,15 @@ export function Workspace() {
                       <>
                         <div className="col rail-head">
                           <div className="row" style={{ alignItems: "center", minWidth: 0, margin: 0 }}>
-                            <span className="mono ellipsis" style={{ fontSize: 13, fontWeight: 500 }}>{branch ?? "No branch"}</span>
-                            {hasBase && <span className="faint" style={{ fontSize: 11.5, whiteSpace: "nowrap" }}>{view?.likelyMerged ? "likely merged into" : view?.merged ? "merged into" : "from"} {labelOf(base)}</span>}
-                            {view?.merged && <span className="c-add row" style={{ marginLeft: 6, flex: "0 0 auto" }} title={view.likelyMerged ? `A pull request carrying its ticket went into ${base} after its last commit` : `All commits are in ${base}`}><Icon name="merged" size={12} stroke={1.6} label="merged" /></span>}
+                            <span className="mono ellipsis" style={{ fontSize: 13, fontWeight: 500 }}>{branch ?? t("No branch")}</span>
+                            {hasBase && <span className="faint" style={{ fontSize: 11.5, whiteSpace: "nowrap" }}>{view?.likelyMerged ? t("likely merged into {base}", { base: labelOf(base) }) : view?.merged ? t("merged into {base}", { base: labelOf(base) }) : t("from {base}", { base: labelOf(base) })}</span>}
+                            {view?.merged && <span className="c-add row" style={{ marginLeft: 6, flex: "0 0 auto" }} title={view.likelyMerged ? t("A pull request carrying its ticket went into {base} after its last commit", { base }) : t("All commits are in {base}", { base })}><Icon name="merged" size={12} stroke={1.6} label={t("merged")} /></span>}
                             {asTree && (
                               <button
                                 className="btn btn-sm btn-icon"
                                 style={{ marginLeft: "auto", flex: "0 0 auto", alignSelf: "center" }}
-                                aria-label={fold.closed ? "Expand all folders" : "Collapse all folders"}
-                                data-tip={fold.closed ? "Expand all" : "Collapse all"}
+                                aria-label={fold.closed ? t("Expand all folders") : t("Collapse all folders")}
+                                data-tip={fold.closed ? t("Expand all") : t("Collapse all")}
                                 aria-expanded={!fold.closed}
                                 onClick={toggleFold}
                               >
@@ -823,8 +844,8 @@ export function Workspace() {
                             <button
                               className="btn btn-sm btn-icon"
                               style={{ marginLeft: asTree ? 0 : "auto", flex: "0 0 auto", alignSelf: "center" }}
-                              aria-label={asTree ? "Show files as a list" : "Show files as a tree"}
-                              data-tip={asTree ? "List view" : "Tree view"}
+                              aria-label={asTree ? t("Show files as a list") : t("Show files as a tree")}
+                              data-tip={asTree ? t("List view") : t("Tree view")}
                               onClick={() => setAsTree(!asTree)}
                             >
                               <Icon name={asTree ? "menu" : "folder"} size={12} />
@@ -836,32 +857,32 @@ export function Workspace() {
                               <div className="col" style={{ gap: 3, minWidth: 0, flex: "1 1 auto" }}>
                                 <span className="commit-subject">{commit.subject}</span>
                                 <span className="commit-meta">
-                                  <button className="link-btn mono" data-tip="Copy SHA" onClick={() => copyToClipboard(commit.sha)}>
+                                  <button className="link-btn mono" data-tip={t("Copy SHA")} onClick={() => copyToClipboard(commit.sha)}>
                                     {commit.sha.slice(0, 7)}
                                   </button>
-                                  {commit.tags.map((t) => (
-                                    <span key={t} className="commit-tag mono" data-tip={`Tag ${t}`}>
+                                  {commit.tags.map((tag) => (
+                                    <span key={tag} className="commit-tag mono" data-tip={t("Tag {tag}", { tag })}>
                                       <Icon name="tag" size={10} stroke={1.6} />
-                                      {t}
+                                      {tag}
                                     </span>
                                   ))}
                                   <span className="ellipsis">{commit.author}</span>
                                   <span style={{ whiteSpace: "nowrap" }}>{ago(commit.date)}</span>
-                                  <span style={{ whiteSpace: "nowrap" }}>{plural(new Set(list.map((f) => f.path)).size, "file")}</span>
+                                  <span style={{ whiteSpace: "nowrap" }}>{tn(new Set(list.map((f) => f.path)).size, "{n} file", "{n} files")}</span>
                                   {nums(list)}
                                 </span>
                               </div>
                             </div>
                           ) : (
                             <Seg<Mode>
-                              label="File view"
+                              label={t("File view")}
                               grid
                               value={mode}
                               onChange={setMode}
                               options={[
-                                { value: "wip", label: wipCount > 0 ? <span className="wip-badge">WIP {wipCount}</span> : <>WIP <span className="faint">{wipCount}</span></> },
-                                { value: "branch", label: <>Branch <span className="faint">{branchFiles.length}</span></> },
-                                { value: "project", label: "Project" },
+                                { value: "wip", label: wipCount > 0 ? <span className="wip-badge">{t("WIP {n}", { n: num(wipCount) })}</span> : tx("WIP {n}", { n: <span className="faint">{wipCount}</span> }) },
+                                { value: "branch", label: tx("Branch {n}", { n: <span className="faint">{num(branchFiles.length)}</span> }) },
+                                { value: "project", label: t("Project") },
                               ]}
                             />
                           )}
@@ -870,11 +891,11 @@ export function Workspace() {
                         {isWip && junk && (
                           <div className="col note-box" style={{ margin: "10px 12px 0" }}>
                             <span style={{ fontSize: 12, lineHeight: 1.45 }}>
-                              <span className="mono">{junk}/</span> isn't ignored: its files fill the list and slow the app down.
+                              {tx("{folder} isn't ignored: its files fill the list and slow the app down.", { folder: <span className="mono">{junk}/</span> })}
                             </span>
                             <button className="btn btn-sm" style={{ height: 30 }} disabled={ignore.isPending} onClick={() => branch && ignore.mutate({ projectId: pid, branch, path: junk, dir: true })}>
                               {ignore.isPending ? <span className="spinner" /> : <Icon name="edit" size={12} />}
-                              <span>Add to .gitignore</span>
+                              <span>{t("Add to .gitignore")}</span>
                             </button>
                           </div>
                         )}
@@ -885,7 +906,7 @@ export function Workspace() {
                             pid={pid}
                             branch={branch}
                             enabled={checkedOut && !running && !held}
-                            locked={running ? "AI is rebasing this branch" : held ? "Locked while AI rebases a branch onto this one" : undefined}
+                            locked={running ? t("AI is rebasing this branch") : held ? t("Locked while AI rebases a branch onto this one") : undefined}
                             staged={stagedCount}
                             changed={wipCount}
                           />
@@ -893,8 +914,8 @@ export function Workspace() {
                       </>
                     )}
                   </aside>
-                  <Resizer pane={railW} label="Resize the files panel" />
-                  <section aria-label="Code" className="focus-code" data-pane data-active={pane === "code"}>
+                  <Resizer pane={railW} label={t("Resize the files panel")} />
+                  <section aria-label={t("Code")} className="focus-code" data-pane data-active={pane === "code"}>
                     {eyebrow && (
                       <div className="code-top">
                         <div className="code-title">
@@ -913,42 +934,40 @@ export function Workspace() {
                       <div className="code-banner c-acc">
                         <span className="spinner" />
                         <span className="grow">
-                          AI is rebasing onto <span className="mono">{labelOf(running.onto)}</span>
-                          {running.steps ? `, commit ${running.step} of ${running.steps}` : ""}. Its files stay as they are until it is done.
+                          {running.steps
+                            ? tx("AI is rebasing onto {base}, commit {step} of {steps}. Its files stay as they are until it is done.", { base: <span className="mono">{labelOf(running.onto)}</span>, step: running.step, steps: running.steps })
+                            : tx("AI is rebasing onto {base}. Its files stay as they are until it is done.", { base: <span className="mono">{labelOf(running.onto)}</span> })}
                         </span>
                         <button className="btn btn-sm" onClick={() => showRun(pid, branch)}>
                           <Icon name="sparkle" size={12} />
-                          Show progress
+                          {t("Show progress")}
                         </button>
                       </div>
                     ) : held ? (
                       <div className="code-banner">
                         <Icon name="lock" size={13} />
                         <span className="grow">
-                          AI is rebasing <span className="mono">{labelOf(held.branch)}</span> onto this branch: it stays locked until that is done.
+                          {tx("AI is rebasing {branch} onto this branch: it stays locked until that is done.", { branch: <span className="mono">{labelOf(held.branch)}</span> })}
                         </span>
                         <button className="btn btn-sm" onClick={() => showRun(held.projectId, held.branch)}>
                           <Icon name="sparkle" size={12} />
-                          Show progress
+                          {t("Show progress")}
                         </button>
                       </div>
                     ) : (
-                      op &&
+                      paused &&
                       branch && (
                         <div className={`code-banner ${opConflicts || view?.conflict ? "c-del" : "c-warn"}`}>
                           <Icon name="alert" size={13} />
-                          <span className="grow">
-                            {op === "rebase" ? <>The rebase onto <span className="mono">{rebasingOnto(branch)}</span></> : `The ${op}`}
-                            {opConflicts ? ` stopped on ${plural(opConflicts, "conflict")}.` : view?.conflict ? " stopped on conflicts." : " is paused."}
-                          </span>
-                          <button className="btn btn-sm" disabled={starting} data-tip={`Put ${branch} back to where it was before the ${op}`} onClick={() => setDialog({ kind: "abort", branch })}>
+                          <span className="grow">{paused.text}</span>
+                          <button className="btn btn-sm" disabled={starting} data-tip={paused.tip} onClick={() => setDialog({ kind: "abort", branch })}>
                             <Icon name="undo" size={12} />
-                            Abort {op}
+                            {paused.abort}
                           </button>
                           {op === "rebase" && (
-                            <button className="btn btn-primary btn-sm" disabled={starting} data-tip="AI resolves every conflict and carries the rebase through every commit" onClick={() => void startRebase(pid, branch, { resume: true })}>
+                            <button className="btn btn-primary btn-sm" disabled={starting} data-tip={t("AI resolves every conflict and carries the rebase through every commit")} onClick={() => void startRebase(pid, branch, { resume: true })}>
                               {starting ? <span className="spinner" /> : <Icon name="sparkle" size={12} />}
-                              Resolve with AI
+                              {t("Resolve with AI")}
                             </button>
                           )}
                         </div>
@@ -969,16 +988,16 @@ export function Workspace() {
                           <span className="faint ellipsis hide-narrow code-note">{note}</span>
                         </>
                       ) : (
-                        <span className="faint">No file selected</span>
+                        <span className="faint">{t("No file selected")}</span>
                       )}
                       <span className="grow" />
                       {!logged && listed.length > 1 && (
-                        <span className="code-files" role="group" aria-label="Files">
-                          <button className="btn btn-ghost btn-sm btn-icon" aria-label="Previous file ([)" data-tip="Previous file ([)" disabled={fileAt <= 0} onClick={() => keys.current.file(-1)}>
+                        <span className="code-files" role="group" aria-label={t("Files")}>
+                          <button className="btn btn-ghost btn-sm btn-icon" aria-label={t("Previous file ([)")} data-tip={t("Previous file ([)")} disabled={fileAt <= 0} onClick={() => keys.current.file(-1)}>
                             <Icon name="chevronLeft" size={12} />
                           </button>
-                          <span className="hide-narrow">{fileAt >= 0 ? `File ${fileAt + 1} of ${listed.length}` : `${listed.length} files`}</span>
-                          <button className="btn btn-ghost btn-sm btn-icon" aria-label="Next file (])" data-tip="Next file (])" disabled={fileAt >= listed.length - 1} onClick={() => keys.current.file(1)}>
+                          <span className="hide-narrow">{fileAt >= 0 ? t("File {n} of {total}", { n: num(fileAt + 1), total: num(listed.length) }) : tn(listed.length, "{n} file", "{n} files")}</span>
+                          <button className="btn btn-ghost btn-sm btn-icon" aria-label={t("Next file (])")} data-tip={t("Next file (])")} disabled={fileAt >= listed.length - 1} onClick={() => keys.current.file(1)}>
                             <Icon name="chevronRight" size={12} />
                           </button>
                         </span>
@@ -996,9 +1015,9 @@ export function Workspace() {
                       {shown && branch && (
                         <button
                           className="btn btn-sm"
-                          aria-label="File history"
+                          aria-label={t("File history")}
                           aria-pressed={logOpen}
-                          data-tip={logOpen ? "Back to the timeline (Esc)" : "Commits that changed this file"}
+                          data-tip={logOpen ? t("Back to the timeline (Esc)") : t("Commits that changed this file")}
                           onClick={() => {
                             if (logOpen) return closeFileLog();
                             // From a commit: that commit, picked in the file's history.
@@ -1007,7 +1026,7 @@ export function Workspace() {
                           }}
                         >
                           <Icon name="history" size={12} />
-                          <span className="hide-narrow">History</span>
+                          <span className="hide-narrow">{t("History")}</span>
                         </button>
                       )}
                     </div>
@@ -1032,22 +1051,22 @@ export function Workspace() {
                         <div className={list.length === 0 ? "empty engraved" : "empty"} style={{ fontFamily: "var(--sans)" }}>
                           {list.length === 0
                             ? isWip
-                              ? "Nothing to show — working tree is clean."
-                              : "Nothing to show for this."
+                              ? t("Nothing to show — working tree is clean.")
+                              : t("Nothing to show for this.")
                             : !shown
-                              ? "No file selected."
+                              ? t("No file selected.")
                               : unchanged
-                                ? "Binary file."
+                                ? t("Binary file.")
                                 : logged?.from
-                                  ? `Renamed from ${logged.from}, no other changes.`
-                                  : "No textual changes in this file."}
+                                  ? t("Renamed from {path}, no other changes.", { path: logged.from })
+                                  : t("No textual changes in this file.")}
                         </div>
                       )}
                     </div>
                     <div className="code-foot">
-                      <span><kbd>[</kbd><kbd>]</kbd>previous and next file</span>
-                      <span><kbd>S</kbd>split or unified</span>
-                      <span><kbd>Esc</kbd>back to the map</span>
+                      <span><kbd>[</kbd><kbd>]</kbd>{t("previous and next file")}</span>
+                      <span><kbd>S</kbd>{t("split or unified")}</span>
+                      <span><kbd>Esc</kbd>{t("back to the map")}</span>
                     </div>
                   </section>
                 </div>
@@ -1072,13 +1091,13 @@ export function Workspace() {
       {focused && (
         <div className="pane-switch">
           <Seg<Pane>
-            label="Panel"
+            label={t("Panel")}
             grid
             value={pane}
             onChange={setPane}
             options={[
-              { value: "rail", label: logOpen ? "History" : stashesOf !== null ? "Stashes" : "Files" },
-              { value: "code", label: listed.length ? `Code ${fileAt >= 0 ? `${fileAt + 1}/${listed.length}` : listed.length}` : "Code & agent" },
+              { value: "rail", label: logOpen ? t("History") : stashesOf !== null ? t("Stashes") : t("Files") },
+              { value: "code", label: listed.length ? t("Code {n}", { n: fileAt >= 0 ? `${num(fileAt + 1)}/${num(listed.length)}` : num(listed.length) }) : t("Code & agent") },
             ]}
           />
         </div>
@@ -1114,9 +1133,9 @@ export function Workspace() {
       )}
       {cleanup && (
         <CleanupModal
-          title="Clean up merged branches"
-          sub={<>merged into <span className="mono">{cleanup.label}</span></>}
-          note={<>Their commits are all in <span className="mono">{cleanup.label}</span>, so nothing is lost.</>}
+          title={t("Clean up merged branches")}
+          sub={tx("merged into {base}", { base: <span className="mono">{cleanup.label}</span> })}
+          note={tx("Their commits are all in {base}, so nothing is lost.", { base: <span className="mono">{cleanup.label}</span> })}
           branches={cleanup.branches}
           onClose={() => setCleanup(null)}
           onConfirm={(names) => cleanUp(`merged:${cleanup.parent}`, names, { remote: true }, "merged branch")}
@@ -1124,9 +1143,9 @@ export function Workspace() {
       )}
       {cleanupShipped && (
         <CleanupModal
-          title="Clean up shipped release branches"
-          sub="their tags stay"
-          note="Their releases stay tagged, and a branch with commits its base lacks is kept, so nothing is lost. Branches merged into them file under where they landed."
+          title={t("Clean up shipped release branches")}
+          sub={t("their tags stay")}
+          note={t("Their releases stay tagged, and a branch with commits its base lacks is kept, so nothing is lost. Branches merged into them file under where they landed.")}
           branches={cleanupShipped}
           onClose={() => setCleanupShipped(null)}
           onConfirm={(names) => cleanUp("shipped", names, { remote: true }, "release branch")}
@@ -1135,7 +1154,6 @@ export function Workspace() {
       {cleanupBehind && (
         <BehindCleanupModal
           pid={pid}
-          base={cleanupBehind.base}
           branches={cleanupBehind.branches}
           onClose={() => setCleanupBehind(null)}
           onConfirm={(names, remote) => cleanUp(cleanupBehind.section, names, { force: true, remote }, "branch")}
@@ -1197,6 +1215,41 @@ export function Workspace() {
       )}
     </>
   );
+}
+
+/** The banner of `op`, paused in `branch`'s checkout, and its Abort button: whole sentences per operation, which each language
+ *  words its own way. `conflicts`: how many the main checkout counts; `conflicted`: there are some; `onto`: where a rebase goes. */
+function pausedOp(op: InProgress, branch: string, conflicts: number, conflicted: boolean, onto: ReactNode) {
+  switch (op) {
+    case "rebase":
+      return {
+        text: conflicts
+          ? withNodes(tn(conflicts, "The rebase onto {base} stopped on {n} conflict.", "The rebase onto {base} stopped on {n} conflicts."), { base: onto })
+          : conflicted
+            ? tx("The rebase onto {base} stopped on conflicts.", { base: onto })
+            : tx("The rebase onto {base} is paused.", { base: onto }),
+        tip: t("Put {branch} back to where it was before the rebase", { branch }),
+        abort: t("Abort rebase"),
+      };
+    case "merge":
+      return {
+        text: conflicts ? tn(conflicts, "The merge stopped on {n} conflict.", "The merge stopped on {n} conflicts.") : conflicted ? t("The merge stopped on conflicts.") : t("The merge is paused."),
+        tip: t("Put {branch} back to where it was before the merge", { branch }),
+        abort: t("Abort merge"),
+      };
+    case "cherry-pick":
+      return {
+        text: conflicts ? tn(conflicts, "The cherry-pick stopped on {n} conflict.", "The cherry-pick stopped on {n} conflicts.") : conflicted ? t("The cherry-pick stopped on conflicts.") : t("The cherry-pick is paused."),
+        tip: t("Put {branch} back to where it was before the cherry-pick", { branch }),
+        abort: t("Abort cherry-pick"),
+      };
+    case "revert":
+      return {
+        text: conflicts ? tn(conflicts, "The revert stopped on {n} conflict.", "The revert stopped on {n} conflicts.") : conflicted ? t("The revert stopped on conflicts.") : t("The revert is paused."),
+        tip: t("Put {branch} back to where it was before the revert", { branch }),
+        abort: t("Abort revert"),
+      };
+  }
 }
 
 function synthetic(name: string, checkedOut: boolean): BranchView {
@@ -1288,14 +1341,14 @@ function WipList({
             <div className="file-sec">
               <button className="file-sec-toggle" aria-expanded={!closed[String(staged)]} onClick={() => setClosed((c) => ({ ...c, [String(staged)]: !c[String(staged)] }))}>
                 <Icon name="chevronDown" size={12} className="chev" />
-                <span>{staged ? "Staged" : "Unstaged"}</span>
+                <span>{staged ? t("Staged") : t("Unstaged")}</span>
                 <span style={{ fontWeight: 400 }}>{side.length}</span>
               </button>
               <span className="file-sec-acts">
                 <button
                   className="btn btn-ghost btn-act"
-                  title={staged ? "Unstage all" : "Stage all"}
-                  aria-label={staged ? "Unstage all files" : "Stage all files"}
+                  title={staged ? t("Unstage all") : t("Stage all")}
+                  aria-label={staged ? t("Unstage all files") : t("Stage all files")}
                   disabled={busy}
                   onClick={() => move(staged)}
                 >
@@ -1303,8 +1356,8 @@ function WipList({
                 </button>
                 <button
                   className="btn btn-ghost btn-act btn-danger"
-                  title={staged ? "Discard all staged changes" : "Discard all unstaged changes"}
-                  aria-label={staged ? "Discard all staged changes" : "Discard all unstaged changes"}
+                  title={staged ? t("Discard all staged changes") : t("Discard all unstaged changes")}
+                  aria-label={staged ? t("Discard all staged changes") : t("Discard all unstaged changes")}
                   disabled={busy}
                   onClick={() => onDiscard(staged, [])}
                 >
@@ -1316,8 +1369,8 @@ function WipList({
               <FilesBusy pid={pid} verb={staged ? "Unstaging" : "Staging"} count={moving} />
             ) : (
               side.length > UNCOUNTED_PAST && (
-                <div className="files-note faint" data-tip={`Past ${UNCOUNTED_PAST.toLocaleString()} files, lines are not counted: it would slow the list down.`}>
-                  {UNCOUNTED_PAST.toLocaleString()}+ files · line counts skipped
+                <div className="files-note faint" data-tip={tn(UNCOUNTED_PAST, "Past {n} file, lines are not counted: it would slow the list down.", "Past {n} files, lines are not counted: it would slow the list down.")}>
+                  {tn(UNCOUNTED_PAST, "{n}+ file · line counts skipped", "{n}+ files · line counts skipped")}
                 </div>
               )
             )}
@@ -1329,29 +1382,29 @@ function WipList({
                 current={current}
                 tree={tree}
                 onPick={onPick}
-                menu={(t) => [
-                  { id: "move", label: `${staged ? "Unstage" : "Stage"} ${t.dir ? "folder" : "file"}`, icon: staged ? "minus" : "plus", disabled: busy, run: () => move(staged, t.files) },
-                  { id: "discard", label: `Discard ${t.dir ? "folder" : "file"}`, icon: "undo", danger: true, disabled: busy, run: () => onDiscard(staged, t.files.map((f) => f.path)) },
+                menu={(ft) => [
+                  { id: "move", label: staged ? (ft.dir ? t("Unstage folder") : t("Unstage file")) : ft.dir ? t("Stage folder") : t("Stage file"), icon: staged ? "minus" : "plus", disabled: busy, run: () => move(staged, ft.files) },
+                  { id: "discard", label: ft.dir ? t("Discard folder") : t("Discard file"), icon: "undo", danger: true, disabled: busy, run: () => onDiscard(staged, ft.files.map((f) => f.path)) },
                   "sep",
-                  ...menu(t),
+                  ...menu(ft),
                 ]}
-                actions={(t) => (
+                actions={(ft) => (
                   <>
                     <button
                       className="btn btn-ghost btn-act"
-                      title={staged ? "Unstage" : "Stage"}
-                      aria-label={`${staged ? "Unstage" : "Stage"} ${t.path}`}
+                      title={staged ? t("Unstage") : t("Stage")}
+                      aria-label={staged ? t("Unstage {path}", { path: ft.path }) : t("Stage {path}", { path: ft.path })}
                       disabled={busy}
-                      onClick={() => move(staged, t.files)}
+                      onClick={() => move(staged, ft.files)}
                     >
                       <Icon name={staged ? "minus" : "plus"} size={12} />
                     </button>
                     <button
                       className="btn btn-ghost btn-act btn-danger"
-                      title="Discard changes"
-                      aria-label={`Discard ${staged ? "staged" : "unstaged"} changes to ${t.path}`}
+                      title={t("Discard changes")}
+                      aria-label={staged ? t("Discard staged changes to {path}", { path: ft.path }) : t("Discard unstaged changes to {path}", { path: ft.path })}
                       disabled={busy}
-                      onClick={() => onDiscard(staged, t.files.map((f) => f.path))}
+                      onClick={() => onDiscard(staged, ft.files.map((f) => f.path))}
                     >
                       <Icon name="undo" size={12} />
                     </button>
@@ -1370,20 +1423,20 @@ function DiscardModal({ pid, branch, staged, paths, total, onClose }: { pid: str
   const discard = useAction("workspace.discard", {
     invalidate: [["files", pid], ["diff", pid], ["overview", pid]],
     patch: (qc) => patchWip(qc, pid, branch, (l) => discardedWip(l, paths, staged)),
-    success: "Changes discarded",
+    success: t("Changes discarded"),
   });
   const count = paths.length || total;
-  const what = paths.length === 1 ? <span className="mono">{paths[0]}</span> : <>{count} file{count === 1 ? "" : "s"}</>;
+  const what = paths.length === 1 ? <span className="mono">{paths[0]}</span> : tn(count, "{n} file", "{n} files");
   return (
     <Modal
-      title={staged ? "Discard staged changes" : "Discard unstaged changes"}
+      title={staged ? t("Discard staged changes") : t("Discard unstaged changes")}
       sub={what}
       onClose={discard.isPending ? undefined : onClose}
-      hint="This cannot be undone."
+      hint={t("This cannot be undone.")}
       footer={
         <>
           <button className="btn btn-md" autoFocus disabled={discard.isPending} onClick={onClose}>
-            Back
+            {t("Back")}
           </button>
           <button
             className="btn btn-md btn-danger"
@@ -1394,16 +1447,16 @@ function DiscardModal({ pid, branch, staged, paths, total, onClose }: { pid: str
             }}
           >
             {discard.isPending && <span className="spinner" />}
-            Discard
+            {t("Discard")}
           </button>
         </>
       }
     >
       <p style={{ margin: 0, lineHeight: 1.55 }}>
         {staged
-          ? "Puts these files back to their last commit — staged and unstaged edits are both lost, and files added since are deleted."
-          : "Throws away edits that are not staged — staged changes are kept, and untracked files are deleted."}{" "}
-        This cannot be undone.
+          ? t("Puts these files back to their last commit — staged and unstaged edits are both lost, and files added since are deleted.")
+          : t("Throws away edits that are not staged — staged changes are kept, and untracked files are deleted.")}{" "}
+        {t("This cannot be undone.")}
       </p>
       {discard.isPending && count >= MANY_FILES && <FilesBusy pid={pid} verb="Discarding" count={count} />}
       {discard.error && <ErrorBox error={discard.error} />}
@@ -1416,15 +1469,20 @@ const MANY_FILES = 1000;
 /** Past this many files on a side the engine counts no lines (`MAX_COUNTED` in git.rs). */
 const UNCOUNTED_PAST = 2000;
 
-/** Spinner and how far a long stage, unstage or discard is, with the time left once the pace shows. */
-function FilesBusy({ pid, verb, count }: { pid: string; verb: string; count: number }) {
+/** Spinner and how far a long stage, unstage or discard is, with the time left once the pace shows. One whole sentence per
+ *  verb, which each language words its own way. */
+function FilesBusy({ pid, verb, count }: { pid: string; verb: "Staging" | "Unstaging" | "Discarding"; count: number }) {
   const p = useFilesProgress(pid);
-  const n = (x: number) => x.toLocaleString();
-  const text = !p
-    ? `${verb} ${n(count)} files…`
-    : p.done >= p.total
-      ? `${verb} ${n(p.total)} files · finishing…`
-      : `${verb} ${n(p.done)} of ${n(p.total)} files${p.left === undefined ? "…" : ` · ${timeLeft(p.left)}`}`;
+  const s = verb === "Staging";
+  const u = verb === "Unstaging";
+  let text: string;
+  if (!p) text = s ? tn(count, "Staging {n} file…", "Staging {n} files…") : u ? tn(count, "Unstaging {n} file…", "Unstaging {n} files…") : tn(count, "Discarding {n} file…", "Discarding {n} files…");
+  else if (p.done >= p.total) text = s ? tn(p.total, "Staging {n} file · finishing…", "Staging {n} files · finishing…") : u ? tn(p.total, "Unstaging {n} file · finishing…", "Unstaging {n} files · finishing…") : tn(p.total, "Discarding {n} file · finishing…", "Discarding {n} files · finishing…");
+  else {
+    const done = { done: num(p.done) };
+    if (p.left === undefined) text = s ? tn(p.total, "Staging {done} of {n} file…", "Staging {done} of {n} files…", done) : u ? tn(p.total, "Unstaging {done} of {n} file…", "Unstaging {done} of {n} files…", done) : tn(p.total, "Discarding {done} of {n} file…", "Discarding {done} of {n} files…", done);
+    else text = `${s ? tn(p.total, "Staging {done} of {n} file", "Staging {done} of {n} files", done) : u ? tn(p.total, "Unstaging {done} of {n} file", "Unstaging {done} of {n} files", done) : tn(p.total, "Discarding {done} of {n} file", "Discarding {done} of {n} files", done)} · ${timeLeft(p.left)}`;
+  }
   return (
     <div className="files-busy faint" role="status">
       <span className="spinner" />
@@ -1531,8 +1589,8 @@ export function FileList({
         {(more > 0 ? list.slice(0, MAX_ROWS) : list).map((f) => row(f))}
         {more > 0 && (
           <li className="row" style={{ gap: 8, padding: "6px 14px", fontSize: 12, color: "var(--muted)" }}>
-            <span className="grow">{plural(more, "more file")}</span>
-            <button className="btn btn-sm btn-ghost" onClick={() => setAll(true)}>Show all</button>
+            <span className="grow">{tn(more, "{n} more file", "{n} more files")}</span>
+            <button className="btn btn-sm btn-ghost" onClick={() => setAll(true)}>{t("Show all")}</button>
           </li>
         )}
         {ctxMenu}
@@ -1657,31 +1715,31 @@ function MapFiles({
   const [fold, toggleFold] = useFold(mode);
   const root = useCheckoutPath(pid, b.name);
   return (
-    <section className="map-files" aria-label={`Files of ${b.name}`}>
+    <section className="map-files" aria-label={t("Files of {branch}", { branch: b.name })}>
       <div className="map-files-head">
         <Seg<Mode>
-          label="Files"
+          label={t("Files")}
           grid
           value={mode}
           onChange={onMode}
           options={[
-            { value: "wip", label: b.wip > 0 ? <span className="wip-badge">WIP {b.wip}</span> : <>WIP <span className="faint">0</span></> },
-            { value: "branch", label: "Branch" },
-            { value: "project", label: "Project" },
+            { value: "wip", label: b.wip > 0 ? <span className="wip-badge">{t("WIP {n}", { n: num(b.wip) })}</span> : tx("WIP {n}", { n: <span className="faint">0</span> }) },
+            { value: "branch", label: t("Branch") },
+            { value: "project", label: t("Project") },
           ]}
         />
         {asTree && (
           <button
             className="btn btn-sm btn-icon"
-            aria-label={fold.closed ? "Expand all folders" : "Collapse all folders"}
-            data-tip={fold.closed ? "Expand all" : "Collapse all"}
+            aria-label={fold.closed ? t("Expand all folders") : t("Collapse all folders")}
+            data-tip={fold.closed ? t("Expand all") : t("Collapse all")}
             aria-expanded={!fold.closed}
             onClick={toggleFold}
           >
             <Icon name="chevronDown" size={12} className="chev" />
           </button>
         )}
-        <button className="btn btn-sm btn-icon" aria-label={asTree ? "Show files as a list" : "Show files as a tree"} data-tip={asTree ? "List view" : "Tree view"} onClick={() => setAsTree(!asTree)}>
+        <button className="btn btn-sm btn-icon" aria-label={asTree ? t("Show files as a list") : t("Show files as a tree")} data-tip={asTree ? t("List view") : t("Tree view")} onClick={() => setAsTree(!asTree)}>
           <Icon name={asTree ? "menu" : "folder"} size={12} />
         </button>
       </div>
@@ -1698,15 +1756,15 @@ function MapFiles({
             current={current}
             tree={asTree}
             fold={fold}
-            menu={(t) => [
-              { id: "copy", label: "Copy path", icon: "copy", run: () => copyToClipboard(t.path) },
+            menu={(ft) => [
+              { id: "copy", label: t("Copy path"), icon: "copy", run: () => copyToClipboard(ft.path) },
               ...(isLocal && root
                 ? [{
                     id: "reveal",
-                    label: "Open in file explorer",
+                    label: t("Open in file explorer"),
                     icon: "folder" as const,
-                    disabled: t.files.every((f) => f.status === "D"),
-                    run: () => revealPath(`${root}/${t.path}`).catch((e) => toast(String(e), "error")),
+                    disabled: ft.files.every((f) => f.status === "D"),
+                    run: () => revealPath(`${root}/${ft.path}`).catch((e) => toast(String(e), "error")),
                   }]
                 : []),
             ]}
@@ -1719,7 +1777,7 @@ function MapFiles({
         )}
         {files.data && list.length === 0 && (
           <li className="empty">
-            {mode === "wip" ? (checkedOut ? "No uncommitted changes." : "Not checked out: nothing uncommitted here.") : mode === "project" ? "No files." : hasBase ? "No changes on this branch yet." : "Nothing to compare: it is the base branch."}
+            {mode === "wip" ? (checkedOut ? t("No uncommitted changes.") : t("Not checked out: nothing uncommitted here.")) : mode === "project" ? t("No files.") : hasBase ? t("No changes on this branch yet.") : t("Nothing to compare: it is the base branch.")}
           </li>
         )}
       </ul>
@@ -1852,7 +1910,7 @@ export function MapDiff({
   }, []);
   const cut = f ? f.path.lastIndexOf("/") : -1;
   return (
-    <section className="map-diff" aria-label={f ? `Changes to ${f.path}` : "File"}>
+    <section className="map-diff" aria-label={f ? t("Changes to {path}", { path: f.path }) : t("File")}>
       <div className="code-file">
         {/* Scrolls sideways when narrow, so close stays in view. */}
         <div className="code-file-scroll">
@@ -1867,17 +1925,17 @@ export function MapDiff({
                 {f.additions ? <span className="c-add">+{f.additions}</span> : null}
                 {f.deletions ? <span className="c-del">−{f.deletions}</span> : null}
               </span>
-              {mode !== "branch" && <span className="faint ellipsis code-note">{mode === "wip" ? (f.staged ? "staged" : "not staged") : unchanged ? "unchanged on this branch" : "changed on this branch"}</span>}
+              {mode !== "branch" && <span className="faint ellipsis code-note">{mode === "wip" ? (f.staged ? t("staged") : t("not staged")) : unchanged ? t("unchanged on this branch") : t("changed on this branch")}</span>}
             </>
           )}
           <span className="grow" />
           {listed.length > 1 && (
-            <span className="code-files" role="group" aria-label="Files">
-              <button className="btn btn-ghost btn-sm btn-icon" aria-label="Previous file ([)" data-tip="Previous file ([)" disabled={at <= 0} onClick={() => keys.current.file(-1)}>
+            <span className="code-files" role="group" aria-label={t("Files")}>
+              <button className="btn btn-ghost btn-sm btn-icon" aria-label={t("Previous file ([)")} data-tip={t("Previous file ([)")} disabled={at <= 0} onClick={() => keys.current.file(-1)}>
                 <Icon name="chevronLeft" size={12} />
               </button>
-              <span>{at >= 0 ? `File ${at + 1} of ${listed.length}` : `${listed.length} files`}</span>
-              <button className="btn btn-ghost btn-sm btn-icon" aria-label="Next file (])" data-tip="Next file (])" disabled={at >= listed.length - 1} onClick={() => keys.current.file(1)}>
+              <span>{at >= 0 ? t("File {n} of {total}", { n: num(at + 1), total: num(listed.length) }) : tn(listed.length, "{n} file", "{n} files")}</span>
+              <button className="btn btn-ghost btn-sm btn-icon" aria-label={t("Next file (])")} data-tip={t("Next file (])")} disabled={at >= listed.length - 1} onClick={() => keys.current.file(1)}>
                 <Icon name="chevronRight" size={12} />
               </button>
             </span>
@@ -1885,13 +1943,13 @@ export function MapDiff({
           {f && <FileModes path={f.path} blobs={blobs.data} image={image} unchanged={unchanged} {...{ imageMode, setImageMode, diffMode, setDiffMode, preview, setPreview, setSvgCode }} />}
           {f && <RevealFile root={f.status === "D" ? undefined : root} path={f.path} />}
           {f && onHistory && (
-            <button className="btn btn-sm" aria-label="File history" data-tip="Commits that changed this file" onClick={() => onHistory(f.path)}>
+            <button className="btn btn-sm" aria-label={t("File history")} data-tip={t("Commits that changed this file")} onClick={() => onHistory(f.path)}>
               <Icon name="history" size={12} />
-              <span className="hide-narrow">History</span>
+              <span className="hide-narrow">{t("History")}</span>
             </button>
           )}
         </div>
-        <button className="btn btn-sm btn-icon" aria-label="Close the file (Esc)" data-tip="Close (Esc)" onClick={onClose}>
+        <button className="btn btn-sm btn-icon" aria-label={t("Close the file (Esc)")} data-tip={t("Close (Esc)")} onClick={onClose}>
           <Icon name="close" size={12} />
         </button>
       </div>
@@ -1912,7 +1970,7 @@ export function MapDiff({
         )}
         {(files && !f) || (!image && diff.data?.length === 0) || (unchanged && !image && text === null) ? (
           <div className="empty" style={{ fontFamily: "var(--sans)" }}>
-            {!f ? "This file has no changes here anymore." : unchanged ? "Binary file." : f.status === "R" ? "Renamed, no other changes." : "No textual changes in this file."}
+            {!f ? t("This file has no changes here anymore.") : unchanged ? t("Binary file.") : f.status === "R" ? t("Renamed, no other changes.") : t("No textual changes in this file.")}
           </div>
         ) : null}
       </div>
@@ -1932,7 +1990,7 @@ export function useCheckoutPath(pid: string, branch: string) {
 export function RevealFile({ root, path }: { root?: string; path: string }) {
   if (!isLocal || !root) return null;
   return (
-    <button className="btn btn-sm btn-icon" aria-label="Open in file explorer" data-tip="Open in file explorer" onClick={() => revealPath(`${root}/${path}`).catch((e) => toast(String(e), "error"))}>
+    <button className="btn btn-sm btn-icon" aria-label={t("Open in file explorer")} data-tip={t("Open in file explorer")} onClick={() => revealPath(`${root}/${path}`).catch((e) => toast(String(e), "error"))}>
       <Icon name="folder" size={12} />
     </button>
   );
@@ -2053,7 +2111,7 @@ export function MergeModal({
     // No base known: the engine works out where it goes.
     if (deleting) nav.forgetBranches(pid, [branch], into || undefined);
     void runTask({
-      label: into ? `Merging ${branch} into ${into}…` : `Merging ${branch}…`,
+      label: into ? t("Merging {branch} into {into}…", { branch, into }) : t("Merging {branch}…", { branch }),
       conflictsIn: pid,
       hide: [...(deleting ? [branchKey(pid, branch)] : []), ...(worktree ? [wtKey(worktree)] : [])],
       invalidate: [["overview", pid], ["files", pid], ["diff", pid], ["commits", pid], ...(worktree ? [["worktrees"], ["agents"]] : [])],
@@ -2063,22 +2121,32 @@ export function MergeModal({
         let wtError: string | undefined;
         // Deleting the branch took its worktree along.
         if (worktree && !r.deleted) {
-          say(`Merged ${branch} into ${r.into}, deleting its worktree…`);
+          say(t("Merged {branch} into {into}, deleting its worktree…", { branch, into: r.into }));
           wtError = await call("worktrees.remove", { projectId: pid, branch, path: worktree }).then(() => undefined, (e: Error) => e.message);
         }
         if (worktree && !wtError) await droppedWorktree(queryClient, pid, branch, worktree);
         return { ...r, wtError };
       },
       done: (r) =>
-        `${r.alreadyMerged ? `${branch} was already in ${r.into}` : `Merged ${branch} into ${r.into}`}${r.switched ? ` · switched to ${r.into}` : ""}${r.deleted ? " · branch deleted" : ""}${worktree && !r.wtError ? " · worktree deleted" : ""}${r.pushed ? " · pushed" : ""}${r.retagged ? ` · ${r.retagged} moved` : ""}${r.stayed ? ` · stayed put: ${r.stayed}` : ""}`,
+        [
+          r.alreadyMerged ? t("{branch} was already in {into}", { branch, into: r.into }) : t("Merged {branch} into {into}", { branch, into: r.into }),
+          r.switched && t("switched to {branch}", { branch: r.into }),
+          r.deleted && t("branch deleted"),
+          worktree && !r.wtError && t("worktree deleted"),
+          r.pushed && t("pushed"),
+          r.retagged && t("{tag} moved", { tag: r.retagged }),
+          r.stayed && t("stayed put: {reason}", { reason: r.stayed }),
+        ]
+          .filter(Boolean)
+          .join(" · "),
     }).then((r) => {
       if (!r) return;
       // The merge went through but a step after it did not: each stays until clicked, like a failed merge.
       const failed = [
-        r.pushError && `Merged, but pushing ${r.into} failed: ${r.pushError}`,
-        r.tagError && `Merged, but moving its release tag failed: ${r.tagError}`,
-        r.deleteError && `Merged, but deleting ${branch} failed: ${r.deleteError}`,
-        r.wtError && `Merged, but deleting the worktree failed: ${r.wtError}`,
+        r.pushError && t("Merged, but pushing {branch} failed: {error}", { branch: r.into, error: r.pushError }),
+        r.tagError && t("Merged, but moving its release tag failed: {error}", { error: r.tagError }),
+        r.deleteError && t("Merged, but deleting {branch} failed: {error}", { branch, error: r.deleteError }),
+        r.wtError && t("Merged, but deleting the worktree failed: {error}", { error: r.wtError }),
       ];
       for (const e of failed) if (e) toast(e, "error", Infinity);
       // The selection follows the main checkout to where the work landed.
@@ -2091,12 +2159,12 @@ export function MergeModal({
       {inline}
       <span className="split-btn btn-fill">
         <button className="btn btn-primary btn-md split-main" onClick={() => (wip ? setAsking(true) : run())}>
-          <span className="ellipsis">Merge into {base}</span>
+          <span className="ellipsis">{t("Merge into {branch}", { branch: base })}</span>
         </button>
         <button
           className="btn btn-primary btn-md btn-icon split-more"
-          aria-label="Merge into another branch"
-          data-tip="Merge into another branch"
+          aria-label={t("Merge into another branch")}
+          data-tip={t("Merge into another branch")}
           aria-haspopup="menu"
           disabled={!others.length}
           onClick={(e) => {
@@ -2112,9 +2180,9 @@ export function MergeModal({
           x={pick.x}
           y={pick.y}
           alignRight
-          label="Merge into"
-          search="Filter branches"
-          items={others.map((b) => ({ id: b, label: <span className="mono">{b}</span>, text: b, icon: b === base ? "check" : undefined, hint: b === defaultBase ? "its base" : undefined, run: () => setBase(b) }))}
+          label={t("Merge into")}
+          search={t("Filter branches")}
+          items={others.map((b) => ({ id: b, label: <span className="mono">{b}</span>, text: b, icon: b === base ? "check" : undefined, hint: b === defaultBase ? t("its base") : undefined, run: () => setBase(b) }))}
           onClose={() => setPick(null)}
         />
       )}
@@ -2124,50 +2192,50 @@ export function MergeModal({
   const body = (
     <>
       <div className="m-row">
-        <span>How</span>
+        <span>{t("How")}</span>
         <Seg
           grid
-          label="How to merge"
+          label={t("How to merge")}
           value={opts.rebase ? "rebase" : "merge"}
           onChange={(v) => set({ rebase: v === "rebase" })}
-          options={[{ value: "merge", label: "Merge commit" }, { value: "rebase", label: "Rebase & fast-forward" }]}
+          options={[{ value: "merge", label: t("Merge commit") }, { value: "rebase", label: t("Rebase & fast-forward") }]}
         />
       </div>
       <div className="m-row">
-        <span>What happens</span>
+        <span>{t("What happens")}</span>
         <ol className="stops">
-          <Stop label={<><span className="mono">{base}</span> catches up with origin</>} />
-          <Stop label={<>Squash <span className="mono">{branch}</span> into one renamed commit</>} on={opts.squash} onToggle={() => set({ squash: !opts.squash })}>
+          <Stop label={tx("{branch} catches up with origin", { branch: <span className="mono">{base}</span> })} />
+          <Stop label={tx("Squash {branch} into one renamed commit", { branch: <span className="mono">{branch}</span> })} on={opts.squash} onToggle={() => set({ squash: !opts.squash })}>
             <Seg
               grid
-              label="Squashed commit summary"
+              label={t("Squashed commit summary")}
               value={opts.squashMessage}
               onChange={(v) => set({ squashMessage: v })}
               options={[
                 { value: "branch", label: <span className="mono ellipsis">squash | {branch.replace(/-/g, " ")}</span> },
-                { value: "ai", label: <span className="row" style={{ gap: 6, justifyContent: "center" }}><Icon name="sparkle" size={11} />AI writes it</span> },
+                { value: "ai", label: <span className="row" style={{ gap: 6, justifyContent: "center" }}><Icon name="sparkle" size={11} />{t("AI writes it")}</span> },
               ]}
             />
           </Stop>
           <Stop
-            label={opts.rebase ? <>Replayed on top of <span className="mono">{base}</span>, which fast-forwards to it</> : <>A merge commit on <span className="mono">{base}</span></>}
+            label={opts.rebase ? tx("Replayed on top of {branch}, which fast-forwards to it", { branch: <span className="mono">{base}</span> }) : tx("A merge commit on {branch}", { branch: <span className="mono">{base}</span> })}
           />
-          {!stay && <Stop label={<>Switch to <span className="mono">{base}</span></>} />}
-          <Stop label={<>Push <span className="mono">{base}</span> to origin</>} on={opts.push} onToggle={() => set({ push: !opts.push })} />
-          <Stop label={<>Delete <span className="mono">{branch}</span>, here and on origin</>} on={opts.deleteBranch} onToggle={() => set({ deleteBranch: !opts.deleteBranch })} />
+          {!stay && <Stop label={tx("Switch to {branch}", { branch: <span className="mono">{base}</span> })} />}
+          <Stop label={tx("Push {branch} to origin", { branch: <span className="mono">{base}</span> })} on={opts.push} onToggle={() => set({ push: !opts.push })} />
+          <Stop label={tx("Delete {branch}, here and on origin", { branch: <span className="mono">{branch}</span> })} on={opts.deleteBranch} onToggle={() => set({ deleteBranch: !opts.deleteBranch })} />
         </ol>
       </div>
       <div className="m-row">
-        <span>Uncommitted</span>
+        <span>{t("Uncommitted")}</span>
         <p className="m-text">
-          Changes where <span className="mono">{base}</span> is checked out stay, unless the merge changes those files
-          {opts.rebase ? <>. Where <span className="mono">{branch}</span> is checked out, it must have none.</> : "."}
+          {tx("Changes where {branch} is checked out stay, unless the merge changes those files.", { branch: <span className="mono">{base}</span> })}
+          {opts.rebase && <> {tx("Where {branch} is checked out, it must have none.", { branch: <span className="mono">{branch}</span> })}</>}
         </p>
       </div>
       <div className="m-row">
-        <span>Conflicts</span>
+        <span>{t("Conflicts")}</span>
         <p className="m-text">
-          {opts.resolveConflicts ? "AI resolves them, which can take a few minutes. If it can't, nothing changes." : <>Nothing changes: rebase onto <span className="mono">{base}</span> and resolve first.</>}
+          {opts.resolveConflicts ? t("AI resolves them, which can take a few minutes. If it can't, nothing changes.") : tx("Nothing changes: rebase onto {branch} and resolve first.", { branch: <span className="mono">{base}</span> })}
         </p>
       </div>
     </>
@@ -2177,9 +2245,9 @@ export function MergeModal({
   if (inline) return <div className="ag-finish">{body}<div className="ag-finish-foot">{footer}</div></div>;
   return (
     <Modal
-      title="Merge branch"
-      route={<Route from={branch} to={base} label={base === defaultBase && view?.ahead ? plural(view.ahead, "commit") : undefined} />}
-      hint={<EnterHint verb="merge" />}
+      title={t("Merge branch")}
+      route={<Route from={branch} to={base} label={base === defaultBase && view?.ahead ? tn(view.ahead, "{n} commit", "{n} commits") : undefined} />}
+      hint={<EnterHint verb={t("merge")} />}
       onClose={onClose}
       footer={footer}
     >
@@ -2198,9 +2266,10 @@ function WipModal({ pid, branch, into, files, op, onClose, onClean }: { pid: str
   const inv = [["overview", pid], ["files", pid], ["diff", pid], ["commits", pid]];
   const commit = useAction<{ sha: string; message: string; aiWritten: boolean }>("workspace.commit", {
     invalidate: inv,
-    success: (r) => `${r.aiWritten ? "AI wrote: " : "Committed: "}${r.message.split("\n")[0]}`,
+    success: (r) => (r.aiWritten ? t("AI wrote: {message}", { message: r.message.split("\n")[0] }) : t("Committed: {message}", { message: r.message.split("\n")[0] })),
   });
-  const discard = useAction("workspace.discard", { invalidate: inv, success: "Changes discarded" });
+  const discard = useAction("workspace.discard", { invalidate: inv, success: t("Changes discarded") });
+  const merge = op === "Merge";
   const busy = commit.isPending || discard.isPending;
   const error = commit.error ?? discard.error;
   const stageAndCommit = () => commit.mutateAsync({ projectId: pid, branch, message: summary.trim(), all: true }).then(onClean, () => {});
@@ -2214,38 +2283,40 @@ function WipModal({ pid, branch, into, files, op, onClose, onClean }: { pid: str
   if (confirming)
     return (
       <Confirm
-        title="Discard uncommitted changes"
-        sub={<span className="mono">{branch} · {plural(files, "file")}</span>}
-        action={`Discard & ${op}`}
+        title={t("Discard uncommitted changes")}
+        sub={<span className="mono">{branch} · {tn(files, "{n} file", "{n} files")}</span>}
+        action={merge ? t("Discard & Merge") : t("Discard & Continue")}
         busy={discard.isPending}
         onBack={() => setConfirming(false)}
         onConfirm={throwAway}
       >
-        Every uncommitted change on <span className="mono">{branch}</span> is thrown away, untracked files included, then {op === "Merge" ? "the merge starts" : "the worktree is deleted"}.
+        {merge
+          ? tx("Every uncommitted change on {branch} is thrown away, untracked files included, then the merge starts.", { branch: <span className="mono">{branch}</span> })
+          : tx("Every uncommitted change on {branch} is thrown away, untracked files included, then the worktree is deleted.", { branch: <span className="mono">{branch}</span> })}
       </Confirm>
     );
   return (
     <Modal
-      title="Uncommitted changes"
+      title={t("Uncommitted changes")}
       focusSelf
-      sub={op === "Merge" ? `${plural(files, "file")} the merge would leave out` : `${plural(files, "file")} in the worktree about to be deleted`}
-      route={into ? <Route from={branch} to={into} label="merge waits" wait /> : undefined}
+      sub={merge ? tn(files, "{n} file the merge would leave out", "{n} files the merge would leave out") : tn(files, "{n} file in the worktree about to be deleted", "{n} files in the worktree about to be deleted")}
+      route={into ? <Route from={branch} to={into} label={t("merge waits")} wait /> : undefined}
       onClose={() => !busy && onClose()}
       footer={
         <>
-          <button className="btn btn-md btn-danger" disabled={busy} data-tip={`Throw away every uncommitted change on ${branch}, then ${op.toLowerCase()}`} onClick={() => setConfirming(true)}>
-            Discard & {op}
+          <button className="btn btn-md btn-danger" disabled={busy} data-tip={merge ? t("Throw away every uncommitted change on {branch}, then merge", { branch }) : t("Throw away every uncommitted change on {branch}, then continue", { branch })} onClick={() => setConfirming(true)}>
+            {merge ? t("Discard & Merge") : t("Discard & Continue")}
           </button>
-          <button className="btn btn-md btn-primary" disabled={busy || (!aiOn && !summary.trim())} data-tip={`Commit every change on ${branch}, then ${op.toLowerCase()}`} onClick={stageAndCommit}>
+          <button className="btn btn-md btn-primary" disabled={busy || (!aiOn && !summary.trim())} data-tip={merge ? t("Commit every change on {branch}, then merge", { branch }) : t("Commit every change on {branch}, then continue", { branch })} onClick={stageAndCommit}>
             {commit.isPending && <span className="spinner" />}
-            Commit, then {op.toLowerCase()}
+            {merge ? t("Commit, then merge") : t("Commit, then continue")}
           </button>
         </>
       }
     >
       {list.length > 0 && (
         <div className="m-row">
-          <span>Files</span>
+          <span>{t("Files")}</span>
           <ul className="run-files">
             {list.slice(0, 6).map((f) => (
               <li key={`${f.staged ? "s" : "u"}:${f.path}`} className="row" style={{ gap: 8, margin: 0 }}>
@@ -2257,16 +2328,16 @@ function WipModal({ pid, branch, into, files, op, onClose, onClean }: { pid: str
                 </span>
               </li>
             ))}
-            {list.length > 6 && <li className="faint">{plural(list.length - 6, "more file")}</li>}
+            {list.length > 6 && <li className="faint">{tn(list.length - 6, "{n} more file", "{n} more files")}</li>}
           </ul>
         </div>
       )}
       <div className="field">
-        <label htmlFor="wip-summary">Commit as</label>
+        <label htmlFor="wip-summary">{t("Commit as")}</label>
         <input
           id="wip-summary"
           className="input"
-          placeholder={aiOn ? "Empty: AI writes the message" : "Commit summary"}
+          placeholder={aiOn ? t("Empty: AI writes the message") : t("Commit summary")}
           value={summary}
           disabled={busy}
           onChange={(e) => setSummary(e.target.value)}
@@ -2279,30 +2350,39 @@ function WipModal({ pid, branch, into, files, op, onClose, onClean }: { pid: str
 
 function ResetBranchModal({ pid, view, onClose }: { pid: string; view: BranchView; onClose: () => void }) {
   const { name: branch, upstream } = view;
-  const reset = useAction("branches.reset", { invalidate: [["overview", pid], ["files", pid], ["diff", pid], ["commits", pid]], success: `Reset ${branch} to ${upstream}` });
+  const reset = useAction("branches.reset", { invalidate: [["overview", pid], ["files", pid], ["diff", pid], ["commits", pid]], success: t("Reset {branch} to {upstream}", { branch, upstream: upstream ?? "" }) });
+  const names = { branch: <span className="mono">{branch}</span>, upstream: <span className="mono">{upstream}</span> };
   return (
     <Modal
-      title="Reset to origin"
-      route={<Route from={branch} to={upstream} label="moves to" />}
-      hint="This cannot be undone."
+      title={t("Reset to origin")}
+      route={<Route from={branch} to={upstream} label={t("moves to")} />}
+      hint={t("This cannot be undone.")}
       onClose={onClose}
       footer={
         <>
           <button className="btn btn-md" autoFocus onClick={onClose}>
-            Back
+            {t("Back")}
           </button>
           <button className="btn btn-md btn-danger" disabled={reset.isPending} onClick={() => reset.mutate({ projectId: pid, branch }, { onSuccess: onClose })}>
             {reset.isPending && <span className="spinner" />}
-            Reset branch
+            {t("Reset branch")}
           </button>
         </>
       }
     >
       <p style={{ margin: 0, lineHeight: 1.55 }}>
-        Moves <span className="mono">{branch}</span> to exactly where <span className="mono">{upstream}</span> is
-        {view.upstreamBehind > 0 && <>, taking its {plural(view.upstreamBehind, "new commit")}</>}.
-        {view.upstreamAhead > 0 && <> The {plural(view.upstreamAhead, "local commit")} not on origin {view.upstreamAhead === 1 ? "is" : "are"} dropped{view.upstreamRewritten && <>: {view.upstreamAhead === 1 ? "it was" : "they were"} on origin before someone force pushed it</>}.</>}
-        {view.checkedOut && view.wip > 0 && <> Uncommitted changes in its checkout are lost ({plural(view.wip, "file")}).</>}
+        {view.upstreamBehind > 0
+          ? withNodes(tn(view.upstreamBehind, "Moves {branch} to exactly where {upstream} is, taking its {n} new commit.", "Moves {branch} to exactly where {upstream} is, taking its {n} new commits."), names)
+          : tx("Moves {branch} to exactly where {upstream} is.", names)}
+        {view.upstreamAhead > 0 && (
+          <>
+            {" "}
+            {view.upstreamRewritten
+              ? tn(view.upstreamAhead, "The {n} local commit not on origin is dropped: it was on origin before someone force pushed it.", "The {n} local commits not on origin are dropped: they were on origin before someone force pushed it.")
+              : tn(view.upstreamAhead, "The {n} local commit not on origin is dropped.", "The {n} local commits not on origin are dropped.")}
+          </>
+        )}
+        {view.checkedOut && view.wip > 0 && <> {tn(view.wip, "Uncommitted changes in its checkout are lost ({n} file).", "Uncommitted changes in its checkout are lost ({n} files).")}</>}
       </p>
       {reset.error && <ErrorBox error={reset.error} />}
     </Modal>
@@ -2314,32 +2394,34 @@ function ForcePushModal({ pid, view, onClose }: { pid: string; view: BranchView;
   const push = useAction("workspace.push", {
     invalidate: [["overview", pid], ["files", pid], ["diff", pid], ["commits", pid]],
     patch: (qc) => patchOverview(qc, pid, branch, (b) => pushed(b, true)),
-    success: `Force pushed ${branch}`,
+    success: t("Force pushed {branch}", { branch }),
   });
+  const names = { branch: <span className="mono">{branch}</span>, upstream: <span className="mono">{upstream}</span> };
   return (
     <Modal
-      title="Force push"
-      route={<Route from={branch} to={upstream} label="replaces" />}
-      hint="Origin can't take it back."
+      title={t("Force push")}
+      route={<Route from={branch} to={upstream} label={t("replaces")} />}
+      hint={t("Origin can't take it back.")}
       onClose={onClose}
       footer={
         <>
           <button className="btn btn-md" autoFocus onClick={onClose}>
-            Back
+            {t("Back")}
           </button>
           <button className="btn btn-md btn-danger" disabled={push.isPending} onClick={() => push.mutate({ projectId: pid, branch, force: true }, { onSuccess: onClose })}>
             {push.isPending && <span className="spinner" />}
-            Force push
+            {t("Force push")}
           </button>
         </>
       }
     >
       <p style={{ margin: 0, lineHeight: 1.55 }}>
-        Replaces <span className="mono">{upstream}</span> with <span className="mono">{branch}</span>
-        {view.upstreamBehind > 0 && <>: the {plural(view.upstreamBehind, "commit")} only on origin {view.upstreamBehind === 1 ? "goes" : "go"} away</>}.
+        {view.upstreamBehind > 0
+          ? withNodes(tn(view.upstreamBehind, "Replaces {upstream} with {branch}: the {n} commit only on origin goes away.", "Replaces {upstream} with {branch}: the {n} commits only on origin go away."), names)
+          : tx("Replaces {upstream} with {branch}.", names)}{" "}
         {view.rewritten
-          ? <> They were on {branch} before it was rewritten (rebased or reset), so nothing you haven't seen is lost.</>
-          : <> Some were never on {branch}: someone else may have pushed them. Git refuses those, so pull or reset first.</>}
+          ? t("They were on {branch} before it was rewritten (rebased or reset), so nothing you haven't seen is lost.", { branch })
+          : t("Some were never on {branch}: someone else may have pushed them. Git refuses those, so pull or reset first.", { branch })}
       </p>
       {push.error && <ErrorBox error={push.error} />}
     </Modal>
@@ -2356,53 +2438,51 @@ function RenameBranchModal({ pid, view, onClose, onRenamed }: { pid: string; vie
   const to = release ? `release/${name.trim().replace(/^v/, "")}` : name.trim();
   const rename = useAction<RenameResult, { projectId: string; branch: string; name: string; remote: boolean }>("branches.rename", {
     invalidate: [["overview", pid], ["files", pid], ["commits", pid], ["worktrees"], ["agents"]],
-    success: (r) => `Renamed ${view.name} to ${to}${r.changelog ? ". CHANGELOG.md updated in a commit: push it to share it" : ""}`,
+    success: (r) => (r.changelog ? t("Renamed {branch} to {name}. CHANGELOG.md updated in a commit: push it to share it", { branch: view.name, name: to }) : t("Renamed {branch} to {name}", { branch: view.name, name: to })),
   });
   const submit = () =>
     to !== view.name &&
     name.trim() &&
     rename.mutate({ projectId: pid, branch: view.name, name: to, remote: onOrigin }, {
       onSuccess: (r) => {
-        if (r.changelogError) toast(`Renamed, but committing CHANGELOG.md failed: ${r.changelogError}`, "error");
+        if (r.changelogError) toast(t("Renamed, but committing CHANGELOG.md failed: {error}", { error: r.changelogError }), "error");
         onRenamed(to);
         onClose();
       },
     });
   return (
     <Modal
-      title={release ? "Rename release" : "Rename branch"}
-      route={to && to !== view.name ? <Route from={view.name} to={to} label="renamed" make wait /> : undefined}
+      title={release ? t("Rename release") : t("Rename branch")}
+      route={to && to !== view.name ? <Route from={view.name} to={to} label={t("renamed")} make wait /> : undefined}
       sub={to && to !== view.name ? undefined : <span className="mono">{view.name}</span>}
-      hint={<EnterHint verb="rename" />}
+      hint={<EnterHint verb={t("rename")} />}
       onClose={onClose}
       footer={
         <>
           <button className="btn btn-md btn-primary" disabled={!name.trim() || to === view.name || rename.isPending} onClick={submit}>
             {rename.isPending && <span className="spinner" />}
-            Rename
+            {t("Rename")}
           </button>
         </>
       }
     >
       <form className="col" style={{ gap: 14 }} onSubmit={(e) => { e.preventDefault(); submit(); }}>
         <div className="field">
-          <label htmlFor="rename-to">{release ? "Version" : "New name"}</label>
+          <label htmlFor="rename-to">{release ? t("Version") : t("New name")}</label>
           <input id="rename-to" className="input mono" autoFocus value={name} onChange={(e) => setName(e.target.value)} />
         </div>
         <p style={{ margin: 0, lineHeight: 1.55 }}>
-          {release && <>The branch becomes <span className="mono">{to}</span>, and the branches and tickets planned in {release} move to it. A CHANGELOG.md section for {release} is renamed in a commit. </>}
-          {onOrigin ? (
-            <>Renamed on origin for everyone: they see <span className="mono">{to}</span> on their next fetch. On GitHub, open pull requests follow it.</>
-          ) : view.remote ? (
-            <><span className="mono">origin/{view.name}</span> keeps its name.</>
-          ) : (
-            "Not on origin: renamed here only."
-          )}
+          {release && <>{tx("The branch becomes {branch}, and the branches and tickets planned in {release} move to it. A CHANGELOG.md section for {release} is renamed in a commit.", { branch: <span className="mono">{to}</span>, release })} </>}
+          {onOrigin
+            ? tx("Renamed on origin for everyone: they see {branch} on their next fetch. On GitHub, open pull requests follow it.", { branch: <span className="mono">{to}</span> })
+            : view.remote
+              ? tx("{branch} keeps its name.", { branch: <span className="mono">origin/{view.name}</span> })
+              : t("Not on origin: renamed here only.")}
         </p>
         {view.local && view.remote && (
           <label className="check">
             <input type="checkbox" checked={alsoOrigin} onChange={() => setAlsoOrigin(!alsoOrigin)} />
-            <span>Also rename it on origin, for everyone</span>
+            <span>{t("Also rename it on origin, for everyone")}</span>
           </label>
         )}
       </form>
@@ -2428,7 +2508,7 @@ export function TargetBranchModal({
   onTargeted: (parent: string) => void;
 }) {
   const [picked, setPicked] = useState<string | null>(null);
-  const move = useAction("branches.setParent", { invalidate: [["overview", pid], ["files", pid], ["diff", pid], ["commits", pid]], success: () => `${branch} now targets ${labelOf(picked ?? "")}` });
+  const move = useAction("branches.setParent", { invalidate: [["overview", pid], ["files", pid], ["diff", pid], ["commits", pid]], success: () => t("{branch} now targets {target}", { branch, target: labelOf(picked ?? "") }) });
   const base = branches.find((b) => b.name === branch)?.parent ?? "";
   const choices = useMemo(() => {
     const parentOf = new Map(branches.map((b) => [b.name, b.parent ?? null]));
@@ -2446,15 +2526,15 @@ export function TargetBranchModal({
   const submit = () => picked && move.mutate({ projectId: pid, branch, parent: picked }, { onSuccess: () => onTargeted(picked) });
   return (
     <Modal
-      title="Target a specific branch"
-      route={picked ? <Route from={labelOf(branch)} to={labelOf(picked)} label="merges into" wait /> : undefined}
-      sub={picked ? undefined : <><span className="mono">{labelOf(branch)}</span> merges into it from now on</>}
-      hint={<EnterHint verb="target" />}
+      title={t("Target a specific branch")}
+      route={picked ? <Route from={labelOf(branch)} to={labelOf(picked)} label={t("merges into")} wait /> : undefined}
+      sub={picked ? undefined : tx("{branch} merges into it from now on", { branch: <span className="mono">{labelOf(branch)}</span> })}
+      hint={<EnterHint verb={t("target")} />}
       onClose={onClose}
       footer={
         <button className="btn btn-md btn-primary" disabled={!picked || move.isPending} onClick={submit}>
           {move.isPending && <span className="spinner" />}
-          Target {picked ? labelOf(picked) : "it"}
+          {picked ? t("Target {branch}", { branch: labelOf(picked) }) : t("Target it")}
         </button>
       }
     >
@@ -2475,21 +2555,21 @@ function BranchPicker({ choices, labelOf, picked, onPick }: { choices: BranchVie
   const shown = q ? sorted.filter((b) => b.name.toLowerCase().includes(q) || labelOf(b.name).toLowerCase().includes(q)) : sorted;
   return (
     <>
-      <input className="input" placeholder="Filter branches" autoFocus value={query} onChange={(e) => setQuery(e.target.value)} />
+      <input className="input" placeholder={t("Filter branches")} autoFocus value={query} onChange={(e) => setQuery(e.target.value)} />
       <ul className="col" style={{ margin: 0, padding: 0, listStyle: "none", gap: 4, maxHeight: 320, overflowY: "auto" }}>
         {shown.map((b) => (
           <li key={b.name}>
             <label className="check">
               <input type="radio" name="branch" checked={picked === b.name} onChange={() => onPick(b.name)} />
               <span className="mono ellipsis">{labelOf(b.name)}</span>
-              {b.role === "trunk" && <span className="tag">trunk</span>}
-              {b.role === "release" && <span className="tag">release</span>}
-              {b.shipped && <span className="tag released">released</span>}
-              {!b.local && <span className="tag" title="Only on origin">origin</span>}
+              {b.role === "trunk" && <span className="tag">{t("trunk")}</span>}
+              {b.role === "release" && <span className="tag">{t("release")}</span>}
+              {b.shipped && <span className="tag released">{t("released")}</span>}
+              {!b.local && <span className="tag" title={t("Only on origin")}>origin</span>}
             </label>
           </li>
         ))}
-        {!shown.length && <li className="faint">No branch matches “{query}”.</li>}
+        {!shown.length && <li className="faint">{t("No branch matches “{query}”.", { query })}</li>}
       </ul>
     </>
   );
@@ -2499,21 +2579,21 @@ function BranchPicker({ choices, labelOf, picked, onPick }: { choices: BranchVie
 function RebaseOntoModal({ pid, branch, onto, onClose }: { pid: string; branch: string; onto: string; onClose: () => void }) {
   return (
     <Modal
-      title="Rebase onto the new target?"
-      sub={<><span className="mono">{branch}</span> now targets <span className="mono">{onto}</span></>}
+      title={t("Rebase onto the new target?")}
+      sub={tx("{branch} now targets {target}", { branch: <span className="mono">{branch}</span>, target: <span className="mono">{onto}</span> })}
       onClose={onClose}
       footer={
         <>
           <button className="btn btn-md" onClick={onClose}>
-            Not now
+            {t("Not now")}
           </button>
           <button className="btn btn-md btn-primary" autoFocus onClick={() => { void startRebase(pid, branch); onClose(); }}>
-            Rebase onto {onto}
+            {t("Rebase onto {onto}", { onto })}
           </button>
         </>
       }
     >
-      <p className="muted" style={{ margin: 0 }}>Replays the commits of {branch} on top of {onto}, AI resolving the conflicts on the way. Already pushed: it then needs a force push.</p>
+      <p className="muted" style={{ margin: 0 }}>{t("Replays the commits of {branch} on top of {onto}, AI resolving the conflicts on the way.", { branch, onto })} {t("Already pushed: it then needs a force push.")}</p>
     </Modal>
   );
 }
@@ -2542,7 +2622,7 @@ function RebaseOntoBranchModal({ pid, branch, onto, retarget, branches, defaultB
     if (canMove && move) {
       const ok = await call("branches.setParent", { projectId: pid, branch, parent: target }).then(
         () => true,
-        (e: Error) => (toast(`${name} could not target ${nameOf(target)}: ${e.message}`, "error"), false),
+        (e: Error) => (toast(t("{branch} could not target {target}: {error}", { branch: name, target: nameOf(target), error: e.message }), "error"), false),
       );
       if (!ok) return;
     }
@@ -2552,8 +2632,8 @@ function RebaseOntoBranchModal({ pid, branch, onto, retarget, branches, defaultB
     if (push && upstream) {
       const force = !!r.forcePushTo;
       const ok = await call("workspace.push", { projectId: pid, branch, force }).then(
-        () => (toast(`${force ? "Force pushed" : "Pushed"} ${name} to ${upstream}`, "ok"), true),
-        (e: Error) => (toast(`Rebased ${name}, but pushing it failed: ${e.message}`, "error"), false),
+        () => (toast(force ? t("Force pushed {branch} to {upstream}", { branch: name, upstream }) : t("Pushed {branch} to {upstream}", { branch: name, upstream }), "ok"), true),
+        (e: Error) => (toast(t("Rebased {branch}, but pushing it failed: {error}", { branch: name, error: e.message }), "error"), false),
       );
       queryClient.invalidateQueries({ queryKey: ["overview", pid] });
       if (!ok) return;
@@ -2562,33 +2642,35 @@ function RebaseOntoBranchModal({ pid, branch, onto, retarget, branches, defaultB
   };
   return (
     <Modal
-      title={onto ? `Rebase onto ${nameOf(onto)}?` : "Rebase onto a specific branch"}
-      route={to ? <Route from={name} to={to} label="rebase onto" /> : undefined}
-      hint={<EnterHint verb="rebase" />}
-      sub={view?.checkedOut ? <><span className="mono">{name}</span> is checked out</> : <><span className="mono">{name}</span> is rebased aside: your checkout stays as it is</>}
+      title={onto ? t("Rebase onto {onto}?", { onto: nameOf(onto) }) : t("Rebase onto a specific branch")}
+      route={to ? <Route from={name} to={to} label={t("rebase onto")} /> : undefined}
+      hint={<EnterHint verb={t("rebase")} />}
+      sub={view?.checkedOut ? tx("{branch} is checked out", { branch: <span className="mono">{name}</span> }) : tx("{branch} is rebased aside: your checkout stays as it is", { branch: <span className="mono">{name}</span> })}
       onClose={onClose}
       footer={
         // No Back: Escape and the close button do it, and the branch names get the whole row.
         <button className="btn btn-md btn-primary btn-fill" autoFocus={!!onto} disabled={!picked} onClick={() => picked && void go(picked)}>
-          <span className="ellipsis">Rebase {name} onto {to ?? "it"}</span>
+          <span className="ellipsis">{to ? t("Rebase {branch} onto {onto}", { branch: name, onto: to }) : t("Rebase {branch} onto it", { branch: name })}</span>
         </button>
       }
     >
       {!onto && <BranchPicker choices={choices} labelOf={labelOf} picked={picked} onPick={setPicked} />}
       <p className="muted" style={{ margin: 0 }}>
-        Replays the commits of {name} on top of {to ?? "the branch picked"}, AI resolving the conflicts on the way.{!view?.checkedOut && " Any it can't resolve put it back as it was."}{canMove && move ? <> {name} then targets {to}.</> : stacks ? <> {name} then sits under {to}.</> : parent && <> {name} keeps targeting {labelOf(parent)}.</>}
-        {upstream && (push ? <> Then it is force pushed: anyone with work on it rebases it too. Origin refuses it if it has commits {name} never had.</> : " Already pushed: it then needs a force push.")}
+        {to ? t("Replays the commits of {branch} on top of {onto}, AI resolving the conflicts on the way.", { branch: name, onto: to }) : t("Replays the commits of {branch} on top of the branch picked, AI resolving the conflicts on the way.", { branch: name })}
+        {!view?.checkedOut && <> {t("If AI can't resolve a conflict, the branch goes back as it was.")}</>}
+        {canMove && move ? <> {t("{branch} then targets {onto}.", { branch: name, onto: to ?? "" })}</> : stacks ? <> {t("{branch} then sits under {onto}.", { branch: name, onto: to ?? "" })}</> : parent && <> {t("{branch} keeps targeting {onto}.", { branch: name, onto: labelOf(parent) })}</>}
+        {upstream && <> {push ? t("Then it is force pushed: anyone with work on it rebases it too. Origin refuses it if it has commits {branch} never had.", { branch: name }) : t("Already pushed: it then needs a force push.")}</>}
       </p>
       {canMove && (
         <label className="check">
           <input type="checkbox" checked={move} onChange={() => setMove(!move)} />
-          <span>Target <span className="mono">{to}</span> from now on</span>
+          <span>{tx("Target {onto} from now on", { onto: <span className="mono">{to}</span> })}</span>
         </label>
       )}
       {upstream && (
         <label className="check">
           <input type="checkbox" checked={push} onChange={() => setPush(!push)} />
-          <span>Force push to <span className="mono">{upstream}</span> after</span>
+          <span>{tx("Force push to {upstream} after", { upstream: <span className="mono">{upstream}</span> })}</span>
         </label>
       )}
     </Modal>
@@ -2599,44 +2681,75 @@ function RebaseOntoBranchModal({ pid, branch, onto, retarget, branches, defaultB
 export function DiscardWorktreeModal({ branch, path, onClose, onConfirm }: { branch: string; path: string; onClose: () => void; onConfirm: () => void }) {
   return (
     <Modal
-      title="Delete worktree and branch"
+      title={t("Delete worktree and branch")}
       sub={<span className="mono">{branch}</span>}
       onClose={onClose}
       footer={
         <>
           <button className="btn btn-md" autoFocus onClick={onClose}>
-            Back
+            {t("Back")}
           </button>
-          <button className="btn btn-md btn-danger" onClick={() => { onConfirm(); onClose(); }}>Cancel and Delete all</button>
+          <button className="btn btn-md btn-danger" onClick={() => { onConfirm(); onClose(); }}>{t("Cancel and Delete all")}</button>
         </>
       }
     >
       <p style={{ margin: 0, lineHeight: 1.55 }}>
-        The agent stops and the worktree at <span className="mono">{path}</span> is deleted with its uncommitted changes, then the local branch <span className="mono">{branch}</span>, even unmerged. The branch on origin is kept.
+        {tx("The agent stops and the worktree at {path} is deleted with its uncommitted changes, then the local branch {branch}, even unmerged. The branch on origin is kept.", { path: <span className="mono">{path}</span>, branch: <span className="mono">{branch}</span> })}
       </p>
     </Modal>
   );
 }
 
 /** Confirms checking a worktree's branch out here, which deletes the worktree. */
-function AbortSwitchModal({ op, branch, path, onClose, onConfirm }: { op: string; branch: string; path: string; onClose: () => void; onConfirm: () => void }) {
+function AbortSwitchModal({ op, branch, path, onClose, onConfirm }: { op: InProgress; branch: string; path: string; onClose: () => void; onConfirm: () => void }) {
+  const nodes = { path: <span className="mono">{path}</span>, branch: <span className="mono">{branch}</span> };
+  // Whole sentences per operation, which each language words its own way.
+  const s = {
+    rebase: () => ({
+      title: t("Abort the rebase?"),
+      button: t("Abort rebase and switch"),
+      stopped: tx("The checkout at {path} is stopped in the middle of a rebase, so git can't switch to {branch}.", nodes),
+      back: t("Aborting puts it back as it was before the rebase, then switches."),
+      lost: t("Every change made to its files since the rebase started is lost, conflict fixes included."),
+    }),
+    merge: () => ({
+      title: t("Abort the merge?"),
+      button: t("Abort merge and switch"),
+      stopped: tx("The checkout at {path} is stopped in the middle of a merge, so git can't switch to {branch}.", nodes),
+      back: t("Aborting puts it back as it was before the merge, then switches."),
+      lost: t("Every change made to its files since the merge started is lost, conflict fixes included."),
+    }),
+    "cherry-pick": () => ({
+      title: t("Abort the cherry-pick?"),
+      button: t("Abort cherry-pick and switch"),
+      stopped: tx("The checkout at {path} is stopped in the middle of a cherry-pick, so git can't switch to {branch}.", nodes),
+      back: t("Aborting puts it back as it was before the cherry-pick, then switches."),
+      lost: t("Every change made to its files since the cherry-pick started is lost, conflict fixes included."),
+    }),
+    revert: () => ({
+      title: t("Abort the revert?"),
+      button: t("Abort revert and switch"),
+      stopped: tx("The checkout at {path} is stopped in the middle of a revert, so git can't switch to {branch}.", nodes),
+      back: t("Aborting puts it back as it was before the revert, then switches."),
+      lost: t("Every change made to its files since the revert started is lost, conflict fixes included."),
+    }),
+  }[op]();
   return (
     <Modal
-      title={`Abort the ${op}?`}
+      title={s.title}
       sub={<span className="mono">{branch}</span>}
       onClose={onClose}
       footer={
         <>
           <button className="btn btn-md" autoFocus onClick={onClose}>
-            Back
+            {t("Back")}
           </button>
-          <button className="btn btn-md btn-danger" onClick={() => { onConfirm(); onClose(); }}>Abort {op} and switch</button>
+          <button className="btn btn-md btn-danger" onClick={() => { onConfirm(); onClose(); }}>{s.button}</button>
         </>
       }
     >
       <p style={{ margin: 0, lineHeight: 1.55 }}>
-        The checkout at <span className="mono">{path}</span> is stopped in the middle of a {op}, so git can't switch to <span className="mono">{branch}</span>.
-        Aborting puts it back as it was before the {op}, then switches. <span className="c-warn">Every change made to its files since the {op} started is lost, conflict fixes included.</span>
+        {s.stopped} {s.back} <span className="c-warn">{s.lost}</span>
       </p>
     </Modal>
   );
@@ -2649,24 +2762,28 @@ function SwitchWipModal({ from, branch, onClose, onConfirm }: { from?: string | 
   };
   return (
     <Modal
-      title="Uncommitted changes in the way"
+      title={t("Uncommitted changes in the way")}
       sub={<span className="mono">{branch}</span>}
       onClose={onClose}
       footer={
         <>
-          <button className="btn btn-md" onClick={() => pick("stash")}>Stash and switch</button>
-          <button className="btn btn-md btn-primary" onClick={() => pick("carry")}>Bring them along</button>
+          <button className="btn btn-md" onClick={() => pick("stash")}>{t("Stash and switch")}</button>
+          <button className="btn btn-md btn-primary" onClick={() => pick("carry")}>{t("Bring them along")}</button>
         </>
       }
     >
       <p style={{ margin: 0, lineHeight: 1.55 }}>
-        Some files you changed {from ? <>on <span className="mono">{from}</span> </> : ""}are also different on <span className="mono">{branch}</span>, so git can't switch with your changes as they are.
+        {from
+          ? tx("Some files you changed on {from} are also different on {branch}, so git can't switch with your changes as they are.", { from: <span className="mono">{from}</span>, branch: <span className="mono">{branch}</span> })
+          : tx("Some files you changed are also different on {branch}, so git can't switch with your changes as they are.", { branch: <span className="mono">{branch}</span> })}
       </p>
       <p style={{ margin: 0, lineHeight: 1.55 }}>
-        <b>Bring them along</b>: they're stashed, then put back on <span className="mono">{branch}</span>. If they clash with its version, you resolve the conflicts and the stash stays until then.
+        {tx("{option}: they're stashed, then put back on {branch}. If they clash with its version, you resolve the conflicts and the stash stays until then.", { option: <b>{t("Bring them along")}</b>, branch: <span className="mono">{branch}</span> })}
       </p>
       <p style={{ margin: 0, lineHeight: 1.55 }}>
-        <b>Stash and switch</b>: they wait in a stash{from ? <> made on <span className="mono">{from}</span></> : ""}, and <span className="mono">{branch}</span> opens clean. Pop it when you're back.
+        {from
+          ? tx("{option}: they wait in a stash made on {from}, and {branch} opens clean. Pop it when you're back.", { option: <b>{t("Stash and switch")}</b>, from: <span className="mono">{from}</span>, branch: <span className="mono">{branch}</span> })
+          : tx("{option}: they wait in a stash, and {branch} opens clean. Pop it when you're back.", { option: <b>{t("Stash and switch")}</b>, branch: <span className="mono">{branch}</span> })}
       </p>
     </Modal>
   );
@@ -2680,24 +2797,24 @@ function PullWipModal({ branch, upstream, onClose, onConfirm }: { branch: string
   const from = upstream ? <span className="mono">{upstream}</span> : "origin";
   return (
     <Modal
-      title="Uncommitted changes in the way"
+      title={t("Uncommitted changes in the way")}
       sub={<span className="mono">{branch}</span>}
       onClose={onClose}
       footer={
         <>
-          <button className="btn btn-md" onClick={() => pick("stash")}>Stash and pull</button>
-          <button className="btn btn-md btn-primary" onClick={() => pick("carry")}>Pull and keep them</button>
+          <button className="btn btn-md" onClick={() => pick("stash")}>{t("Stash and pull")}</button>
+          <button className="btn btn-md btn-primary" onClick={() => pick("carry")}>{t("Pull and keep them")}</button>
         </>
       }
     >
       <p style={{ margin: 0, lineHeight: 1.55 }}>
-        Some files you changed on <span className="mono">{branch}</span> are also changed on {from}, so git can't pull with your changes as they are.
+        {tx("Some files you changed on {branch} are also changed on {from}, so git can't pull with your changes as they are.", { branch: <span className="mono">{branch}</span>, from })}
       </p>
       <p style={{ margin: 0, lineHeight: 1.55 }}>
-        <b>Pull and keep them</b>: they're stashed, <span className="mono">{branch}</span> is pulled, then they're put back. If they clash with what came in, you resolve the conflicts and the stash stays until then.
+        {tx("{option}: they're stashed, {branch} is pulled, then they're put back. If they clash with what came in, you resolve the conflicts and the stash stays until then.", { option: <b>{t("Pull and keep them")}</b>, branch: <span className="mono">{branch}</span> })}
       </p>
       <p style={{ margin: 0, lineHeight: 1.55 }}>
-        <b>Stash and pull</b>: they wait in a stash, and <span className="mono">{branch}</span> is pulled clean. Pop it when you're ready.
+        {tx("{option}: they wait in a stash, and {branch} is pulled clean. Pop it when you're ready.", { option: <b>{t("Stash and pull")}</b>, branch: <span className="mono">{branch}</span> })}
       </p>
     </Modal>
   );
@@ -2706,27 +2823,27 @@ function PullWipModal({ branch, upstream, onClose, onConfirm }: { branch: string
 function ContinueOnBranchModal({ branch, path, onClose, onConfirm }: { branch: string; path: string; onClose: () => void; onConfirm: () => void }) {
   return (
     <Modal
-      title="Continue on branch"
+      title={t("Continue on branch")}
       sub={<span className="mono">{branch}</span>}
-      hint={<EnterHint verb="continue" />}
+      hint={<EnterHint verb={t("continue")} />}
       onClose={onClose}
       footer={
         <>
-          <button className="btn btn-md btn-primary" onClick={() => { onConfirm(); onClose(); }}>Delete worktree and switch</button>
+          <button className="btn btn-md btn-primary" onClick={() => { onConfirm(); onClose(); }}>{t("Delete worktree and switch")}</button>
         </>
       }
     >
       <div className="m-row">
-        <span>What happens</span>
+        <span>{t("What happens")}</span>
         <ol className="stops">
-          <Stop label="Any uncommitted changes there: you commit or discard them" />
-          <Stop label="The agent stops" />
-          <Stop label={<>The worktree at <span className="mono">{path}</span> is deleted</>} />
-          <Stop label={<><span className="mono">{branch}</span> is checked out here, with all its commits</>} />
+          <Stop label={t("Any uncommitted changes there: you commit or discard them")} />
+          <Stop label={t("The agent stops")} />
+          <Stop label={tx("The worktree at {path} is deleted", { path: <span className="mono">{path}</span> })} />
+          <Stop label={tx("{branch} is checked out here, with all its commits", { branch: <span className="mono">{branch}</span> })} />
         </ol>
       </div>
       <p className="m-note" style={{ margin: 0 }}>
-        To keep working on it without switching, select <span className="mono">{branch}</span> on the map: its changes show there, and you keep asking its agent for changes in the panel below.
+        {tx("To keep working on it without switching, select {branch} on the map: its changes show there, and you keep asking its agent for changes in the panel below.", { branch: <span className="mono">{branch}</span> })}
       </p>
     </Modal>
   );
@@ -2764,43 +2881,44 @@ function DeleteBranchModal({
     onClose();
     nav.forgetBranches(pid, [branch]);
     void runTask({
-      label: `Deleting ${branch}…`,
+      label: t("Deleting {branch}…", { branch }),
       hide: remote && !onOrigin ? [] : [branchKey(pid, branch)],
       invalidate: [["overview", pid], ["files", pid], ["worktrees"]],
       run: async (say) => {
         if (checkedOut) {
-          say(`Switching to ${base}…`);
+          say(t("Switching to {branch}…", { branch: base }));
           await call("workspace.switch", { projectId: pid, branch: base }).catch((e: Error) => {
-            throw new Error(`Couldn't switch to ${base}, ${branch} is kept: ${e.message}`);
+            throw new Error(t("Couldn't switch to {base}, {branch} is kept: {error}", { base, branch, error: e.message }));
           });
           await settle(queryClient, [["overview", pid]], () => queryClient.setQueryData<Overview>(["overview", pid], (o) => o && switchedOverview(o, base)));
-          say(`Deleting ${branch}…`);
+          say(t("Deleting {branch}…", { branch }));
         }
         await call("branches.delete", { projectId: pid, branch, force, remote: onOrigin });
         await droppedBranch(queryClient, pid, branch, onOrigin);
       },
-      done: () => `Deleted ${branch}`,
+      done: () => t("Deleted {branch}", { branch }),
     });
   };
+  const names = { branch: <span className="mono">{branch}</span>, base: <span className="mono">{base}</span>, worktree: <span className="mono">{worktree}</span>, remote: <span className="mono">origin/{branch}</span> };
   return (
     <Modal
-      title="Delete branch"
+      title={t("Delete branch")}
       route={base ? <Route from={base} to={branch} lose /> : undefined}
       sub={base ? undefined : <span className="mono">{branch}</span>}
-      hint="This cannot be undone."
+      hint={t("This cannot be undone.")}
       onClose={onClose}
       footer={
         <>
           <button className="btn btn-md" autoFocus onClick={onClose}>
-            Back
+            {t("Back")}
           </button>
           {checkedOut ? (
             <button className="btn btn-md btn-danger" onClick={del} disabled={!base}>
-              Switch to <span className="mono">{base}</span> and delete
+              {tx("Switch to {base} and delete", names)}
             </button>
           ) : (
             <button className="btn btn-md btn-danger" onClick={del}>
-              {exists ? "Delete branch" : "Forget branch"}
+              {exists ? t("Delete branch") : t("Forget branch")}
             </button>
           )}
         </>
@@ -2810,41 +2928,41 @@ function DeleteBranchModal({
         <>
           {checkedOut && (
             <p style={{ margin: 0, lineHeight: 1.55 }}>
-              <span className="mono">{branch}</span> is checked out, so git can't delete it.{" "}
-              {base ? (
-                <>
-                  Gitnetix can switch you to its parent, <span className="mono">{base}</span>, then delete it. Uncommitted changes come along unless they clash with{" "}
-                  <span className="mono">{base}</span>.
-                </>
-              ) : (
-                "It has no parent to switch to: switch to another branch first."
-              )}
+              {tx("{branch} is checked out, so git can't delete it.", names)}{" "}
+              {base
+                ? tx("Gitnetix can switch you to its parent, {base}, then delete it. Uncommitted changes come along unless they clash with {base}.", names)
+                : t("It has no parent to switch to: switch to another branch first.")}
             </p>
           )}
           <p style={{ margin: 0, lineHeight: 1.55 }}>
             {local ? (
               <>
-                Deletes the local branch <span className="mono">{branch}</span>
-                {worktree && <> and its worktree at <span className="mono">{worktree}</span></>}
-                {remote ? (alsoOrigin ? <>, and <span className="mono">origin/{branch}</span> for everyone.</> : <>. The branch on origin is kept.</>) : "."}
+                {worktree
+                  ? remote && alsoOrigin
+                    ? tx("Deletes the local branch {branch} and its worktree at {worktree}, and {remote} for everyone.", names)
+                    : tx("Deletes the local branch {branch} and its worktree at {worktree}.", names)
+                  : remote && alsoOrigin
+                    ? tx("Deletes the local branch {branch}, and {remote} for everyone.", names)
+                    : tx("Deletes the local branch {branch}.", names)}
+                {remote && !alsoOrigin && <> {t("The branch on origin is kept.")}</>}
               </>
             ) : (
-              <>Deletes <span className="mono">{branch}</span> on origin, for everyone who uses it.</>
+              tx("Deletes {branch} on origin, for everyone who uses it.", names)
             )}
           </p>
           {local && remote && (
             <label className="check">
               <input type="checkbox" checked={alsoOrigin} onChange={() => setAlsoOrigin(!alsoOrigin)} />
-              <span>Also delete it on origin</span>
+              <span>{t("Also delete it on origin")}</span>
             </label>
           )}
           <label className="check">
             <input type="checkbox" checked={force} onChange={() => setForce(!force)} />
-            <span>Delete even if not merged into <span className="mono">{base}</span> (its commits are lost)</span>
+            <span>{tx("Delete even if not merged into {base} (its commits are lost)", names)}</span>
           </label>
         </>
       ) : (
-        <p style={{ margin: 0, lineHeight: 1.55 }}>The branch no longer exists. This removes it from its release.</p>
+        <p style={{ margin: 0, lineHeight: 1.55 }}>{t("The branch no longer exists. This removes it from its release.")}</p>
       )}
     </Modal>
   );
@@ -2875,7 +2993,7 @@ function CleanupModal({
       footer={
         <>
           <button className="btn btn-md" autoFocus onClick={onClose}>
-            Back
+            {t("Back")}
           </button>
           <button
             className="btn btn-md btn-danger"
@@ -2885,19 +3003,19 @@ function CleanupModal({
               onClose();
             }}
           >
-            Delete {branches.length} branch{branches.length === 1 ? "" : "es"}
+            {tn(branches.length, "Delete {n} branch", "Delete {n} branches")}
           </button>
         </>
       }
     >
       <p style={{ margin: 0, lineHeight: 1.55 }}>
-        {note} They are deleted locally and on origin, and worktrees they have go too.
+        {note} {t("They are deleted locally and on origin, and worktrees they have go too.")}
       </p>
       <ul className="col" style={{ margin: 0, padding: 0, listStyle: "none", gap: 4 }}>
         {branches.map((b) => (
           <li key={b.name} className="row" style={{ gap: 8 }}>
             <span className="mono ellipsis">{b.name}</span>
-            {!b.local && <span className="tag" title="Only on origin">origin</span>}
+            {!b.local && <span className="tag" title={t("Only on origin")}>origin</span>}
           </li>
         ))}
       </ul>
@@ -2908,13 +3026,11 @@ function CleanupModal({
 /** Pick branches that fell far behind `base` to delete, unmerged commits and all; the delete runs in the background. */
 function BehindCleanupModal({
   pid,
-  base,
   branches,
   onClose,
   onConfirm,
 }: {
   pid: string;
-  base: string;
   branches: BranchView[];
   onClose: () => void;
   onConfirm: (branches: string[], remote: boolean) => void;
@@ -2932,13 +3048,13 @@ function BehindCleanupModal({
   const lost = branches.filter((b) => picked.has(b.name)).reduce((n, b) => n + b.ahead, 0);
   return (
     <Modal
-      title="Clean up branches falling behind"
-      sub={<>far behind <span className="mono">{base}</span></>}
+      title={t("Clean up branches falling behind")}
+      sub={t("far behind their base")}
       onClose={onClose}
       footer={
         <>
           <button className="btn btn-md" autoFocus onClick={onClose}>
-            Back
+            {t("Back")}
           </button>
           <button
             className="btn btn-md btn-danger"
@@ -2948,17 +3064,18 @@ function BehindCleanupModal({
               onClose();
             }}
           >
-            Delete {picked.size} branch{picked.size === 1 ? "" : "es"}
+            {tn(picked.size, "Delete {n} branch", "Delete {n} branches")}
           </button>
         </>
       }
     >
       <p style={{ margin: 0, lineHeight: 1.55 }}>
-        These branches are not merged: deleting them throws away their commits{remote ? ", on origin too" : ""}. Worktrees they have go too. Pick the ones you no longer need.
+        {remote ? t("These branches are not merged: deleting them throws away their commits, on origin too.") : t("These branches are not merged: deleting them throws away their commits.")}{" "}
+        {t("Worktrees they have go too. Pick the ones you no longer need.")}
       </p>
       <label className="check">
         <input type="checkbox" checked={all} onChange={() => setPicked(all ? new Set() : new Set(branches.map((b) => b.name)))} />
-        <span>All {branches.length}</span>
+        <span>{tn(branches.length, "All {n}", "All {n}")}</span>
       </label>
       <ul className="col" style={{ margin: 0, padding: 0, listStyle: "none", gap: 4 }}>
         {branches.map((b) => (
@@ -2967,18 +3084,18 @@ function BehindCleanupModal({
               <input type="checkbox" checked={picked.has(b.name)} onChange={() => flip(b.name)} />
               <span className="mono ellipsis">{b.name}</span>
               <span className="c-warn">↓{b.behind}</span>
-              {b.ahead > 0 && <span className="c-del">{plural(b.ahead, "commit")} lost</span>}
-              {!b.local && <span className="tag" title="Only on origin">origin</span>}
-              {!b.remote && <span className="tag" title="Not on origin">local</span>}
+              {b.ahead > 0 && <span className="c-del">{tn(b.ahead, "{n} commit lost", "{n} commits lost")}</span>}
+              {!b.local && <span className="tag" title={t("Only on origin")}>origin</span>}
+              {!b.remote && <span className="tag" title={t("Not on origin")}>{t("local")}</span>}
             </label>
           </li>
         ))}
       </ul>
       <label className="check">
         <input type="checkbox" checked={remote} onChange={() => setRemote(!remote)} />
-        <span>Delete them on origin too</span>
+        <span>{t("Delete them on origin too")}</span>
       </label>
-      {lost > 0 && <span className="c-del">{plural(lost, "unmerged commit")} will be deleted{remote ? "" : " locally"}.</span>}
+      {lost > 0 && <span className="c-del">{remote ? tn(lost, "{n} unmerged commit will be deleted.", "{n} unmerged commits will be deleted.") : tn(lost, "{n} unmerged commit will be deleted locally.", "{n} unmerged commits will be deleted locally.")}</span>}
     </Modal>
   );
 }
@@ -3023,16 +3140,16 @@ function CommitBox({ pid, branch, enabled, locked, staged, changed }: { pid: str
       <div className="row" style={{ justifyContent: "space-between", minHeight: 24, margin: 0 }}>
         <button className="commit-sec" aria-expanded={open} aria-controls="ag-msg" onClick={toggle}>
           <Icon name="chevronDown" size={12} className="chev" />
-          <span>Commit message</span>
+          <span>{t("Commit message")}</span>
         </button>
         {open && <button className="btn btn-sm" style={{ height: 24, padding: "0 8px" }} disabled={!enabled || !staged || draft.isPending}
-          title={staged ? "AI drafts a message from the staged files" : "Stage files first"} onClick={() => draft.mutate({ projectId: pid, branch }, { onSuccess: (r) => {
+          title={staged ? t("AI drafts a message from the staged files") : t("Stage files first")} onClick={() => draft.mutate({ projectId: pid, branch }, { onSuccess: (r) => {
             const [first, ...rest] = r.message.split("\n");
             setSummary(first);
             setBody(rest.join("\n").trim());
           } })}>
           <Busy on={draft.isPending}><Icon name="sparkle" size={12} /></Busy>
-          Draft
+          {t("Draft")}
         </button>}
       </div>
       {open && <div id="ag-msg" className="col">
@@ -3040,8 +3157,8 @@ function CommitBox({ pid, branch, enabled, locked, staged, changed }: { pid: str
           id="ag-summary"
           className="input"
           style={{ height: 32, fontSize: 12.5, padding: "0 10px" }}
-          placeholder={locked ?? (!enabled ? "Check out this branch to commit" : !changed ? "No changes to commit" : "Summary — leave empty for AI")}
-          aria-label="Summary"
+          placeholder={locked ?? (!enabled ? t("Check out this branch to commit") : !changed ? t("No changes to commit") : t("Summary — leave empty for AI"))}
+          aria-label={t("Summary")}
           value={summary}
           disabled={!canType}
           onChange={(e) => setSummary(e.target.value)}
@@ -3051,8 +3168,8 @@ function CommitBox({ pid, branch, enabled, locked, staged, changed }: { pid: str
           className="textarea"
           rows={3}
           style={{ fontSize: 12.5, padding: "8px 10px", resize: "none" }}
-          placeholder="Description (optional)"
-          aria-label="Description"
+          placeholder={t("Description (optional)")}
+          aria-label={t("Description")}
           value={body}
           disabled={!canType}
           onChange={(e) => setBody(e.target.value)}
@@ -3061,15 +3178,15 @@ function CommitBox({ pid, branch, enabled, locked, staged, changed }: { pid: str
       </div>}
       <span className="split-btn" style={{ display: "flex", width: "100%" }}>
         <button className="btn btn-primary split-main commit-btn" style={{ flex: "1 1 auto" }} disabled={!canCommit}
-          title={orphanBody ? "Add a summary to go with the description" : open ? "Commit (Ctrl+Enter in the message)" : undefined}
+          title={orphanBody ? t("Add a summary to go with the description") : open ? t("Commit (Ctrl+Enter in the message)") : undefined}
           onClick={doCommit}>
           <Busy on={busy}><Icon name="sparkle" size={12} /></Busy>
-          <span>{all ? "Stage all & Commit" : "Commit"}<span style={{ fontWeight: 400, opacity: 0.7, marginLeft: 6 }}>{all ? changed || null : staged}</span></span>
+          <span>{all ? t("Stage all & Commit") : t("Commit")}<span style={{ fontWeight: 400, opacity: 0.7, marginLeft: 6 }}>{all ? changed || null : staged}</span></span>
         </button>
         <button
           className="btn btn-primary btn-icon split-more commit-btn"
-          aria-label="Commit options"
-          data-tip="Commit options"
+          aria-label={t("Commit options")}
+          data-tip={t("Commit options")}
           aria-haspopup="menu"
           onClick={(e) => {
             const r = e.currentTarget.getBoundingClientRect();
@@ -3084,11 +3201,11 @@ function CommitBox({ pid, branch, enabled, locked, staged, changed }: { pid: str
           x={more.x}
           y={more.y}
           alignRight
-          label="Commit options"
+          label={t("Commit options")}
           items={[
-            { id: "push", label: "Auto push commits", icon: autoPush ? "check" : undefined, hint: autoPush ? "on" : "off", run: () => setCommit({ autoPush: !autoPush }) },
+            { id: "push", label: t("Auto push commits"), icon: autoPush ? "check" : undefined, hint: autoPush ? t("on") : t("off"), run: () => setCommit({ autoPush: !autoPush }) },
             "sep",
-            { id: "templates", label: "Show AI templates", icon: "sparkle", run: () => nav.go({ name: "menu", section: "templates" }) },
+            { id: "templates", label: t("Show AI templates"), icon: "sparkle", run: () => nav.go({ name: "menu", section: "templates" }) },
           ]}
           onClose={() => setMore(null)}
         />
@@ -3096,6 +3213,10 @@ function CommitBox({ pid, branch, enabled, locked, staged, changed }: { pid: str
     </div>
   );
 }
+
+/** How the closed agent bar names a status. */
+const statusWord = (s: ShownStatus) =>
+  ({ running: t("running"), waiting: t("waiting"), limited: t("limited"), paused: t("paused"), failed: t("failed"), done: t("done"), stopped: t("stopped") })[s];
 
 /** The agent of the selected branch, or the shell of its checkout (`cwd`). Several agents at once are managed on the Worktrees & agents page.
  *  `away`: an agent of another checkout at work in the branch's worktree. */
@@ -3142,15 +3263,15 @@ function Terminal({ pid, branch, cwd, worktree, away, open, setOpen, onCloseWork
         <Icon name="terminal" />
         <span>
           {shell || !st ? (
-            shell ? "Shell" : "Agent"
+            shell ? t("Shell") : t("Agent")
           ) : (
             <>
-              Agent ·{" "}
+              {t("Agent")} ·{" "}
               {/* Coloured as on Worktrees & agents: the running glow, else the status colour. */}
               <span className={st === "running" ? "glow-working" : STATUS_SHOWN[st][1]}>
-                <span>{cur.limit && st === "limited" ? limitLabel(cur.limit).replace(/^./, (c) => c.toLowerCase()) : st}</span>
+                <span>{cur.limit && st === "limited" ? limitLabel(cur.limit).replace(/^./, (c) => c.toLowerCase()) : statusWord(st)}</span>
               </span>
-              {cur.status === "running" && cur.tasks?.length ? ` · ${tasksLabel(cur.tasks)} in the background` : ""}
+              {cur.status === "running" && cur.tasks?.length ? ` · ${t("{tasks} in the background", { tasks: tasksLabel(cur.tasks) })}` : ""}
             </>
           )}
         </span>
@@ -3179,7 +3300,7 @@ function Terminal({ pid, branch, cwd, worktree, away, open, setOpen, onCloseWork
   };
   return (
     <>
-      {!max && <Resizer pane={width} label="Resize agents panel" right />}
+      {!max && <Resizer pane={width} label={t("Resize agents panel")} right />}
       {/* Focusable, so a click in the chat puts the focus in the panel: Ctrl+F then searches the chat (data-find), not the map. */}
       <div className={max ? "term term-max" : "term"} tabIndex={-1} data-find={shell ? undefined : ""} style={{ "--term-w": `${width.width}px` } as CSSProperties}>
         {/* Empty parts of the bar collapse it, like the closed bar opens it. */}
@@ -3193,19 +3314,19 @@ function Terminal({ pid, branch, cwd, worktree, away, open, setOpen, onCloseWork
               <span className="term-tab" style={{ borderLeft: 0 }}>
                 {cur.status === "running" && <span className="pulse glow-dot" />}
                 <span className="mono">{cur.branch}</span>
-                <span className="faint">{cur.worktree ? "worktree" : "main checkout"}</span>
+                <span className="faint">{cur.worktree ? t("worktree") : t("main checkout")}</span>
               </span>
-              <button className="term-tab term-tab-x" aria-label={`Close ${cur.branch} session`} onClick={() => (cur.worktree ? onCloseWorktree(cur) : setClearing(cur))}>
+              <button className="term-tab term-tab-x" aria-label={t("Close {branch} session", { branch: cur.branch })} onClick={() => (cur.worktree ? onCloseWorktree(cur) : setClearing(cur))}>
                 <Icon name="close" size={11} />
               </button>
             </>
           )}
           <div className="term-side" style={{ justifyContent: "flex-end" }}>
             {!shell && cur && !cur.ai && <span className="row faint hide-narrow" style={{ padding: "0 10px", fontSize: 11.5, whiteSpace: "nowrap" }}>{cur.agentLabel}</span>}
-            <button className="btn btn-ghost btn-icon term-expand" style={{ width: 34, height: "auto", border: 0, borderLeft: "1px solid var(--line)", borderRadius: 0 }} aria-label={max ? "Restore terminal size" : "Expand terminal"} aria-pressed={max} data-tip={max ? "Restore" : "Expand"} onClick={() => setMax(!max)}>
+            <button className="btn btn-ghost btn-icon term-expand" style={{ width: 34, height: "auto", border: 0, borderLeft: "1px solid var(--line)", borderRadius: 0 }} aria-label={max ? t("Restore terminal size") : t("Expand terminal")} aria-pressed={max} data-tip={max ? t("Restore") : t("Expand")} onClick={() => setMax(!max)}>
               <Icon name={max ? "minimize" : "maximize"} size={16} />
             </button>
-            <button className="btn btn-ghost btn-icon term-collapse" style={{ width: 34, height: "auto", border: 0, borderLeft: "1px solid var(--line)", borderRadius: 0 }} aria-label="Collapse agents" onClick={() => setOpen(false)}>
+            <button className="btn btn-ghost btn-icon term-collapse" style={{ width: 34, height: "auto", border: 0, borderLeft: "1px solid var(--line)", borderRadius: 0 }} aria-label={t("Collapse agents")} onClick={() => setOpen(false)}>
               <Icon name="chevronDown" size={16} />
             </button>
           </div>
@@ -3243,26 +3364,26 @@ function Terminal({ pid, branch, cwd, worktree, away, open, setOpen, onCloseWork
                         <strong className={held.state === "working" ? "glow-working" : undefined} style={{ display: "block", color: "var(--fg)" }}>
                           <span>{held.label} · {agentWords(held)}</span>
                         </strong>
-                        <p>It works in this branch's worktree from its own checkout. Talk to it there, so two agents don't edit the same files.</p>
+                        <p>{t("It works in this branch's worktree from its own checkout. Talk to it there, so two agents don't edit the same files.")}</p>
                         {held.row && (
                           <button type="button" className="btn btn-md" onClick={() => nav.go({ name: "worktrees", key: held.row })}>
-                            Open {held.label}
+                            {t("Open {agent}", { agent: held.label })}
                           </button>
                         )}
                       </>
                     )
                   : leaving
-                    ? "Deleting this worktree…"
+                    ? t("Deleting this worktree…")
                     : reserved.is(branch)
-                      ? `${branch} is reserved: describe the work below and the agent starts on a new branch off it, in its own worktree.`
+                      ? t("{branch} is reserved: describe the work below and the agent starts on a new branch off it, in its own worktree.", { branch: branch! })
                       : branch
-                      ? `Start an agent on ${branch}: it gets its own worktree, so it keeps working while you switch branches.`
-                      : "Start an agent on the main checkout: describe what it should do below."
+                      ? t("Start an agent on {branch}: it gets its own worktree, so it keeps working while you switch branches.", { branch })
+                      : t("Start an agent on the main checkout: describe what it should do below.")
               }
             />
             <AgentInput
               id="ag-ask"
-              label="Ask the agent"
+              label={t("Ask the agent")}
               projectId={pid}
               provider={cur?.ai?.provider ?? pick.provider}
               value={text}
@@ -3280,23 +3401,23 @@ function Terminal({ pid, branch, cwd, worktree, away, open, setOpen, onCloseWork
               disabled={leaving || !!held || !!cur?.terminal}
               pending={start.isPending || reserved.pending || message.isPending}
               picker={!cur ? <AgentPicker value={pick} onChange={setPick} compact perProject /> : cur.ai && <AgentPicker value={cur.ai} onChange={(p) => configure.mutate({ id: cur.id, ...p })} compact />}
-              placeholder={cur?.terminal ? terminalHint(cur) : held ? `${held.label} is on this branch…` : cur?.status === "running" && yourTurn(cur.lines) ? "Reply to the agent… it answers now, its background work goes on" : busy ? "Agent is working… a message now waits for it to finish" : cur?.limit ? "Stopped at a usage limit… a message continues the agent now" : cur ? "Reply to the agent…" : "Ask the agent anything…"}
+              placeholder={cur?.terminal ? terminalHint(cur) : held ? t("{agent} is on this branch…", { agent: held.label }) : cur?.status === "running" && yourTurn(cur.lines) ? t("Reply to the agent… it answers now, its background work goes on") : busy ? t("Agent is working… a message now waits for it to finish") : cur?.limit ? t("Stopped at a usage limit… a message continues the agent now") : cur ? t("Reply to the agent…") : t("Ask the agent anything…")}
             />
           </>
         )}
       </div>
       {clearing && (
         <Confirm
-          title="Clear agent session"
+          title={t("Clear agent session")}
           sub={<span className="mono">{clearing.branch}</span>}
-          action="Clear session"
+          action={t("Clear session")}
           onBack={() => setClearing(null)}
           onConfirm={() => {
             clearSession(clearing);
             setClearing(null);
           }}
         >
-          The agent stops if it is working, and its conversation is deleted.
+          {t("The agent stops if it is working, and its conversation is deleted.")}
         </Confirm>
       )}
       {reserved.modal}
@@ -3307,14 +3428,14 @@ function Terminal({ pid, branch, cwd, worktree, away, open, setOpen, onCloseWork
 /** Deletes agent session `a` in the background: its row and log go at once, and come back if that fails. */
 export function clearSession(a: AgentSession) {
   void runTask({
-    label: `Clearing the session on ${a.branch}…`,
+    label: t("Clearing the session on {branch}…", { branch: a.branch }),
     hide: [agentKey(a.id)],
     invalidate: [["agents"], ["worktrees"]],
     run: async () => {
       await call("agents.remove", { id: a.id });
       await settle(queryClient, [["agents"]], () => queryClient.setQueryData<AgentSession[]>(["agents"], (l) => l?.filter((x) => x.id !== a.id)));
     },
-    done: () => `Cleared the session on ${a.branch}`,
+    done: () => t("Cleared the session on {branch}", { branch: a.branch }),
   });
 }
 
@@ -3323,7 +3444,7 @@ export function clearSession(a: AgentSession) {
 export function useReservedStart(pid: string) {
   const main = useOverview(pid).data?.defaultBranch;
   // Config: a prefix the AI used for the first time joined the project's branch types.
-  const create = useAction<{ branch: string }>("items.create", { invalidate: [["agents"], ["worktrees"], ["overview", pid], ["config"]], success: (r) => `Agent started on ${r.branch}` });
+  const create = useAction<{ branch: string }>("items.create", { invalidate: [["agents"], ["worktrees"], ["overview", pid], ["config"]], success: (r) => t("Agent started on {branch}", { branch: r.branch }) });
   const [ask, setAsk] = useState<{ request: string; files: Upload[]; pick: AgentPick; done: (branch: string) => void } | null>(null);
   const close = () => setAsk(null);
   // Empty name: the backend names the branch from the request, so a request is needed.
@@ -3339,21 +3460,21 @@ export function useReservedStart(pid: string) {
     pending: create.isPending,
     modal: ask && main && (
       <Modal
-        title={`${main} is reserved`}
+        title={t("{branch} is reserved", { branch: main })}
         onClose={close}
         footer={
           <>
             <button className="btn btn-primary btn-md" autoFocus disabled={!ready} onClick={go}>
               <Icon name="branch" size={12} />
-              Create branch and start
+              {t("Create branch and start")}
             </button>
           </>
         }
       >
         <p style={{ margin: 0, lineHeight: 1.55 }}>
-          Agents don't work on <strong className="c-acc">{main}</strong>. Everything is ready to start this one on a new branch off <strong className="c-acc">{main}</strong>, in its own worktree. The branch is named from your request.
+          {tx("Agents don't work on {branch}. Everything is ready to start this one on a new branch off {branch}, in its own worktree. The branch is named from your request.", { branch: <strong className="c-acc">{main}</strong> })}
         </p>
-        {!ready && <p className="hint c-del">Type a request first: the new branch is named from it.</p>}
+        {!ready && <p className="hint c-del">{t("Type a request first: the new branch is named from it.")}</p>}
       </Modal>
     ),
   };
@@ -3378,14 +3499,14 @@ export function useFinishHandlers(
   // Removing the worktree also removes its agent session. `branch` only marks the row busy.
   const drop = (s: WtSession) =>
     void runTask({
-      label: `Deleting the worktree of ${s.branch}…`,
+      label: t("Deleting the worktree of {branch}…", { branch: s.branch }),
       hide: [wtKey(s.cwd)],
       invalidate: [["agents"], ["worktrees"], ["overview", s.projectId]],
       run: async () => {
         await call("worktrees.remove", { projectId: s.projectId, branch: s.branch, path: s.cwd });
         await droppedWorktree(queryClient, s.projectId, s.branch, s.cwd);
       },
-      done: () => `Deleted the worktree of ${s.branch}`,
+      done: () => t("Deleted the worktree of {branch}", { branch: s.branch }),
     });
   const nav = useNav();
   return {
@@ -3395,18 +3516,18 @@ export function useFinishHandlers(
       const gone = !branches?.find((b) => b.name === s.branch)?.remote;
       nav.forgetBranches(s.projectId, [s.branch]);
       void runTask({
-        label: `Deleting ${s.branch} and its worktree…`,
+        label: t("Deleting {branch} and its worktree…", { branch: s.branch }),
         hide: [wtKey(s.cwd), ...(gone ? [branchKey(s.projectId, s.branch)] : [])],
         invalidate: [["agents"], ["worktrees"], ["overview", s.projectId], ["commits", s.projectId]],
         run: async () => {
           await call("worktrees.remove", { projectId: s.projectId, branch: s.branch, path: s.cwd, force: true });
           await droppedWorktree(queryClient, s.projectId, s.branch, s.cwd);
           await call("branches.delete", { projectId: s.projectId, branch: s.branch, force: true }).catch((e: Error) => {
-            throw new Error(`Worktree deleted, but deleting ${s.branch} failed: ${e.message}`);
+            throw new Error(t("Worktree deleted, but deleting {branch} failed: {error}", { branch: s.branch, error: e.message }));
           });
           await droppedBranch(queryClient, s.projectId, s.branch, false);
         },
-        done: () => `Deleted ${s.branch} and its worktree`,
+        done: () => t("Deleted {branch} and its worktree", { branch: s.branch }),
       });
     },
     continue: (s, sw) => {
@@ -3443,38 +3564,34 @@ export function CloseWorktreeModal({ session: s, finish, onClose, inline, sub }:
   const body = (
     <>
       <p style={{ margin: 0, lineHeight: 1.55 }}>
-        {sub ? "The subagent's worktree folder will be deleted." : "The agent will stop and the worktree folder will be deleted."}
+        {sub ? t("The subagent's worktree folder will be deleted.") : t("The agent will stop and the worktree folder will be deleted.")}
         <br />
-        {then === "merge" ? (
-          <>
-            You will pick the merge options next; the folder will be deleted once <span className="mono">{s.branch}</span> is merged
-            {sw ? ", and you will switch to the branch it went into" : ""}.
-          </>
-        ) : (
-          <>
-            <span className="mono">{s.branch}</span> and its commits will stay
-            {sw ? <>, and you will switch to <span className="mono">{s.branch}</span></> : ""}.
-          </>
-        )}
+        {then === "merge"
+          ? sw
+            ? tx("You will pick the merge options next; the folder will be deleted once {branch} is merged, and you will switch to the branch it went into.", { branch: <span className="mono">{s.branch}</span> })
+            : tx("You will pick the merge options next; the folder will be deleted once {branch} is merged.", { branch: <span className="mono">{s.branch}</span> })
+          : sw
+            ? tx("{branch} and its commits will stay, and you will switch to {branch}.", { branch: <span className="mono">{s.branch}</span> })
+            : tx("{branch} and its commits will stay.", { branch: <span className="mono">{s.branch}</span> })}
       </p>
       {empty ? (
-        <p className="muted" style={{ margin: 0, lineHeight: 1.55 }}>Nothing to merge: no commits or changes on <span className="mono">{s.branch}</span>.</p>
+        <p className="muted" style={{ margin: 0, lineHeight: 1.55 }}>{tx("Nothing to merge: no commits or changes on {branch}.", { branch: <span className="mono">{s.branch}</span> })}</p>
       ) : (
         <>
-          <p className="muted" style={{ margin: 0, lineHeight: 1.55 }}>Uncommitted changes in it get committed or discarded first: you pick.</p>
+          <p className="muted" style={{ margin: 0, lineHeight: 1.55 }}>{t("Uncommitted changes in it get committed or discarded first: you pick.")}</p>
           <Seg
             grid
-            label="Then"
+            label={t("Then")}
             value={then}
             onChange={setThen}
-            options={[{ value: "continue", label: "Continue on branch" }, { value: "merge", label: "Merge it" }]}
+            options={[{ value: "continue", label: t("Continue on branch") }, { value: "merge", label: t("Merge it") }]}
           />
         </>
       )}
       {!sub && (
         <label className="check">
           <input type="checkbox" checked={sw} onChange={() => setSw(!sw)} />
-          <span>Switch to {then === "merge" ? "the branch it merges into" : <span className="mono">{s.branch}</span>}</span>
+          <span>{then === "merge" ? t("Switch to the branch it merges into") : tx("Switch to {branch}", { branch: <span className="mono">{s.branch}</span> })}</span>
         </label>
       )}
     </>
@@ -3484,17 +3601,17 @@ export function CloseWorktreeModal({ session: s, finish, onClose, inline, sub }:
   // Stacked, Finish on top, so each label shows in full.
   const buttons = (
     <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column-reverse", gap: 8 }}>
-      <button type="button" className="btn btn-md btn-danger" data-tip={`Delete the worktree, its uncommitted changes and the local ${s.branch} branch`} onClick={() => setDiscarding(true)}>Cancel and Delete all</button>
+      <button type="button" className="btn btn-md btn-danger" data-tip={t("Delete the worktree, its uncommitted changes and the local {branch} branch", { branch: s.branch })} onClick={() => setDiscarding(true)}>{t("Cancel and Delete all")}</button>
       <span className="split-btn">
-        <button type="button" className={`btn btn-md btn-primary${then === "merge" ? " split-main" : ""}`} style={{ flex: "1 1 auto", minWidth: 0 }} data-tip={keepOnLabel ? "Finish with the agent / worktree" : undefined} onClick={() => { finish[then](s, sw, into); onClose(); }}>
-          <span className="ellipsis">{then === "merge" && target ? `Finish and merge into ${target}…` : keepOnLabel ? "Finish & Continue on branch" : `Finish with the agent / worktree${then === "merge" ? "…" : ""}`}</span>
+        <button type="button" className={`btn btn-md btn-primary${then === "merge" ? " split-main" : ""}`} style={{ flex: "1 1 auto", minWidth: 0 }} data-tip={keepOnLabel ? t("Finish with the agent / worktree") : undefined} onClick={() => { finish[then](s, sw, into); onClose(); }}>
+          <span className="ellipsis">{then === "merge" && target ? t("Finish and merge into {branch}…", { branch: target }) : keepOnLabel ? t("Finish & Continue on branch") : then === "merge" ? t("Finish with the agent / worktree…") : t("Finish with the agent / worktree")}</span>
         </button>
         {then === "merge" && (
           <button
             type="button"
             className="btn btn-primary btn-md btn-icon split-more"
-            aria-label="Merge into another branch"
-            data-tip="Merge into another branch"
+            aria-label={t("Merge into another branch")}
+            data-tip={t("Merge into another branch")}
             aria-haspopup="menu"
             disabled={!others.length}
             onClick={(e) => {
@@ -3511,9 +3628,9 @@ export function CloseWorktreeModal({ session: s, finish, onClose, inline, sub }:
           x={pick.x}
           y={pick.y}
           alignRight
-          label="Merge into"
-          search="Filter branches"
-          items={others.map((b) => ({ id: b, label: <span className="mono">{b}</span>, text: b, icon: b === target ? "check" : undefined, hint: b === base ? "its base" : undefined, run: () => setInto(b) }))}
+          label={t("Merge into")}
+          search={t("Filter branches")}
+          items={others.map((b) => ({ id: b, label: <span className="mono">{b}</span>, text: b, icon: b === target ? "check" : undefined, hint: b === base ? t("its base") : undefined, run: () => setInto(b) }))}
           onClose={() => setPick(null)}
         />
       )}
@@ -3523,7 +3640,7 @@ export function CloseWorktreeModal({ session: s, finish, onClose, inline, sub }:
   if (discarding) return <DiscardWorktreeModal branch={s.branch} path={s.cwd} onClose={() => setDiscarding(false)} onConfirm={() => { finish.discard(s); onClose(); }} />;
   if (inline) return <div className="ag-finish">{body}<div className="ag-finish-foot">{buttons}</div></div>;
   return (
-    <Modal title="Close worktree session" sub={<span className="mono">{s.branch}</span>} width={640} sheet onClose={onClose} footer={buttons}>
+    <Modal title={t("Close worktree session")} sub={<span className="mono">{s.branch}</span>} width={640} sheet onClose={onClose} footer={buttons}>
       {!sub && <SubagentBranches s={s} finish={finish} />}
       {body}
     </Modal>
@@ -3576,38 +3693,38 @@ function SubagentBranches({ s, finish }: { s: WtSession; finish: FinishHandlers 
   return (
     <div className="ag-finish ag-kept" role="group" aria-labelledby="ag-kept-title">
       <span id="ag-kept-title" className="ag-kept-title">
-        From its subagents
+        {t("From its subagents")}
       </span>
       <ul className="ag-kept-list">
         {kept.map((k) => (
           <li key={k.id} className="ag-kept-row">
             <span className="col grow" style={{ gap: 2, minWidth: 0 }}>
               <span className="row" style={{ gap: 6, minWidth: 0 }}>
-                <span className="wt-sub-n">Subagent {k.n}</span>
-                {k.test && <span className="tag">test</span>}
+                <span className="wt-sub-n">{t("Subagent {n}", { n: k.n })}</span>
+                {k.test && <span className="tag">{t("test")}</span>}
                 <span className="ellipsis">{k.name}</span>
               </span>
               <span className="faint ellipsis" style={{ fontSize: 11.5 }}>
-                <span className="mono">{k.branch}</span> · {k.w.ahead ? plural(k.w.ahead, "commit") : "no commit"}
-                {k.w.wip ? ` · ${plural(k.w.wip, "file")} uncommitted` : ""}
+                <span className="mono">{k.branch}</span> · {k.w.ahead ? tn(k.w.ahead, "{n} commit", "{n} commits") : t("no commit")}
+                {k.w.wip ? ` · ${tn(k.w.wip, "{n} file uncommitted", "{n} files uncommitted")}` : ""}
               </span>
             </span>
-            <button type="button" className="btn btn-sm" data-tip="See what it did and its files" onClick={() => nav.go({ name: "worktrees", key: `${agent.id}:${k.id}` })}>
-              Review
+            <button type="button" className="btn btn-sm" data-tip={t("See what it did and its files")} onClick={() => nav.go({ name: "worktrees", key: `${agent.id}:${k.id}` })}>
+              {t("Review")}
             </button>
             {k.test ? (
               <button type="button" className="btn btn-sm btn-danger" onClick={() => setDeleting({ branch: k.branch, path: k.w.path })}>
-                Delete…
+                {t("Delete…")}
               </button>
             ) : (
-              <button type="button" className="btn btn-sm" disabled={!k.w.ahead && !k.w.wip} data-tip={!k.w.ahead && !k.w.wip ? "Nothing in it to merge" : undefined} onClick={() => setMerging({ branch: k.branch, path: k.w.path })}>
-                <span className="ellipsis">Merge into {s.branch}…</span>
+              <button type="button" className="btn btn-sm" disabled={!k.w.ahead && !k.w.wip} data-tip={!k.w.ahead && !k.w.wip ? t("Nothing in it to merge") : undefined} onClick={() => setMerging({ branch: k.branch, path: k.w.path })}>
+                <span className="ellipsis">{t("Merge into {branch}…", { branch: s.branch })}</span>
               </button>
             )}
           </li>
         ))}
       </ul>
-      <span className="muted ag-kept-hint">Merge them into {s.branch} before you finish it: finishing leaves their worktrees as they are.</span>
+      <span className="muted ag-kept-hint">{t("Merge them into {branch} before you finish it: finishing leaves their worktrees as they are.", { branch: s.branch })}</span>
       {merging && <MergeModal pid={s.projectId} branch={merging.branch} base={s.branch} others={mergeTargets(branches, merging.branch)} worktree={merging.path} stay onClose={() => setMerging(null)} />}
       {deleting && (
         <DiscardWorktreeModal
@@ -3635,7 +3752,7 @@ function useLineStaging(pid: string, branch: string | undefined, f: FileChange |
   // Discarding a file's last lines takes it out of the WIP count the overview shows.
   const discardLines = useAction<unknown, LineMove>("workspace.discardLines", {
     invalidate: [["files", pid], ["diff", pid], ["blobs", pid], ["overview", pid]],
-    success: "Changes discarded",
+    success: t("Changes discarded"),
   });
   if (!branch || f?.staged === undefined || f.status === "C") return undefined;
   return {
@@ -3666,10 +3783,10 @@ export function MarkdownPreview({ pid, branch, mode, path, staged, commit, stash
   const at = { projectId: pid, branch, mode, staged, commit };
   const load = async (src: string) => {
     const pic = repoPath(path, src);
-    if (!pic || !isImage(pic)) throw new Error("Not a picture of the repository");
+    if (!pic || !isImage(pic)) throw new Error(t("Not a picture of the repository"));
     const b = await (stash ? rpc<Blobs>("stashes.blobs", { projectId: pid, sha: stash, path: pic }) : rpc<Blobs>("workspace.blobs", { ...at, path: pic }));
     const b64 = b.new ?? b.old;
-    if (!b64) throw new Error("Picture not found");
+    if (!b64) throw new Error(t("Picture not found"));
     return dataUrl(pic, b64);
   };
   return <MarkdownDoc pid={pid} id={`md:${JSON.stringify([at, stash, path])}`} text={text} load={load} hunks={hunks} />;

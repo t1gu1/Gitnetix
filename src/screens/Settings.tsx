@@ -3,6 +3,7 @@ import { Fragment, useRef, useState, type CSSProperties, type ReactNode } from "
 import { useAction, useAiCatalog, useAiModels, useConfig } from "../api/hooks";
 import { isLocal } from "../api/transport";
 import { Icon } from "../components/Icon";
+import { t } from "../i18n";
 import { PageTools, SheetBox, SheetLink, SheetRow, SheetSwitch } from "../components/Sheet";
 import { Seg } from "../components/ui";
 import { BUILT_IN, comboOf, DEFAULTS, keyCaps, SHORTCUTS, showKeys, usedBy, useKeys, useSetKeys } from "../lib/keys";
@@ -121,13 +122,13 @@ export function ThemeChoices() {
   );
   const grid = { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 8 };
   return (
-    <div role="radiogroup" aria-label="Theme" className="col" style={{ gap: 20 }}>
+    <div role="radiogroup" aria-label={t("Theme")} className="col" style={{ gap: 20 }}>
       <section className="section">
-        <h2>Gitnetix Original themes</h2>
+        <h2>{t("Gitnetix Original themes")}</h2>
         <div style={grid}>
           {card(
             "system",
-            "System",
+            t("theme|System"),
             <span className="row" style={{ gap: 4, margin: 0 }}>
               {(["dark", "light"] as const).map((m) => <Swatch key={m} t={resolveTheme("system", m)} />)}
             </span>,
@@ -136,7 +137,7 @@ export function ThemeChoices() {
         </div>
       </section>
       <section className="section">
-        <h2>Other popular themes</h2>
+        <h2>{t("Other popular themes")}</h2>
         <div style={grid}>{THEMES.filter((t) => !original(t)).map((t) => card(t.id, t.name, <Swatch t={t} />))}</div>
       </section>
     </div>
@@ -361,8 +362,8 @@ export function DictationKeys() {
   return (
     <li className="list-row">
       <span className="col grow" style={{ gap: 2 }}>
-        <span style={{ fontWeight: 500 }}>Shortcut</span>
-        <span className="hint">Click it, then press the new keys. They need Ctrl, Alt or ⌘. Esc keeps the current one.</span>
+        <span style={{ fontWeight: 500 }}>{t("Shortcut")}</span>
+        <span className="hint">{t("Click it, then press the new keys. They need Ctrl, Alt or ⌘. Esc keeps the current one.")}</span>
       </span>
       <KeysButton id="dictation" />
     </li>
@@ -404,13 +405,13 @@ function KeysButton({ id }: { id: string }) {
   // Another shortcut may have taken the default since: then Reset says so and listens for other keys instead.
   const reset = () => {
     const by = usedBy(DEFAULTS[id], id, keys);
-    if (by) listen(`${showKeys(DEFAULTS[id])} is ${by}`);
+    if (by) listen(t("{keys} is {shortcut}", { keys: showKeys(DEFAULTS[id]), shortcut: by }));
     else setKeys(id, "");
   };
   return (
     <>
       {keys[id] !== DEFAULTS[id] && (
-        <button className="btn btn-ghost btn-icon btn-sm keys-reset" aria-label={`Reset ${label} to ${showKeys(DEFAULTS[id])}`} data-tip={`Back to ${showKeys(DEFAULTS[id])}`} onClick={reset}>
+        <button className="btn btn-ghost btn-icon btn-sm keys-reset" aria-label={t("Reset {shortcut} to {keys}", { shortcut: label ?? "", keys: showKeys(DEFAULTS[id]) })} data-tip={t("Back to {keys}", { keys: showKeys(DEFAULTS[id]) })} onClick={reset}>
           <Icon name="undo" size={12} />
         </button>
       )}
@@ -419,7 +420,7 @@ function KeysButton({ id }: { id: string }) {
         data-keys-input
         className="keys-input"
         aria-pressed={picking}
-        aria-label={picking ? taken || `Press the new keys for ${label}` : `${label}: ${showKeys(keys[id])}. Press to change`}
+        aria-label={picking ? taken || t("Press the new keys for {shortcut}", { shortcut: label ?? "" }) : t("{shortcut}: {keys}. Press to change", { shortcut: label ?? "", keys: showKeys(keys[id]) })}
         onClick={() => listen()}
         onBlur={stop}
         onKeyDown={(e) => {
@@ -433,7 +434,7 @@ function KeysButton({ id }: { id: string }) {
           if (!combo) return;
           e.preventDefault();
           const by = usedBy(combo, id, keys);
-          if (by) return setTaken(`${showKeys(combo)} is ${by}`);
+          if (by) return setTaken(t("{keys} is {shortcut}", { keys: showKeys(combo), shortcut: by }));
           setKeys(id, combo);
           stop();
         }}
@@ -442,7 +443,7 @@ function KeysButton({ id }: { id: string }) {
           <span className={taken ? "keys-taken" : "keys-wait"}>
             {taken || (
               <>
-                Press the new keys <span className="faint">Esc keeps {showKeys(keys[id])}</span>
+                {t("Press the new keys")} <span className="faint">{t("Esc keeps {keys}", { keys: showKeys(keys[id]) })}</span>
               </>
             )}
           </span>

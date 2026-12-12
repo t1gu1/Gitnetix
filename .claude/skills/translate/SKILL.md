@@ -71,7 +71,7 @@ One form per term, used everywhere. † marks a choice a native reviewer still h
 | fork | le fork, forker † | der Fork, forken | el fork | フォーク | 复刻 † |
 | clone | cloner | klonen | clonar | クローン | 克隆 |
 | worktree (`git worktree`) | le worktree, les worktrees | der Worktree, die Worktrees | el worktree, los worktrees | ワークツリー | 工作树 |
-| working directory | le répertoire de travail | das Arbeitsverzeichnis | el directorio de trabajo | 作業ディレクトリ | 工作目录 |
+| working directory, working tree | le répertoire de travail | das Arbeitsverzeichnis | el directorio de trabajo | 作業ディレクトリ | 工作目录 |
 | stage, unstage | indexer, désindexer | stagen, unstagen | añadir al stage, quitar del stage | ステージ, ステージ解除 | 暂存, 取消暂存 |
 | staging area | l'index | die Staging-Area | el área de stage | ステージングエリア | 暂存区 |
 | discard changes | annuler les modifications | Änderungen verwerfen | descartar cambios | 変更を破棄 | 放弃更改 |
@@ -80,6 +80,20 @@ One form per term, used everywhere. † marks a choice a native reviewer still h
 | fast-forward | l'avance rapide | der Fast-Forward | fast-forward | 早送り † | 快进 |
 | HEAD, detached HEAD | HEAD, HEAD détachée | HEAD, losgelöster HEAD | HEAD, HEAD desacoplada | HEAD, 切り離された HEAD † | HEAD, 分离头指针 |
 | reset | faire un reset, le reset | zurücksetzen | hacer reset | リセット | 重置 |
+| reset modes soft, mixed, hard | soft, mixed, hard | soft, mixed, hard | soft, mixed, hard | soft, mixed, hard | soft, mixed, hard |
+| abort (a rebase, a merge) | abandonner | abbrechen | abortar | 中止 | 中止 |
+| trunk (the branch map's root) | le tronc | der Trunk | el tronco | トランク | 主干 |
+| parent branch | la branche parente | der Eltern-Branch | la rama padre | 親ブランチ | 父分支 |
+| base (where a branch starts) | la base | die Basis | la base | ベース | 基础分支 |
+| target (what a branch merges into) | cibler, la cible | das Ziel | apuntar a | ターゲット | 目标 |
+| checked out (a branch's label) | active | ausgecheckt | actual | チェックアウト中 | 已检出 |
+| ahead, behind | en avance, en retard | voraus, hinterher | por delante, por detrás | 先行, 遅れ | 领先, 落后 |
+| falling behind | en retard | im Rückstand | rezagada | 遅れている | 落后 |
+| shipped (released from a trunk) | livrée | ausgeliefert | lanzada | リリース済み | 已发布 |
+| stacked (a branch on a branch) | empilée | gestapelt | apilada | スタック | 堆叠分支 |
+| WIP, uncommitted changes | en cours, les modifications en cours | WIP, offene Änderungen | WIP, cambios sin commit | 未コミット, 未コミットの変更 | 未提交, 未提交的更改 |
+| tip (a branch's last commit) | le dernier commit | die Spitze | la punta | 先端 | 最新提交 |
+| branch types (Feature, Fix, Chore…) | as in English | as in English | as in English | 機能, 修正, 性能, スタイル, テスト, 雑務, ビルド, the others as in English | 功能, 修复, 重构, 性能, 样式, 测试, 文档, 杂务, 无障碍, 构建 |
 | revert | faire un revert, le revert | der Revert, reverten | revertir | リバート † | 还原 |
 | diff | le diff | der Diff | el diff | 差分 | 差异 |
 | release | la release, les releases † | das Release, die Releases | la versión | リリース | 版本; to release: 发布 |
@@ -91,12 +105,29 @@ One form per term, used everywhere. † marks a choice a native reviewer still h
 | sync | synchroniser | synchronisieren | sincronizar | 同期 | 同步 |
 | publish (a branch) | publier | veröffentlichen | publicar | 公開 † | 发布 |
 | Workspace (the tab) | Espace de travail | Arbeitsbereich | área de trabajo | ワークスペース | 工作区 |
+| Analytics (the tab) | Statistiques | Statistiken | Estadísticas | 分析 | 分析 |
 | agent (AI) | l'agent | der Agent, die Agenten | el agente | エージェント | 智能体 † |
 | ticket | le ticket | das Ticket | el ticket | チケット | 工单 † |
 | issue (GitHub) | l'issue † | das Issue | la incidencia | Issue | 议题 |
 | template | le modèle | die Vorlage | la plantilla | テンプレート | 模板 |
 | project | le projet | das Projekt | el proyecto | プロジェクト | 项目 |
 | settings | Réglages | Einstellungen | Ajustes | 設定 | 设置 |
+| sign in | se connecter | anmelden, "Anmelden" | iniciar sesión | サインイン | 登录 |
+| disconnect (an account) | déconnecter | trennen | desconectar | 接続を解除 | 断开连接 |
+| Git provider | le fournisseur Git | der Git-Anbieter | el proveedor de Git | Git プロバイダー | Git 服务商 |
+| token | le jeton | das Token | el token | トークン | 令牌 |
+| personal access token | le jeton d'accès personnel | das persönliche Zugriffstoken | el token de acceso personal | 個人用アクセストークン | 个人访问令牌 |
+| API key | la clé d'API | der API-Schlüssel | la clave de API | API キー | API 密钥 |
+| scope (of a token) | la portée | der Bereich | el ámbito | スコープ | 范围 |
+| keychain | le trousseau | der Schlüsselbund | el llavero | キーチェーン | 钥匙串 |
+| self-managed (GitLab) | auto-hébergé † | selbstverwaltet | autogestionado | セルフマネージド | 自托管 † |
+| label (GitHub) | le libellé | das Label | la etiqueta | ラベル | 标签 |
+| board, card (Trello) | le tableau, la carte | das Board, die Karte | el tablero, la tarjeta | ボード, カード | 看板, 卡片 |
+| task (Asana) | la tâche | die Aufgabe | la tarea | タスク | 任务 |
+| team (Linear) | l'équipe | das Team | el equipo | チーム | 团队 |
+| companion API | l'API compagnon † | die Companion-API † | la API complementaria † | コンパニオン API | 配套 API † |
+| pair (a device) | associer, l'appareil associé † | koppeln, das gekoppelte Gerät | emparejar, el dispositivo emparejado | ペアリング | 配对 |
+| MCP server | le serveur MCP | der MCP-Server | el servidor MCP | MCP サーバー | MCP 服务器 |
 
 Notes on the choices:
 
@@ -105,6 +136,12 @@ Notes on the choices:
 - Spanish follows GitHub's Spanish docs for "la pull request" (feminine) and "incidencia".
 - French "HEAD" is feminine ("HEAD détachée"), as in Git's French messages and the French Pro Git book. "Stage" takes Git's "indexer", not VS Code's "Mettre en attente", and a hunk is a "section", as in Git.
 - Where Git's Chinese glossary and VS Code disagree (检出 or 签出, 拣选 or 挑拣, 标签 or 标记, 获取 or 抓取), the table follows Git.
+- Jira and Linear call their items issues. Gitnetix shows them as tickets, so they take the ticket row. GitHub issues keep the issue row.
+- A GitHub label is a "libellé" in French: "étiquette" is a Git tag.
+- An Asana or Linear workspace takes the Workspace row.
+- Scope and permission names (`read:user`, api, Pull requests, Contents) and the menus of someone's own GitLab or Gitea server ("Edit profile › Applications") stay English: that server may run in another language.
+- Reset modes stay English (soft, mixed, hard): they are git's option names, and some texts show the option as git takes it.
+- Branch type labels sit six to a row in the new branch dialog: keep them about as short as the English, or keep the English.
 
 ## French
 
@@ -147,7 +184,7 @@ Notes on the choices:
 - Japanese text takes full-width punctuation and brackets: 、。「」（）？！. Names of screens and buttons in a sentence go in 「」: 「設定」. Code and Latin text keep half-width.
 - A half-width space between Japanese and Latin letters or numbers, none next to 、 or 。 or inside brackets: "main ブランチ", "3 件のコミット". Microsoft, VS Code and GitHub's Japanese docs put this space; the JTF style guide and Apple don't. Gitnetix puts it because its text mixes Japanese with branch names, paths and product names.
 - The final long vowel mark follows Microsoft: kept in words from -er, -or and -ar (ユーザー, サーバー, フォルダー, エディター), dropped in other words of four characters or more (メモリ, ディレクトリ, リポジトリ). Katakana compounds join without a space: リモートリポジトリ, プルリクエスト.
-- No plural forms. Counts take a counter: 件 for commits, changes, tickets and comments ("{n} 件のコミット") †. Ask the reviewer before using another counter.
+- No plural forms. Counts take a counter: 件 for commits, changes, tickets and comments ("{n} 件のコミット"), 人 for people and 行 for lines †. Ask the reviewer before using another counter.
 - Keys keep their English names: Ctrl, Shift, Alt, Enter.
 - No italics: emphasis uses weight.
 
@@ -166,6 +203,7 @@ Notes on the choices:
 For whoever writes or changes English interface text:
 
 - One `t()` per whole sentence. Never join translated pieces: `"Finish or abort the " + op + " first"` can't follow German case or Spanish gender. Write one string per case, such as `t("Finish or abort the rebase first")`.
+- A sentence with code font or a link inside goes through `tx()`, the node in a placeholder: `tx("Install {bin} to use it", { bin: <span className="mono">{bin}</span> })`.
 - Placeholders are named and hold names, numbers or paths, never a translated word.
 - Counts go through `tn()`, even when the English reads fine. Never `n === 1 ? …` or "(s)". Plural forms per language: French one (0 and 1) and other, where many is only for exact millions and falls back to other; German one and other; Spanish one, many and other, where many is only for exact millions and falls back to other; Japanese and Chinese other only.
 - An English word with two meanings gets a context: `t("stash|Drop")` and `t("files|Drop")`, `t("verb|Commit")` and `t("noun|Commit")`.
@@ -177,7 +215,8 @@ For whoever writes or changes English interface text:
 
 ## Formats
 
-- Dates, times, numbers, file sizes, lists and relative times come from `Intl` in the interface language, never by hand. All four languages use 24-hour time, and `Intl` gives it.
+- Dates, times, numbers, lists and relative times come from `Intl` in the interface language, never by hand: `num()`, `list()` and `locale()` in `src/i18n`, `ago()` in `src/lib/format.ts`. All four languages use 24-hour time, and `Intl` gives it.
+- File sizes go through `bytes()` in `src/lib/format.ts`: the number comes from `Intl` and the unit from the catalog ("{n} KB" is "{n} ko" in French), since `Intl` writes "512 byte" in English.
 - Prices stay in US dollars: `Intl.NumberFormat(lang, { style: "currency", currency: "USD" })`.
 - Sorting by name uses `Intl.Collator(lang)`.
 - A language is named in its own language, without a flag: Français, Deutsch, Español, 日本語, 简体中文. Flags stand for countries, not languages.

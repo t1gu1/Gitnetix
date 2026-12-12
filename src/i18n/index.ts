@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { createElement, Fragment, useSyncExternalStore, type ReactNode } from "react";
 
 // The interface's translations (TRANSLATION-PLAN.md, rules in .claude/skills/translate/SKILL.md). English is the
 // source: each catalog maps the English text, as written in t() and tn(), to its translation.
@@ -57,13 +57,21 @@ export function translate(lang: UiLang, catalog: Catalog, text: string, vars?: V
 /** The form of a count `n` in `lang`: `one` and `other` are the English forms, and `other` is the catalog's key. A
  * language's missing form falls back to its `other`. {n} is the number, written the language's way. */
 export function translatePlural(lang: UiLang, catalog: Catalog, n: number, one: string, other: string, vars?: Vars) {
-  const locale = lang === "pseudo" ? "en" : lang;
-  const rule = new Intl.PluralRules(locale).select(n);
+  const [rules, numbers] = counting(lang === "pseudo" ? "en" : lang);
+  const rule = rules.select(n);
   const english = (rule === "one" ? one : other).replace(CONTEXT, "");
   const forms = catalog[other];
   const own = typeof forms === "object" ? (forms[rule] ?? forms.other) : undefined;
   const text = lang === "pseudo" ? pseudo(english) : (own ?? english);
-  return fill(text, { ...vars, n: new Intl.NumberFormat(locale).format(n) });
+  return fill(text, { ...vars, n: numbers.format(n) });
+}
+
+// Made once per language: the branch map counts thousands of times in one redraw, and each new Intl object costs ~10 µs.
+const counters = new Map<string, [Intl.PluralRules, Intl.NumberFormat]>();
+function counting(locale: string) {
+  let c = counters.get(locale);
+  if (!c) counters.set(locale, (c = [new Intl.PluralRules(locale), new Intl.NumberFormat(locale)]));
+  return c;
 }
 
 /** The language the interface shows for the saved setting: English until that language is ready, except in dev builds. */
@@ -96,3 +104,32 @@ export const useLang = () => useSyncExternalStore(subscribe, () => lang);
 
 export const t = (text: string, vars?: Vars) => translate(lang, catalog, text, vars);
 export const tn = (n: number, one: string, other: string, vars?: Vars) => translatePlural(lang, catalog, n, one, other, vars);
+/** t() with React nodes in its placeholders, for a sentence with code or a link inside:
+ *  `tx("Install {bin} to use it", { bin: <span className="mono">git</span> })`. */
+export const tx = (text: string, nodes: Record<string, ReactNode>) => withNodes(translate(lang, catalog, text), nodes);
+/** `nodes` in the {placeholders} of a text already translated: tn() with code inside,
+ *  `withNodes(tn(n, "{branch} is {n} commit behind", "{branch} is {n} commits behind"), { branch: <code>{b}</code> })`. */
+export const withNodes = (text: string, nodes: Record<string, ReactNode>) =>
+  text.split(/(\{\w+\})/).map((part, i) => {
+    const key = /^\{(\w+)\}$/.exec(part)?.[1];
+    return key && key in nodes ? createElement(Fragment, { key: i }, nodes[key]) : part;
+  });
+
+/** The `Intl` locale of the interface language: English for the pseudo-language. */
+export const locale = () => (lang === "pseudo" ? "en" : lang);
+/** A number written the interface language's way: `num(1.5, { maximumFractionDigits: 1 })` is "1,5" in French. */
+export const num = (n: number, o?: Intl.NumberFormatOptions) => (o ? new Intl.NumberFormat(locale(), o) : counting(locale())[1]).format(n);
+/** Names joined the interface language's way: "a, b, and c", "a, b et c", "a、b和c". */
+export const list = (items: string[]) => new Intl.ListFormat(locale(), { type: "conjunction" }).format(items);
+
+// The dev builds' pseudo-language stays in this window: saved in the config, it would reach the account and the
+// language AI writes in.
+const PSEUDO = "gitnetix.pseudo";
+/** The language to show for the saved setting `code`: the pseudo-language while it is on in this window. */
+export const chosen = (code: string | undefined) => (DEV && localStorage.getItem(PSEUDO) ? "pseudo" : code);
+/** Settings › Language: shows `code` at once, and saves a real language with `save`. */
+export function pick(code: string, save: (code: string) => void) {
+  if (DEV) localStorage.setItem(PSEUDO, code === "pseudo" ? "1" : "");
+  if (code !== "pseudo") save(code);
+  void setLang(code);
+}
