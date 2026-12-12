@@ -5,6 +5,7 @@ import type { Hook, HookRun, Project } from "../api/types";
 import { Icon } from "../components/Icon";
 import { Seg } from "../components/ui";
 import { ago, plural } from "../lib/format";
+import { composing } from "../lib/keys";
 
 /* Settings › Hooks: terminal commands the open project runs at moments Gitnetix makes happen. The moments on the left,
    with how their last run went; the picked one on the right, a field per command. */
@@ -136,7 +137,7 @@ function Detail({ m, hook, run, save, open }: { m: Moment; hook: Hook; run?: Hoo
               spellCheck={false}
               onBlur={(e) => set(i, e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter") e.currentTarget.blur();
+                if (e.key === "Enter" && !composing(e)) e.currentTarget.blur();
                 if (e.key === "Escape") {
                   // Back to the saved line, without closing the settings.
                   e.stopPropagation();

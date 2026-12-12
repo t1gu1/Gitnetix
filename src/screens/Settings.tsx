@@ -337,7 +337,7 @@ export function DictationSection({ open }: { open: (id: string) => void }) {
             <SheetRow label="Model">
               <span className="sheet-v">Parakeet Ultra</span>
             </SheetRow>
-            <SheetRow label="Languages" tip="English, French and 23 more European languages, even mixed in one sentence">
+            <SheetRow label="Languages" tip="English, French, German, Spanish and 21 more European languages, even mixed in one sentence. Not Japanese or Chinese">
               <span className="sheet-v">English, French + 23 more</span>
             </SheetRow>
             <SheetRow label="Download" tip="The first dictation downloads the speech model">

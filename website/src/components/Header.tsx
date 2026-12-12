@@ -2,8 +2,11 @@ import { REPO, u } from '../lib/changelog';
 import { THEMES } from '../../../src/lib/themes';
 import { Logo } from '../../../src/components/Logo';
 import ThemePicker from './ThemePicker';
+import type { Lang } from '../lib/i18n';
 
 export type Page = 'home' | 'releases' | 'download' | 'compare' | 'pricing';
+/** The language switcher's links (Base.astro): empty when the build makes English alone. */
+export type Langs = { lang: Lang; name: string; href: string }[];
 
 /** [label, href, the page it marks as current] */
 const nav = [
@@ -16,7 +19,8 @@ const nav = [
   ['FAQ', u('#faq')],
 ];
 
-export default function Header({ page }: { page?: Page }) {
+export default function Header({ page, lang, langs }: { page?: Page; lang: Lang; langs: Langs }) {
+  const here = langs.find((l) => l.lang === lang)?.name;
   return (
     <header className="site-hdr">
     <nav aria-label="Main" className="hdr-nav">
@@ -39,6 +43,21 @@ export default function Header({ page }: { page?: Page }) {
     <p className="eyebrow" style={{ margin: '0 0 14px' }}>{THEMES.length} themes</p>
     <ThemePicker />
     </div>
+    {langs.length > 0 && (
+      <>
+      {/* each language in its own name, no flags (TRANSLATION-PLAN.md); the footer lists them too, and alone on phones */}
+      <button type="button" className="hdr-btn hdr-lang" popoverTarget="lang-pop" aria-label={`Language: ${here}`} title="Language">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10Z"></path></svg>
+      <span className="hdr-lbl">{here}</span>
+      </button>
+      <nav id="lang-pop" popover="auto" className="theme-pop" style={{ width: 'max-content' }} aria-label="Language">
+      <p className="eyebrow" style={{ margin: '0 0 14px' }}>Language</p>
+      <div className="muted-links" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+      {langs.map((l) => <a key={l.lang} href={l.href} lang={l.lang} hrefLang={l.lang} aria-current={l.lang === lang ? 'true' : undefined} style={l.lang === lang ? { color: 'var(--fg)' } : undefined}>{l.name}</a>)}
+      </div>
+      </nav>
+      </>
+    )}
     <a className="hdr-btn" href={REPO} aria-label="GitHub">
     <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"></path></svg>
     <span className="hdr-lbl">GitHub</span>

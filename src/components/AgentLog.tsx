@@ -9,6 +9,7 @@ import { askFields, askReply, blocks, errText, folds, lastOwn, lastReply, output
 import { OwnMic } from "../lib/dictation";
 import { bytes, clock, plural } from "../lib/format";
 import { copyToClipboard, toast } from "../lib/toast";
+import { composing } from "../lib/keys";
 import { FileLink, FileRoot } from "./Adf";
 import { AudioPlayer, isAudio } from "./AudioPlayer";
 import { Avatar } from "./Avatar";
@@ -844,7 +845,7 @@ function TaskView({ v, lines, sub, task, working, held, tasks, asks, over, onClo
         aria-label="Message the subagent"
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+          if (e.key !== "Enter" || e.shiftKey || composing(e)) return;
           e.preventDefault();
           go();
         }}
@@ -2029,7 +2030,7 @@ function useSkillMenu(box: RefObject<HTMLTextAreaElement | null>, value: string,
     requestAnimationFrame(() => box.current?.setSelectionRange(pos, pos));
   };
   const keyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (!hits.length || e.nativeEvent.isComposing) return false;
+    if (!hits.length || composing(e)) return false;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") setAt((cur + (e.key === "ArrowDown" ? 1 : -1) + hits.length) % hits.length);
     else if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey)) pick(hits[cur]);
     else if (e.key === "Escape") {
@@ -2187,7 +2188,7 @@ export function RequestField({ value, onChange, files, onFiles, onSubmit, projec
           value={value}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={(e) => {
-            if (skills.keyDown(e) || e.key !== "Enter" || !(e.metaKey || e.ctrlKey)) return;
+            if (skills.keyDown(e) || e.key !== "Enter" || !(e.metaKey || e.ctrlKey) || composing(e)) return;
             // Taken here, so the dialog around it doesn't press its primary too.
             e.preventDefault();
             onSubmit();
@@ -2293,7 +2294,7 @@ export function AgentInput({ id, label, value, onChange, files, onFiles, picks, 
     if (skills.keyDown(e)) return;
     const el = e.currentTarget;
     // Shift+Enter is the textarea's own new line.
-    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+    if (e.key === "Enter" && !e.shiftKey && !composing(e)) {
       e.preventDefault();
       if (e.ctrlKey || e.metaKey) {
         el.setRangeText("\n", el.selectionStart, el.selectionEnd, "end");

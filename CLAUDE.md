@@ -31,3 +31,9 @@ Rules:
 - `src/lib/agentLog.ts` reads an agent's last reply to show question cards (`questions`) and Sign in buttons (`signInLinks`, `signInsNamed`). The agent writes replies in the format `CHOICE_FORMAT` asks for (`crates/core/src/templates.rs`). Change the two together.
 - Every reply the user shares where this went wrong (a card for a reply that asks nothing, no card for one that asks, a wrong Sign in button) becomes a case in `src/lib/agentLog.test.ts`, in the reply's own words and language, before the fix. Then run `bun test src/lib/agentLog.test.ts`.
 - It must work in any language: rely on structure and the question mark of any script (`?`, `？`, `؟`). Words like "which" or "quel" are only a fallback for English and French.
+
+## Translations
+
+- The app, the engine's messages and the website are translated into French, German, Spanish, Japanese and Simplified Chinese. French goes first, as the pilot. Before you translate, review or fix a translation, add a language, or add or change text users see, read `.claude/skills/translate/SKILL.md` and follow it: which Git terms stay English, the glossary, tone, punctuation, plurals and layout checks.
+- English is the source. Interface text goes through `t()` and `tn()` (`src/i18n`). A change that adds or changes text that already goes through them updates every catalog (`src/i18n/*.json`) in the same change and runs `bun run check:i18n`.
+- `TRANSLATION-PLAN.md` holds the plan for the app and the website. Update it when a step is done or a decision changes.

@@ -1,0 +1,98 @@
+import { useSyncExternalStore } from "react";
+
+// The interface's translations (TRANSLATION-PLAN.md, rules in .claude/skills/translate/SKILL.md). English is the
+// source: each catalog maps the English text, as written in t() and tn(), to its translation.
+
+export type Lang = "en" | "fr" | "de" | "es" | "ja" | "zh-Hans";
+/** A language, or the dev builds' pseudo-language: accented, longer, in brackets. */
+export type UiLang = Lang | "pseudo";
+export type Vars = Record<string, string | number>;
+type Forms = Partial<Record<Intl.LDMLPluralRule, string>>;
+export type Catalog = Record<string, string | Forms>;
+
+/** Every language by its own name. */
+export const NAMES: Record<Lang, string> = { en: "English", fr: "Français", de: "Deutsch", es: "Español", ja: "日本語", "zh-Hans": "简体中文" };
+
+/** Languages whose catalog is complete. The others show in dev builds only, so nobody gets a half-translated app. */
+const READY: Lang[] = ["en"];
+
+const DEV = !!import.meta.env.DEV;
+
+const LOAD: Record<Exclude<Lang, "en">, () => Promise<{ default: Catalog }>> = {
+  fr: () => import("./fr.json"),
+  de: () => import("./de.json"),
+  es: () => import("./es.json"),
+  ja: () => import("./ja.json"),
+  "zh-Hans": () => import("./zh-Hans.json"),
+};
+
+/** The Language setting's choices: English and French as before (French also picks the language AI writes in), the
+ * ready languages, and in dev builds every language and the pseudo-language. */
+export const UI_LANGS = [
+  ...(Object.keys(NAMES) as Lang[]).filter((l) => DEV || l === "en" || l === "fr" || READY.includes(l)).map((l) => ({ value: l, label: NAMES[l] })),
+  ...(DEV ? [{ value: "pseudo", label: "Pseudo" }] : []),
+];
+
+/** A "context|" before the English tells apart two meanings of one word: t("stash|Drop"), t("files|Drop"). */
+const CONTEXT = /^[a-z][a-z ]*\|/;
+
+const fill = (text: string, vars?: Vars) => (vars ? text.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m)) : text);
+
+const PLAIN = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+const FANCY = Array.from("áƀçđéƒĝĥíĵķļɱñóþǫŕšţúṽŵẋýžÁƁÇĐÉƑĜĤÍĴĶĻṀÑÓÞǪŔŠŢÚṼŴẊÝŽ");
+
+/** `text` accented, 40% longer and in brackets, its placeholders kept: text that skipped t() stays plain. */
+export function pseudo(text: string) {
+  const out = text.replace(/\{\w+\}|[a-zA-Z]/g, (c) => (c.length > 1 ? c : FANCY[PLAIN.indexOf(c)]));
+  return `[${out}${"~".repeat(Math.ceil(text.length * 0.4))}]`;
+}
+
+/** `text` in `lang` from `catalog`, its {placeholders} filled from `vars`. English when the catalog lacks it. */
+export function translate(lang: UiLang, catalog: Catalog, text: string, vars?: Vars) {
+  const english = text.replace(CONTEXT, "");
+  const own = catalog[text];
+  return fill(lang === "pseudo" ? pseudo(english) : typeof own === "string" && own ? own : english, vars);
+}
+
+/** The form of a count `n` in `lang`: `one` and `other` are the English forms, and `other` is the catalog's key. A
+ * language's missing form falls back to its `other`. {n} is the number, written the language's way. */
+export function translatePlural(lang: UiLang, catalog: Catalog, n: number, one: string, other: string, vars?: Vars) {
+  const locale = lang === "pseudo" ? "en" : lang;
+  const rule = new Intl.PluralRules(locale).select(n);
+  const english = (rule === "one" ? one : other).replace(CONTEXT, "");
+  const forms = catalog[other];
+  const own = typeof forms === "object" ? (forms[rule] ?? forms.other) : undefined;
+  const text = lang === "pseudo" ? pseudo(english) : (own ?? english);
+  return fill(text, { ...vars, n: new Intl.NumberFormat(locale).format(n) });
+}
+
+/** The language the interface shows for the saved setting: English until that language is ready, except in dev builds. */
+export function shown(code: string | undefined): UiLang {
+  if (code === "pseudo") return DEV ? "pseudo" : "en";
+  return code && code in NAMES && (DEV || READY.includes(code as Lang)) ? (code as Lang) : "en";
+}
+
+let lang: UiLang = "en";
+let catalog: Catalog = {};
+let asked = 0;
+const listeners = new Set<() => void>();
+const subscribe = (f: () => void) => (listeners.add(f), () => void listeners.delete(f));
+
+/** Shows the interface in the language the setting `code` names, once its catalog is loaded. */
+export async function setLang(code: string | undefined) {
+  const next = shown(code);
+  const ask = ++asked;
+  const cat = next === "en" || next === "pseudo" ? {} : (await LOAD[next]()).default;
+  if (ask !== asked || next === lang) return;
+  lang = next;
+  catalog = cat;
+  document.documentElement.lang = next === "pseudo" ? "en" : next;
+  listeners.forEach((f) => f());
+}
+
+/** The interface language. A component that calls it re-renders when it changes: the app's root does, so the whole
+ * tree follows, except components in memo(), which call it themselves when they hold text. */
+export const useLang = () => useSyncExternalStore(subscribe, () => lang);
+
+export const t = (text: string, vars?: Vars) => translate(lang, catalog, text, vars);
+export const tn = (n: number, one: string, other: string, vars?: Vars) => translatePlural(lang, catalog, n, one, other, vars);

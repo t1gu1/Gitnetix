@@ -1,0 +1,41 @@
+{
+  "App": "应用",
+  "every project": "所有项目",
+  "Look & feel": "外观",
+  "Language": "语言",
+  "Theme": "主题",
+  "theme|System": "跟随系统",
+  "Animations": "动画",
+  "{n} off": {
+    "other": "已关闭 {n} 个"
+  },
+  "All on": "全部开启",
+  "Notifications": "通知",
+  "Red dots, system notifications and update prompts": "红点、系统通知和更新提示",
+  "Work": "工作",
+  "Terminal opens on": "终端默认打开",
+  "What a branch's terminal opens on until a tab is picked there": "在选择标签页之前，分支终端打开的内容",
+  "Agent": "智能体",
+  "Shell": "Shell",
+  "Worktree files": "工作树文件",
+  "Copied or linked into new worktrees, for every project": "复制或链接到新的工作树，适用于所有项目",
+  "{n} copied": {
+    "other": "已复制 {n} 个"
+  },
+  "{n} linked": {
+    "other": "已链接 {n} 个"
+  },
+  "None": "无",
+  "Voice dictation": "语音听写",
+  "Shortcuts": "快捷键",
+  "{n} changed": {
+    "other": "已更改 {n} 个"
+  },
+  "Defaults": "默认",
+  "Privacy": "隐私",
+  "Usage statistics": "使用统计",
+  "Sends the screens, dialogs and buttons you use, and the errors you meet, to the Gitnetix server, with a random ID, your OS and the Gitnetix version: never a name, a branch, a file or code. Off, Gitnetix only says when it starts": "将使用的界面、对话框和按钮以及遇到的错误，连同随机 ID、操作系统和 Gitnetix 版本发送到 Gitnetix 服务器：绝不包括名称、分支、文件或代码。关闭后，Gitnetix 只告知它何时启动",
+  "Usage stats": "使用情况",
+  "Who uses Gitnetix, and how: for the app's creator only": "谁在使用 Gitnetix 以及如何使用：仅限应用的创建者",
+  "Creator": "创建者"
+}

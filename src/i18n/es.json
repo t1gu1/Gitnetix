@@ -1,0 +1,45 @@
+{
+  "App": "Aplicación",
+  "every project": "todos los proyectos",
+  "Look & feel": "Apariencia",
+  "Language": "Idioma",
+  "Theme": "Tema",
+  "theme|System": "Sistema",
+  "Animations": "Animaciones",
+  "{n} off": {
+    "one": "{n} desactivada",
+    "other": "{n} desactivadas"
+  },
+  "All on": "Todas activadas",
+  "Notifications": "Notificaciones",
+  "Red dots, system notifications and update prompts": "Puntos rojos, notificaciones del sistema y avisos de actualización",
+  "Work": "Trabajo",
+  "Terminal opens on": "El terminal se abre en",
+  "What a branch's terminal opens on until a tab is picked there": "Lo que muestra el terminal de una rama hasta que eliges una pestaña",
+  "Agent": "Agente",
+  "Shell": "Shell",
+  "Worktree files": "Archivos de worktree",
+  "Copied or linked into new worktrees, for every project": "Se copian o enlazan en los worktrees nuevos, en todos los proyectos",
+  "{n} copied": {
+    "one": "{n} copiado",
+    "other": "{n} copiados"
+  },
+  "{n} linked": {
+    "one": "{n} enlazado",
+    "other": "{n} enlazados"
+  },
+  "None": "Ninguno",
+  "Voice dictation": "Dictado por voz",
+  "Shortcuts": "Atajos",
+  "{n} changed": {
+    "one": "{n} cambiado",
+    "other": "{n} cambiados"
+  },
+  "Defaults": "Predeterminados",
+  "Privacy": "Privacidad",
+  "Usage statistics": "Estadísticas de uso",
+  "Sends the screens, dialogs and buttons you use, and the errors you meet, to the Gitnetix server, with a random ID, your OS and the Gitnetix version: never a name, a branch, a file or code. Off, Gitnetix only says when it starts": "Envía al servidor de Gitnetix las pantallas, diálogos y botones que usas, y los errores que encuentras, con un ID aleatorio, tu sistema operativo y la versión de Gitnetix: nunca un nombre, una rama, un archivo ni código. Desactivado, Gitnetix solo avisa cuando se inicia",
+  "Usage stats": "Datos de uso",
+  "Who uses Gitnetix, and how: for the app's creator only": "Quién usa Gitnetix y cómo: solo para el creador de la app",
+  "Creator": "Creador"
+}

@@ -4,6 +4,7 @@ import { useAction } from "../api/hooks";
 import { Icon } from "./Icon";
 import { Busy, Markdown, Modal } from "./ui";
 import { downloadCsv } from "../lib/format";
+import { composing } from "../lib/keys";
 
 /** One cell of a chart's data: what its table view shows and its CSV holds. */
 export type Cell = string | number | null;
@@ -264,7 +265,7 @@ export function Ask({ title, sub, intro, suggestions, data, chat, setChat, onClo
             value={text}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              if (e.key === "Enter" && !e.shiftKey && !composing(e)) {
                 e.preventDefault();
                 send(text);
               }

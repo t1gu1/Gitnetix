@@ -14,6 +14,7 @@ import { ago } from "../lib/format";
 import { useNav } from "../lib/nav";
 import { repoFolder, shortRemote } from "../lib/remote";
 import { useStored } from "../lib/stored";
+import { composing } from "../lib/keys";
 import { type Synced, useAccountSync } from "./Account";
 import { DeviceSignIn } from "./Connections";
 
@@ -479,7 +480,7 @@ export function CloneModal({ base, url: start = "", onClose, onDone }: { base: s
                 onChange={(e) => setSearch(e.target.value)}
                 // Enter takes the first match instead of cloning whatever the URL field holds.
                 onKeyDown={(e) => {
-                  if (e.key !== "Enter") return;
+                  if (e.key !== "Enter" || composing(e)) return;
                   e.preventDefault();
                   if (matches[0]) pick(matches[0]);
                 }}

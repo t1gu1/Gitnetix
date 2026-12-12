@@ -19,6 +19,7 @@ import { useNav } from "../lib/nav";
 import { useStored, useStoredFlag } from "../lib/stored";
 import { agentKey, useHidden, wtKey } from "../lib/tasks";
 import { copyToClipboard, toast } from "../lib/toast";
+import { composing } from "../lib/keys";
 import { markOpened, useUnread } from "../lib/useNews";
 import { FileList, fileOrder, useFold } from "./Workspace";
 import { useStartOn } from "./Worktrees";
@@ -1574,7 +1575,7 @@ function NoteForm({
         value={note.text}
         onChange={(e) => onText(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+          if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !composing(e)) {
             e.preventDefault();
             onSend();
           } else if (e.key === "Escape") {

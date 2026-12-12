@@ -3,8 +3,11 @@
 // ?checkout=cancel after Checkout, nothing after the billing portal). Sign in with GitHub (the back-end's device flow), the plan,
 // Stripe's checkout and billing portal, and Team for each enterprise. Encryption, sync, backups and phones stay in the app:
 // they need keys only the account's computers hold.
-import Base from '../layouts/Base.astro';
-import { u } from '../lib/changelog';
+import Base from '../../layouts/Base.astro';
+import { u } from '../../lib/changelog';
+import { localePaths } from '../../lib/i18n';
+
+export const getStaticPaths = localePaths;
 
 // `bun run dev [dev|prod]` sets it (scripts/dev.mjs); the GitHub Pages build has none and gets production.
 const api = import.meta.env.GITNETIX_API_URL || 'https://api.gitnetix.app';

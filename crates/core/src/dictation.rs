@@ -1,7 +1,6 @@
 //! Voice dictation: speech to text on this computer, with Parakeet through transcribe.cpp. The model is
 //! downloaded once, on first use, and checked against its known hash before it is loaded.
 
-use std::cmp::Ordering;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -61,7 +60,7 @@ impl Dictation {
         *token = CancelToken::new();
     }
 
-    /// `audio` as text. Its language, when English or French, is kept as the spoken language, which AI can write in.
+    /// `audio` as text. Its language, when English, French, German or Spanish, is kept as the spoken language, which AI can write in.
     /// `progress(done, total)` follows the speech model's first download.
     pub async fn transcribe(&self, dir: &Path, store: &Store, audio: Audio, progress: impl Fn(u64, u64) + Send + Sync) -> Result<String> {
         let samples = match audio {
@@ -211,21 +210,20 @@ fn threads() -> i32 {
     std::thread::available_parallelism().map_or(4, |n| n.get().min(16)) as i32
 }
 
-/// The language of `text` among the two AI writes in, by the little words each uses most; None when it can't tell.
-/// The model tells languages apart but doesn't say which it heard.
+/// The language of `text` among those AI writes in and the speech model hears, by the little words each uses most; None
+/// when it can't tell. The model tells languages apart but doesn't say which it heard. It doesn't hear Japanese or Chinese.
+/// Each list leaves out the words another language uses a lot ("de" is French and Spanish, "du" French and German).
 fn language(text: &str) -> Option<&'static str> {
-    const FR: [&str; 24] = ["le", "la", "les", "un", "une", "des", "du", "et", "est", "que", "qu", "qui", "je", "il", "ce", "ça", "nous", "vous", "pour", "pas", "dans", "avec", "sur", "mais"];
-    const EN: [&str; 20] = ["the", "an", "and", "is", "are", "to", "of", "that", "this", "it", "i", "you", "we", "my", "for", "not", "with", "be", "what", "can"];
-    let (mut fr, mut en) = (0, 0);
-    for w in text.split(|c: char| !c.is_alphanumeric()).map(str::to_lowercase) {
-        fr += FR.contains(&w.as_str()) as u32;
-        en += EN.contains(&w.as_str()) as u32;
-    }
-    match fr.cmp(&en) {
-        Ordering::Greater => Some("fr"),
-        Ordering::Less => Some("en"),
-        Ordering::Equal => None,
-    }
+    const WORDS: [(&str, &[&str]); 4] = [
+        ("fr", &["le", "la", "les", "un", "une", "des", "du", "et", "est", "que", "qu", "qui", "je", "il", "ce", "ça", "nous", "vous", "pour", "pas", "dans", "avec", "sur", "mais"]),
+        ("en", &["the", "an", "and", "is", "are", "to", "of", "that", "this", "it", "i", "you", "we", "my", "for", "not", "with", "be", "what", "can"]),
+        ("de", &["der", "die", "das", "und", "ist", "nicht", "ich", "wir", "ein", "eine", "einen", "mit", "auf", "für", "zu", "den", "dem", "sich", "aber", "auch", "wenn", "dass", "wird", "oder"]),
+        ("es", &["el", "los", "las", "es", "por", "para", "con", "una", "pero", "yo", "está", "como", "más", "del", "al", "lo", "muy", "esto", "eso", "hay", "cuando", "también", "porque", "tiene"]),
+    ];
+    let words: Vec<String> = text.split(|c: char| !c.is_alphanumeric()).map(str::to_lowercase).collect();
+    let mut counts = WORDS.map(|(lang, list)| (words.iter().filter(|w| list.contains(&w.as_str())).count(), lang));
+    counts.sort_by(|a, b| b.0.cmp(&a.0));
+    (counts[0].0 > counts[1].0).then_some(counts[0].1)
 }
 
 #[cfg(test)]
@@ -249,6 +247,10 @@ mod tests {
         // English words in French speech don't make it English.
         assert_eq!(language("Nice! Ça semble marcher, mais le diff est encore lent sur les gros fichiers."), Some("fr"));
         assert_eq!(language("Add a close icon to the terminal menu rows, and split long context menus into two columns."), Some("en"));
+        assert_eq!(language("Ich möchte, dass der Button größer wird und grün, wenn alles gestaged ist."), Some("de"));
+        assert_eq!(language("Quiero que el botón de commit sea más grande y que se ponga verde cuando todo está en staging."), Some("es"));
+        // "de" and "la" are French and Spanish both: they don't make a French list of branches Spanish.
+        assert_eq!(language("La liste de branches de la page des commits est vide."), Some("fr"));
         assert_eq!(language("Ok, parfait."), None);
         assert_eq!(language(""), None);
     }

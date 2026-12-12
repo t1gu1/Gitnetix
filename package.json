@@ -10,6 +10,7 @@
     "preview": "bun x --bun vite preview",
     "typecheck": "bun x --bun tsc -b",
     "check:ui-branches": "bun scripts/ui-branch-check.mjs",
+    "check:i18n": "bun scripts/i18n-check.mjs",
     "tauri": "bun x --bun tauri",
     "app": "bun scripts/dev.mjs",
     "app:two": "bun scripts/two-apps.mjs",

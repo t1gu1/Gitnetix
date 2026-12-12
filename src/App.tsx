@@ -15,6 +15,7 @@ import { TooltipLayer } from "./components/Tooltip";
 import { isPageRoute, TopBar } from "./components/TopBar";
 import { UpdatePrompt, useComputerNewer } from "./components/UpdatePrompt";
 import { Loading, useThumb } from "./components/ui";
+import { setLang, useLang } from "./i18n";
 import { Dictation } from "./lib/dictation";
 import { useAppKeys } from "./lib/keys";
 import { useApplyAnimations, usePauseWhenIdle } from "./lib/motion";
@@ -53,7 +54,14 @@ function Engine({ onUnpair }: { onUnpair: () => void }) {
   usePauseWhenIdle();
   useZoomKeys();
   useAccountSync();
-  if (cfg.isLoading) return <Loading />;
+  // The interface language, loaded before the first screen. English stays if its catalog fails to load.
+  const language = cfg.data?.ui.language;
+  const [langLoaded, setLangLoaded] = useState(false);
+  useEffect(() => {
+    if (!cfg.isLoading) void setLang(language).catch(() => {}).finally(() => setLangLoaded(true));
+  }, [cfg.isLoading, language]);
+  useLang();
+  if (cfg.isLoading || !langLoaded) return <Loading />;
   // Reload, not refetch: the event stream above is still open to the address that failed.
   if (cfg.error && !isLocal) return <Pair onPaired={() => location.reload()} error={cfg.error.message} />;
   const c = cfg.data;

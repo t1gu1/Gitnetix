@@ -7,6 +7,7 @@ import { Avatar } from "../components/Avatar";
 import { Icon } from "../components/Icon";
 import { Busy, EnterHint } from "../components/ui";
 import { plural } from "../lib/format";
+import { composing } from "../lib/keys";
 
 const NAMES = [
   { value: "main", note: "The name GitHub and GitLab give new repositories." },
@@ -36,7 +37,7 @@ export function FirstBranch({ pid, o, bar }: { pid: string; o: Overview; bar: HT
     <div
       className="first-branch"
       onKeyDown={(e) => {
-        if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) {
+        if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !composing(e)) {
           e.preventDefault();
           submit();
         }

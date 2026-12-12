@@ -1,0 +1,45 @@
+{
+  "App": "App",
+  "every project": "alle Projekte",
+  "Look & feel": "Darstellung",
+  "Language": "Sprache",
+  "Theme": "Design",
+  "theme|System": "System",
+  "Animations": "Animationen",
+  "{n} off": {
+    "one": "{n} aus",
+    "other": "{n} aus"
+  },
+  "All on": "Alle an",
+  "Notifications": "Benachrichtigungen",
+  "Red dots, system notifications and update prompts": "Rote Punkte, Systembenachrichtigungen und Update-Hinweise",
+  "Work": "Arbeit",
+  "Terminal opens on": "Terminal öffnet mit",
+  "What a branch's terminal opens on until a tab is picked there": "Womit das Terminal eines Branches öffnet, bis dort ein Tab gewählt wird",
+  "Agent": "Agent",
+  "Shell": "Shell",
+  "Worktree files": "Worktree-Dateien",
+  "Copied or linked into new worktrees, for every project": "In neue Worktrees kopiert oder verknüpft, für alle Projekte",
+  "{n} copied": {
+    "one": "{n} kopiert",
+    "other": "{n} kopiert"
+  },
+  "{n} linked": {
+    "one": "{n} verknüpft",
+    "other": "{n} verknüpft"
+  },
+  "None": "Keine",
+  "Voice dictation": "Diktat",
+  "Shortcuts": "Tastenkürzel",
+  "{n} changed": {
+    "one": "{n} geändert",
+    "other": "{n} geändert"
+  },
+  "Defaults": "Standard",
+  "Privacy": "Datenschutz",
+  "Usage statistics": "Nutzungsstatistiken",
+  "Sends the screens, dialogs and buttons you use, and the errors you meet, to the Gitnetix server, with a random ID, your OS and the Gitnetix version: never a name, a branch, a file or code. Off, Gitnetix only says when it starts": "Sendet die Ansichten, Dialoge und Schaltflächen, die du nutzt, und die Fehler, auf die du stößt, an den Gitnetix-Server, mit einer zufälligen ID, deinem Betriebssystem und der Gitnetix-Version: nie einen Namen, einen Branch, eine Datei oder Code. Ausgeschaltet meldet Gitnetix nur, dass es startet",
+  "Usage stats": "Nutzungsdaten",
+  "Who uses Gitnetix, and how: for the app's creator only": "Wer Gitnetix nutzt und wie: nur für den Ersteller der App",
+  "Creator": "Ersteller"
+}

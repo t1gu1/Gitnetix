@@ -48,6 +48,23 @@
   --display: "Antonio", "Inter Variable", sans-serif;
   color-scheme: dark;
 }
+/* Japanese and Chinese: Inter has no CJK glyphs, so each gets its system fonts after it (macOS, Windows, then Linux and
+   Android), no letter-spacing, and Japanese line-break rules. `html[lang]` follows the interface language. */
+:root:lang(ja),
+.ag:lang(ja) {
+  --sans: "Inter Variable", "Inter", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", "Noto Sans CJK JP", system-ui, sans-serif;
+  --display: "Antonio", "Inter Variable", "Hiragino Sans", "Yu Gothic UI", "Noto Sans CJK JP", sans-serif;
+  line-break: strict;
+}
+:root:lang(zh-Hans),
+.ag:lang(zh-Hans) {
+  --sans: "Inter Variable", "Inter", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
+  --display: "Antonio", "Inter Variable", "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif;
+}
+:lang(ja) *,
+:lang(zh-Hans) * {
+  letter-spacing: 0 !important;
+}
 :root {
   --r-sm: 2px;
   --r: 3px;
