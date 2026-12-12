@@ -14,6 +14,10 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Added (App)
+
+- Commit changes inside a submodule from the submodule's diff, which lists its changed files and offers a commit there. A detached submodule gets a new branch named like the worktree's, and the new pin is staged in the project. Stage all & Commit now names the submodule and refuses instead of blocking the project commit with no way forward.
+
 ## [0.47.0] - 2026-12-11
 
 ### Added (App)
