@@ -6,7 +6,7 @@ import { openExternal, rpc } from "../api/transport";
 import type { CommentReaction, FileChange, LinkedLines, Permalink, Ticket, TicketComment } from "../api/types";
 import { EMOJI_GROUPS, emojiName, emojiOf, FREQUENT } from "../lib/emoji";
 import { plural } from "../lib/format";
-import { MAC } from "../lib/keys";
+import { composing, MAC } from "../lib/keys";
 import { useNav } from "../lib/nav";
 import { toast } from "../lib/toast";
 import { mapFileOf, type Mode } from "../screens/Workspace";
@@ -329,7 +329,7 @@ function EmojiPicker({ wrap, only, label, onPick, onClose }: { wrap: RefObject<H
         autoFocus
         onChange={(e) => setQ(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === "Enter" && first) {
+          if (e.key === "Enter" && first && !composing(e)) {
             e.preventDefault();
             onPick(first);
           }
@@ -424,7 +424,7 @@ function Composer({ t, pid, name, parent, initial = [], start, drop, onDone }: {
         onChange={(e) => setText(e.target.value)}
         onPaste={can.files ? (e) => paste(e, files, add) : undefined}
         onKeyDown={(e) => {
-          if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+          if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !composing(e)) {
             e.preventDefault();
             send();
           } else if (e.key === "Escape" && parent && !text.trim() && !files.length) onDone?.();
@@ -588,7 +588,7 @@ function FilePick({ wrap, pid, branch, onPick, onClose }: { wrap: RefObject<HTML
           if (e.key === "ArrowDown" || e.key === "ArrowUp") {
             e.preventDefault();
             setAt((a) => Math.max(0, Math.min(rows.length - 1, a + (e.key === "ArrowDown" ? 1 : -1))));
-          } else if (e.key === "Enter" && rows[at]) {
+          } else if (e.key === "Enter" && rows[at] && !composing(e)) {
             e.preventDefault();
             onPick(rows[at].path, lines);
           }

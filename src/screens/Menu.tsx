@@ -13,7 +13,8 @@ import { DeleteProfile, ProfileDialog, useProfiles } from "../components/Profile
 import { plural } from "../lib/format";
 import { useTermDefault } from "../components/Shell";
 import { Busy, Confirm, LANGS, Modal, RELEASE_LANGS } from "../components/ui";
-import { DEFAULTS, SHORTCUTS, useKeys } from "../lib/keys";
+import { t, tn, UI_LANGS, useLang } from "../i18n";
+import { composing, DEFAULTS, SHORTCUTS, useKeys } from "../lib/keys";
 import { animates, useAnimations } from "../lib/motion";
 import { useNav } from "../lib/nav";
 import { THEMES } from "../lib/themes";
@@ -475,7 +476,7 @@ function LinkDescription({ project: o }: { project: Project }) {
         disabled={describe.isPending}
         onChange={(e) => setText(e.target.value)}
         onBlur={() => keep(text)}
-        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+        onKeyDown={(e) => e.key === "Enter" && !composing(e) && e.currentTarget.blur()}
       />
       <button
         type="button"
@@ -530,6 +531,7 @@ function RemoveProject({ project: p }: { project: Project }) {
 
 /** Every app setting, in a box for the app and one for AI and connections: a value picked in place, or a row opening its page. */
 function AppSettings({ cfg, open }: { cfg?: Config; open: (id: string) => void }) {
+  useLang();
   const nav = useNav();
   const setUi = useAction("ui.set", { invalidate: [["config"]] });
   const keys = useKeys();
@@ -539,33 +541,33 @@ function AppSettings({ cfg, open }: { cfg?: Config; open: (id: string) => void }
   const [term, setTerm] = useTermDefault();
   const i = cfg?.integrations;
   const s = cfg?.server;
-  const files = cfg ? [cfg.worktreeFiles.length && `${cfg.worktreeFiles.length} copied`, cfg.worktreeLinks.length && `${cfg.worktreeLinks.length} linked`].filter(Boolean).join(", ") : "";
+  const files = cfg ? [cfg.worktreeFiles.length && tn(cfg.worktreeFiles.length, "{n} copied", "{n} copied"), cfg.worktreeLinks.length && tn(cfg.worktreeLinks.length, "{n} linked", "{n} linked")].filter(Boolean).join(", ") : "";
   const git = i ? [i.githubConnected && "GitHub", i.azureConnected && "Azure DevOps", i.gitlab.connected && "GitLab", i.bitbucket.connected && "Bitbucket", i.gitea.connected && "Gitea"].filter(Boolean).join(", ") : "";
   const trackers = i ? [i.jira.length && "Jira", i.trello.length && "Trello", i.asana.length && "Asana", i.linear.length && "Linear"].filter(Boolean).join(", ") : "";
   const companion = !isLocal ? "Set on the computer" : s ? (s.enabled ? "On, this computer" : "Off") : "";
   const account = useAccount().data;
   return (
     <div className="sheet-stack">
-      <SheetBox title="App" sub="every project">
+      <SheetBox title={t("App")} sub={t("every project")}>
         <div className="sheet-col">
-          <SheetLabel>Look &amp; feel</SheetLabel>
-          <SheetChoice label="Language" value={cfg?.ui.language ?? "en"} options={LANGS} onChange={(v) => setUi.mutate({ language: v })} />
-          <SheetLink label="Theme" value={THEMES.find((t) => t.id === nav.themePref)?.name ?? "System"} onClick={() => open("appearance")} />
-          <SheetLink label="Animations" value={off.length ? `${off.length} off` : "All on"} onClick={() => open("animations")} />
-          <SheetLink label="Notifications" tip="Red dots, system notifications and update prompts" value={notifyOff ? `${notifyOff} off` : "All on"} onClick={() => open("notifications")} />
-          <SheetLabel>Work</SheetLabel>
-          <SheetChoice label="Terminal opens on" tip="What a branch's terminal opens on until a tab is picked there" value={term} options={[{ value: "agent", label: "Agent" }, { value: "shell", label: "Shell" }]} onChange={(v) => setTerm(v as typeof term)} />
-          <SheetLink label="Worktree files" tip="Copied or linked into new worktrees, for every project" value={files || "None"} none={!files} onClick={() => open("worktrees")} />
-          <SheetLink label="Voice dictation" value={<Keys keys={keys.dictation} />} onClick={() => open("dictation")} />
-          <SheetLink label="Shortcuts" value={changedKeys ? `${changedKeys} changed` : "Defaults"} onClick={() => open("shortcuts")} />
-          <SheetLabel>Privacy</SheetLabel>
+          <SheetLabel>{t("Look & feel")}</SheetLabel>
+          <SheetChoice label={t("Language")} value={cfg?.ui.language ?? "en"} options={UI_LANGS} onChange={(v) => setUi.mutate({ language: v })} />
+          <SheetLink label={t("Theme")} value={THEMES.find((th) => th.id === nav.themePref)?.name ?? t("theme|System")} onClick={() => open("appearance")} />
+          <SheetLink label={t("Animations")} value={off.length ? tn(off.length, "{n} off", "{n} off") : t("All on")} onClick={() => open("animations")} />
+          <SheetLink label={t("Notifications")} tip={t("Red dots, system notifications and update prompts")} value={notifyOff ? tn(notifyOff, "{n} off", "{n} off") : t("All on")} onClick={() => open("notifications")} />
+          <SheetLabel>{t("Work")}</SheetLabel>
+          <SheetChoice label={t("Terminal opens on")} tip={t("What a branch's terminal opens on until a tab is picked there")} value={term} options={[{ value: "agent", label: t("Agent") }, { value: "shell", label: t("Shell") }]} onChange={(v) => setTerm(v as typeof term)} />
+          <SheetLink label={t("Worktree files")} tip={t("Copied or linked into new worktrees, for every project")} value={files || t("None")} none={!files} onClick={() => open("worktrees")} />
+          <SheetLink label={t("Voice dictation")} value={<Keys keys={keys.dictation} />} onClick={() => open("dictation")} />
+          <SheetLink label={t("Shortcuts")} value={changedKeys ? tn(changedKeys, "{n} changed", "{n} changed") : t("Defaults")} onClick={() => open("shortcuts")} />
+          <SheetLabel>{t("Privacy")}</SheetLabel>
           <SheetSwitch
-            label="Usage statistics"
-            tip="Sends the screens, dialogs and buttons you use, and the errors you meet, to the Gitnetix server, with a random ID, your OS and the Gitnetix version: never a name, a branch, a file or code. Off, Gitnetix only says when it starts"
+            label={t("Usage statistics")}
+            tip={t("Sends the screens, dialogs and buttons you use, and the errors you meet, to the Gitnetix server, with a random ID, your OS and the Gitnetix version: never a name, a branch, a file or code. Off, Gitnetix only says when it starts")}
             on={cfg?.ui.usageStats ?? true}
             flip={() => setUi.mutate({ usageStats: !(cfg?.ui.usageStats ?? true) })}
           />
-          {account?.creator && <SheetLink label="Usage stats" tip="Who uses Gitnetix, and how: for the app's creator only" value="Creator" onClick={() => open("usage")} />}
+          {account?.creator && <SheetLink label={t("Usage stats")} tip={t("Who uses Gitnetix, and how: for the app's creator only")} value={t("Creator")} onClick={() => open("usage")} />}
         </div>
       </SheetBox>
       <SheetBox title="AI & connections">

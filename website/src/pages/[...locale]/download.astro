@@ -1,7 +1,10 @@
 ---
-import Download from '../components/Download';
-import Base from '../layouts/Base.astro';
-import { releases, latestRelease } from '../lib/changelog';
+import Download from '../../components/Download';
+import Base from '../../layouts/Base.astro';
+import { releases, latestRelease } from '../../lib/changelog';
+import { localePaths } from '../../lib/i18n';
+
+export const getStaticPaths = localePaths;
 
 const latest = await latestRelease();
 // A tag pushed without a changelog section has no notes of its own.

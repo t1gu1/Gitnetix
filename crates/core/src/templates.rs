@@ -401,6 +401,8 @@ pub fn language_name(code: &str) -> &str {
         "es" => "Spanish",
         "it" => "Italian",
         "pt" => "Portuguese",
+        "ja" => "Japanese",
+        "zh-Hans" => "Simplified Chinese",
         other => other,
     }
 }

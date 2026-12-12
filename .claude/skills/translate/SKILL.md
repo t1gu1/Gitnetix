@@ -1,0 +1,213 @@
+---
+name: translate
+description: "Rules for translating Gitnetix (app, engine messages, website) into French, German, Spanish, Japanese and Simplified Chinese: which Git terms stay English, the glossary, tone, punctuation, plurals, formats and layout checks. Use before translating, reviewing or fixing a translation, adding a language, or adding or changing text users see."
+---
+
+# Translating Gitnetix
+
+English (`en`) is the source. The targets are French (`fr`), German (`de`), Spanish (`es`), Japanese (`ja`) and Simplified Chinese (`zh-Hans`). French goes first: the owner reads it and judges each batch before the others ship. Translate from the English, never from another translation. `TRANSLATION-PLAN.md` says what gets built and in which order.
+
+The code: `t("English text", { name })` and `tn(count, "{n} branch", "{n} branches")` from `src/i18n`, catalogs in `src/i18n/<lang>.json` keyed by the English (a plural by its English "other" form, with one entry per plural form), and `bun run check:i18n`.
+
+## Steps
+
+1. Find where the text shows: the screen, the control (button, menu item, label, tooltip, dialog, error, toast, notification) and the room it has. Read the component, not only the string.
+2. Look up every Git and product term in the glossary and use its form, even where another word reads better. For a term the glossary lacks, propose a row with the sources you checked and ask before using it.
+3. Write what a developer who speaks the language expects in that place, at the length the place allows. Keep the meaning, not the English word order.
+4. Keep every placeholder (`{branch}`, `{n}`), Markdown mark, code span, tag and line break. Move them where the grammar wants them.
+5. Run `bun run check:i18n`, then look at the screen in that language. Text that doesn't fit gets shorter wording, never a smaller font or a cut.
+6. Write doubts in the change description instead of guessing.
+
+## Never translated
+
+- Git commands, options and config as typed, in code font: `git rebase --continue`, `--force-with-lease`, `--soft`, `.gitignore`. The sentence around them is translated.
+- Refs and objects: `main`, `origin`, `HEAD`, `release/1.4.0`, tag names, SHAs, file paths, URLs.
+- Branch types and commit types: feat, fix, refactor, perf, style, test, docs, chore, ci, a11y, build, poc, release.
+- Product, company and plan names: Gitnetix, Git, GitHub, GitLab, Bitbucket, Gitea, Azure DevOps, Jira, Trello, Asana, Linear, Claude Code, Codex, Copilot, Antigravity, Ollama, MCP, Stripe, Pro, Team. Theme names such as Tokyo Night or Rosé Pine.
+- Text for AI agents and parsers: templates and prompts in `crates/core/src/templates.rs` (`{language}` sets the language AI writes in), `CHOICE_FORMAT` and its "Sign in" link text, the `[[TICKET]]` and `[[END]]` markers, RPC and MCP descriptions in `crates/core/src/rpc.rs`.
+- Logs, git's own output (the engine runs git with `LC_ALL=C`), CHANGELOG, release notes and release pages.
+- What users wrote: commit messages, branch names, ticket and pull request text, code.
+
+## Git terms
+
+Do commit, push, pull, merge, rebase, branch, stash, cherry-pick and checkout get translated? It depends on the language. Each answer follows what Git's own translation, the Pro Git book and VS Code do in that language (see Sources).
+
+- French: partly, like Spanish, as the owner chose on 2026-12-11. Keep the commands people type as masculine nouns and act on them with "faire un" ("faire un push", "le stash"). Use French words for branch (branche), merge (fusionner, la fusion), tag (étiquette), repository (dépôt) and remote (distant). Git's French messages and the French Pro Git book translate almost every operation (pousser, tirer, récupérer, remiser, picorer, extraire), though Git writes "un commit" for the noun in 426 messages and "validation" in 106. VS Code's French keeps some English ("Faire un cherry-pick"), and Microsoft's terminology keeps commit and cherry-pick.
+- German: no. Keep the English word as a German noun, with a capital and a gender (der Commit, die Commits), and German verbs made from it (committen, pushen, mergen). Git's German messages and the German Pro Git book do this, and VS Code and GitHub keep most of these terms too.
+- Spanish: partly. Keep the operations (commit, push, pull, fetch, rebase, stash, cherry-pick, checkout) and act on them with "hacer" ("hacer push"). Git's own Spanish messages keep most of them. Use Spanish words for branch (rama), merge (fusionar), tag (etiqueta), remote (remoto) and repository (repositorio), as Git's Spanish messages and the Spanish Pro Git book do, except that Git keeps "tag". Don't take Microsoft's Spanish terms from VS Code (Insertar for push, Desproteger for checkout, Alijo for stash): they match no command people type.
+- Japanese: no, but written in katakana (コミット, プッシュ, ブランチ), as VS Code and the Japanese Pro Git book do. Git has no Japanese translation.
+- Simplified Chinese: yes. Use the glossary of Git's own Chinese translation (`po/zh_CN.po` in git/git), so the app says what `git` prints in Chinese: 提交, 推送, 拉取, 合并, 变基, 分支, 储藏, 拣选, 检出. VS Code's Chinese translates them all too, with a few other words (see the notes under the glossary).
+
+A command itself stays English in code font in every language: "Führe `git rebase --continue` aus.", "运行 `git rebase --continue`。".
+
+## Glossary
+
+One form per term, used everywhere. † marks a choice a native reviewer still has to confirm: use it as written until then. Add a row before using a new term.
+
+| English | French | German | Spanish | Japanese | Simplified Chinese |
+|---|---|---|---|---|---|
+| commit (noun) | le commit, les commits | der Commit, die Commits | el commit, los commits | コミット | 提交 |
+| commit (verb, button) | faire un commit, "Faire un commit" | committen, "Committen" | hacer commit, "Hacer commit" | コミットする, "コミット" | 提交 |
+| push | faire un push, le push | pushen, der Push | hacer push, el push | プッシュ | 推送 |
+| force push | le push forcé | der Force-Push | el push forzado | 強制プッシュ | 强制推送 |
+| pull | faire un pull, le pull | pullen, der Pull | hacer pull, el pull | プル | 拉取 |
+| fetch | faire un fetch, le fetch | fetchen, der Fetch | hacer fetch, el fetch | フェッチ | 获取 |
+| merge | fusionner, la fusion | mergen, der Merge | fusionar, la fusión | マージ | 合并 |
+| merge conflict | le conflit de fusion | der Merge-Konflikt | el conflicto de fusión | マージの競合 | 合并冲突 |
+| conflict | le conflit | der Konflikt | el conflicto | 競合 | 冲突 |
+| rebase | faire un rebase, le rebase | rebasen, der Rebase | hacer rebase, el rebase | リベース | 变基 |
+| branch | la branche | der Branch, die Branches | la rama | ブランチ | 分支 |
+| stash | faire un stash, le stash, les stashs | stashen, der Stash, die Stashes | guardar en el stash, el stash | スタッシュ | 储藏 |
+| apply a stash | appliquer le stash | Stash anwenden | aplicar el stash | スタッシュを適用 | 应用储藏 |
+| pop a stash | appliquer et supprimer le stash | Stash anwenden und löschen | aplicar y eliminar el stash | スタッシュをポップ | 弹出储藏 |
+| drop a stash | supprimer le stash | Stash löschen | eliminar el stash | スタッシュを削除 | 删除储藏 |
+| cherry-pick | faire un cherry-pick, le cherry-pick | cherry-picken, der Cherry-Pick | hacer cherry-pick, el cherry-pick | チェリーピック | 拣选 |
+| check out | faire un checkout, le checkout (switching to a branch: basculer sur) | auschecken, der Checkout | hacer checkout, el checkout | チェックアウト | 检出 (switching to a branch: 切换到) |
+| tag | l'étiquette, étiqueter | das Tag, die Tags, taggen | la etiqueta, etiquetar | タグ | 标签, 打标签 |
+| repository | le dépôt | das Repository, die Repositorys | el repositorio | リポジトリ | 仓库 |
+| remote | le dépôt distant | das Remote, Remote-Repository | el remoto | リモート | 远程仓库 |
+| upstream | l'amont, la branche amont | der Upstream, Upstream-Branch | el upstream, rama upstream | アップストリーム | 上游, 上游分支 |
+| pull request | la pull request, les pull requests † | der Pull Request, die Pull Requests | la pull request, las pull requests | プルリクエスト | 拉取请求 |
+| fork | le fork, forker † | der Fork, forken | el fork | フォーク | 复刻 † |
+| clone | cloner | klonen | clonar | クローン | 克隆 |
+| worktree (`git worktree`) | le worktree, les worktrees | der Worktree, die Worktrees | el worktree, los worktrees | ワークツリー | 工作树 |
+| working directory | le répertoire de travail | das Arbeitsverzeichnis | el directorio de trabajo | 作業ディレクトリ | 工作目录 |
+| stage, unstage | indexer, désindexer | stagen, unstagen | añadir al stage, quitar del stage | ステージ, ステージ解除 | 暂存, 取消暂存 |
+| staging area | l'index | die Staging-Area | el área de stage | ステージングエリア | 暂存区 |
+| discard changes | annuler les modifications | Änderungen verwerfen | descartar cambios | 変更を破棄 | 放弃更改 |
+| hunk | la section | der Hunk † | el fragmento | ハンク † | 块 |
+| squash | faire un squash, le squash † | squashen, Squash-Merge | hacer squash | スカッシュ | 压缩, 压缩合并 |
+| fast-forward | l'avance rapide | der Fast-Forward | fast-forward | 早送り † | 快进 |
+| HEAD, detached HEAD | HEAD, HEAD détachée | HEAD, losgelöster HEAD | HEAD, HEAD desacoplada | HEAD, 切り離された HEAD † | HEAD, 分离头指针 |
+| reset | faire un reset, le reset | zurücksetzen | hacer reset | リセット | 重置 |
+| revert | faire un revert, le revert | der Revert, reverten | revertir | リバート † | 还原 |
+| diff | le diff | der Diff | el diff | 差分 | 差异 |
+| release | la release, les releases † | das Release, die Releases | la versión | リリース | 版本; to release: 发布 |
+| release branch | la branche de release † | der Release-Branch | la rama de versión | リリースブランチ | 发布分支 |
+| release notes | les notes de version | die Release Notes | las notas de la versión | リリースノート | 发布说明 |
+| changelog | le journal des modifications | das Changelog | el registro de cambios | 変更履歴 | 更新日志 |
+| hotfix | le hotfix | der Hotfix | el hotfix | ホットフィックス | 热修复 |
+| submodule | le sous-module | das Submodul | el submódulo | サブモジュール | 子模块 |
+| sync | synchroniser | synchronisieren | sincronizar | 同期 | 同步 |
+| publish (a branch) | publier | veröffentlichen | publicar | 公開 † | 发布 |
+| Workspace (the tab) | Espace de travail | Arbeitsbereich | área de trabajo | ワークスペース | 工作区 |
+| agent (AI) | l'agent | der Agent, die Agenten | el agente | エージェント | 智能体 † |
+| ticket | le ticket | das Ticket | el ticket | チケット | 工单 † |
+| issue (GitHub) | l'issue † | das Issue | la incidencia | Issue | 议题 |
+| template | le modèle | die Vorlage | la plantilla | テンプレート | 模板 |
+| project | le projet | das Projekt | el proyecto | プロジェクト | 项目 |
+| settings | Réglages | Einstellungen | Ajustes | 設定 | 设置 |
+
+Notes on the choices:
+
+- Chinese has a word for the workspace and another for the working directory on purpose: 工作区 is the Workspace tab, as in VS Code, so the working directory takes 工作目录 from the Chinese Pro Git book. 工作树 stays for `git worktree`.
+- German "das Tag" keeps a Git tag apart from "der Tag" (the day), as the German Git translators' guidelines do.
+- Spanish follows GitHub's Spanish docs for "la pull request" (feminine) and "incidencia".
+- French "HEAD" is feminine ("HEAD détachée"), as in Git's French messages and the French Pro Git book. "Stage" takes Git's "indexer", not VS Code's "Mettre en attente", and a hunk is a "section", as in Git.
+- Where Git's Chinese glossary and VS Code disagree (检出 or 签出, 拣选 or 挑拣, 标签 or 标记, 获取 or 抓取), the table follows Git.
+
+## French
+
+- Address the user as "vous", never "tu". Microsoft's French guide says to "always use the masculine singular form of vous", and Git's French messages (260 strings) and VS Code (84) use "vous" with no "tu" anywhere.
+- Buttons and menu items take the infinitive: "Supprimer la branche", "Annuler les modifications". Never the imperative ("Supprimez"). Git's French messages and VS Code do this; the OQLF accepts either as long as one is used throughout.
+- A no-break space (U+00A0) before ":" and inside « », and a narrow no-break space (U+202F) before ";", "!" and "?": "Supprimer {branch} ?". France's typographic rules do this, and the OQLF accepts it for Quebec, where a thin space or none goes before ; ! ?. Microsoft's guide puts a no-break space before all four.
+- Quotation marks « … », with no-break spaces inside.
+- Capitals keep their accents: État, À jour, Échap. The OQLF and the Académie française require it.
+- Sentence case. Languages, months and days in lowercase.
+- Participles and adjectives agree with the noun: "2 branches supprimées", "3 commits copiés". English Git nouns are masculine (le commit, le push, le stash), except "la pull request".
+- The plural "one" form also takes 0 ("0 branche"), so it always keeps `{n}`.
+- Keys on Windows and Linux: Ctrl, Maj (Ctrl+Maj+A), Alt, Suppr, Entrée, Échap, Retour arrière. macOS symbols stay.
+- Dates, times and numbers come from `Intl`, which writes "14:32" and a narrow space between thousands. Don't write "14 h 32" by hand.
+
+## German
+
+- Address the user as "du", lowercase, and never mix it with "Sie". Microsoft, VS Code and Git's German messages use "Sie"; Apple and GitHub's docs use "du", which matches Gitnetix's direct English.
+- Buttons and menu items take the infinitive, object first: "Branch löschen", "Änderungen verwerfen", "Committen". Never the imperative ("Lösche").
+- Nouns take a capital, English ones too: der Commit, die Branches. Verbs made from English stay lowercase: committen, gepusht, gemergt, ausgecheckt, gestasht. Rebase, cherry-pick and fetch have no settled participle: use the noun ("Rebase abgeschlossen").
+- A new English noun takes the gender its form suggests, else the gender of its German equivalent, else the most common one. Its plural adds -s (Clients), -y becomes -ys (Proxys, Repositorys), and words in -er don't change (Server). This is Microsoft's rule.
+- "Pull Request" alone is two words. In a compound every part takes a hyphen, and so do compounds mixing English and German: Pull-Request-Titel, Merge-Konflikt, Remote-Repository, Release-Branch, Commit-Nachricht.
+- Quotation marks „…“.
+- Keys on Windows and Linux: Strg, Umschalt, Alt, Entf, Eingabe. macOS symbols stay.
+- Prefer the shorter word when two say the same thing. Don't abbreviate to make text fit.
+
+## Spanish
+
+- One neutral Spanish for Spain and Latin America, like Microsoft's neutral Spanish: "ustedes", never "vosotros", and words understood everywhere: "archivo", not "fichero"; "equipo", not "ordenador" or "computadora".
+- Address the user as "tú", as Microsoft's Spanish guides and Git's Spanish messages do. VS Code uses "usted".
+- Buttons and menu items take the infinitive: "Eliminar rama", "Hacer push". Never the imperative ("Elimina").
+- Questions and exclamations open with ¿ and ¡: "¿Eliminar la rama {branch}?".
+- Sentence case. Languages, months and days in lowercase.
+- Adjectives and participles agree with the noun: "rama eliminada", "commit eliminado". English Git nouns are masculine (el commit, el push, el rebase), except "la pull request".
+- Quotation marks «…».
+- Keys on Windows and Linux: Ctrl, Mayús (Ctrl+Mayús+A), Alt, Supr, Intro, Retroceso. macOS symbols stay.
+
+## Japanese
+
+- Sentences take the polite form (です, ます): messages, descriptions, confirmations, errors. Buttons, labels, menu items, tabs and headings are short noun phrases without です, ます or 。: "ブランチを削除", "変更を破棄". Check boxes and options take the plain form: "起動時に開く".
+- Japanese text takes full-width punctuation and brackets: 、。「」（）？！. Names of screens and buttons in a sentence go in 「」: 「設定」. Code and Latin text keep half-width.
+- A half-width space between Japanese and Latin letters or numbers, none next to 、 or 。 or inside brackets: "main ブランチ", "3 件のコミット". Microsoft, VS Code and GitHub's Japanese docs put this space; the JTF style guide and Apple don't. Gitnetix puts it because its text mixes Japanese with branch names, paths and product names.
+- The final long vowel mark follows Microsoft: kept in words from -er, -or and -ar (ユーザー, サーバー, フォルダー, エディター), dropped in other words of four characters or more (メモリ, ディレクトリ, リポジトリ). Katakana compounds join without a space: リモートリポジトリ, プルリクエスト.
+- No plural forms. Counts take a counter: 件 for commits, changes, tickets and comments ("{n} 件のコミット") †. Ask the reviewer before using another counter.
+- Keys keep their English names: Ctrl, Shift, Alt, Enter.
+- No italics: emphasis uses weight.
+
+## Simplified Chinese
+
+- Address the user as 你, never 您, and leave the pronoun out when the sentence works without it. Microsoft, Apple and VS Code do this; Git's Chinese messages use 您.
+- Chinese text takes full-width punctuation: ，。：；？！（）“”. Lists inside a sentence use 、. Code and Latin text keep half-width.
+- A half-width space between Chinese and Latin letters or numbers, and between a number and its unit except ° and %: "推送到 origin", "3 个分支", "740 MB". No space next to full-width punctuation.
+- No plural forms. Counts take a measure word: 个 for most things ("{n} 个分支", "{n} 个提交", "{n} 个文件"), 条 for comments, messages and log lines.
+- Menu items that open a dialog keep the English "…". Ellipses in sentences are "……".
+- Keys keep their English names: Ctrl, Shift, Alt, Enter.
+- No italics: emphasis uses weight.
+
+## Writing English that translates
+
+For whoever writes or changes English interface text:
+
+- One `t()` per whole sentence. Never join translated pieces: `"Finish or abort the " + op + " first"` can't follow German case or Spanish gender. Write one string per case, such as `t("Finish or abort the rebase first")`.
+- Placeholders are named and hold names, numbers or paths, never a translated word.
+- Counts go through `tn()`, even when the English reads fine. Never `n === 1 ? …` or "(s)". Plural forms per language: French one (0 and 1) and other, where many is only for exact millions and falls back to other; German one and other; Spanish one, many and other, where many is only for exact millions and falls back to other; Japanese and Chinese other only.
+- An English word with two meanings gets a context: `t("stash|Drop")` and `t("files|Drop")`, `t("verb|Commit")` and `t("noun|Commit")`.
+- No text in images or SVG. No casing in code (`toUpperCase()`): German nouns need their capital.
+- Don't size a control to its English text.
+- `t()` and `tn()` run while the component renders, never at module level: there they run before the language loads and stay English. A module-level list of labels becomes a function. A component in `memo()` that shows text calls `useLang()`, so it re-renders when the language changes.
+- `tn()`'s count holds no quotes: compute it in a variable first, so `check:i18n` can read the call.
+- Git output goes on its own line or in a code block, never inside a translated sentence.
+
+## Formats
+
+- Dates, times, numbers, file sizes, lists and relative times come from `Intl` in the interface language, never by hand. All four languages use 24-hour time, and `Intl` gives it.
+- Prices stay in US dollars: `Intl.NumberFormat(lang, { style: "currency", currency: "USD" })`.
+- Sorting by name uses `Intl.Collator(lang)`.
+- A language is named in its own language, without a flag: Français, Deutsch, Español, 日本語, 简体中文. Flags stand for countries, not languages.
+
+## Layout and type
+
+- Leave room. IBM plans, over the English length, +100 to 200% up to 10 characters, +80 to 100% for 11 to 20, +60 to 80% for 21 to 30, +40 to 60% for 31 to 50, +31 to 40% for 51 to 70 and +30% beyond. Microsoft allows 30% for German in dialogs. Japanese and Chinese use fewer characters, each about two Latin letters wide and taller.
+- The page's `lang` matches its text. It picks the Japanese or Chinese shape of the same character, hyphenation and the screen reader voice. A block in another language, such as an English git message on a Japanese screen, gets its own `lang`.
+- Japanese and Chinese text: no letter-spacing, 12px at least, no italic.
+- Never cut a translated label with an ellipsis where the English isn't cut. Reword it.
+
+## Before you finish
+
+- `bun run check:i18n` passes.
+- The screens you changed, screenshotted in each language, show no English left and nothing cut or overlapping.
+- Every Git and product term matches the glossary.
+- The change description lists new glossary rows and † choices for the native reviewer.
+
+## Sources
+
+- Git's own translations, `po/` in git/git: https://github.com/git/git/tree/master/po. `zh_CN.po` and `fr.po` open with their glossaries; `de.po` and `es.po` show the German and Spanish wording; there is no Japanese. `po/AGENTS.md` says: "Do not translate code, paths, commands, brands, or proper nouns".
+- Pro Git: https://git-scm.com/book/fr/v2, https://git-scm.com/book/de/v2, https://git-scm.com/book/es/v2, https://git-scm.com/book/ja/v2, https://git-scm.com/book/zh/v2
+- VS Code language packs, `vscode.git.i18n.json`: https://github.com/microsoft/vscode-loc
+- GitHub's glossary, used for tone and spacing only, since its pages say they may be machine translated: https://docs.github.com/de/get-started/learning-about-github/github-glossary (also `/es/`, `/ja/`, `/zh/`)
+- German Git translators' guidelines: https://github.com/ruester/git-po-de/wiki/Translation-Guidelines
+- Microsoft localization style guides: French https://aka.ms/french-france-styleguide, German https://aka.ms/german-styleguide, Spanish https://aka.ms/spanish-spain-styleguide, https://aka.ms/spanish-mexico-styleguide and https://aka.ms/spanish-neutral-styleguide, Japanese https://aka.ms/japanese-styleguide, Simplified Chinese https://aka.ms/chinese-simplified-styleguide
+- Microsoft terminology, with Git entries in French: https://download.microsoft.com/download/b/2/d/b2db7a7c-8d33-47f3-b2c1-ee5e6445cf45/MicrosoftTermCollection.zip
+- French spacing and accented capitals: OQLF https://vitrinelinguistique.oqlf.gouv.qc.ca/22039/la-typographie/espacement/espacement-avant-et-apres-les-signes-de-ponctuation-et-les-symboles and https://vitrinelinguistique.oqlf.gouv.qc.ca/21438/la-typographie/majuscules/regles-generales-demploi-de-la-majuscule/accents-tremas-et-cedilles-aux-lettres-majuscules, French Wikipedia https://fr.wikipedia.org/wiki/Espace_fine_insécable
+- JTF Japanese style guide: https://www.jtf.jp/pdf/jtf_style_guide.pdf
+- Chinese copywriting guidelines: https://github.com/sparanoid/chinese-copywriting-guidelines/blob/master/README.zh-Hans.md
+- W3C layout requirements: Japanese https://www.w3.org/TR/jlreq/, Chinese https://www.w3.org/TR/clreq/
+- Text expansion: IBM https://www.ibm.com/support/knowledgecenter/en/ssw_ibm_i_72/nls/rbagstextdatatransdesign.htm, W3C https://www.w3.org/International/articles/article-text-size
+- Flags and language names: https://www.w3.org/International/questions/qa-link-lang

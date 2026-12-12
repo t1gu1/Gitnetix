@@ -1,11 +1,14 @@
 ---
-import Home from '../components/Home';
-import AgentCards from '../components/AgentCards';
-import HeroDemo from '../components/HeroDemo';
-import Base from '../layouts/Base.astro';
-import faq from '../data/faq.json';
-import { REPO, releases, latestRelease, u } from '../lib/changelog';
-import { ogImage } from '../lib/og';
+import Home from '../../components/Home';
+import AgentCards from '../../components/AgentCards';
+import HeroDemo from '../../components/HeroDemo';
+import Base from '../../layouts/Base.astro';
+import faq from '../../data/faq.json';
+import { REPO, releases, latestRelease, u } from '../../lib/changelog';
+import { ogImage } from '../../lib/og';
+import { localePaths } from '../../lib/i18n';
+
+export const getStaticPaths = localePaths;
 
 const latest = await latestRelease();
 const first = releases[releases.length - 1];

@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { createPortal } from "react-dom";
 
 import { Icon } from "./Icon";
+import { composing } from "../lib/keys";
 
 export type MenuItem =
   | "sep"
@@ -238,7 +239,7 @@ export function ContextMenu({ x, y, items, label, alignRight, columns, search, o
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             // Enter picks the first match.
-            onKeyDown={(e) => e.key === "Enter" && ref.current?.querySelector<HTMLButtonElement>(ITEM)?.click()}
+            onKeyDown={(e) => e.key === "Enter" && !composing(e) && ref.current?.querySelector<HTMLButtonElement>(ITEM)?.click()}
           />
         </div>
       )}

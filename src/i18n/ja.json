@@ -1,0 +1,41 @@
+{
+  "App": "アプリ",
+  "every project": "すべてのプロジェクト",
+  "Look & feel": "外観",
+  "Language": "言語",
+  "Theme": "テーマ",
+  "theme|System": "システム",
+  "Animations": "アニメーション",
+  "{n} off": {
+    "other": "{n} 件オフ"
+  },
+  "All on": "すべてオン",
+  "Notifications": "通知",
+  "Red dots, system notifications and update prompts": "赤い点、システム通知、アップデートの案内",
+  "Work": "作業",
+  "Terminal opens on": "ターミナルの初期表示",
+  "What a branch's terminal opens on until a tab is picked there": "タブを選ぶまでブランチのターミナルに表示されるもの",
+  "Agent": "エージェント",
+  "Shell": "シェル",
+  "Worktree files": "ワークツリーのファイル",
+  "Copied or linked into new worktrees, for every project": "すべてのプロジェクトで、新しいワークツリーにコピーまたはリンクされます",
+  "{n} copied": {
+    "other": "コピー {n} 件"
+  },
+  "{n} linked": {
+    "other": "リンク {n} 件"
+  },
+  "None": "なし",
+  "Voice dictation": "音声入力",
+  "Shortcuts": "ショートカット",
+  "{n} changed": {
+    "other": "{n} 件変更済み"
+  },
+  "Defaults": "デフォルト",
+  "Privacy": "プライバシー",
+  "Usage statistics": "利用状況の統計",
+  "Sends the screens, dialogs and buttons you use, and the errors you meet, to the Gitnetix server, with a random ID, your OS and the Gitnetix version: never a name, a branch, a file or code. Off, Gitnetix only says when it starts": "使用した画面、ダイアログ、ボタンと発生したエラーを、ランダムな ID、OS、Gitnetix のバージョンとともに Gitnetix のサーバーに送信します。名前、ブランチ、ファイル、コードは送信しません。オフにすると、Gitnetix は起動したことだけを送信します",
+  "Usage stats": "利用状況",
+  "Who uses Gitnetix, and how: for the app's creator only": "Gitnetix を誰がどう使っているか。アプリの作成者専用",
+  "Creator": "作成者"
+}

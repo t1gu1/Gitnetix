@@ -52,6 +52,7 @@ import { showRun, useLocks, useRebasing } from "../lib/rebaseRuns";
 import { useStoredChoice, useStoredFlag } from "../lib/stored";
 import { agentKey, branchKey, call, runTask, useHidden, wtKey } from "../lib/tasks";
 import { copyToClipboard, toast } from "../lib/toast";
+import { composing } from "../lib/keys";
 import { AbortModal } from "./AbortModal";
 import { agentWords, BranchMap, BranchTags, lineageOf, lookItem, originOf, revealBranch, useAgentOf, useMapLayout, type AgentInfo, type FocusItem } from "./BranchMap";
 import { offersRebase, useBranchActions, useCommit, type BranchDialog, type BranchTarget } from "./BranchMenu";
@@ -3012,7 +3013,7 @@ function CommitBox({ pid, branch, enabled, locked, staged, changed }: { pid: str
   const doCommit = () => commit(branch, message, all).then(clear, () => {});
   // Ctrl/⌘+Enter in the message commits, like most editors' "submit".
   const onKey = (e: ReactKeyboardEvent) => {
-    if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && canCommit) {
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && canCommit && !composing(e)) {
       e.preventDefault();
       doCommit();
     }

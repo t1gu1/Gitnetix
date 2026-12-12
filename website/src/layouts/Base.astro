@@ -9,6 +9,7 @@ import '../styles/site.css';
 import Header, { type Page } from '../components/Header';
 import Footer from '../components/Footer';
 import { u } from '../lib/changelog';
+import { LANGS, SITE_LANGS, langOf, pathIn } from '../lib/i18n';
 import { ogImage } from '../lib/og';
 import { DEFAULT_THEME, resolveTheme, THEMES } from '../../../src/lib/themes';
 import { logoSvg } from '../../../src/lib/logo';
@@ -21,17 +22,26 @@ interface Props {
   description: string;
   page?: Page;
   type?: 'website' | 'article';
-  jsonLd?: object[];
+  jsonLd?: { '@type': string }[];
   /** Pages search engines should skip, such as the billing return page. */
   noindex?: boolean;
 }
 const { title, description, page, type = 'website', jsonLd = [], noindex } = Astro.props;
 const canonical = new URL(Astro.url.pathname, Astro.site).href;
 const og = ogImage(Astro.site);
+const lang = langOf(Astro.url.pathname);
+// Pages in src/pages/[...locale]/ exist in every language the build makes; the others (releases, 404) in English only.
+const translated = Astro.routePattern.startsWith('/[...locale]');
+// The language switcher: this page in each language, or that language's home where this page is English only. None with English alone.
+const langs = SITE_LANGS.length > 1 ? SITE_LANGS.map((l) => ({ lang: l, name: LANGS[l].name, href: pathIn(translated ? Astro.url.pathname : u(), l) })) : [];
+// hreflang and og:locale:alternate: only between versions of the same page. English comes first and is the x-default.
+const alternates = translated ? langs : [];
+// What the page says is in its language; the app (SoftwareApplication), the site and breadcrumbs are not page text.
+const ld = langs.length ? jsonLd.map((d) => (['FAQPage', 'BlogPosting'].includes(d['@type']) ? { ...d, inLanguage: lang } : d)) : jsonLd;
 // <html> starts in DEFAULT_THEME (dark): the first paint and visitors without JS see it; the script below shows the visitor's pick.
 ---
 <!doctype html>
-<html lang="en" data-theme="dark" data-palette={DEFAULT_THEME}>
+<html lang={lang} data-theme="dark" data-palette={DEFAULT_THEME}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -85,6 +95,8 @@ const og = ogImage(Astro.site);
   addEventListener('themechange', (e) => pick(e.detail));
 </script>
 <link rel="canonical" href={canonical}>
+{alternates.map((a) => <link rel="alternate" hreflang={a.lang} href={new URL(a.href, Astro.site).href}>)}
+{alternates.length > 0 && <link rel="alternate" hreflang="x-default" href={new URL(alternates[0].href, Astro.site).href}>}
 <meta name="robots" content={noindex ? 'noindex' : 'index, follow, max-image-preview:large'}>
 <meta name="theme-color" content={resolveTheme(DEFAULT_THEME, 'dark').bg}>
 <link rel="icon" type="image/png" sizes="64x64" href={u('favicon.png')}>
@@ -94,7 +106,8 @@ const og = ogImage(Astro.site);
 <link rel="alternate" type="application/rss+xml" title="Gitnetix releases" href={u('releases.xml')}>
 <link rel="sitemap" href={u('sitemap-index.xml')}>
 <meta property="og:site_name" content="Gitnetix">
-<meta property="og:locale" content="en_US">
+<meta property="og:locale" content={LANGS[lang].og}>
+{alternates.filter((a) => a.lang !== lang).map((a) => <meta property="og:locale:alternate" content={LANGS[a.lang].og}>)}
 <meta property="og:type" content={type}>
 <meta property="og:title" content={title}>
 <meta property="og:description" content={description}>
@@ -109,11 +122,11 @@ const og = ogImage(Astro.site);
 <meta name="twitter:description" content={description}>
 <meta name="twitter:image" content={og}>
 <meta name="twitter:image:alt" content="Gitnetix: see your work, not your commits. For macOS, Windows and Linux. Beside it, the app's branch map from main to release to feature.">
-{jsonLd.map((d) => <script type="application/ld+json" set:html={JSON.stringify(d)} />)}
+{ld.map((d) => <script type="application/ld+json" set:html={JSON.stringify(d)} />)}
 </head>
 <body>
 <a class="skip" href="#content">Skip to content</a>
-<Header page={page} />
+<Header page={page} lang={lang} langs={langs} />
 <script is:inline>
   // On phones the header links scroll sideways: centre the current page's link. scrollLeft, not scrollIntoView, so the page itself never moves.
   (() => { const a = document.querySelector('.hdr-links [aria-current]'); if (!a) return; const l = a.parentElement; l.scrollLeft = a.offsetLeft - l.offsetLeft - (l.clientWidth - a.offsetWidth) / 2; })();
@@ -123,6 +136,6 @@ const og = ogImage(Astro.site);
 <slot />
 </main>
 
-<Footer />
+<Footer lang={lang} langs={langs} />
 </body>
 </html>

@@ -9,10 +9,11 @@ import { Picture, PictureSource } from "./Picture";
 import { isPageRoute } from "./TopBar";
 import { plural } from "../lib/format";
 import { useTokens } from "../lib/highlight";
-import { comboOf, MAC, useKeys } from "../lib/keys";
+import { comboOf, composing, MAC, useKeys } from "../lib/keys";
 import { copyToClipboard } from "../lib/toast";
 import { useNav } from "../lib/nav";
 import { trackDialog } from "../lib/usage";
+import { NAMES } from "../i18n";
 
 export function Seg<T extends string>({
   value,
@@ -209,7 +210,7 @@ export function Modal({ title, sub, route, hint, onClose, onDismiss, children, f
         style={width || height ? { width, height } : undefined}
         onKeyDown={(e) => {
           // Ctrl/⌘+Enter confirms with the footer's primary, unless a field in the dialog took the key (a prompt sending it).
-          if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey) || e.defaultPrevented || e.nativeEvent.isComposing) return;
+          if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey) || e.defaultPrevented || composing(e)) return;
           const go = e.currentTarget.querySelector<HTMLButtonElement>(".modal-foot .btn-primary:not(:disabled)");
           if (!go) return;
           e.preventDefault();
@@ -423,7 +424,7 @@ export function FindBar({
         value={query}
         onChange={(e) => onQuery(e.target.value)}
         onFocus={(e) => e.currentTarget.select()}
-        onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), onStep(e.shiftKey))}
+        onKeyDown={(e) => e.key === "Enter" && !composing(e) && (e.preventDefault(), onStep(e.shiftKey))}
       />
       {filters}
       <span className="faint find-count">{query && hits ? (hits.n ? `${hits.i + 1}/${hits.n}` : "0/0") : ""}</span>
@@ -467,10 +468,8 @@ export function Loading() {
   );
 }
 
-export const LANGS = [
-  { value: "en", label: "English" },
-  { value: "fr", label: "Français" },
-];
+/** The languages AI writes in, by their own names. */
+export const LANGS = Object.entries(NAMES).map(([value, label]) => ({ value, label }));
 
 /** Release notes can also follow the template: one version per language it asks for. */
 export const RELEASE_LANGS = [...LANGS, { value: "template", label: "Template base" }];

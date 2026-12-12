@@ -1,0 +1,45 @@
+{
+  "App": "Application",
+  "every project": "tous les projets",
+  "Look & feel": "Apparence",
+  "Language": "Langue",
+  "Theme": "Thème",
+  "theme|System": "Système",
+  "Animations": "Animations",
+  "{n} off": {
+    "one": "{n} désactivée",
+    "other": "{n} désactivées"
+  },
+  "All on": "Toutes activées",
+  "Notifications": "Notifications",
+  "Red dots, system notifications and update prompts": "Pastilles rouges, notifications système et propositions de mise à jour",
+  "Work": "Travail",
+  "Terminal opens on": "Le terminal s'ouvre sur",
+  "What a branch's terminal opens on until a tab is picked there": "Ce que le terminal d'une branche affiche tant qu'aucun onglet n'y est choisi",
+  "Agent": "Agent",
+  "Shell": "Shell",
+  "Worktree files": "Fichiers des worktrees",
+  "Copied or linked into new worktrees, for every project": "Copiés ou liés dans les nouveaux worktrees, pour tous les projets",
+  "{n} copied": {
+    "one": "{n} copié",
+    "other": "{n} copiés"
+  },
+  "{n} linked": {
+    "one": "{n} lié",
+    "other": "{n} liés"
+  },
+  "None": "Aucun",
+  "Voice dictation": "Dictée vocale",
+  "Shortcuts": "Raccourcis",
+  "{n} changed": {
+    "one": "{n} modifié",
+    "other": "{n} modifiés"
+  },
+  "Defaults": "Par défaut",
+  "Privacy": "Confidentialité",
+  "Usage statistics": "Statistiques d'utilisation",
+  "Sends the screens, dialogs and buttons you use, and the errors you meet, to the Gitnetix server, with a random ID, your OS and the Gitnetix version: never a name, a branch, a file or code. Off, Gitnetix only says when it starts": "Envoie au serveur Gitnetix les écrans, boîtes de dialogue et boutons que vous utilisez, et les erreurs rencontrées, avec un identifiant aléatoire, votre système et la version de Gitnetix : jamais un nom, une branche, un fichier ou du code. Désactivé, Gitnetix signale seulement son démarrage",
+  "Usage stats": "Stats d'utilisation",
+  "Who uses Gitnetix, and how: for the app's creator only": "Qui utilise Gitnetix, et comment : réservé au créateur de l'application",
+  "Creator": "Créateur"
+}

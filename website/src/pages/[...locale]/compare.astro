@@ -1,6 +1,9 @@
 ---
-import Compare from '../components/Compare';
-import Base from '../layouts/Base.astro';
+import Compare from '../../components/Compare';
+import Base from '../../layouts/Base.astro';
+import { localePaths } from '../../lib/i18n';
+
+export const getStaticPaths = localePaths;
 ---
 <Base title="Gitnetix vs GitKraken, Fork and Sourcetree: Git client comparison" description="Gitnetix, GitKraken, Fork and Sourcetree side by side: price, platforms, AI, agents, the release flow and everyday Git. What each one does well." page="compare">
 <Compare />

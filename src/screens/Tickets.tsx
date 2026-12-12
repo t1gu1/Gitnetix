@@ -20,6 +20,7 @@ import { useNav } from "../lib/nav";
 import { openNewTicket, TRACKERS as SRC } from "../lib/newTicket";
 import { useStored } from "../lib/stored";
 import { toast } from "../lib/toast";
+import { composing } from "../lib/keys";
 import { markOpened, useUnread } from "../lib/useNews";
 
 /** Each status's name, in the list's order: the work under way first, then what waits, then what's done. */
@@ -1041,7 +1042,7 @@ function Estimate({ value, saving, onSave }: { value: string; saving: boolean; o
       onChange={(e) => setDraft(e.target.value)}
       onBlur={save}
       onKeyDown={(e) => {
-        if (e.key === "Enter") e.currentTarget.blur();
+        if (e.key === "Enter" && !composing(e)) e.currentTarget.blur();
         if (e.key === "Escape") setDraft(value);
       }}
     />

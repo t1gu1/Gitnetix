@@ -9,6 +9,9 @@ import { saveView } from "./stored";
 // changed (or after Reset), so each computer keeps its own default: ⌘ on macOS, Ctrl elsewhere.
 
 export const MAC = /Mac|iPhone|iPad/.test(navigator.userAgent);
+/** An input method (Japanese, Chinese) is composing: its Enter picks a word, not the action. WebKit sends that Enter with
+ * `isComposing` already false but `keyCode` 229 (WebKit bug 165004). */
+export const composing = (e: { nativeEvent: KeyboardEvent; keyCode: number }) => e.nativeEvent.isComposing || e.keyCode === 229;
 const MODS = ["Ctrl", "Alt", "Shift", "Meta"] as const;
 /** Modifiers always in this order, so a saved shortcut and a key press compare as strings. */
 const combo = (on: boolean[], code: string) => [...MODS.filter((_, i) => on[i]), code].join("+");
