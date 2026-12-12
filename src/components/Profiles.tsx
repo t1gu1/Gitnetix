@@ -6,7 +6,7 @@ import { useAction, useConfig } from "../api/hooks";
 import { rpc } from "../api/transport";
 import type { GitProfile, UserProfile } from "../api/types";
 import { arrival, arriveAt } from "../lib/arrive";
-import { plural } from "../lib/format";
+import { t, tn } from "../i18n";
 import { showKeys, useKeys } from "../lib/keys";
 import { useNav } from "../lib/nav";
 import { otherMode, resolveTheme } from "../lib/themes";
@@ -60,13 +60,13 @@ export function ProfileButton() {
           <Avatar profile={active} size={34} />
           <span className="col" style={{ gap: 1, minWidth: 0 }}>
             <strong className="ellipsis">{active.name}</strong>
-            <span>{plural(cfg?.projects.length ?? 0, "project")}</span>
+            <span>{tn(cfg?.projects.length ?? 0, "{n} project", "{n} projects")}</span>
           </span>
         </span>
       ),
     },
     "sep",
-    ...(others.length ? [{ heading: "Switch to" }] : []),
+    ...(others.length ? [{ heading: t("Switch to") }] : []),
     ...others.map(
       (p): MenuItem => ({
         id: p.id,
@@ -81,10 +81,10 @@ export function ProfileButton() {
         run: () => void switchTo(p),
       }),
     ),
-    { id: "new", label: "New profile…", icon: "plus", run: () => setCreating(true) },
+    { id: "new", label: t("New profile…"), icon: "plus", run: () => setCreating(true) },
     "sep",
-    { id: "settings", label: <>Settings{newer && <span className="update-dot" aria-hidden />}</>, text: "Settings", icon: "gear", hint: showKeys(keys.settings), run: () => nav.go({ name: "menu" }) },
-    { id: "theme", label: dark ? "Light mode" : "Dark mode", icon: dark ? "sun" : "moon", run: () => nav.setThemePref(otherMode(resolveTheme(nav.themePref, nav.theme))) },
+    { id: "settings", label: <>{t("Settings")}{newer && <span className="update-dot" aria-hidden />}</>, text: t("Settings"), icon: "gear", hint: showKeys(keys.settings), run: () => nav.go({ name: "menu" }) },
+    { id: "theme", label: dark ? t("Light mode") : t("Dark mode"), icon: dark ? "sun" : "moon", run: () => nav.setThemePref(otherMode(resolveTheme(nav.themePref, nav.theme))) },
   ];
   return (
     <>
@@ -92,7 +92,7 @@ export function ProfileButton() {
         className="profile-btn"
         aria-haspopup="menu"
         aria-expanded={!!menu}
-        aria-label={`Profile ${active.name}, settings${newer ? ", update available" : ""}`}
+        aria-label={newer ? t("Profile {profile}, settings, update available", { profile: active.name }) : t("Profile {profile}, settings", { profile: active.name })}
         data-tip={menu ? undefined : active.name}
         onClick={(e) => {
           const b = e.currentTarget.getBoundingClientRect();
@@ -102,7 +102,7 @@ export function ProfileButton() {
         <Avatar profile={active} size={26} />
         {newer && <span className="update-dot" aria-hidden />}
       </button>
-      {menu && <ContextMenu {...menu} alignRight label="Profile" items={items} onClose={() => setMenu(null)} />}
+      {menu && <ContextMenu {...menu} alignRight label={t("Profile")} items={items} onClose={() => setMenu(null)} />}
       {creating && <ProfileDialog onClose={() => setCreating(false)} />}
     </>
   );
@@ -139,27 +139,27 @@ export function useProfileForm(init: { name: string; avatar: string; git?: GitPr
         {/* An email still being typed would ask Gravatar about each keystroke. */}
         <Avatar profile={{ name, git: { name: git.name.trim(), email: EMAIL.test(email) ? email : "" } }} size={72} />
         <div className="field grow">
-          <label htmlFor="profile-name">Profile name</label>
-          <input id="profile-name" className="input" autoFocus maxLength={40} placeholder="Work, Personal, a client…" value={name} onChange={(e) => setName(e.target.value)} />
+          <label htmlFor="profile-name">{t("Profile name")}</label>
+          <input id="profile-name" className="input" autoFocus maxLength={40} placeholder={t("Work, Personal, a client…")} value={name} onChange={(e) => setName(e.target.value)} />
         </div>
       </div>
       <div className="field">
-        <span className="flabel">Git identity</span>
+        <span className="flabel">{t("Git identity")}</span>
         <div className="profile-git">
-          <input className="input" aria-label="Author name" placeholder="Author name" autoComplete="name" value={git.name} onChange={(e) => setGit({ ...git, name: e.target.value })} />
-          <input className="input" type="email" aria-label="Email" aria-invalid={badEmail || undefined} placeholder="Email" autoComplete="email" value={git.email} onChange={(e) => setGit({ ...git, email: e.target.value })} />
+          <input className="input" aria-label={t("Author name")} placeholder={t("Author name")} autoComplete="name" value={git.name} onChange={(e) => setGit({ ...git, name: e.target.value })} />
+          <input className="input" type="email" aria-label={t("Email")} aria-invalid={badEmail || undefined} placeholder={t("Email")} autoComplete="email" value={git.email} onChange={(e) => setGit({ ...git, email: e.target.value })} />
         </div>
         {/* Wrapped: a label right under .field takes the field-label look. */}
         <div>
           <label className="check">
             <input type="checkbox" checked={git.sign} onChange={() => setGit({ ...git, sign: !git.sign })} />
-            <span>Sign commits with my SSH key</span>
+            <span>{t("Sign commits with my SSH key")}</span>
           </label>
         </div>
         {git.sign && (
           <input
             className="input mono"
-            aria-label="SSH public key"
+            aria-label={t("SSH public key")}
             // Left empty, the first of id_ed25519, id_ecdsa, id_rsa in ~/.ssh.
             placeholder="~/.ssh/id_ed25519.pub"
             value={git.signingKey}
@@ -167,19 +167,19 @@ export function useProfileForm(init: { name: string; avatar: string; git?: GitPr
           />
         )}
         {/* Agents and the terminal run git themselves: their commits follow the Git config. */}
-        <span className="hint">{badEmail ? "Finish the email to save." : "On the commits Gitnetix makes in this profile's projects. Left empty, your Git config decides."}</span>
+        <span className="hint">{badEmail ? t("Finish the email to save.") : t("On the commits Gitnetix makes in this profile's projects. Left empty, your Git config decides.")}</span>
       </div>
       <div className="field">
-        <span className="flabel">Avatar</span>
-        <span className="hint">The picture set for the email above on gravatar.com, else the author name's initials.</span>
+        <span className="flabel">{t("Avatar")}</span>
+        <span className="hint">{t("The picture set for the email above on gravatar.com, else the author name's initials.")}</span>
         {authorGravatars !== undefined && (
           // Wrapped: a label right under .field takes the field-label look.
           <div>
             <label className="check">
               <input type="checkbox" checked={authorGravatars} onChange={() => setAuthorGravatars(!authorGravatars)} />
               <span className="col" style={{ gap: 2 }}>
-                <span>Show authors' Gravatar pictures</span>
-                <span className="hint">On branches and commits, instead of their initials. Sends a hash of each author's email to gravatar.com.</span>
+                <span>{t("Show authors' Gravatar pictures")}</span>
+                <span className="hint">{t("On branches and commits, instead of their initials. Sends a hash of each author's email to gravatar.com.")}</span>
               </span>
             </label>
           </div>

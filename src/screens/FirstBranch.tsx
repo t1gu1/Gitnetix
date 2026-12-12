@@ -6,12 +6,12 @@ import type { Overview } from "../api/types";
 import { Avatar } from "../components/Avatar";
 import { Icon } from "../components/Icon";
 import { Busy, EnterHint } from "../components/ui";
-import { plural } from "../lib/format";
+import { t, tn, tx } from "../i18n";
 import { composing } from "../lib/keys";
 
-const NAMES = [
-  { value: "main", note: "The name GitHub and GitLab give new repositories." },
-  { value: "master", note: "Git’s built-in name. Older projects and tools often expect it." },
+const names = () => [
+  { value: "main", note: t("The name GitHub and GitLab give new repositories.") },
+  { value: "master", note: t("Git’s built-in name. Older projects and tools often expect it.") },
 ];
 // The folder's files listed under the checkbox; past this many, a count of the rest.
 const SHOWN = 8;
@@ -27,7 +27,7 @@ export function FirstBranch({ pid, o, bar }: { pid: string; o: Overview; bar: HT
   const files = [...new Set((listed.data ?? []).map((f) => f.path))];
   const create = useAction<unknown, { projectId: string; name: string; files: boolean }>("workspace.firstBranch", {
     invalidate: [["overview", pid], ["files", pid]],
-    success: (_, v) => `Created ${v.name}`,
+    success: (_, v) => t("Created {branch}", { branch: v.name }),
   });
   const name = (pick === "custom" ? custom : pick).trim();
   const ready = !!name && !create.isPending;
@@ -46,7 +46,7 @@ export function FirstBranch({ pid, o, bar }: { pid: string; o: Overview; bar: HT
       {bar &&
         createPortal(
           <div className="map-bar first-bar">
-            <h2 className="map-title">Branch map</h2>
+            <h2 className="map-title">{t("Branch map")}</h2>
           </div>,
           bar,
         )}
@@ -57,12 +57,12 @@ export function FirstBranch({ pid, o, bar }: { pid: string; o: Overview; bar: HT
           submit();
         }}
       >
-        <h2>Name the first branch</h2>
+        <h2>{t("Name the first branch")}</h2>
         <p className="first-branch-lede">
-          <span className="mono">{o.project.name}</span> has no commit yet. Git makes the branch with its first commit.
+          {tx("{project} has no commit yet. Git makes the branch with its first commit.", { project: <span className="mono">{o.project.name}</span> })}
         </p>
-        <div role="radiogroup" aria-label="First branch name" className="first-opts">
-          {NAMES.map((n) => (
+        <div role="radiogroup" aria-label={t("First branch name")} className="first-opts">
+          {names().map((n) => (
             <label key={n.value} className="check first-opt">
               <input type="radio" name="first-branch" checked={pick === n.value} onChange={() => setPick(n.value)} />
               <span className="first-opt-text">
@@ -75,10 +75,10 @@ export function FirstBranch({ pid, o, bar }: { pid: string; o: Overview; bar: HT
             <input type="radio" name="first-branch" checked={pick === "custom"} onChange={() => setPick("custom")} />
             <span className="first-opt-text">
               <span className="first-opt-custom">
-                <span>Custom</span>
+                <span>{t("Custom")}</span>
                 <input
                   className="input mono"
-                  aria-label="Branch name"
+                  aria-label={t("Branch name")}
                   placeholder="trunk, develop…"
                   value={custom}
                   onFocus={() => setPick("custom")}
@@ -87,24 +87,24 @@ export function FirstBranch({ pid, o, bar }: { pid: string; o: Overview; bar: HT
                 />
               </span>
               <span className="first-opt-note">
-                Spaces become dashes. Git refuses <span className="mono">~ ^ : ? * [ \</span> and <span className="mono">..</span>
+                {tx("Spaces become dashes. Git refuses {chars} and {dots}", { chars: <span className="mono">~ ^ : ? * [ \</span>, dots: <span className="mono">..</span> })}
               </span>
             </span>
           </label>
         </div>
         {/* Said empty only once listed: while the list loads, or when it failed, the files still go in. */}
         {listed.isSuccess && !files.length ? (
-          <p className="first-opt-note">The folder is empty: the first commit holds no file.</p>
+          <p className="first-opt-note">{t("The folder is empty: the first commit holds no file.")}</p>
         ) : (
           !listed.isPending && (
             <label className="check first-files">
               <input type="checkbox" checked={withFiles} onChange={() => setWithFiles(!withFiles)} />
               <span className="first-opt-text">
-                <span>Commit the {files.length ? plural(files.length, "file") : "files"} in this folder</span>
+                <span>{files.length ? tn(files.length, "Commit the {n} file in this folder", "Commit the {n} files in this folder") : t("Commit the files in this folder")}</span>
                 {files.length > 0 && (
                   <span className="mono faint first-files-list">
                     {files.slice(0, SHOWN).join("  ")}
-                    {files.length > SHOWN && `  +${files.length - SHOWN} more`}
+                    {files.length > SHOWN && `  ${tn(files.length - SHOWN, "+{n} more", "+{n} more")}`}
                   </span>
                 )}
               </span>
@@ -114,18 +114,18 @@ export function FirstBranch({ pid, o, bar }: { pid: string; o: Overview; bar: HT
         <div className="first-branch-go">
           <button type="submit" className="btn btn-primary btn-md" disabled={!ready}>
             <Busy on={create.isPending}><Icon name="branch" /></Busy>
-            <span className="ellipsis">Create {name || "branch"}</span>
+            <span className="ellipsis">{name ? t("Create {branch}", { branch: name }) : t("Create branch")}</span>
           </button>
           <span className="modal-hint">
-            <EnterHint verb="create" />
+            <EnterHint verb={t("create")} />
           </span>
         </div>
       </form>
       <div className="first-preview" aria-hidden="true">
-        <span className="muted">Your map after Create</span>
+        <span className="muted">{t("Your map after Create")}</span>
         <div className="first-preview-map">
           <div className="map-layer">
-            <span className="map-col" style={{ left: 20 }}>Trunk</span>
+            <span className="map-col" style={{ left: 20 }}>{t("Trunk")}</span>
             <svg className="map-edges" width="350" height="190">
               <path className="map-trunk-line" d="M26 74V174" />
               <path className="map-trunk-line" d="M16 164l20 20" />
@@ -135,18 +135,19 @@ export function FirstBranch({ pid, o, bar }: { pid: string; o: Overview; bar: HT
             <div className="map-tile" data-role="trunk" data-trunk="true" data-sel="true" data-head="true" style={{ left: 46, top: 48, width: 280, height: 74 }}>
               <div className="map-tile-in">
                 <span className="map-row">
-                  <span className={`map-ver ellipsis${name ? "" : " faint"}`}>{name || "name"}</span>
+                  <span className={`map-ver ellipsis${name ? "" : " faint"}`}>{name || t("name")}</span>
                 </span>
                 <span className="map-foot">
-                  <span className="map-info">just now</span>
+                  <span className="map-info">{t("just now")}</span>
                 </span>
               </div>
             </div>
             <div className="map-float" style={{ left: 60, top: 128, width: 266 }}>
               <span className="map-crow" data-on="true">
                 <Avatar name={me?.name ?? ""} email={me?.email ?? ""} size={12} />
+                {/* The engine writes this message in English. */}
                 <span className="ellipsis">Initial commit</span>
-                <i>now</i>
+                <i>{t("age|now")}</i>
               </span>
             </div>
           </div>

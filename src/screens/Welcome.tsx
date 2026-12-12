@@ -10,6 +10,7 @@ import { Logo } from "../components/Logo";
 import { ProfileButton } from "../components/Profiles";
 import { tilde } from "../components/Sheet";
 import { Busy, EnterHint, ErrorBox, initials, Modal, Seg } from "../components/ui";
+import { list as listOf, t, tn, tx } from "../i18n";
 import { ago } from "../lib/format";
 import { useNav } from "../lib/nav";
 import { repoFolder, shortRemote } from "../lib/remote";
@@ -38,7 +39,7 @@ export function Welcome() {
   const [noRepo, setNoRepo] = useState<{ path: string; paths: string[] } | null>(null);
   const add = useAction<Project[], { paths: string[]; init?: boolean }>("projects.add", {
     invalidate: [["projects"], ["config"]],
-    success: (r) => (r.length ? `Added ${r.map((p) => p.name).join(", ")}` : undefined),
+    success: (r) => (r.length ? tn(r.length, "Added {projects}", "Added {projects}", { projects: listOf(r.map((p) => p.name)) }) : undefined),
     onError: (e, vars) => {
       if (!(e instanceof RpcError) || e.code !== "not_repo" || !e.path) return false;
       setNoRepo({ path: e.path, paths: vars.paths });
@@ -71,7 +72,7 @@ export function Welcome() {
   const opening = useRef<string | undefined>(undefined);
   const cloneSynced = useAction<Project[], { url: string; path: string }>("projects.clone", {
     invalidate: [["projects"], ["config"], ["accountSync"]],
-    success: (r) => r[0] && `Cloned ${r[0].name}`,
+    success: (r) => r[0] && t("Cloned {project}", { project: r[0].name }),
   });
   const forget = useAction("account.forgetProject", { invalidate: [["accountSync"]] });
   const destOf = (m: Missing) => `${parent}/${repoFolder(m.remote)}`;
@@ -106,7 +107,7 @@ export function Welcome() {
   const cloneButton = (
     <button type="button" className="btn btn-md" onClick={() => setCloning(true)}>
       <Icon name="download" />
-      <span>Git clone…</span>
+      <span>{t("Git clone…")}</span>
     </button>
   );
   const offer = !list.length && recent.length > 0;
@@ -117,7 +118,7 @@ export function Welcome() {
           <button
             className="row grow list-link"
             style={{ gap: 14, minHeight: 60, padding: "0 16px", textAlign: "left", minWidth: 0 }}
-            aria-label={`Add ${r.name} from ${r.profile}`}
+            aria-label={t("Add {project} from {profile}", { project: r.name, profile: r.profile })}
             disabled={add.isPending}
             onClick={() => addPaths([r.path])}
           >
@@ -138,11 +139,11 @@ export function Welcome() {
     <>
       <header className="hdr">
         {leave && (
-          <button className="hdr-icon" aria-label="Close" data-tip="Close (Esc)" onClick={leave}>
+          <button className="hdr-icon" aria-label={t("Close")} data-tip={t("Close (Esc)")} onClick={leave}>
             <Icon name="close" size={16} />
           </button>
         )}
-        <div className="hdr-title muted">No project open</div>
+        <div className="hdr-title muted">{t("No project open")}</div>
         <div className="hdr-tools">
           <ProfileButton />
         </div>
@@ -152,10 +153,8 @@ export function Welcome() {
           <div className="welcome-hero">
             <Logo size={56} />
             <div className="col" style={{ gap: 8 }}>
-              <h1>{list.length ? "Open a project" : "Add your first project"}</h1>
-              <p className="muted">
-                Add one or more local Git repositories, or clone one. They stay in your project bar until you remove them.
-              </p>
+              <h1>{list.length ? t("Open a project") : t("Add your first project")}</h1>
+              <p className="muted">{t("Add one or more local Git repositories, or clone one. They stay in your project bar until you remove them.")}</p>
             </div>
           </div>
 
@@ -166,13 +165,13 @@ export function Welcome() {
             {isLocal ? (
               <>
                 <div className="col dropzone-text">
-                  <span style={{ fontSize: 15, fontWeight: 500 }}>{over ? "Release to add these folders" : "Drag project folders here"}</span>
-                  <span className="muted" style={{ fontSize: 12.5 }}>Drop several at once to add them all</span>
+                  <span style={{ fontSize: 15, fontWeight: 500 }}>{over ? t("Release to add these folders") : t("Drag project folders here")}</span>
+                  <span className="muted" style={{ fontSize: 12.5 }}>{t("Drop several at once to add them all")}</span>
                 </div>
                 <div className="row wrap" style={{ justifyContent: "center" }}>
                   <button className="btn btn-primary btn-md" disabled={add.isPending} onClick={async () => addPaths((await pickFolders()) ?? [])}>
                     <Busy on={add.isPending}><Icon name="folder" /></Busy>
-                    <span>Choose folders…</span>
+                    <span>{t("Choose folders…")}</span>
                   </button>
                   {cloneButton}
                 </div>
@@ -186,19 +185,19 @@ export function Welcome() {
                   addPaths([manual]);
                 }}
               >
-                <label htmlFor="add-path" className="sr-only">Path on the computer</label>
-                <input id="add-path" className="input mono grow" placeholder="~/code/my-repo (path on the computer)" value={manual} onChange={(e) => setManual(e.target.value)} />
-                <button className="btn btn-primary btn-md" disabled={!manual || add.isPending}>Add</button>
+                <label htmlFor="add-path" className="sr-only">{t("Path on the computer")}</label>
+                <input id="add-path" className="input mono grow" placeholder={t("~/code/my-repo (path on the computer)")} value={manual} onChange={(e) => setManual(e.target.value)} />
+                <button className="btn btn-primary btn-md" disabled={!manual || add.isPending}>{t("Add")}</button>
                 {cloneButton}
               </form>
             )}
           </div>
           {noRepo && (
             <Modal
-              title="Create a Git repository here?"
+              title={t("Create a Git repository here?")}
               sub={<span className="mono">{noRepo.path}</span>}
               onClose={() => setNoRepo(null)}
-              hint={<EnterHint verb="create" />}
+              hint={<EnterHint verb={t("create")} />}
               footer={
                 <>
                   <button
@@ -220,13 +219,13 @@ export function Welcome() {
                     }
                   >
                     <Busy on={add.isPending}><Icon name="plus" /></Busy>
-                    Create repository
+                    {t("Create repository")}
                   </button>
                 </>
               }
             >
               <p className="m-text">
-                This folder is not a Git repository yet. Creating one adds a hidden <span className="mono">.git</span> folder and leaves your files as they are. You name the first branch next.
+                {tx("This folder is not a Git repository yet. Creating one adds a hidden {git} folder and leaves your files as they are. You name the first branch next.", { git: <span className="mono">.git</span> })}
               </p>
             </Modal>
           )}
@@ -243,13 +242,13 @@ export function Welcome() {
 
           <div className="welcome-lists">
             <div className="col" style={{ gap: 40, minWidth: 0 }}>
-              <section aria-label={offer ? "Recent projects" : "Your projects"} className="col">
+              <section aria-label={offer ? t("Recent projects") : t("Your projects")} className="col">
                 <div className="row" style={{ justifyContent: "space-between" }}>
-                  <h2 className="label">{offer ? "Recent projects" : missing.length ? "On this computer" : "Your projects"}</h2>
-                  <span className="faint" style={{ fontSize: 12 }}>{offer ? "From your other profiles" : `${list.length} saved`}</span>
+                  <h2 className="label">{offer ? t("Recent projects") : missing.length ? t("On this computer") : t("Your projects")}</h2>
+                  <span className="faint" style={{ fontSize: 12 }}>{offer ? t("From your other profiles") : tn(list.length, "{n} saved", "{n} saved")}</span>
                 </div>
                 {offer ? recentList : list.length === 0 ? (
-                  <div className="empty card">Nothing here yet.</div>
+                  <div className="empty card">{t("Nothing here yet.")}</div>
                 ) : (
                   <ul className="list">
                     {list.map((p) => (
@@ -269,13 +268,13 @@ export function Welcome() {
                             <span className="mono faint ellipsis" style={{ fontSize: 11.5 }}>{p.path}</span>
                           </span>
                           <span className="grow" />
-                          {!p.exists && <span className="pill c-del">Missing</span>}
-                          {p.hidden && <span className="pill faint">Closed</span>}
+                          {!p.exists && <span className="pill c-del">{t("project|Missing")}</span>}
+                          {p.hidden && <span className="pill faint">{t("project|Closed")}</span>}
                           <span className="muted" style={{ fontSize: 12, whiteSpace: "nowrap" }}>
-                            {p.nextRelease ? `Next: ${withV(p.tagV, p.nextRelease)}` : "No open release"}
+                            {p.nextRelease ? t("Next: {version}", { version: withV(p.tagV, p.nextRelease) }) : t("No open release")}
                           </span>
                         </button>
-                        <button className="btn btn-ghost project-remove" aria-label={`Remove ${p.name} from list`} onClick={() => remove.mutate({ projectId: p.id })}>
+                        <button className="btn btn-ghost project-remove" aria-label={t("Remove {project} from list", { project: p.name })} onClick={() => remove.mutate({ projectId: p.id })}>
                           <Icon name="close" size={12} stroke={1.6} />
                         </button>
                       </li>
@@ -285,41 +284,41 @@ export function Welcome() {
               </section>
 
               {list.length > 0 && recent.length > 0 && (
-                <section aria-label="From your other profiles" className="col">
-                  <h2 className="label">From your other profiles</h2>
+                <section aria-label={t("From your other profiles")} className="col">
+                  <h2 className="label">{t("From your other profiles")}</h2>
                   {recentList}
                 </section>
               )}
             </div>
 
             {missing.length > 0 && (
-              <section aria-label="On your other computers" className="col" style={{ minWidth: 0 }}>
+              <section aria-label={t("On your other computers")} className="col" style={{ minWidth: 0 }}>
                 <div className="row" style={{ justifyContent: "space-between" }}>
-                  <h2 className="label">On your other computers</h2>
-                  <span className="faint" style={{ fontSize: 12 }}>{missing.length} not here</span>
+                  <h2 className="label">{t("On your other computers")}</h2>
+                  <span className="faint" style={{ fontSize: 12 }}>{tn(missing.length, "{n} not here", "{n} not here")}</span>
                 </div>
                 <div>
                   <div className="remote-dest">
                     <Icon name="folder" />
-                    <span style={{ whiteSpace: "nowrap" }}>Clone into</span>
+                    <span style={{ whiteSpace: "nowrap" }}>{t("Clone into")}</span>
                     <span className="mono ellipsis" data-tip={parent}>{tilde(parent)}</span>
                     {isLocal && (
                       <button
                         type="button"
                         className="link-btn"
                         onClick={async () => {
-                          const [dir] = (await pickFolders("Choose where to clone", false)) ?? [];
+                          const [dir] = (await pickFolders(t("Choose where to clone"), false)) ?? [];
                           if (dir) setInto(dir);
                         }}
                       >
-                        Change
+                        {t("verb|Change")}
                       </button>
                     )}
                     <span className="grow" />
                     {missing.length > 1 && (
                       <button type="button" className="btn btn-sm" disabled={missing.every((m) => queue.some((q) => q.id === m.id))} onClick={() => enqueue(missing)}>
                         <Busy on={queue.length > 1}><Icon name="download" size={12} /></Busy>
-                        Clone all {missing.length}
+                        {tn(missing.length, "Clone all {n}", "Clone all {n}")}
                       </button>
                     )}
                   </div>
@@ -333,8 +332,8 @@ export function Welcome() {
                             className="row grow list-link"
                             style={{ gap: 14, minHeight: 56, padding: "0 16px", textAlign: "left", minWidth: 0 }}
                             disabled={at >= 0}
-                            aria-label={`Clone ${m.name} into ${dest}`}
-                            data-tip={`${m.remote}\nClones into ${dest}`}
+                            aria-label={t("Clone {project} into {path}", { project: m.name, path: dest })}
+                            data-tip={`${m.remote}\n${t("Clones into {path}", { path: dest })}`}
                             onClick={() => enqueue([m])}
                           >
                             <span className="mono-badge project-badge" aria-hidden="true">{initials(m.name)}</span>
@@ -348,17 +347,17 @@ export function Welcome() {
                             </span>
                             <span className="grow" />
                             {at === 0 ? (
-                              <span className="remote-state"><span className="spinner" />Cloning…</span>
+                              <span className="remote-state"><span className="spinner" />{t("Cloning…")}</span>
                             ) : at > 0 ? (
-                              <span className="remote-state faint">Waiting</span>
+                              <span className="remote-state faint">{t("Waiting")}</span>
                             ) : (
-                              <span className="btn btn-sm"><Icon name="download" size={12} />Clone</span>
+                              <span className="btn btn-sm"><Icon name="download" size={12} />{t("Clone")}</span>
                             )}
                           </button>
                           <button
                             className="btn btn-ghost project-remove"
-                            aria-label={`Forget ${m.name}`}
-                            data-tip="Forget it on the account; a computer that has it adds it back"
+                            aria-label={t("Forget {project}", { project: m.name })}
+                            data-tip={t("Forget it on the account; a computer that has it adds it back")}
                             disabled={at >= 0 || forget.isPending}
                             onClick={() => forget.mutate({ id: m.id })}
                           >
@@ -381,10 +380,10 @@ export function Welcome() {
 /** Rows shown at once: enough to scroll, few enough to stay light with a thousand repositories. */
 export const SHOWN_REPOS = 50;
 
-const REPO_FILTERS = [{ value: "all", label: "All" }, { value: "public", label: "Public" }, { value: "private", label: "Private" }, { value: "fork", label: "Forks" }] as const;
-type RepoFilter = (typeof REPO_FILTERS)[number]["value"];
-const REPO_SORTS = [{ value: "recent", label: "Recent" }, { value: "name", label: "Name" }, { value: "owner", label: "Owner" }] as const;
-type RepoSort = (typeof REPO_SORTS)[number]["value"];
+const repoFilters = () => [{ value: "all", label: t("repos|All") }, { value: "public", label: t("repos|Public") }, { value: "private", label: t("repos|Private") }, { value: "fork", label: t("repos|Forks") }] as const;
+type RepoFilter = ReturnType<typeof repoFilters>[number]["value"];
+const repoSorts = () => [{ value: "recent", label: t("sort|Recent") }, { value: "name", label: t("sort|Name") }, { value: "owner", label: t("sort|Owner") }] as const;
+type RepoSort = ReturnType<typeof repoSorts>[number]["value"];
 const repoName = (r: GitHubRepo) => r.fullName.split("/").pop() ?? r.fullName;
 const BY: Record<RepoSort, (a: GitHubRepo, b: GitHubRepo) => number> = {
   recent: (a, b) => (Date.parse(b.updatedAt ?? "") || 0) - (Date.parse(a.updatedAt ?? "") || 0),
@@ -422,44 +421,44 @@ export function CloneModal({ base, url: start = "", onClose, onDone }: { base: s
   const path = `${parent.trim().replace(/[\\/]+$/, "")}/${name}`;
   const clone = useAction<Project[], { url: string; path: string }>("projects.clone", {
     invalidate: [["projects"], ["config"]],
-    success: (r) => r[0] && `Cloned ${r[0].name}`,
+    success: (r) => r[0] && t("Cloned {project}", { project: r[0].name }),
     onError: () => true, // shown in the dialog, not again as a toast
   });
   const ready = !!name && !!parent.trim() && !clone.isPending;
   const submit = () => ready && clone.mutate({ url: url.trim(), path }, { onSuccess: onDone });
   return (
     <Modal
-      title="Clone a repository"
+      title={t("Clone a repository")}
       width={960}
       onClose={clone.isPending ? undefined : onClose}
       footer={
         // Tied to the form: Enter in either field clones.
         <button type="submit" form="clone-form" className="btn btn-md btn-primary" disabled={!ready}>
           {clone.isPending && <span className="spinner" />}
-          Clone
+          {t("Clone")}
         </button>
       }
     >
       <form id="clone-form" className="col" style={{ gap: 14 }} onSubmit={(e) => { e.preventDefault(); submit(); }}>
         {!linked && (
           <div className="field">
-            <label>Your repositories</label>
+            <label>{t("Your repositories")}</label>
             <div className="col" style={{ alignItems: "flex-start", gap: 10 }}>
-              <span className="muted">Sign in to pick from your repositories instead of pasting a URL.</span>
+              <span className="muted">{t("Sign in to pick from your repositories instead of pasting a URL.")}</span>
               <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
                 <DeviceSignIn method="github" name="GitHub" site="GitHub" />
-                <button type="button" className="btn" onClick={() => { onClose(); nav.go({ name: "menu", section: "git" }); }}>GitLab, Bitbucket or Gitea…</button>
+                <button type="button" className="btn" onClick={() => { onClose(); nav.go({ name: "menu", section: "git" }); }}>{t("GitLab, Bitbucket or Gitea…")}</button>
               </div>
             </div>
           </div>
         )}
         {linked && (
           <div className="field">
-            {hosts.length > 1 && <Seg label="Repositories from" value={host[0]} options={hosts.map(([value, label]) => ({ value, label }))} onChange={(h) => setHostPick(h)} />}
+            {hosts.length > 1 && <Seg label={t("Repositories from")} value={host[0]} options={hosts.map(([value, label]) => ({ value, label }))} onChange={(h) => setHostPick(h)} />}
             <div className="row" style={{ justifyContent: "space-between" }}>
-              <label htmlFor="clone-search">Your {host[1]} repositories</label>
+              <label htmlFor="clone-search">{t("Your {host} repositories", { host: host[1] })}</label>
               <Seg
-                label="Clone with"
+                label={t("Clone with")}
                 value={proto}
                 options={[{ value: "https", label: "HTTPS" }, { value: "ssh", label: "SSH" }]}
                 onChange={(p) => {
@@ -474,7 +473,7 @@ export function CloneModal({ base, url: start = "", onClose, onDone }: { base: s
                 className="input grow"
                 style={{ minWidth: 220 }}
                 type="search"
-                placeholder="Search by name or description"
+                placeholder={t("Search by name or description")}
                 autoFocus
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
@@ -485,12 +484,12 @@ export function CloneModal({ base, url: start = "", onClose, onDone }: { base: s
                   if (matches[0]) pick(matches[0]);
                 }}
               />
-              <Seg label="Show" value={filter} options={[...REPO_FILTERS]} onChange={setFilter} />
-              <Seg label="Sort by" value={sort} options={[...REPO_SORTS]} onChange={setSort} />
+              <Seg label={t("Show")} value={filter} options={[...repoFilters()]} onChange={setFilter} />
+              <Seg label={t("Sort by")} value={sort} options={[...repoSorts()]} onChange={setSort} />
             </div>
             <ul className="list" style={{ maxHeight: "min(560px, 40vh)", overflowY: "auto" }}>
-              {repos.isPending && <li className="list-row muted"><span className="spinner" /> Loading your repositories…</li>}
-              {repos.isSuccess && !matches.length && <li className="list-row faint">{term || filter !== "all" ? "No match." : "No repositories on this account."}</li>}
+              {repos.isPending && <li className="list-row muted"><span className="spinner" /> {t("Loading your repositories…")}</li>}
+              {repos.isSuccess && !matches.length && <li className="list-row faint">{term || filter !== "all" ? t("No match.") : t("No repositories on this account.")}</li>}
               {matches.slice(0, SHOWN_REPOS).map((r) => (
                 <li key={r.fullName}>
                   <button type="button" className="list-link list-row" style={{ minHeight: 44 }} aria-pressed={picked?.fullName === r.fullName && url === urlOf(r)} onClick={() => pick(r)}>
@@ -498,23 +497,23 @@ export function CloneModal({ base, url: start = "", onClose, onDone }: { base: s
                       <span className="mono ellipsis" style={{ fontSize: 12.5 }}>{r.fullName}</span>
                       {r.description && <span className="faint ellipsis" style={{ fontSize: 11.5 }}>{r.description}</span>}
                     </span>
-                    {r.fork && <span className="pill faint">Fork</span>}
-                    {r.private && <span className="pill faint">Private</span>}
+                    {r.fork && <span className="pill faint">{t("repo|Fork")}</span>}
+                    {r.private && <span className="pill faint">{t("repo|Private")}</span>}
                     {r.updatedAt && <span className="faint" style={{ fontSize: 11.5, minWidth: 72, textAlign: "right" }}>{ago(r.updatedAt)}</span>}
                   </button>
                 </li>
               ))}
             </ul>
-            {matches.length > SHOWN_REPOS && <span className="hint">{matches.length - SHOWN_REPOS} more. Search or filter to narrow the list.</span>}
+            {matches.length > SHOWN_REPOS && <span className="hint">{tn(matches.length - SHOWN_REPOS, "{n} more. Search or filter to narrow the list.", "{n} more. Search or filter to narrow the list.")}</span>}
             {repos.error && <ErrorBox error={repos.error} />}
           </div>
         )}
         <div className="field">
-          <label htmlFor="clone-url">Repository URL</label>
+          <label htmlFor="clone-url">{t("Repository URL")}</label>
           <input id="clone-url" className="input mono" placeholder="https://github.com/owner/repo.git" autoFocus={!linked} value={url} onChange={(e) => setUrl(e.target.value)} />
         </div>
         <div className="field">
-          <label htmlFor="clone-parent">Clone into</label>
+          <label htmlFor="clone-parent">{t("Clone into")}</label>
           <div className="row">
             <input id="clone-parent" className="input mono grow" placeholder="~/code" value={parent} onChange={(e) => setParent(e.target.value)} />
             {isLocal && (
@@ -522,16 +521,16 @@ export function CloneModal({ base, url: start = "", onClose, onDone }: { base: s
                 type="button"
                 className="btn btn-md"
                 onClick={async () => {
-                  const [dir] = (await pickFolders("Choose where to clone", false)) ?? [];
+                  const [dir] = (await pickFolders(t("Choose where to clone"), false)) ?? [];
                   if (dir) setParent(dir);
                 }}
               >
-                Choose…
+                {t("Choose…")}
               </button>
             )}
           </div>
         </div>
-        {name && <span className="muted" style={{ fontSize: 12.5 }}>Creates <span className="mono">{path}</span></span>}
+        {name && <span className="muted" style={{ fontSize: 12.5 }}>{tx("Creates {path}", { path: <span className="mono">{path}</span> })}</span>}
       </form>
       {clone.error && <ErrorBox error={clone.error} />}
     </Modal>

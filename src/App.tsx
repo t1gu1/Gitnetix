@@ -15,7 +15,7 @@ import { TooltipLayer } from "./components/Tooltip";
 import { isPageRoute, TopBar } from "./components/TopBar";
 import { UpdatePrompt, useComputerNewer } from "./components/UpdatePrompt";
 import { Loading, useThumb } from "./components/ui";
-import { setLang, useLang } from "./i18n";
+import { chosen, setLang, useLang } from "./i18n";
 import { Dictation } from "./lib/dictation";
 import { useAppKeys } from "./lib/keys";
 import { useApplyAnimations, usePauseWhenIdle } from "./lib/motion";
@@ -58,7 +58,7 @@ function Engine({ onUnpair }: { onUnpair: () => void }) {
   const language = cfg.data?.ui.language;
   const [langLoaded, setLangLoaded] = useState(false);
   useEffect(() => {
-    if (!cfg.isLoading) void setLang(language).catch(() => {}).finally(() => setLangLoaded(true));
+    if (!cfg.isLoading) void setLang(chosen(language)).catch(() => {}).finally(() => setLangLoaded(true));
   }, [cfg.isLoading, language]);
   useLang();
   if (cfg.isLoading || !langLoaded) return <Loading />;

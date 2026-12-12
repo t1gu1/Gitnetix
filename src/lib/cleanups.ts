@@ -3,6 +3,7 @@ import { useMemo, useSyncExternalStore } from "react";
 import { queryClient } from "../api/hooks";
 import { rpc, subscribe } from "../api/transport";
 import type { CleanupResult, GitnetixEvent } from "../api/types";
+import { tn } from "../i18n";
 import { toast } from "./toast";
 
 // Branch cleanups running in the background, as "<projectId> <section>". Kept outside any screen
@@ -36,8 +37,8 @@ export interface Cleanup {
   branches: string[];
   force?: boolean;
   remote: boolean;
-  /** What a deleted branch is called in the toast, e.g. "merged branch". */
-  what: string;
+  /** What the deleted branches were, for the toast. */
+  what: "merged branch" | "release branch" | "branch";
   onDeleted?: (branches: string[]) => void;
 }
 
@@ -49,8 +50,19 @@ export function startCleanup({ projectId, projectName, section, branches, force,
   rpc<CleanupResult>("branches.cleanup", { projectId, branches, force, remote })
     .then((r) => {
       for (const k of [["overview", projectId], ["files", projectId], ["worktrees"]]) queryClient.invalidateQueries({ queryKey: k });
-      if (r.deleted.length) toast(`Deleted ${r.deleted.length} ${what}${r.deleted.length === 1 ? "" : "es"} in ${projectName}`, "ok");
-      if (r.skipped.length) toast(`Kept ${r.skipped.length} in ${projectName}: ${r.skipped.map((s) => `${s.branch} (${s.reason})`).join("; ")}`, "error");
+      const deleted = r.deleted.length;
+      const project = projectName;
+      if (deleted)
+        toast(
+          what === "merged branch"
+            ? tn(deleted, "Deleted {n} merged branch in {project}", "Deleted {n} merged branches in {project}", { project })
+            : what === "release branch"
+              ? tn(deleted, "Deleted {n} release branch in {project}", "Deleted {n} release branches in {project}", { project })
+              : tn(deleted, "Deleted {n} branch in {project}", "Deleted {n} branches in {project}", { project }),
+          "ok",
+        );
+      const kept = r.skipped.length;
+      if (kept) toast(tn(kept, "Kept {n} in {project}: {reasons}", "Kept {n} in {project}: {reasons}", { project, reasons: r.skipped.map((s) => `${s.branch} (${s.reason})`).join("; ") }), "error");
       onDeleted?.(r.deleted);
     })
     .catch((e: Error) => toast(e.message, "error"))

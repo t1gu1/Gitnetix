@@ -5,17 +5,17 @@
 //
 //   bun scripts/i18n-check.mjs
 //
-// It reads t("…") and tn(count, "…", "…") with plain double-quoted strings, so text built at run time can't hide:
+// It reads t("…"), tx("…", nodes) and tn(count, "…", "…") with plain double-quoted strings, so text built at run time can't hide:
 // pass values through {placeholders}.
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const STR = String.raw`"((?:[^"\\\n]|\\.)*)"`;
-const T = new RegExp(String.raw`(?<![\w.$])t\(\s*${STR}`, "g");
+const T = new RegExp(String.raw`(?<![\w.$])tx?\(\s*${STR}`, "g");
 const TN = new RegExp(String.raw`(?<![\w.$])tn\(([^"\x60]*?),\s*${STR}\s*,\s*${STR}`, "g");
 const ANY_TN = /(?<![\w.$])tn\(/g;
-const BUILT = /(?<![\w.$])(?:t\(\s*`|tn\([^"`)]*?,\s*`)/g;
+const BUILT = /(?<![\w.$])(?:tx?\(\s*`|tn\([^"`)]*?,\s*`)/g;
 const CONTEXT = /^[a-z][a-z ]*\|/;
 const unquote = (raw) => {
   try {

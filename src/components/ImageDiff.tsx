@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 
 import type { Blobs } from "../api/types";
+import { t } from "../i18n";
 import { bytes } from "../lib/format";
 import { useStored } from "../lib/stored";
 
@@ -35,16 +36,16 @@ export function decodeText(b64: string | null | undefined): string | null | unde
 
 export type ImageMode = "side" | "swipe" | "onion" | "difference";
 
-export const IMAGE_MODES: { value: ImageMode; label: string }[] = [
-  { value: "side", label: "Side by side" },
-  { value: "swipe", label: "Swipe" },
-  { value: "onion", label: "Onion skin" },
-  { value: "difference", label: "Difference" },
+export const imageModes = (): { value: ImageMode; label: string }[] => [
+  { value: "side", label: t("Side by side") },
+  { value: "swipe", label: t("Swipe") },
+  { value: "onion", label: t("Onion skin") },
+  { value: "difference", label: t("Difference") },
 ];
 
 /** Remembered comparison mode, shared by the diff header's switch and the preview. */
 export const useImageMode = () =>
-  useStored<ImageMode>("gnx.diff.imageMode", "side", (s) => (IMAGE_MODES.some((m) => m.value === s) ? (s as ImageMode) : "side"), String);
+  useStored<ImageMode>("gnx.diff.imageMode", "side", (s) => (imageModes().some((m) => m.value === s) ? (s as ImageMode) : "side"), String);
 
 /** Both sides present and different, so there is something to compare. */
 export const comparable = (blobs?: Blobs) => !!blobs?.old && !!blobs.new && blobs.old !== blobs.new;
@@ -88,10 +89,10 @@ export function ImageDiff({ path, blobs, mode }: { path: string; blobs: Blobs; m
   const vector = ext(path) === "svg";
 
   if (old === undefined || next === undefined) return null;
-  if (!old && !next) return <div className="empty" style={{ fontFamily: "var(--sans)" }}>This image can't be previewed.</div>;
+  if (!old && !next) return <div className="empty" style={{ fontFamily: "var(--sans)" }}>{t("This image can't be previewed.")}</div>;
   if (!old || !next || old.src === next.src) {
     const img = (next ?? old)!;
-    const [label, cls] = !old ? ["Added", "c-add"] : !next ? ["Deleted", "c-del"] : ["Unchanged", "muted"];
+    const [label, cls] = !old ? [t("Added"), "c-add"] : !next ? [t("Deleted"), "c-del"] : [t("Unchanged"), "muted"];
     return (
       <div className="img-diff">
         <div className="img-diff-bar"><Meta img={img} label={label} cls={cls} /></div>
@@ -102,25 +103,25 @@ export function ImageDiff({ path, blobs, mode }: { path: string; blobs: Blobs; m
   return (
     <div className="img-diff">
       <div className="img-diff-bar">
-        <Meta img={old} label="Before" cls="c-del" />
-        <Meta img={next} label="After" cls="c-add" />
+        <Meta img={old} label={t("Before")} cls="c-del" />
+        <Meta img={next} label={t("After")} cls="c-add" />
         <span className="grow" />
         {mode === "swipe" && (
-          <input className="img-slider" type="range" min={0} max={100} value={pos} onChange={(e) => setPos(Number(e.target.value))} aria-label="Swipe position" />
+          <input className="img-slider" type="range" min={0} max={100} value={pos} onChange={(e) => setPos(Number(e.target.value))} aria-label={t("Swipe position")} />
         )}
         {mode === "onion" && (
           <label className="img-slider">
-            <span className="c-del">Before</span>
-            <input type="range" min={0} max={100} value={pos} onChange={(e) => setPos(Number(e.target.value))} aria-label="After opacity" />
-            <span className="c-add">After</span>
+            <span className="c-del">{t("Before")}</span>
+            <input type="range" min={0} max={100} value={pos} onChange={(e) => setPos(Number(e.target.value))} aria-label={t("After opacity")} />
+            <span className="c-add">{t("After")}</span>
           </label>
         )}
-        {mode === "difference" && <span className="faint">Unchanged pixels show black; changes light up.</span>}
+        {mode === "difference" && <span className="faint">{t("Unchanged pixels show black; changes light up.")}</span>}
       </div>
       {mode === "side" ? (
         <div className="img-side">
-          <div className="img-frame before"><img src={old.src} alt={`${path} before`} style={fit(old, vector)} /></div>
-          <div className="img-frame after"><img src={next.src} alt={`${path} after`} style={fit(next, vector)} /></div>
+          <div className="img-frame before"><img src={old.src} alt={t("{path} before", { path })} style={fit(old, vector)} /></div>
+          <div className="img-frame after"><img src={next.src} alt={t("{path} after", { path })} style={fit(next, vector)} /></div>
         </div>
       ) : (
         <Stacked old={old} next={next} vector={vector} mode={mode} pos={pos} setPos={setPos} />
@@ -156,10 +157,10 @@ function Stacked({ old, next, vector, mode, pos, setPos }: { old: Loaded; next: 
         onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); drag(e); }}
         onPointerMove={drag}
       >
-        <img src={old.src} alt="Before" style={place(old)} />
+        <img src={old.src} alt={t("Before")} style={place(old)} />
         <img
           src={next.src}
-          alt="After"
+          alt={t("After")}
           className="img-top"
           style={{
             ...place(next),
@@ -170,8 +171,8 @@ function Stacked({ old, next, vector, mode, pos, setPos }: { old: Loaded; next: 
         {mode === "swipe" && (
           <>
             <div className="img-handle" style={{ left: `${pos}%` }} />
-            <span className="img-tag before">Before</span>
-            <span className="img-tag after">After</span>
+            <span className="img-tag before">{t("Before")}</span>
+            <span className="img-tag after">{t("After")}</span>
           </>
         )}
       </div>

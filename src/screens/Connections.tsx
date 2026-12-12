@@ -8,6 +8,7 @@ import { MenuChoice } from "../components/AgentPicker";
 import { Icon } from "../components/Icon";
 import { SheetBox, SheetGrid, SheetKey, SheetLabel, SheetLink, SheetRow } from "../components/Sheet";
 import { Confirm } from "../components/ui";
+import { t, tn, tx } from "../i18n";
 import { copyToClipboard, toast, writeClipboard } from "../lib/toast";
 
 const JIRA_TOKENS = "https://id.atlassian.com/manage-profile/security/api-tokens";
@@ -43,12 +44,12 @@ export function DeviceSignIn({ method, name, site, params, onDone, small }: { me
           setCode(null);
           qc.invalidateQueries({ queryKey: ["config"] });
           qc.invalidateQueries({ queryKey: ["prs"] });
-          toast(r.user ? `Signed in to ${name} as ${r.user}` : `${name} connected`, "ok");
+          toast(r.user ? t("Signed in to {host} as {user}", { host: name, user: r.user }) : t("{host} connected", { host: name }), "ok");
           done.current?.();
           return;
         }
         if (r.interval) interval = r.interval;
-        if (Date.now() > deadline) throw new Error("The sign-in code expired — start again");
+        if (Date.now() > deadline) throw new Error(t("The sign-in code expired — start again"));
         timer = setTimeout(tick, interval * 1000);
       } catch (e) {
         if (stopped) return;
@@ -69,7 +70,7 @@ export function DeviceSignIn({ method, name, site, params, onDone, small }: { me
         <button
           type="button"
           className={small ? "btn btn-sm conn-go" : "btn btn-primary"}
-          aria-label={small ? `Sign in with ${name}` : undefined}
+          aria-label={small ? t("Sign in with {host}", { host: name }) : undefined}
           disabled={start.isPending}
           onClick={() =>
             start.mutate(JSON.parse(extra), {
@@ -82,21 +83,22 @@ export function DeviceSignIn({ method, name, site, params, onDone, small }: { me
             })
           }
         >
-          {start.isPending ? `Opening ${site}…` : small ? "Sign in" : `Sign in with ${name}`}
+          {start.isPending ? t("Opening {site}…", { site }) : small ? t("Sign in") : t("Sign in with {host}", { host: name })}
         </button>
       </div>
     );
   return (
     <div className="col conn-wait" style={{ gap: 8 }}>
       <span className="hint">
-        Enter this code on {site} ({copied ? "copied to your clipboard" : "click it to copy it"}), then authorize Gitnetix.{method === "github" && " For organization repos, click Grant or Request next to each organization."} Waiting…
+        {copied ? t("Enter this code on {site} (copied to your clipboard), then authorize Gitnetix.", { site }) : t("Enter this code on {site} (click it to copy it), then authorize Gitnetix.", { site })}
+        {method === "github" && ` ${t("For organization repos, click Grant or Request next to each organization.")}`} {t("Waiting…")}
       </span>
       <div className="row" style={{ gap: 8 }}>
-        <button type="button" className="btn mono" style={{ fontSize: 18, letterSpacing: 2 }} title="Copy code" onClick={() => copyToClipboard(code.userCode).then(setCopied)}>
+        <button type="button" className="btn mono" style={{ fontSize: 18, letterSpacing: 2 }} title={t("Copy code")} onClick={() => copyToClipboard(code.userCode).then(setCopied)}>
           {code.userCode}
         </button>
-        <button type="button" className="btn" onClick={() => openExternal(code.verificationUri)}>Open {site}</button>
-        <button type="button" className="btn" onClick={() => setCode(null)}>Cancel</button>
+        <button type="button" className="btn" onClick={() => openExternal(code.verificationUri)}>{t("Open {site}", { site })}</button>
+        <button type="button" className="btn" onClick={() => setCode(null)}>{t("Cancel")}</button>
       </div>
     </div>
   );
@@ -109,7 +111,7 @@ function PageLead({ children }: { children: ReactNode }) {
       <p className="hint">{children}</p>
       <span className="hint conn-keychain">
         <Icon name="lock" size={12} />
-        Tokens stay in your OS keychain
+        {t("Tokens stay in your OS keychain")}
       </span>
     </div>
   );
@@ -121,9 +123,9 @@ function Account({ name, user, onDisconnect }: { name: string; user?: string | n
     <div className="conn-acct">
       <span className="col grow" style={{ gap: 2, minWidth: 0 }}>
         <strong>{name}</strong>
-        <span className="c-add conn-who ellipsis">{user ? `Signed in as ${user}` : "Connected · token in keychain"}</span>
+        <span className="c-add conn-who ellipsis">{user ? t("Signed in as {user}", { user }) : t("Connected · token in keychain")}</span>
       </span>
-      <button className="btn btn-sm" onClick={onDisconnect}>Disconnect</button>
+      <button className="btn btn-sm" onClick={onDisconnect}>{t("Disconnect")}</button>
     </div>
   );
 }
@@ -148,7 +150,7 @@ function Acts({ label, disabled, onCancel }: { label: string; disabled: boolean;
     <div className="conn-acts">
       {onCancel && (
         <button type="button" className="btn btn-sm" onClick={onCancel}>
-          Cancel
+          {t("Cancel")}
         </button>
       )}
       <button className="btn btn-primary" disabled={disabled}>
@@ -161,9 +163,9 @@ function Acts({ label, disabled, onCancel }: { label: string; disabled: boolean;
 export function GitProviders({ cfg }: { cfg: Config }) {
   return (
     <>
-      <PageLead>Used to open PRs, read reviews and publish releases.</PageLead>
+      <PageLead>{t("Used to open PRs, read reviews and publish releases.")}</PageLead>
       <GitHosts cfg={cfg} />
-      <p className="hint conn-note">GitHub issues and project boards come through the GitHub account: no ticket tracker needed.</p>
+      <p className="hint conn-note">{t("GitHub issues and project boards come through the GitHub account: no ticket tracker needed.")}</p>
     </>
   );
 }
@@ -185,10 +187,10 @@ export function GitHosts({ cfg }: { cfg: Config }) {
       </div>
     );
   return (
-    <SheetBox className="conn-box" title="Accounts" sub={`${connected.length} of ${HOST_KINDS.length} connected`}>
+    <SheetBox className="conn-box" title={t("Accounts")} sub={tn(connected.length, "{n} of {total} connected", "{n} of {total} connected", { total: HOST_KINDS.length })}>
       <div className={`sheet-cols${connected.length && others.length ? "" : " conn-solo"}`}>
-        {col("Connected", connected)}
-        {col("Not connected", others)}
+        {col(t("accounts|Connected"), connected)}
+        {col(t("accounts|Not connected"), others)}
       </div>
     </SheetBox>
   );
@@ -200,8 +202,8 @@ function GitHubHost({ cfg }: { cfg: Config }) {
   const [token, setToken] = useState("");
   const [api, setApi] = useState(i.githubApi ?? "");
   const [open, setOpen] = useState(false);
-  const save = useAction("integrations.save", { invalidate: [["config"], ["prs"]], success: "GitHub connected" });
-  const disc = useAction("integrations.disconnect", { invalidate: [["config"], ["prs"]], success: "GitHub disconnected" });
+  const save = useAction("integrations.save", { invalidate: [["config"], ["prs"]], success: t("{host} connected", { host: "GitHub" }) });
+  const disc = useAction("integrations.disconnect", { invalidate: [["config"], ["prs"]], success: t("{host} disconnected", { host: "GitHub" }) });
   const on = i.githubConnected;
   const form = (
     <form
@@ -212,33 +214,33 @@ function GitHubHost({ cfg }: { cfg: Config }) {
       }}
     >
       <div className="field">
-        <label htmlFor="gh-token">{on ? "Replace token" : "Personal access token"}</label>
+        <label htmlFor="gh-token">{on ? t("Replace token") : t("Personal access token")}</label>
         <input id="gh-token" type="password" className="input mono" placeholder="github_pat_…" value={token} onChange={(e) => setToken(e.target.value)} />
-        <span className="hint">Fine-grained token with Pull requests, Contents, Checks (read) and Issues permissions on your repos.</span>
+        <span className="hint">{t("Fine-grained token with Pull requests, Contents, Checks (read) and Issues permissions on your repos.")}</span>
       </div>
       <div className="field">
-        <label htmlFor="gh-api">API base <span className="faint" style={{ fontWeight: 400 }}>GitHub Enterprise only</span></label>
+        <label htmlFor="gh-api">{t("API base")} <span className="faint" style={{ fontWeight: 400 }}>{t("GitHub Enterprise only")}</span></label>
         <input id="gh-api" className="input mono" placeholder="https://github.example.com/api/v3" value={api} onChange={(e) => setApi(e.target.value)} />
       </div>
-      <Acts label={on ? "Save" : "Connect"} disabled={!token && !on} onCancel={() => setOpen(false)} />
+      <Acts label={on ? t("Save") : t("Connect")} disabled={!token && !on} onCancel={() => setOpen(false)} />
     </form>
   );
   if (on)
     return (
       <>
         <Account name="GitHub" user={i.githubUser} onDisconnect={() => disc.mutate({ kind: "github" })} />
-        <SheetRow label="API base" tip="GitHub Enterprise only: the API address of your own server. Empty for github.com.">
+        <SheetRow label={t("API base")} tip={t("GitHub Enterprise only: the API address of your own server. Empty for github.com.")}>
           <span className={`sheet-v mono${i.githubApi ? "" : " none"}`}>{i.githubApi || "api.github.com"}</span>
         </SheetRow>
         {i.githubUser && (
           // The OAuth app's page on github.com (client ID from crates/core/src/providers/github_auth.rs), where each organization grants or requests access.
-          <button type="button" className="sheet-row sheet-link" data-tip="Grant or request access to your organizations' repos" onClick={() => openExternal("https://github.com/settings/connections/applications/Ov23liwKERI7iyaZzzMf")}>
-            <SheetKey label="Organization access" tip="Grant or request access to your organizations' repos" />
-            <span className="sheet-v">On github.com</span>
+          <button type="button" className="sheet-row sheet-link" data-tip={t("Grant or request access to your organizations' repos")} onClick={() => openExternal("https://github.com/settings/connections/applications/Ov23liwKERI7iyaZzzMf")}>
+            <SheetKey label={t("Organization access")} tip={t("Grant or request access to your organizations' repos")} />
+            <span className="sheet-v">{t("On github.com")}</span>
             <Icon name="external" size={12} />
           </button>
         )}
-        <EditRow label="Replace with a personal access token" open={open} onToggle={() => setOpen(!open)}>
+        <EditRow label={t("Replace with a personal access token")} open={open} onToggle={() => setOpen(!open)}>
           {form}
         </EditRow>
       </>
@@ -247,8 +249,8 @@ function GitHubHost({ cfg }: { cfg: Config }) {
     <>
       <div className="sheet-row conn-row">
         <SheetKey label="GitHub" />
-        <button type="button" className="btn btn-sm" aria-expanded={open} data-tip="Use a personal access token or GitHub Enterprise" onClick={() => setOpen(!open)}>
-          Token or Enterprise
+        <button type="button" className="btn btn-sm" aria-expanded={open} data-tip={t("Use a personal access token or GitHub Enterprise")} onClick={() => setOpen(!open)}>
+          {t("Token or Enterprise")}
         </button>
         <DeviceSignIn small method="github" name="GitHub" site="GitHub" />
       </div>
@@ -263,8 +265,8 @@ function AzureHost({ cfg }: { cfg: Config }) {
   const [token, setToken] = useState("");
   const [org, setOrg] = useState("");
   const [open, setOpen] = useState(false);
-  const save = useAction("integrations.save", { invalidate: [["config"]], success: "Azure DevOps connected" });
-  const disc = useAction("integrations.disconnect", { invalidate: [["config"]], success: "Azure DevOps disconnected" });
+  const save = useAction("integrations.save", { invalidate: [["config"]], success: t("{host} connected", { host: "Azure DevOps" }) });
+  const disc = useAction("integrations.disconnect", { invalidate: [["config"]], success: t("{host} disconnected", { host: "Azure DevOps" }) });
   const on = i.azureConnected;
   const form = (
     <form
@@ -275,22 +277,22 @@ function AzureHost({ cfg }: { cfg: Config }) {
       }}
     >
       <div className="field">
-        <label htmlFor="az-token">{on ? "Replace token" : "Personal access token"}</label>
+        <label htmlFor="az-token">{on ? t("Replace token") : t("Personal access token")}</label>
         <input id="az-token" type="password" className="input mono" value={token} onChange={(e) => setToken(e.target.value)} />
-        <span className="hint">Token with the Code (Read &amp; write) scope, to read and act on pull requests.</span>
+        <span className="hint">{t("Token with the Code (Read & write) scope, to read and act on pull requests.")}</span>
       </div>
       <div className="field">
-        <label htmlFor="az-org">Organization</label>
+        <label htmlFor="az-org">{t("Organization")}</label>
         <input id="az-org" className="input mono" placeholder="https://dev.azure.com/your-org" value={org} onChange={(e) => setOrg(e.target.value)} />
       </div>
-      <Acts label={on ? "Save" : "Connect"} disabled={!token || !org.trim() || save.isPending} onCancel={() => setOpen(false)} />
+      <Acts label={on ? t("Save") : t("Connect")} disabled={!token || !org.trim() || save.isPending} onCancel={() => setOpen(false)} />
     </form>
   );
   if (on)
     return (
       <>
         <Account name="Azure DevOps" user={i.azureUser} onDisconnect={() => disc.mutate({ kind: "azure" })} />
-        <EditRow label="Replace with a personal access token" open={open} onToggle={() => setOpen(!open)}>
+        <EditRow label={t("Replace with a personal access token")} open={open} onToggle={() => setOpen(!open)}>
           {form}
         </EditRow>
       </>
@@ -299,8 +301,8 @@ function AzureHost({ cfg }: { cfg: Config }) {
     <>
       <div className="sheet-row conn-row">
         <SheetKey label="Azure DevOps" />
-        <button type="button" className="btn btn-sm" aria-expanded={open} data-tip="Use a personal access token" onClick={() => setOpen(!open)}>
-          Token
+        <button type="button" className="btn btn-sm" aria-expanded={open} data-tip={t("Use a personal access token")} onClick={() => setOpen(!open)}>
+          {t("Token")}
         </button>
         <DeviceSignIn small method="azure" name="Azure DevOps" site="Microsoft" />
       </div>
@@ -313,41 +315,42 @@ function AzureHost({ cfg }: { cfg: Config }) {
 const GITEA_REDIRECT = "http://127.0.0.1/callback";
 
 /** What differs between the GitLab, Bitbucket and Gitea rows; `alt`: the button opening the token form, and its full sentence. */
-const HOSTS = {
+// A function, not a constant: its text is translated while the page renders.
+const hosts = () => ({
   gitlab: {
-    alt: ["Self-managed or token", "Use a self-managed GitLab or a personal access token"],
+    alt: [t("Self-managed or token"), t("Use a self-managed GitLab or a personal access token")],
     name: "GitLab",
     server: "https://gitlab.example.com",
-    token: "Personal access token with the api scope.",
-    app: "Register it on your server under Edit profile › Applications: untick Confidential, tick Device authorization grant and the api scope (any redirect URI).",
+    token: t("Personal access token with the api scope."),
+    app: t("Register it on your server under Edit profile › Applications: untick Confidential, tick Device authorization grant and the api scope (any redirect URI)."),
   },
   bitbucket: {
-    alt: ["API token", "Use an API token"],
+    alt: [t("API token"), t("Use an API token")],
     name: "Bitbucket",
     server: "",
-    token: "API token with the read:user, read:repository, read:pullrequest and write:pullrequest scopes.",
+    token: t("API token with the read:user, read:repository, read:pullrequest and write:pullrequest scopes."),
     app: "",
   },
   gitea: {
-    alt: ["Server and token", "Your own Gitea server, then sign in or paste a token"],
+    alt: [t("Server and token"), t("Your own Gitea server, then sign in or paste a token")],
     name: "Gitea",
     server: "https://gitea.example.com",
-    token: "Access token with read and write on repository and read on user.",
-    app: "Register it on your server under Settings › Applications › OAuth2 applications, Confidential client unticked, with this redirect URI:",
+    token: t("Access token with read and write on repository and read on user."),
+    app: t("Register it on your server under Settings › Applications › OAuth2 applications, Confidential client unticked, with this redirect URI:"),
   },
-} as const;
+});
 
 /** A GitLab, Bitbucket or Gitea account: sign in, or paste a token. GitLab and Gitea also on your own server, Gitea always. */
-function HostRow({ kind, cfg }: { kind: keyof typeof HOSTS; cfg: Config }) {
+function HostRow({ kind, cfg }: { kind: keyof ReturnType<typeof hosts>; cfg: Config }) {
   const h = cfg.integrations[kind];
-  const meta = HOSTS[kind];
+  const meta = hosts()[kind];
   const [open, setOpen] = useState(false);
   const [server, setServer] = useState(h.url ?? "");
   const [clientId, setClientId] = useState(h.clientId ?? "");
   const [token, setToken] = useState("");
   const [email, setEmail] = useState("");
-  const save = useAction("integrations.save", { invalidate: [["config"], ["prs"]], success: `${meta.name} connected` });
-  const disc = useAction("integrations.disconnect", { invalidate: [["config"], ["prs"]], success: `${meta.name} disconnected` });
+  const save = useAction("integrations.save", { invalidate: [["config"], ["prs"]], success: t("{host} connected", { host: meta.name }) });
+  const disc = useAction("integrations.disconnect", { invalidate: [["config"], ["prs"]], success: t("{host} disconnected", { host: meta.name }) });
   const url = server.trim().replace(/\/+$/, "");
   const app = clientId.trim();
   // gitlab.com and bitbucket.org have built-in apps; a server of your own needs one registered there.
@@ -358,7 +361,7 @@ function HostRow({ kind, cfg }: { kind: keyof typeof HOSTS; cfg: Config }) {
       <>
         <Account name={meta.name} user={h.user} onDisconnect={() => disc.mutate({ kind })} />
         {h.url && (
-          <SheetRow label="Server">
+          <SheetRow label={t("Server")}>
             <span className="sheet-v mono">{h.url.replace(/^https?:\/\//, "")}</span>
           </SheetRow>
         )}
@@ -372,28 +375,28 @@ function HostRow({ kind, cfg }: { kind: keyof typeof HOSTS; cfg: Config }) {
           {meta.alt[0]}
         </button>
         {kind === "gitlab" && !own && <DeviceSignIn small method="gitlab" name="GitLab" site="GitLab" />}
-        {kind === "bitbucket" && <BrowserSignIn small method="bitbucket" label="Sign in with Bitbucket" name="Bitbucket" keys={["config", "prs"]} />}
+        {kind === "bitbucket" && <BrowserSignIn small method="bitbucket" label={t("Sign in with {host}", { host: "Bitbucket" })} name="Bitbucket" keys={["config", "prs"]} />}
       </div>
       {open && (
         <div className="conn-open conn-fields">
           {kind !== "bitbucket" && (
             <div className="field">
               <label htmlFor={`${kind}-server`}>
-                Server {kind === "gitlab" && <span className="faint" style={{ fontWeight: 400 }}>self-managed only</span>}
+                {t("Server")} {kind === "gitlab" && <span className="faint" style={{ fontWeight: 400 }}>{t("self-managed only")}</span>}
               </label>
               <input id={`${kind}-server`} className="input mono" placeholder={meta.server} value={server} onChange={(e) => setServer(e.target.value)} />
             </div>
           )}
           {own && (
             <div className="field">
-              <label htmlFor={`${kind}-app`}>OAuth application ID <span className="faint" style={{ fontWeight: 400 }}>to sign in</span></label>
+              <label htmlFor={`${kind}-app`}>{t("OAuth application ID")} <span className="faint" style={{ fontWeight: 400 }}>{t("to sign in")}</span></label>
               <input id={`${kind}-app`} className="input mono" value={clientId} onChange={(e) => setClientId(e.target.value)} />
               <span className="hint">
                 {meta.app}
                 {kind === "gitea" && (
                   <>
                     {" "}
-                    <button type="button" className="btn btn-ghost btn-sm mono" data-tip="Copy" onClick={() => copyToClipboard(GITEA_REDIRECT)}>{GITEA_REDIRECT}</button>
+                    <button type="button" className="btn btn-ghost btn-sm mono" data-tip={t("Copy")} onClick={() => copyToClipboard(GITEA_REDIRECT)}>{GITEA_REDIRECT}</button>
                   </>
                 )}
               </span>
@@ -402,7 +405,7 @@ function HostRow({ kind, cfg }: { kind: keyof typeof HOSTS; cfg: Config }) {
           {own && app && (kind === "gitlab" ? (
             <DeviceSignIn method="gitlab" name="GitLab" site={site} params={{ url, clientId: app }} />
           ) : (
-            <BrowserSignIn method="gitea" label="Sign in with Gitea" name="Gitea" keys={["config", "prs"]} params={{ url, clientId: app }} />
+            <BrowserSignIn method="gitea" label={t("Sign in with {host}", { host: "Gitea" })} name="Gitea" keys={["config", "prs"]} params={{ url, clientId: app }} />
           ))}
           <form
             className="conn-fields"
@@ -413,17 +416,17 @@ function HostRow({ kind, cfg }: { kind: keyof typeof HOSTS; cfg: Config }) {
           >
             {kind === "bitbucket" && (
               <div className="field">
-                <label htmlFor="bitbucket-email">Atlassian account email</label>
+                <label htmlFor="bitbucket-email">{t("Atlassian account email")}</label>
                 <input id="bitbucket-email" type="email" className="input" value={email} onChange={(e) => setEmail(e.target.value)} />
-                <span className="hint">Leave it empty for a workspace or repository access token.</span>
+                <span className="hint">{t("Leave it empty for a workspace or repository access token.")}</span>
               </div>
             )}
             <div className="field">
-              <label htmlFor={`${kind}-token`}>{kind === "bitbucket" ? "API token" : "Personal access token"}</label>
+              <label htmlFor={`${kind}-token`}>{kind === "bitbucket" ? t("API token") : t("Personal access token")}</label>
               <input id={`${kind}-token`} type="password" className="input mono" value={token} onChange={(e) => setToken(e.target.value)} />
               <span className="hint">{meta.token}</span>
             </div>
-            <Acts label="Connect" disabled={!token.trim() || (kind === "gitea" && !url) || save.isPending} onCancel={() => setOpen(false)} />
+            <Acts label={t("Connect")} disabled={!token.trim() || (kind === "gitea" && !url) || save.isPending} onCancel={() => setOpen(false)} />
           </form>
         </div>
       )}
@@ -446,7 +449,7 @@ function BrowserSignIn({ method, label, name, keys, params, onDone, small }: { m
       const r = await rpc<{ user?: string | null }>(`${method}.signInFinish`);
       if (mine !== attempt.current) return;
       for (const key of keys) qc.invalidateQueries({ queryKey: [key] });
-      toast(r.user ? `Signed in to ${name} as ${r.user}` : `${name} connected`, "ok");
+      toast(r.user ? t("Signed in to {host} as {user}", { host: name, user: r.user }) : t("{host} connected", { host: name }), "ok");
       onDone?.();
     } catch (e) {
       if (mine === attempt.current) toast((e as Error).message, "error");
@@ -457,8 +460,8 @@ function BrowserSignIn({ method, label, name, keys, params, onDone, small }: { m
   return waiting ? (
     <div className="row conn-wait" style={{ gap: 10 }}>
       <span className="spinner" />
-      <span className="muted grow">Finish signing in in your browser…</span>
-      <button type="button" className="btn btn-sm" onClick={() => signIn()}>Open again</button>
+      <span className="muted grow">{t("Finish signing in in your browser…")}</span>
+      <button type="button" className="btn btn-sm" onClick={() => signIn()}>{t("Open again")}</button>
       <button
         type="button"
         className="btn btn-sm"
@@ -467,12 +470,12 @@ function BrowserSignIn({ method, label, name, keys, params, onDone, small }: { m
           setWaiting(false);
         }}
       >
-        Cancel
+        {t("Cancel")}
       </button>
     </div>
   ) : (
     <div>
-      <button type="button" className={small ? "btn btn-sm conn-go" : "btn btn-primary"} aria-label={small ? label : undefined} onClick={() => signIn()}>{small ? "Sign in" : label}</button>
+      <button type="button" className={small ? "btn btn-sm conn-go" : "btn btn-primary"} aria-label={small ? label : undefined} onClick={() => signIn()}>{small ? t("Sign in") : label}</button>
     </div>
   );
 }
@@ -501,7 +504,7 @@ function Checks({ label, hint, options, value, onChange }: { label: string; hint
   return (
     <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
       <legend style={{ padding: 0, marginBottom: 6 }}>{label}</legend>
-      <input className="input" type="search" data-no-mic aria-label={`Search ${label.toLowerCase()}`} placeholder="Search" value={search} onChange={(e) => setSearch(e.target.value)} style={{ marginBottom: 6 }} />
+      <input className="input" type="search" data-no-mic aria-label={label} placeholder={t("Search")} value={search} onChange={(e) => setSearch(e.target.value)} style={{ marginBottom: 6 }} />
       <div className="col" style={{ gap: 2, maxHeight: 200, overflowY: "auto" }}>
         {shown.map((o) => (
           <label key={o.value} className="check">
@@ -509,7 +512,7 @@ function Checks({ label, hint, options, value, onChange }: { label: string; hint
             <span>{o.label}</span>
           </label>
         ))}
-        {shown.length === 0 && <span className="faint" style={{ fontSize: 12 }}>No match.</span>}
+        {shown.length === 0 && <span className="faint" style={{ fontSize: 12 }}>{t("No match.")}</span>}
       </div>
       <span className="hint">{hint}</span>
     </fieldset>
@@ -521,8 +524,8 @@ function RepoChecks({ cfg, value, onChange }: { cfg: Config; value: string[]; on
   if (!cfg.projects.length) return null;
   return (
     <Checks
-      label="Show in these projects"
-      hint="None ticked = every project."
+      label={t("Show in these projects")}
+      hint={t("None ticked = every project.")}
       options={cfg.projects.map((p) => ({ value: p.id, label: p.name }))}
       value={value}
       onChange={onChange}
@@ -532,7 +535,7 @@ function RepoChecks({ cfg, value, onChange }: { cfg: Config; value: string[]; on
 
 /** One Jira connection as a box of rows, each changed under it, or the box adding a new one when `conn` is missing. */
 function JiraConnection({ cfg, conn, onDone }: { cfg: Config; conn?: JiraConn; onDone?: () => void }) {
-  const save = useAction<{ user?: string | null }>("integrations.save", { invalidate: [["config"], ["tickets"], ["jiraAuth"], ["jiraProjects"]], success: (r) => (r.user ? `Connected as ${r.user}` : "Saved") });
+  const save = useAction<{ user?: string | null }>("integrations.save", { invalidate: [["config"], ["tickets"], ["jiraAuth"], ["jiraProjects"]], success: (r) => (r.user ? t("Connected as {user}", { user: r.user }) : t("Saved")) });
   const disc = useAction("integrations.disconnect", { invalidate: [["config"], ["tickets"]] });
   // A saved config is not enough: the token may have expired or been revoked since.
   const auth = useQuery({
@@ -571,17 +574,17 @@ function JiraConnection({ cfg, conn, onDone }: { cfg: Config; conn?: JiraConn; o
   const id = conn?.id ?? "new";
   const tokenFields = (
     <>
-      {input(`jr-url-${id}`, "Site", f.baseUrl, (v) => setF({ ...f, baseUrl: v }), { ph: "https://yourteam.atlassian.net" })}
-      {input(`jr-email-${id}`, "Account email", f.email, (v) => setF({ ...f, email: v }))}
-      {input(`jr-token-${id}`, "API token", f.token, (v) => setF({ ...f, token: v }), { type: "password", hint: <>Create one at {tokensLink} (scoped tokens need read:jira-user and read:jira-work)</> })}
+      {input(`jr-url-${id}`, t("Site"), f.baseUrl, (v) => setF({ ...f, baseUrl: v }), { ph: "https://yourteam.atlassian.net" })}
+      {input(`jr-email-${id}`, t("Account email"), f.email, (v) => setF({ ...f, email: v }))}
+      {input(`jr-token-${id}`, t("API token"), f.token, (v) => setF({ ...f, token: v }), { type: "password", hint: tx("Create one at {link} (scoped tokens need read:jira-user and read:jira-work)", { link: tokensLink }) })}
       {save.isError && (
         <span className="c-del" style={{ fontSize: 12 }}>
-          {save.error.message} · Make sure you did create the API token here: {tokensLink}
+          {save.error.message} · {tx("Make sure you did create the API token here: {link}", { link: tokensLink })}
         </span>
       )}
     </>
   );
-  const jql = input(`jr-jql-${id}`, "JQL (optional)", f.jql, (v) => setF({ ...f, jql: v }), { ph: "project = ATL AND statusCategory != Done" });
+  const jql = input(`jr-jql-${id}`, t("JQL (optional)"), f.jql, (v) => setF({ ...f, jql: v }), { ph: "project = ATL AND statusCategory != Done" });
   const repos = <RepoChecks cfg={cfg} value={f.repos} onChange={(v) => setF({ ...f, repos: v })} />;
   const form = (children: ReactNode) => (
     <form
@@ -595,21 +598,21 @@ function JiraConnection({ cfg, conn, onDone }: { cfg: Config; conn?: JiraConn; o
   );
   if (!conn)
     return (
-      <SheetBox className="conn-box" title="Jira" sub="Not connected" aside={onDone && <button type="button" className="btn btn-sm" onClick={onDone}>Cancel</button>}>
+      <SheetBox className="conn-box" title="Jira" sub={t("Not connected")} aside={onDone && <button type="button" className="btn btn-sm" onClick={onDone}>{t("Cancel")}</button>}>
         {form(
           <div className="conn-new conn-fields">
-            <p className="hint">Issues from your Jira site: all of them, or a JQL query and the projects you pick.</p>
+            <p className="hint">{t("Issues from your Jira site: all of them, or a JQL query and the projects you pick.")}</p>
             {!tokenMode ? (
               <div className="conn-signin">
-                <BrowserSignIn method="jira" label="Sign in with Atlassian" name="Jira" keys={["config", "tickets", "jiraAuth"]} onDone={onDone} />
-                <button type="button" className="btn btn-sm btn-ghost" onClick={() => setTokenMode(true)}>Use an API token instead</button>
+                <BrowserSignIn method="jira" label={t("Sign in with {host}", { host: "Atlassian" })} name="Jira" keys={["config", "tickets", "jiraAuth"]} onDone={onDone} />
+                <button type="button" className="btn btn-sm btn-ghost" onClick={() => setTokenMode(true)}>{t("Use an API token instead")}</button>
               </div>
             ) : (
               <>
                 {tokenFields}
                 {jql}
                 {repos}
-                <Acts label="Connect" disabled={!canSave || save.isPending} />
+                <Acts label={t("Connect")} disabled={!canSave || save.isPending} />
               </>
             )}
           </div>,
@@ -617,42 +620,42 @@ function JiraConnection({ cfg, conn, onDone }: { cfg: Config; conn?: JiraConn; o
       </SheetBox>
     );
   const site = conn.baseUrl.replace(/^https?:\/\//, "").replace(/\/$/, "");
-  const acts = <Acts label="Save" disabled={!canSave || save.isPending} onCancel={() => openEdit(edit!)} />;
+  const acts = <Acts label={t("Save")} disabled={!canSave || save.isPending} onCancel={() => openEdit(edit!)} />;
   return (
-    <SheetBox className="conn-box" title="Jira" sub={<ConnStatus auth={auth} />} aside={<button type="button" className="btn btn-sm" onClick={() => disc.mutate({ kind: "jira", id: conn.id })}>Disconnect</button>}>
+    <SheetBox className="conn-box" title="Jira" sub={<ConnStatus auth={auth} />} aside={<button type="button" className="btn btn-sm" onClick={() => disc.mutate({ kind: "jira", id: conn.id })}>{t("Disconnect")}</button>}>
       {form(
         <div className="sheet-col conn-col">
-          <SheetRow label="Site">
+          <SheetRow label={t("Site")}>
             <span className="sheet-v mono">{site}</span>
           </SheetRow>
-          <SheetRow label="Signed in with">
-            <span className="sheet-v">{oauth ? "Atlassian" : "API token"}</span>
+          <SheetRow label={t("Signed in with")}>
+            <span className="sheet-v">{oauth ? "Atlassian" : t("API token")}</span>
           </SheetRow>
-          <EditRow label="JQL" tip="Optional Jira query that narrows the tickets" value={conn.jql || "None"} none={!conn.jql} mono={!!conn.jql} open={edit === "jql"} onToggle={() => openEdit("jql")}>
+          <EditRow label="JQL" tip={t("Optional Jira query that narrows the tickets")} value={conn.jql || t("None")} none={!conn.jql} mono={!!conn.jql} open={edit === "jql"} onToggle={() => openEdit("jql")}>
             <div className="conn-open conn-fields">
               {jql}
               {acts}
             </div>
           </EditRow>
-          <EditRow label="Jira projects" tip="None ticked = every project this account can see" value={conn.projects.join(", ") || "All"} none={!conn.projects.length} open={edit === "projects"} onToggle={() => openEdit("projects")}>
+          <EditRow label={t("Jira projects")} tip={t("None ticked = every project this account can see")} value={conn.projects.join(", ") || t("projects|All")} none={!conn.projects.length} open={edit === "projects"} onToggle={() => openEdit("projects")}>
             <div className="conn-open conn-fields">
               {projects.data ? (
-                <Checks label="Jira projects" hint="None ticked = every project this account can see." options={projects.data.map((p) => ({ value: p.key, label: `${p.name} (${p.key})` }))} value={f.projects} onChange={(v) => setF({ ...f, projects: v })} />
+                <Checks label={t("Jira projects")} hint={t("None ticked = every project this account can see.")} options={projects.data.map((p) => ({ value: p.key, label: `${p.name} (${p.key})` }))} value={f.projects} onChange={(v) => setF({ ...f, projects: v })} />
               ) : (
-                <span className="faint" style={{ fontSize: 12 }}>{auth.isError ? "Sign in again to pick Jira projects." : "Loading Jira projects…"}</span>
+                <span className="faint" style={{ fontSize: 12 }}>{auth.isError ? t("Sign in again to pick Jira projects.") : t("Loading Jira projects…")}</span>
               )}
               {acts}
             </div>
           </EditRow>
           {cfg.projects.length > 0 && (
-            <EditRow label="Show in" tip="The Gitnetix projects whose Tickets show this site's issues" value={shownIn(cfg, conn.repos)} none={!conn.repos.length} open={edit === "repos"} onToggle={() => openEdit("repos")}>
+            <EditRow label={t("Show in")} tip={t("The Gitnetix projects whose Tickets show this site's issues")} value={shownIn(cfg, conn.repos)} none={!conn.repos.length} open={edit === "repos"} onToggle={() => openEdit("repos")}>
               <div className="conn-open conn-fields">
                 {repos}
                 {acts}
               </div>
             </EditRow>
           )}
-          <EditRow label={oauth ? "Replace with an API token" : "Change the API token"} open={edit === "token"} onToggle={() => openEdit("token")}>
+          <EditRow label={oauth ? t("Replace with an API token") : t("Change the API token")} open={edit === "token"} onToggle={() => openEdit("token")}>
             <div className="conn-open conn-fields">
               {tokenFields}
               {acts}
@@ -665,15 +668,15 @@ function JiraConnection({ cfg, conn, onDone }: { cfg: Config; conn?: JiraConn; o
 }
 
 /** The Gitnetix projects a connection shows in, by name; none picked is every project. */
-const shownIn = (cfg: Config, ids: string[]) => (ids.length ? ids.map((id) => cfg.projects.find((p) => p.id === id)?.name ?? id).join(", ") : "Every project");
+const shownIn = (cfg: Config, ids: string[]) => (ids.length ? ids.map((id) => cfg.projects.find((p) => p.id === id)?.name ?? id).join(", ") : t("Every project"));
 
 /** A saved connection's state, from its check: the saved token may have expired or been revoked since. */
 function ConnStatus({ auth }: { auth?: UseQueryResult<{ user?: string | null }> }) {
   const line = (cls: string, text: string) => <span className={cls} style={{ fontSize: 12 }}>{text}</span>;
-  if (!auth) return line("faint", "Not connected");
-  if (auth.isPending) return line("faint", "Checking…");
-  if (auth.isError) return line("c-del", `Not signed in · ${auth.error.message}`);
-  return line("c-add", auth.data?.user ? `Connected as ${auth.data.user}` : "Connected");
+  if (!auth) return line("faint", t("Not connected"));
+  if (auth.isPending) return line("faint", t("Checking…"));
+  if (auth.isError) return line("c-del", t("Not signed in · {error}", { error: auth.error.message }));
+  return line("c-add", auth.data?.user ? t("Connected as {user}", { user: auth.data.user }) : t("Connected"));
 }
 
 type Place = { id: string; name: string };
@@ -688,60 +691,78 @@ type Kind = {
   desc: string;
   /** Its browser sign-in; none = only the token. */
   signIn?: "trello" | "asana" | "linear";
-  /** What signing in can be replaced with. */
-  tokenName: string;
+  /** What signing in can be replaced with, and the sentences offering it, putting it in place of the sign-in and changing it. */
+  tokenLabel: string;
+  useToken: string;
+  replace: string;
+  change: string;
   token: string;
   tokenHint: string;
   /** Asked with the token. */
   fields: Field[];
   /** Config keys the pickers set once the account is known, with their empty values. */
   place: Record<string, string | string[]>;
-  /** Places ticked among the account's (Trello boards, Linear teams); none = Asana's own pickers. */
-  pick?: { key: "boards" | "teams"; label: string; hint: string };
+  /** Places ticked among the account's (Trello boards, Linear teams); none = Asana's own pickers. `again`: shown when the account check fails. */
+  pick?: { key: "boards" | "teams"; label: string; hint: string; again: string };
+  /** Show in's tip. */
+  showTip: string;
   name: (c: TrackerConn, a?: Account) => string;
 };
-const TRELLO: Kind = {
+// Functions, not constants: their text is translated while the page renders.
+const trello = (): Kind => ({
   kind: "trello",
   title: "Trello",
-  desc: "Cards assigned to you, or from the boards you pick.",
+  desc: t("Cards assigned to you, or from the boards you pick."),
   signIn: "trello",
-  tokenName: "an API key and token",
-  token: "Token",
-  tokenHint: "From the Token link next to the API key",
-  fields: [{ key: "apiKey", label: "API key", hint: "trello.com/power-ups/admin › your Power-Up › API key" }],
+  tokenLabel: t("API key and token"),
+  useToken: t("Use an API key and token instead"),
+  replace: t("Replace with an API key and token"),
+  change: t("Change the API key and token"),
+  token: t("Token"),
+  tokenHint: t("From the Token link next to the API key"),
+  fields: [{ key: "apiKey", label: t("API key"), hint: t("trello.com/power-ups/admin › your Power-Up › API key") }],
   place: { boards: [] },
-  pick: { key: "boards", label: "Trello boards", hint: "None ticked = the cards assigned to you, on every board." },
+  pick: { key: "boards", label: t("Trello boards"), hint: t("None ticked = the cards assigned to you, on every board."), again: t("Sign in again to pick Trello boards.") },
+  showTip: t("The Gitnetix projects whose Tickets show these cards"),
   name: (c, a) => {
     const ids = (c.boards as string[] | undefined) ?? [];
-    if (ids.length > 1) return `${ids.length} boards`;
-    return ids.length ? (a?.boards?.find((b) => b.id === ids[0])?.name ?? "1 board") : "My cards";
+    if (ids.length > 1) return tn(ids.length, "{n} board", "{n} boards");
+    return ids.length ? (a?.boards?.find((b) => b.id === ids[0])?.name ?? tn(1, "{n} board", "{n} boards")) : t("My cards");
   },
-};
-const ASANA: Kind = {
+});
+const asana = (): Kind => ({
   kind: "asana",
   title: "Asana",
-  desc: "Tasks assigned to you in a workspace, or from the projects you pick.",
+  desc: t("Tasks assigned to you in a workspace, or from the projects you pick."),
   signIn: "asana",
-  tokenName: "a personal access token",
-  token: "Personal access token",
-  tokenHint: "Create one at app.asana.com/0/my-apps",
+  tokenLabel: t("Personal access token"),
+  useToken: t("Use a personal access token instead"),
+  replace: t("Replace with a personal access token"),
+  change: t("Change the personal access token"),
+  token: t("Personal access token"),
+  tokenHint: t("Create one at {url}", { url: "app.asana.com/0/my-apps" }),
   fields: [],
   place: { workspaceGid: "", projects: [] },
-  name: (c, a) => a?.workspaces?.find((w) => w.id === c.workspaceGid)?.name ?? `workspace ${c.workspaceGid}`,
-};
-const LINEAR: Kind = {
+  showTip: t("The Gitnetix projects whose Tickets show these tasks"),
+  name: (c, a) => a?.workspaces?.find((w) => w.id === c.workspaceGid)?.name ?? t("workspace {id}", { id: String(c.workspaceGid) }),
+});
+const linear = (): Kind => ({
   kind: "linear",
   title: "Linear",
-  desc: "Issues from every team, or from the teams you pick.",
+  desc: t("Issues from every team, or from the teams you pick."),
   signIn: "linear",
-  tokenName: "a personal API key",
-  token: "Personal API key",
-  tokenHint: "Create one at linear.app/settings/account/security",
+  tokenLabel: t("Personal API key"),
+  useToken: t("Use a personal API key instead"),
+  replace: t("Replace with a personal API key"),
+  change: t("Change the personal API key"),
+  token: t("Personal API key"),
+  tokenHint: t("Create one at {url}", { url: "linear.app/settings/account/security" }),
   fields: [],
   place: { teams: [] },
-  pick: { key: "teams", label: "Linear teams", hint: "None ticked = every team." },
-  name: (_, a) => a?.org ?? "workspace",
-};
+  pick: { key: "teams", label: t("Linear teams"), hint: t("None ticked = every team."), again: t("Sign in again to pick Linear teams.") },
+  showTip: t("The Gitnetix projects whose Tickets show these issues"),
+  name: (_, a) => a?.org ?? t("workspace"),
+});
 
 type Places = Record<string, string | string[]>;
 
@@ -756,13 +777,13 @@ function AsanaPlaces({ conn, uid, workspaces, place, setPlace }: { conn: Tracker
   return (
     <>
       <div className="field">
-        <label htmlFor={`${uid}-ws`}>Workspace</label>
-        <MenuChoice id={`${uid}-ws`} className="select menu-select" label="Workspace" value={ws} options={workspaces.map((w) => ({ value: w.id, label: w.name }))} onChange={(v) => setPlace({ ...place, workspaceGid: v, projects: [] })} />
+        <label htmlFor={`${uid}-ws`}>{t("Workspace")}</label>
+        <MenuChoice id={`${uid}-ws`} className="select menu-select" label={t("Workspace")} value={ws} options={workspaces.map((w) => ({ value: w.id, label: w.name }))} onChange={(v) => setPlace({ ...place, workspaceGid: v, projects: [] })} />
       </div>
       {projects.data ? (
         <Checks
-          label="Asana projects"
-          hint="None ticked = the tasks assigned to you in this workspace."
+          label={t("Asana projects")}
+          hint={t("None ticked = the tasks assigned to you in this workspace.")}
           options={projects.data.map((p) => ({ value: p.id, label: p.name }))}
           value={place.projects as string[]}
           onChange={(v) => setPlace({ ...place, projects: v })}
@@ -770,7 +791,7 @@ function AsanaPlaces({ conn, uid, workspaces, place, setPlace }: { conn: Tracker
       ) : projects.isError ? (
         <span className="c-del" style={{ fontSize: 12 }}>{projects.error.message}</span>
       ) : (
-        <span className="faint" style={{ fontSize: 12 }}>Loading Asana projects…</span>
+        <span className="faint" style={{ fontSize: 12 }}>{t("Loading Asana projects…")}</span>
       )}
     </>
   );
@@ -778,7 +799,7 @@ function AsanaPlaces({ conn, uid, workspaces, place, setPlace }: { conn: Tracker
 
 /** One Trello, Asana or Linear connection as a box of rows, each changed under it, or the box adding a new one when `conn` is missing: signed in in the browser like Jira, or with a token. */
 function TrackerConnection({ cfg, k, conn, onDone }: { cfg: Config; k: Kind; conn?: TrackerConn; onDone?: () => void }) {
-  const save = useAction<{ user?: string | null }>("integrations.save", { invalidate: [["config"], ["tickets"], [`${k.kind}Auth`]], success: (r) => (r.user ? `Connected as ${r.user}` : "Saved") });
+  const save = useAction<{ user?: string | null }>("integrations.save", { invalidate: [["config"], ["tickets"], [`${k.kind}Auth`]], success: (r) => (r.user ? t("Connected as {user}", { user: r.user }) : t("Saved")) });
   const disc = useAction("integrations.disconnect", { invalidate: [["config"], ["tickets"]] });
   const auth = useQuery({
     queryKey: [`${k.kind}Auth`, conn?.id],
@@ -807,13 +828,12 @@ function TrackerConnection({ cfg, k, conn, onDone }: { cfg: Config; k: Kind; con
   const tokens = tokenMode || edit === "token";
   const uid = `${k.kind}-${conn?.id ?? "new"}`;
   const canSave = tokens ? k.fields.every((x) => f[x.key]) && (!!token || (!!conn && !oauth)) : !!conn;
-  const tokenName = k.tokenName.replace(/^an? /, "");
   const tokenFields = (
     <>
       {k.fields.map((x) => (
         <Fragment key={x.key}>{input(`${uid}-${x.key}`, x.label, f[x.key], (v) => setF({ ...f, [x.key]: v }), { hint: x.hint })}</Fragment>
       ))}
-      {input(`${uid}-token`, k.token, token, setToken, { type: "password", hint: conn && !oauth ? "Empty = keep the saved one" : k.tokenHint })}
+      {input(`${uid}-token`, k.token, token, setToken, { type: "password", hint: conn && !oauth ? t("Empty = keep the saved one") : k.tokenHint })}
     </>
   );
   const repoChecks = <RepoChecks cfg={cfg} value={repos} onChange={setRepos} />;
@@ -830,41 +850,42 @@ function TrackerConnection({ cfg, k, conn, onDone }: { cfg: Config; k: Kind; con
   );
   if (!conn)
     return (
-      <SheetBox className="conn-box" title={k.title} sub="Not connected" aside={onDone && <button type="button" className="btn btn-sm" onClick={onDone}>Cancel</button>}>
+      <SheetBox className="conn-box" title={k.title} sub={t("Not connected")} aside={onDone && <button type="button" className="btn btn-sm" onClick={onDone}>{t("Cancel")}</button>}>
         {form(
           <div className="conn-new conn-fields">
             <p className="hint">{k.desc}</p>
             {!tokenMode && k.signIn ? (
               <div className="conn-signin">
-                <BrowserSignIn method={k.signIn} label={`Sign in with ${k.title}`} name={k.title} keys={["config", "tickets", `${k.kind}Auth`]} onDone={onDone} />
-                <button type="button" className="btn btn-sm btn-ghost" onClick={() => setTokenMode(true)}>Use {k.tokenName} instead</button>
+                <BrowserSignIn method={k.signIn} label={t("Sign in with {host}", { host: k.title })} name={k.title} keys={["config", "tickets", `${k.kind}Auth`]} onDone={onDone} />
+                <button type="button" className="btn btn-sm btn-ghost" onClick={() => setTokenMode(true)}>{k.useToken}</button>
               </div>
             ) : (
               <>
                 {tokenFields}
                 {repoChecks}
-                <Acts label="Connect" disabled={!canSave || save.isPending} />
+                <Acts label={t("Connect")} disabled={!canSave || save.isPending} />
               </>
             )}
           </div>,
         )}
       </SheetBox>
     );
-  const acts = <Acts label="Save" disabled={!canSave || save.isPending} onCancel={() => openEdit(edit!)} />;
+  const acts = <Acts label={t("Save")} disabled={!canSave || save.isPending} onCancel={() => openEdit(edit!)} />;
   const a = auth.data;
-  const pickValue = k.pick && (k.pick.key === "boards" ? k.name(conn, a) : (conn.teams as string[]).length ? (conn.teams as string[]).map((id) => a?.teams?.find((t) => t.id === id)?.name ?? id).join(", ") : "Every team");
-  const asanaValue = k.kind === "asana" && `${k.name(conn, a)}${(conn.projects as string[]).length ? ` · ${(conn.projects as string[]).length} projects` : ""}`;
+  const pickValue = k.pick && (k.pick.key === "boards" ? k.name(conn, a) : (conn.teams as string[]).length ? (conn.teams as string[]).map((id) => a?.teams?.find((t) => t.id === id)?.name ?? id).join(", ") : t("Every team"));
+  const asanaCount = (conn.projects as string[] | undefined)?.length ?? 0;
+  const asanaValue = k.kind === "asana" && (asanaCount ? `${k.name(conn, a)} · ${tn(asanaCount, "{n} project", "{n} projects")}` : k.name(conn, a));
   return (
-    <SheetBox className="conn-box" title={k.title} sub={<ConnStatus auth={auth} />} aside={<button type="button" className="btn btn-sm" onClick={() => disc.mutate({ kind: k.kind, id: conn.id })}>Disconnect</button>}>
+    <SheetBox className="conn-box" title={k.title} sub={<ConnStatus auth={auth} />} aside={<button type="button" className="btn btn-sm" onClick={() => disc.mutate({ kind: k.kind, id: conn.id })}>{t("Disconnect")}</button>}>
       {form(
         <div className="sheet-col conn-col">
           {k.kind === "linear" && a?.org && (
-            <SheetRow label="Workspace">
+            <SheetRow label={t("Workspace")}>
               <span className="sheet-v">{a.org}</span>
             </SheetRow>
           )}
-          <SheetRow label="Signed in with">
-            <span className="sheet-v">{oauth ? k.title : tokenName[0].toUpperCase() + tokenName.slice(1)}</span>
+          <SheetRow label={t("Signed in with")}>
+            <span className="sheet-v">{oauth ? k.title : k.tokenLabel}</span>
           </SheetRow>
           {k.pick && (
             <EditRow label={k.pick.label} tip={k.pick.hint} value={pickValue} none={!(conn[k.pick.key] as string[]).length} open={edit === "pick"} onToggle={() => openEdit("pick")}>
@@ -872,29 +893,29 @@ function TrackerConnection({ cfg, k, conn, onDone }: { cfg: Config; k: Kind; con
                 {a ? (
                   <Checks label={k.pick.label} hint={k.pick.hint} options={(a[k.pick.key] ?? []).map((b) => ({ value: b.id, label: b.name }))} value={place[k.pick.key] as string[]} onChange={(v) => setPlace({ ...place, [k.pick!.key]: v })} />
                 ) : (
-                  <span className="faint" style={{ fontSize: 12 }}>{auth.isError ? `Sign in again to pick ${k.pick.label.toLowerCase()}.` : "Loading…"}</span>
+                  <span className="faint" style={{ fontSize: 12 }}>{auth.isError ? k.pick.again : t("Loading…")}</span>
                 )}
                 {acts}
               </div>
             </EditRow>
           )}
           {asanaValue && (
-            <EditRow label="Tasks from" tip="The Asana workspace, then which of its projects to show tasks from" value={asanaValue} open={edit === "place"} onToggle={() => openEdit("place")}>
+            <EditRow label={t("Tasks from")} tip={t("The Asana workspace, then which of its projects to show tasks from")} value={asanaValue} open={edit === "place"} onToggle={() => openEdit("place")}>
               <div className="conn-open conn-fields">
-                {a ? <AsanaPlaces conn={conn} uid={uid} workspaces={a.workspaces ?? []} place={place} setPlace={setPlace} /> : <span className="faint" style={{ fontSize: 12 }}>{auth.isError ? "Sign in again to pick a workspace." : "Loading…"}</span>}
+                {a ? <AsanaPlaces conn={conn} uid={uid} workspaces={a.workspaces ?? []} place={place} setPlace={setPlace} /> : <span className="faint" style={{ fontSize: 12 }}>{auth.isError ? t("Sign in again to pick a workspace.") : t("Loading…")}</span>}
                 {acts}
               </div>
             </EditRow>
           )}
           {cfg.projects.length > 0 && (
-            <EditRow label="Show in" tip={`The Gitnetix projects whose Tickets show these ${k.kind === "trello" ? "cards" : k.kind === "asana" ? "tasks" : "issues"}`} value={shownIn(cfg, conn.repos)} none={!conn.repos.length} open={edit === "repos"} onToggle={() => openEdit("repos")}>
+            <EditRow label={t("Show in")} tip={k.showTip} value={shownIn(cfg, conn.repos)} none={!conn.repos.length} open={edit === "repos"} onToggle={() => openEdit("repos")}>
               <div className="conn-open conn-fields">
                 {repoChecks}
                 {acts}
               </div>
             </EditRow>
           )}
-          <EditRow label={oauth ? `Replace with ${k.tokenName}` : `Change the ${tokenName}`} open={edit === "token"} onToggle={() => openEdit("token")}>
+          <EditRow label={oauth ? k.replace : k.change} open={edit === "token"} onToggle={() => openEdit("token")}>
             <div className="conn-open conn-fields">
               {tokenFields}
               {acts}
@@ -907,32 +928,34 @@ function TrackerConnection({ cfg, k, conn, onDone }: { cfg: Config; k: Kind; con
 }
 
 /** What "Another …" adds beside a tracker's connections. */
-const ANOTHER = { jira: "Another Jira site", trello: "Another Trello connection", asana: "Another Asana workspace", linear: "Another Linear workspace" };
+const another = () => ({ jira: t("Another Jira site"), trello: t("Another Trello connection"), asana: t("Another Asana workspace"), linear: t("Another Linear workspace") });
+type Tracker = keyof ReturnType<typeof another>;
 
 /** The Jira, Trello, Asana and Linear connections, a box each, a box to sign in to a tracker with none, then buttons adding another. Also a step of the first-run setup. */
 export function TicketConnections({ cfg }: { cfg: Config }) {
   const i = cfg.integrations;
   const [adding, setAdding] = useState<string | null>(null);
   // An array, not a fragment: SheetGrid puts each box in a column.
-  const list = <T extends { id: string }>(kind: keyof typeof ANOTHER, items: T[], box: (c?: T, onDone?: () => void) => ReactNode) => [
+  const list = <T extends { id: string }>(kind: Tracker, items: T[], box: (c?: T, onDone?: () => void) => ReactNode) => [
     ...items.map((c) => <Fragment key={c.id}>{box(c)}</Fragment>),
     (adding === kind || items.length === 0) && <Fragment key="new">{box(undefined, items.length ? () => setAdding(null) : undefined)}</Fragment>,
   ];
-  const more = (Object.keys(ANOTHER) as (keyof typeof ANOTHER)[]).filter((kind) => i[kind].length > 0 && adding !== kind);
+  const labels = another();
+  const more = (Object.keys(labels) as Tracker[]).filter((kind) => i[kind].length > 0 && adding !== kind);
   return (
     <>
       <SheetGrid>
         {list("jira", i.jira, (c, onDone) => <JiraConnection cfg={cfg} conn={c} onDone={onDone} />)}
-        {list("trello", i.trello, (c, onDone) => <TrackerConnection cfg={cfg} k={TRELLO} conn={c} onDone={onDone} />)}
-        {list("asana", i.asana, (c, onDone) => <TrackerConnection cfg={cfg} k={ASANA} conn={c} onDone={onDone} />)}
-        {list("linear", i.linear, (c, onDone) => <TrackerConnection cfg={cfg} k={LINEAR} conn={c} onDone={onDone} />)}
+        {list("trello", i.trello, (c, onDone) => <TrackerConnection cfg={cfg} k={trello()} conn={c} onDone={onDone} />)}
+        {list("asana", i.asana, (c, onDone) => <TrackerConnection cfg={cfg} k={asana()} conn={c} onDone={onDone} />)}
+        {list("linear", i.linear, (c, onDone) => <TrackerConnection cfg={cfg} k={linear()} conn={c} onDone={onDone} />)}
       </SheetGrid>
       {more.length > 0 && (
         <div className="conn-adds">
           {more.map((kind) => (
             <button key={kind} className="btn btn-sm" onClick={() => setAdding(kind)}>
               <Icon name="plus" size={12} />
-              {ANOTHER[kind]}
+              {labels[kind]}
             </button>
           ))}
         </div>
@@ -946,10 +969,10 @@ export function Integrations({ cfg, open }: { cfg: Config; open: (id: string) =>
   const i = cfg.integrations;
   return (
     <>
-      <PageLead>Tickets show in Tickets, linked to their branch and release.</PageLead>
+      <PageLead>{t("Tickets show in Tickets, linked to their branch and release.")}</PageLead>
       <TicketConnections cfg={cfg} />
       <div className="sheet-box conn-gh">
-        <SheetLink label="GitHub issues" tip="GitHub issues need no connection here: a project whose origin is on GitHub shows its issues, with their project board column and labels, through the GitHub account under Git providers." value={i.githubConnected ? `Through ${i.githubUser ?? "your GitHub account"}` : "Through Git providers"} none={!i.githubConnected} onClick={() => open("git")} />
+        <SheetLink label={t("GitHub issues")} tip={t("GitHub issues need no connection here: a project whose origin is on GitHub shows its issues, with their project board column and labels, through the GitHub account under Git providers.")} value={i.githubConnected ? (i.githubUser ? t("Through {user}", { user: i.githubUser }) : t("Through your GitHub account")) : t("Through Git providers")} none={!i.githubConnected} onClick={() => open("git")} />
       </div>
     </>
   );
@@ -958,67 +981,67 @@ export function Integrations({ cfg, open }: { cfg: Config; open: (id: string) =>
 /** The companion API's switch and pairing token, then the MCP server: read only from a browser paired with this computer. */
 export function Companion({ cfg }: { cfg: Config }) {
   const [regenerating, setRegenerating] = useState(false);
-  const set = useAction<{ restartRequired: boolean }>("server.set", { invalidate: [["config"]], success: "Saved — restart Gitnetix to apply" });
+  const set = useAction<{ restartRequired: boolean }>("server.set", { invalidate: [["config"]], success: t("Saved — restart Gitnetix to apply") });
   const s = cfg.server;
   const mcp = "claude mcp add gitnetix -- gitnetix-mcp";
   return (
     <>
-      <p className="hint conn-intro">The companion API exposes every Gitnetix action over HTTP, on this computer only. The MCP server uses it so AI agents can drive Gitnetix, and a browser on this computer can open Gitnetix with the pairing token. Phones connect from anywhere instead, with Gitnetix on your phone in Settings.</p>
-      {!isLocal && <div className="note-box">You are connected remotely. Change these on the computer.</div>}
+      <p className="hint conn-intro">{t("The companion API exposes every Gitnetix action over HTTP, on this computer only. The MCP server uses it so AI agents can drive Gitnetix, and a browser on this computer can open Gitnetix with the pairing token. Phones connect from anywhere instead, with Gitnetix on your phone in Settings.")}</p>
+      {!isLocal && <div className="note-box">{t("You are connected remotely. Change these on the computer.")}</div>}
       <div className="conn-grid">
-        <SheetBox className="conn-box" title="Companion API" sub={s.enabled ? "On, this computer only" : "Off"}>
+        <SheetBox className="conn-box" title={t("Companion API")} sub={s.enabled ? t("On, this computer only") : t("Off")}>
           <div className="sheet-col">
-            <SheetLabel>Access</SheetLabel>
-            <label className="sheet-row" data-tip="The MCP server and a browser on this computer reach Gitnetix through it">
-              <SheetKey label="API" tip="The MCP server and a browser on this computer reach Gitnetix through it" />
-              <span className="sheet-v mono">port {s.port}</span>
-              <input type="checkbox" role="switch" className="switch" aria-label={`Companion API on port ${s.port}`} checked={s.enabled} disabled={!isLocal} onChange={() => set.mutate({ enabled: !s.enabled })} />
+            <SheetLabel>{t("Access")}</SheetLabel>
+            <label className="sheet-row" data-tip={t("The MCP server and a browser on this computer reach Gitnetix through it")}>
+              <SheetKey label="API" tip={t("The MCP server and a browser on this computer reach Gitnetix through it")} />
+              <span className="sheet-v mono">{t("port {port}", { port: s.port })}</span>
+              <input type="checkbox" role="switch" className="switch" aria-label={t("Companion API on port {port}", { port: s.port })} checked={s.enabled} disabled={!isLocal} onChange={() => set.mutate({ enabled: !s.enabled })} />
             </label>
             {isLocal && (
               <>
-                <SheetLabel>Pairing token</SheetLabel>
-                <SheetRow label="Token" tip="Pairs a script or a browser on this computer with Gitnetix">
+                <SheetLabel>{t("Pairing token")}</SheetLabel>
+                <SheetRow label={t("Token")} tip={t("Pairs a script or a browser on this computer with Gitnetix")}>
                   <span className="sheet-v mono">{s.token.slice(0, 6)}…</span>
                   <button className="btn btn-sm" onClick={() => copyToClipboard(s.token)}>
                     <Icon name="copy" size={12} />
-                    Copy
+                    {t("Copy")}
                   </button>
                 </SheetRow>
-                <SheetRow label="Paired devices" tip="A new token disconnects every paired device once Gitnetix restarts">
-                  <button className="btn btn-sm btn-danger" onClick={() => setRegenerating(true)}>New token (unpairs devices)</button>
+                <SheetRow label={t("Paired devices")} tip={t("A new token disconnects every paired device once Gitnetix restarts")}>
+                  <button className="btn btn-sm btn-danger" onClick={() => setRegenerating(true)}>{t("New token (unpairs devices)")}</button>
                 </SheetRow>
               </>
             )}
           </div>
         </SheetBox>
       </div>
-      <SheetBox className="conn-box" title="MCP server" sub="Needs the app running">
+      <SheetBox className="conn-box" title={t("MCP server")} sub={t("Needs the app running")}>
         <div className="sheet-col">
           <div className="conn-code">
             <span className="faint">$</span>
             <span className="mono ellipsis grow">{mcp}</span>
-            <button className="btn btn-ghost btn-icon btn-sm" aria-label="Copy the command" data-tip="Copy the command" onClick={() => copyToClipboard(mcp)}>
+            <button className="btn btn-ghost btn-icon btn-sm" aria-label={t("Copy the command")} data-tip={t("Copy the command")} onClick={() => copyToClipboard(mcp)}>
               <Icon name="copy" size={13} />
             </button>
           </div>
-          <SheetRow label="Binary" tip="Built next to the app, it speaks MCP over stdio and forwards to the companion API">
-            <span className="hint conn-aside">built next to the app, speaks MCP over stdio</span>
+          <SheetRow label={t("Binary")} tip={t("Built next to the app, it speaks MCP over stdio and forwards to the companion API")}>
+            <span className="hint conn-aside">{t("built next to the app, speaks MCP over stdio")}</span>
             <span className="sheet-v mono">gitnetix-mcp</span>
           </SheetRow>
-          <SheetRow label="Tools" tip="Each RPC becomes a tool">
+          <SheetRow label={t("Tools")} tip={t("Each RPC becomes a tool")}>
             <span className="sheet-v mono">projects_list, workspace_overview, items_create, agents_start, prs_review…</span>
           </SheetRow>
         </div>
       </SheetBox>
       {regenerating && (
         <Confirm
-          title="New pairing token"
-          action="New token"
+          title={t("New pairing token")}
+          action={t("New token")}
           busy={set.isPending}
           onBack={() => setRegenerating(false)}
           onConfirm={() => set.mutate({ regenerateToken: true }, { onSuccess: () => setRegenerating(false) })}
         >
-          Once Gitnetix restarts, every paired device is disconnected and must pair again with the new token.
+          {t("Once Gitnetix restarts, every paired device is disconnected and must pair again with the new token.")}
         </Confirm>
       )}
     </>

@@ -7,13 +7,12 @@ import { FileLink, link } from "./Adf";
 import { Icon } from "./Icon";
 import { Picture, PictureSource } from "./Picture";
 import { isPageRoute } from "./TopBar";
-import { plural } from "../lib/format";
 import { useTokens } from "../lib/highlight";
 import { comboOf, composing, MAC, useKeys } from "../lib/keys";
 import { copyToClipboard } from "../lib/toast";
 import { useNav } from "../lib/nav";
 import { trackDialog } from "../lib/usage";
-import { NAMES } from "../i18n";
+import { locale, NAMES, t, tn, useLang } from "../i18n";
 
 export function Seg<T extends string>({
   value,
@@ -110,7 +109,7 @@ export function useThumb(ref: RefObject<HTMLElement | null>, index: number, coun
 }
 
 /** The red dot of news: on a pull request or ticket not opened yet, and on each tab, filter and menu leading to one. */
-export const NewDot = ({ tip }: { tip?: string }) => <span className="update-dot" role="img" aria-label="New" data-tip={tip} />;
+export const NewDot = ({ tip }: { tip?: string }) => <span className="update-dot" role="img" aria-label={t("New")} data-tip={tip} />;
 
 /** Reserves the width of the bold rendering so toggling the active weight doesn't resize the control. */
 export function FixedWidth({ children }: { children: ReactNode }) {
@@ -133,7 +132,7 @@ export function Header({ title, sub, back = "back", right, onBack, hideWide }: {
       {back !== "none" && (
         <button
           className={page ? "hdr-icon show-narrow" : "hdr-icon"}
-          aria-label={back === "back" ? "Back" : "Back to workspace"}
+          aria-label={back === "back" ? t("Back") : t("Back to workspace")}
           onClick={() => (onBack ? onBack() : back === "back" ? nav.back() : nav.go({ name: "workspace" }))}
         >
           <Icon name="back" size={16} />
@@ -224,7 +223,7 @@ export function Modal({ title, sub, route, hint, onClose, onDismiss, children, f
           </div>
           {actions && <div className="modal-actions">{actions}</div>}
           {onClose && (
-            <button className="btn btn-ghost btn-icon" aria-label={minimize ? "Minimize" : "Close"} data-tip={minimize ? "Minimize · it carries on, back from the chip in the corner" : undefined} onClick={onClose}>
+            <button className="btn btn-ghost btn-icon" aria-label={minimize ? t("Minimize") : t("Close")} data-tip={minimize ? t("Minimize · it carries on, back from the chip in the corner") : undefined} onClick={onClose}>
               <Icon name={minimize ? "minus" : "close"} />
             </button>
           )}
@@ -247,7 +246,7 @@ export function Modal({ title, sub, route, hint, onClose, onDismiss, children, f
 export function EnterHint({ verb }: { verb: string }) {
   return (
     <span className="enter-hint">
-      <kbd>{MAC ? "⌘" : "Ctrl"}</kbd> <kbd>↵</kbd> {verb}
+      <kbd>{MAC ? "⌘" : t("key|Ctrl")}</kbd> <kbd>↵</kbd> {verb}
     </span>
   );
 }
@@ -293,11 +292,11 @@ export function Confirm({ title, sub, action, busy, onConfirm, onBack, children 
     <Modal
       title={title}
       sub={sub}
-      hint="This cannot be undone."
+      hint={t("This cannot be undone.")}
       onClose={() => !busy && onBack()}
       footer={
         <>
-          <button className="btn btn-md" autoFocus disabled={busy} onClick={onBack}>Back</button>
+          <button className="btn btn-md" autoFocus disabled={busy} onClick={onBack}>{t("Back")}</button>
           <button className="btn btn-md btn-danger" disabled={busy} onClick={onConfirm}>
             {busy && <span className="spinner" />}
             {action}
@@ -311,7 +310,7 @@ export function Confirm({ title, sub, action, busy, onConfirm, onBack, children 
 }
 
 export function Busy({ on, children }: { on: boolean; children: ReactNode }) {
-  return on ? <span className="spinner" aria-label="Working" /> : <>{children}</>;
+  return on ? <span className="spinner" aria-label={t("Working")} /> : <>{children}</>;
 }
 
 export function ErrorBox({ error }: { error: unknown }) {
@@ -428,13 +427,13 @@ export function FindBar({
       />
       {filters}
       <span className="faint find-count">{query && hits ? (hits.n ? `${hits.i + 1}/${hits.n}` : "0/0") : ""}</span>
-      <button type="button" className="btn btn-sm btn-icon" aria-label="Previous match" data-tip="Previous (Shift+Enter)" disabled={hits?.n === 0} onClick={() => onStep(true)}>
+      <button type="button" className="btn btn-sm btn-icon" aria-label={t("Previous match")} data-tip={t("Previous (Shift+Enter)")} disabled={hits?.n === 0} onClick={() => onStep(true)}>
         <Icon name="chevronUp" size={12} />
       </button>
-      <button type="button" className="btn btn-sm btn-icon" aria-label="Next match" data-tip="Next (Enter)" disabled={hits?.n === 0} onClick={() => onStep(false)}>
+      <button type="button" className="btn btn-sm btn-icon" aria-label={t("Next match")} data-tip={t("Next (Enter)")} disabled={hits?.n === 0} onClick={() => onStep(false)}>
         <Icon name="chevronDown" size={12} />
       </button>
-      <button type="button" className="btn btn-sm btn-icon" aria-label="Close find" data-tip="Close (Esc)" onClick={onClose}>
+      <button type="button" className="btn btn-sm btn-icon" aria-label={t("Close find")} data-tip={t("Close (Esc)")} onClick={onClose}>
         <Icon name="close" size={11} />
       </button>
     </div>
@@ -472,12 +471,13 @@ export function Loading() {
 export const LANGS = Object.entries(NAMES).map(([value, label]) => ({ value, label }));
 
 /** Release notes can also follow the template: one version per language it asks for. */
-export const RELEASE_LANGS = [...LANGS, { value: "template", label: "Template base" }];
+// A getter: the label is translated when a screen reads it, not when this module loads.
+export const RELEASE_LANGS = [...LANGS, { value: "template", get label() { return t("Template base"); } }];
 
-const TAG_LABEL: Record<string, string> = { next: "Next", hotfix: "Hotfix", released: "Released" };
+const tagLabel = (): Record<string, string> => ({ next: t("release|Next"), hotfix: t("Hotfix"), released: t("Released") });
 
 export function releaseTagLabel(tag: string) {
-  return TAG_LABEL[tag] ?? tag;
+  return tagLabel()[tag] ?? tag;
 }
 
 export function initials(name: string) {
@@ -487,15 +487,15 @@ export function initials(name: string) {
 
 export function ago(iso?: string | null) {
   if (!iso) return "";
-  const t = new Date(iso).getTime();
-  if (Number.isNaN(t)) return "";
-  const s = Math.max(0, (Date.now() - t) / 1000);
-  if (s < 45) return "just now";
-  if (s < 3600) return `${Math.round(s / 60)} min ago`;
-  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
-  if (s < 86400 * 2) return "yesterday";
-  if (s < 86400 * 30) return `${Math.round(s / 86400)} days ago`;
-  return new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  const at = new Date(iso).getTime();
+  if (Number.isNaN(at)) return "";
+  const s = Math.max(0, (Date.now() - at) / 1000);
+  if (s < 45) return t("just now");
+  if (s < 3600) return t("{n} min ago", { n: Math.round(s / 60) });
+  if (s < 86400) return t("{n} h ago", { n: Math.round(s / 3600) });
+  if (s < 86400 * 2) return t("yesterday");
+  if (s < 86400 * 30) return tn(Math.round(s / 86400), "{n} day ago", "{n} days ago");
+  return new Date(at).toLocaleDateString(locale(), { month: "short", day: "numeric", year: "numeric" });
 }
 
 // A link's text can be a picture: [![alt](src)](href).
@@ -622,8 +622,8 @@ function CodeBlock({ lang, text, added, notches }: { lang: string; text: string;
   return (
     <div className="code-block">
       <div className="code-head">
-        <span className="ellipsis">{lang || "code"}</span>
-        <button type="button" className="btn btn-ghost code-copy" aria-label="Copy the code" data-tip="Copy" onClick={() => copyToClipboard(text)}>
+        <span className="ellipsis">{lang || t("code")}</span>
+        <button type="button" className="btn btn-ghost code-copy" aria-label={t("Copy the code")} data-tip={t("Copy")} onClick={() => copyToClipboard(text)}>
           <Icon name="copy" size={12} />
         </button>
       </div>
@@ -652,8 +652,8 @@ export function MediaAsk({ onShow, html = true }: { onShow: () => void; html?: b
   return (
     <div className="row media-ask">
       <Icon name="image" size={14} className="faint" />
-      <span className="grow">{html ? "Pictures and HTML are hidden." : "Pictures are hidden."} Pictures load from the sites that host them, which see your IP address.</span>
-      <button className="btn btn-sm" onClick={onShow}>Show for this project</button>
+      <span className="grow">{html ? t("Pictures and HTML are hidden.") : t("Pictures are hidden.")} {t("Pictures load from the sites that host them, which see your IP address.")}</span>
+      <button className="btn btn-sm" onClick={onShow}>{t("Show for this project")}</button>
     </div>
   );
 }
@@ -743,8 +743,8 @@ const CUT_LINES = 12;
 /** A red notch in the margin where the texts `cut` were removed; they show in its tooltip, on hover or keyboard focus. */
 function Notch({ cut }: { cut: string[] }) {
   const lines = cut.join("\n\n").split("\n");
-  const text = lines.length > CUT_LINES ? `${lines.slice(0, CUT_LINES).join("\n")}\n… ${plural(lines.length - CUT_LINES, "more line")}` : lines.join("\n");
-  return <button type="button" className="md-del" data-tip={text} aria-label={`Removed: ${text}`} />;
+  const text = lines.length > CUT_LINES ? `${lines.slice(0, CUT_LINES).join("\n")}\n… ${tn(lines.length - CUT_LINES, "{n} more line", "{n} more lines")}` : lines.join("\n");
+  return <button type="button" className="md-del" data-tip={text} aria-label={t("Removed: {text}", { text })} />;
 }
 
 /** `html`: pictures and the HTML GitHub allows, which load from the web, so only where the user allowed them;
@@ -754,6 +754,8 @@ function Notch({ cut }: { cut: string[] }) {
  * block that can hold one. */
 // Memo: an agent log redraws every reply when a line arrives; only new text is parsed again.
 export const Markdown = memo(function Markdown({ text, html = false, breaks = false, diff }: { text: string; html?: Media; breaks?: boolean; diff?: MdDiff }) {
+  // Redrawn on a language change: its code blocks and notches hold interface text.
+  useLang();
   const blocks: Part[] = [];
   const src = text.replace(/\r/g, "");
   // PR templates leave <!-- hints --> behind.

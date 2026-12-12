@@ -1,7 +1,7 @@
 import { useMemo, useSyncExternalStore } from "react";
 
 import type { RebaseRun } from "../api/types";
-import { plural } from "./format";
+import { t, tn } from "../i18n";
 import { toast } from "./toast";
 
 /** A rebase AI carries through, as last heard; `min`: shown as a chip in the corner. A failed one stays until dismissed. */
@@ -37,7 +37,13 @@ export function heard(run: RebaseRun) {
   else next.delete(k);
   set(next);
   // Started from here, the rebase's own answer says how it went.
-  if (run.state === "done" && was && !startedHere.has(k)) toast(`Rebased ${run.branch} onto ${run.onto}${run.resolvedTotal ? `, AI resolved ${plural(run.resolvedTotal, "conflicted file")}` : ""}`, "ok");
+  if (run.state === "done" && was && !startedHere.has(k))
+    toast(
+      run.resolvedTotal
+        ? tn(run.resolvedTotal, "Rebased {branch} onto {onto}, AI resolved {n} conflicted file", "Rebased {branch} onto {onto}, AI resolved {n} conflicted files", { branch: run.branch, onto: run.onto })
+        : t("Rebased {branch} onto {onto}", { branch: run.branch, onto: run.onto }),
+      "ok",
+    );
 }
 
 export const shownRun = (key: string) => shown.get(key);
@@ -89,9 +95,11 @@ export function useLocks(projectId?: string): ReadonlyMap<string, RebaseRun> {
 
 /** What hovering a branch a rebase holds says; `onto`: how the branch it goes onto reads (a release as its version). */
 export const lockTip = (run: RebaseRun, branch: string, onto = run.onto) =>
-  `Rebase & conflict resolving is running: AI is rebasing ${run.branch} onto ${onto}${run.steps ? `, commit ${run.step} of ${run.steps}` : ""}. ${
-    branch === run.branch ? "This branch" : "This branch, the one it goes onto,"
-  } stays locked until it is done. Click to see the progress.`;
+  `${
+    run.steps
+      ? t("Rebase & conflict resolving is running: AI is rebasing {branch} onto {onto}, commit {step} of {steps}.", { branch: run.branch, onto, step: run.step, steps: run.steps })
+      : t("Rebase & conflict resolving is running: AI is rebasing {branch} onto {onto}.", { branch: run.branch, onto })
+  } ${branch === run.branch ? t("This branch stays locked until it is done.") : t("This branch, the one it goes onto, stays locked until it is done.")} ${t("Click to see the progress.")}`;
 
 /** Branches of project `projectId` AI is rebasing right now: nothing else should touch them meanwhile. */
 export function useRebasing(projectId?: string): ReadonlyMap<string, RebaseRun> {

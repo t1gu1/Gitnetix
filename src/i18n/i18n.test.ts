@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { pseudo, shown, translate, translatePlural, type Catalog } from "./index";
+import { pseudo, shown, translate, translatePlural, tx, type Catalog } from "./index";
 import { check } from "../../scripts/i18n-check.mjs";
 
 const fr: Catalog = {
@@ -70,4 +70,11 @@ test("check:i18n finds missing, stale and wrong translations", () => {
   for (const bit of ['fr: "Delete {branch}?" has {name}', 'fr: "{n} files" has {}', 'fr: "theme|System" is missing', 'fr: "Old text" is in the catalog but no code uses it', 'es: "{n} files" has no "one" form', 'es: "theme|System" keeps its context'])
     expect(errors).toContain(bit);
   expect(errors.split("\n")).toHaveLength(6);
+});
+
+test("tx() puts React nodes in the placeholders", () => {
+  const out = tx("Install {bin} to use it", { bin: "BIN" });
+  expect(out[0]).toBe("Install ");
+  expect((out[1] as { props: { children: string } }).props.children).toBe("BIN");
+  expect(out[2]).toBe(" to use it");
 });
