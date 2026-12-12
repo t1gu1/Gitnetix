@@ -163,6 +163,7 @@ export function useEngineEvents() {
             qc.invalidateQueries({ queryKey: ["worktrees"] });
             qc.invalidateQueries({ queryKey: ["projects"] });
             qc.invalidateQueries({ queryKey: ["submodules", e.projectId] });
+            qc.invalidateQueries({ queryKey: ["submoduleFiles", e.projectId] });
             break;
           case "filesChanged":
             // A save moves no branch: only the uncommitted files, their diffs and previews, of that checkout when known.
@@ -174,6 +175,7 @@ export function useEngineEvents() {
                 predicate: (q) => q.queryKey[3] === "wip" && !q.queryKey[commit] && !q.queryKey[stash],
               });
             }
+            qc.invalidateQueries({ queryKey: e.branch ? ["submoduleFiles", e.projectId, e.branch] : ["submoduleFiles", e.projectId] });
             break;
           case "rebaseRun":
             heard(e.run);
@@ -701,6 +703,13 @@ export const useSubmodules = (projectId?: string) =>
     queryFn: () => rpc<Submodule[]>("submodules.list", { projectId }),
     enabled: !!projectId,
     refetchInterval: 15_000,
+  });
+
+/** Uncommitted files inside the submodule at `path` of the branch's checkout, and the branch checked out there (null = detached). */
+export const useSubmoduleFiles = (projectId: string, branch: string, path: string) =>
+  useQuery({
+    queryKey: ["submoduleFiles", projectId, branch, path],
+    queryFn: () => rpc<{ branch: string | null; files: FileChange[] }>("submodules.files", { projectId, branch, path }),
   });
 
 export const useAiCatalog = () => useQuery({ queryKey: ["ai"], queryFn: () => rpc<AiCatalog>("ai.catalog") });

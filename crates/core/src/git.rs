@@ -1584,10 +1584,11 @@ impl Git {
     /// Diff of one side of a file's uncommitted work.
     pub async fn file_diff_side(&self, path: &str, staged: bool, full: bool) -> Result<Vec<Hunk>> {
         let ctx = context_flag(full);
+        // Whatever the user's diff.submodule: the UI knows a submodule by its "Subproject commit" lines.
         let out = if staged {
-            self.run(&["diff", ctx, "--cached", "-M", "--", path]).await?
+            self.run(&["diff", ctx, "--cached", "-M", "--submodule=short", "--", path]).await?
         } else if self.is_tracked(path).await? {
-            self.run(&["diff", ctx, "--", path]).await?
+            self.run(&["diff", ctx, "--submodule=short", "--", path]).await?
         } else {
             self.try_run(&["diff", ctx, "--no-index", "--", "/dev/null", path]).await?.1
         };

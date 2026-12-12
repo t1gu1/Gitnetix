@@ -117,6 +117,8 @@ pub const METHODS: &[(&str, &str, &str)] = &[
     ("submodules.sync", "Copy the URLs from .gitmodules into the local clones of one submodule or all", "projectId, path?"),
     ("submodules.set", "Change a submodule's URL and/or tracked branch (empty branch = the remote's default)", "projectId, path, url?, branch?"),
     ("submodules.stage", "Stage the commit checked out in a submodule as its new pin", "projectId, path"),
+    ("submodules.files", "Uncommitted files inside the submodule at path in the branch's checkout, and the branch checked out there (null = detached)", "projectId, branch, path"),
+    ("submodules.commit", "Commit every change inside the submodule at path in the branch's checkout, then stage its new pin there. A detached submodule first gets a branch named like the project's branch", "projectId, branch, path, message"),
     ("submodules.remove", "Remove a submodule: deinit, delete its folder and clone; the removal is staged", "projectId, path"),
     ("submodules.fetch", "Fetch every initialized submodule's origin", "projectId"),
     ("worktrees.list", "Every worktree across projects with its agent (log left out: agents.list has it); cached = the list last built (null before the first), at once and without agents", "cached?"),
@@ -1035,6 +1037,14 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
         "submodules.stage" => {
             k.stage_submodule(&s(&p, "projectId")?, &s(&p, "path")?).await?;
             ok()
+        }
+        "submodules.files" => {
+            let (branch, files) = k.submodule_files(&s(&p, "projectId")?, &s(&p, "branch")?, &s(&p, "path")?).await?;
+            to(json!({ "branch": branch, "files": files }))
+        }
+        "submodules.commit" => {
+            let (sha, branch) = k.commit_submodule(&s(&p, "projectId")?, &s(&p, "branch")?, &s(&p, "path")?, &s(&p, "message")?).await?;
+            to(json!({ "sha": sha, "branch": branch }))
         }
         "submodules.remove" => {
             k.remove_submodule(&s(&p, "projectId")?, &s(&p, "path")?).await?;

@@ -4594,6 +4594,12 @@ impl Gitnetix {
             git.add_all().await?;
         }
         if !git.has_staged().await? {
+            // What `add -A` leaves listed is a submodule changed inside only: its pin did not move, so the project has nothing to take.
+            let inside = if all { git.wip_side(false).await? } else { Vec::new() };
+            if !inside.is_empty() {
+                let (what, it) = if inside.len() == 1 { ("submodule", "it") } else { ("submodules", "each") };
+                return Err(Error::Invalid(format!("Nothing to commit here: the changes are inside the {what} {}. Select {it} in the changes list to commit them there first.", inside.join(", "))));
+            }
             return Err(Error::Invalid(if all { "Nothing to commit" } else { "Nothing staged — stage files first" }.into()));
         }
         Ok(git)
@@ -9603,6 +9609,60 @@ impl Gitnetix {
         git.run(&["add", "--", &s.path]).await?;
         self.changed(project_id);
         Ok(())
+    }
+
+    /// Uncommitted files inside the submodule at `path` of `branch`'s checkout, and the branch checked out there (None = detached).
+    pub async fn submodule_files(&self, project_id: &str, branch: &str, path: &str) -> Result<(Option<String>, Vec<FileChange>)> {
+        let p = self.store.project(project_id)?;
+        let dir = self.checkout_dir(&p, branch).await?.ok_or_else(|| Error::Invalid(format!("{branch} is not checked out.")))?;
+        let dir = dir.join(submodules::check_path(path)?);
+        // Without a `.git` of its own, git would read the project around it.
+        if !dir.join(".git").exists() {
+            return Err(Error::NotFound(format!("submodule {path}")));
+        }
+        let sub = Git::new(dir);
+        Ok(tokio::try_join!(sub.current_branch(), sub.wip_changes())?)
+    }
+
+    /// Commit every change inside the submodule at `path` of `branch`'s checkout, then stage its new pin there. A detached
+    /// submodule (`git submodule update` leaves it so) first gets a branch named like the project's, so the commit is on one.
+    /// Returns the commit and the submodule's branch.
+    pub async fn commit_submodule(&self, project_id: &str, branch: &str, path: &str, message: &str) -> Result<(String, String)> {
+        let message = message.trim();
+        if message.is_empty() {
+            return Err(Error::Invalid("Write a commit message.".into()));
+        }
+        let p = self.store.project(project_id)?;
+        let git = self.require_checkout(&p, branch).await?;
+        let s = self.submodule(&git, path).await?;
+        let Some(head) = s.head.as_deref() else {
+            return Err(Error::Invalid(format!("{} is not cloned.", s.path)));
+        };
+        let sub = self.git_at(&git.cwd().join(&s.path));
+        // Settled before anything moves, so a refusal leaves the submodule as it was. Some(true): the branch is made.
+        let make = match s.head_branch {
+            Some(_) => None,
+            None => {
+                let (exists, tip, _) = sub.try_run(&["rev-parse", "--verify", "-q", &format!("refs/heads/{branch}")]).await?;
+                if exists && tip.trim() != head {
+                    return Err(Error::Invalid(format!("{} already has a branch {branch} at another commit. Check out the branch to commit on in {} first.", s.path, s.path)));
+                }
+                Some(!exists)
+            }
+        };
+        sub.add_all().await?;
+        if !sub.has_staged().await? {
+            return Err(Error::Invalid(format!("Nothing to commit in {}.", s.path)));
+        }
+        match make {
+            Some(true) => sub.switch_create(branch, "HEAD").await?,
+            Some(false) => sub.switch(branch).await?,
+            None => {}
+        }
+        let sha = sub.commit(message).await?;
+        git.run(&["add", "--", &s.path]).await?;
+        self.changed(project_id);
+        Ok((sha, s.head_branch.unwrap_or_else(|| branch.to_string())))
     }
 
     pub async fn remove_submodule(&self, project_id: &str, path: &str) -> Result<()> {

@@ -780,6 +780,67 @@ async fn cm09_a_merge_commit_lists_what_it_brought_under_it() {
     assert!(list.as_array().unwrap().iter().all(|c| c.get("merged").is_none()), "{list:#}");
 }
 
+/// CM-15: a worktree's submodule changed inside only, its pin unmoved. Stage all & Commit is refused and names it. From
+/// its diff, the files inside are listed and committed there, detached on a new branch named like the worktree's; the new
+/// pin is staged and the project commits it. The next commit stays on that branch. Detached again at that branch's tip,
+/// the commit goes back on it; detached elsewhere, it is refused and nothing moves.
+#[tokio::test]
+async fn cm15_commit_inside_a_submodule_from_its_diff() {
+    let e = env().await;
+    // A local path as the submodule's URL: git refuses the file transport for submodules unless allowed.
+    let file = ["-c", "protocol.file.allow=always"];
+    let lib = e.root.join("lib");
+    std::fs::create_dir(&lib).unwrap();
+    sh(&lib, &["init", "-q", "-b", "main"]);
+    config(&lib, "t@example.com");
+    commit_file(&lib, "kit.txt", "1\n");
+    sh(&e.repo, &[&file[..], &["submodule", "add", "-q", lib.to_str().unwrap(), "libs/kit"]].concat());
+    sh(&e.repo, &["commit", "-qm", "add kit"]);
+    let wt = e.root.join("wt");
+    sh(&e.repo, &["worktree", "add", "-q", "-b", "feat/kit", wt.to_str().unwrap()]);
+    sh(&wt, &[&file[..], &["submodule", "update", "--init", "-q"]].concat());
+    let kit = wt.join("libs/kit");
+    config(&kit, "t@example.com");
+    let pin = rev(&kit, "HEAD");
+    std::fs::write(kit.join("kit.txt"), "2\n").unwrap();
+
+    let err = e.refused("workspace.commit", json!({ "branch": "feat/kit", "message": "bump", "all": true })).await;
+    assert!(err.contains("inside the submodule libs/kit"), "{err}");
+
+    let inside = e.call("submodules.files", json!({ "branch": "feat/kit", "path": "libs/kit" })).await;
+    assert_eq!(inside["branch"], Value::Null, "detached, as submodule update leaves it");
+    assert_eq!((inside["files"][0]["path"].as_str(), inside["files"][0]["status"].as_str()), (Some("kit.txt"), Some("M")));
+
+    let r = e.call("submodules.commit", json!({ "branch": "feat/kit", "path": "libs/kit", "message": "kit 2" })).await;
+    let sha = rev(&kit, "HEAD");
+    assert_eq!((r["branch"].as_str(), r["sha"].as_str()), (Some("feat/kit"), Some(sha.as_str())));
+    assert_eq!(e.head(&kit), "feat/kit");
+    assert_eq!(rev(&kit, "HEAD~1"), pin);
+    assert_eq!(git_out(&wt, &["diff", "--cached", "--name-only"]), "libs/kit", "the new pin is staged");
+    e.call("workspace.commit", json!({ "branch": "feat/kit", "message": "bump kit", "all": true })).await;
+    assert_eq!(rev(&wt, "HEAD:libs/kit"), sha);
+    assert_eq!(status(&wt), "");
+
+    std::fs::write(kit.join("kit.txt"), "3\n").unwrap();
+    assert_eq!(e.call("submodules.files", json!({ "branch": "feat/kit", "path": "libs/kit" })).await["branch"], "feat/kit");
+    e.call("submodules.commit", json!({ "branch": "feat/kit", "path": "libs/kit", "message": "kit 3" })).await;
+    assert_eq!(rev(&kit, "HEAD~1"), sha);
+
+    // As a submodule update after the project's commit leaves it.
+    sh(&kit, &["switch", "-q", "--detach", "feat/kit"]);
+    std::fs::write(kit.join("kit.txt"), "4\n").unwrap();
+    e.call("submodules.commit", json!({ "branch": "feat/kit", "path": "libs/kit", "message": "kit 4" })).await;
+    assert_eq!(e.head(&kit), "feat/kit");
+
+    sh(&kit, &["switch", "-q", "--detach", &pin]);
+    std::fs::write(kit.join("kit.txt"), "5\n").unwrap();
+    let tip = rev(&kit, "feat/kit");
+    let err = e.refused("submodules.commit", json!({ "branch": "feat/kit", "path": "libs/kit", "message": "kit 5" })).await;
+    assert!(err.contains("already has a branch feat/kit"), "{err}");
+    assert_eq!(rev(&kit, "feat/kit"), tip);
+    assert_eq!(git_out(&kit, &["diff", "--cached", "--name-only"]), "", "nothing staged by the refused commit");
+}
+
 // ---------------------------------------------------------------- Worktrees
 
 /// WT-01: a new branch opened in a worktree, committed to through the app, rebased in its worktree once main

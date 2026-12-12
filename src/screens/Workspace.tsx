@@ -26,6 +26,7 @@ import {
   usePendingBranches,
   useProjectPrefs,
   useProjects,
+  useSubmoduleFiles,
   useTagV,
   useWorktrees,
 } from "../api/hooks";
@@ -338,8 +339,10 @@ export function Workspace() {
   );
   // No textual diff: binary, unless a rename that changed nothing else.
   const binary = unchanged ? text === null : diff.data?.length === 0 && shown?.status !== "R";
-  // Blame needs a text diff of a file outside a stash. A blamed line's author opens its commit in the file's history.
-  const canBlame = !!shown && !image && !shownStash && !binary && blameFor === fileKey(shown);
+  const submodule = submoduleDiff(diff.data);
+  // Blame needs a text diff of a file outside a stash, and a loaded one: a submodule, which git can't blame, shows only then.
+  // A blamed line's author opens its commit in the file's history.
+  const canBlame = !!shown && !image && !shownStash && !binary && !diff.isLoading && !submodule && blameFor === fileKey(shown);
   const blame = useDiffBlame(pid, branch, mode, canBlame ? shown : undefined, diff.data, shownCommit, logged?.from, (sha) => openFileLog(fileLog ?? shown?.path ?? "", sha));
   const showPreview = markdown && preview && shown !== undefined && typeof text === "string";
   const staging = useLineStaging(pid, mode === "wip" && !commit && !stash && checkedOut ? branch : undefined, shown, !!(o?.inProgress || view?.inProgress));
@@ -1007,6 +1010,8 @@ export function Workspace() {
                         </button>
                       )}
                     </div>
+                    {/* Over the diff, not in it: the diff pane fills .diff. */}
+                    {mode === "wip" && !commit && !stash && checkedOut && branch && shown && changedInside(submodule) && <SubmoduleCommit key={shown.path} pid={pid} branch={branch} path={shown.path} />}
                     {/* Blame loads once the pointer is over the file's lines. */}
                     <div className="diff" onPointerOver={() => shown && blameFor !== fileKey(shown) && setBlameFor(fileKey(shown))}>
                       {(diff.isLoading || (unchanged && blobs.isLoading)) && shown && <Loading />}
@@ -1814,7 +1819,8 @@ export function MapDiff({
   // Like the code view's: loads once the pointer reaches the lines.
   const [blameFor, setBlameFor] = useState<string>();
   const binary = unchanged ? text === null : diff.data?.length === 0 && f?.status !== "R";
-  const canBlame = !!onHistory && !!f && !image && !binary && !showPreview && blameFor === file;
+  const submodule = submoduleDiff(diff.data);
+  const canBlame = !!onHistory && !!f && !image && !binary && !diff.isLoading && !submodule && !showPreview && blameFor === file;
   const blame = useDiffBlame(pid, branch, mode, canBlame ? f : undefined, diff.data, undefined, undefined, (sha) => f && onHistory?.(f.path, sha));
   // Its last lines on one side staged (or unstaged), findFile shows it on the other side: stay there once lines move back.
   useEffect(() => {
@@ -1888,6 +1894,7 @@ export function MapDiff({
           <Icon name="close" size={12} />
         </button>
       </div>
+      {mode === "wip" && f && changedInside(submodule) && <SubmoduleCommit key={f.path} pid={pid} branch={branch} path={f.path} />}
       <div className="diff" onPointerOver={() => blameFor !== file && setBlameFor(file)}>
         {(diff.isLoading || blobs.isLoading) && <Loading />}
         {diff.error && <div style={{ padding: 16 }}><ErrorBox error={diff.error} /></div>}
@@ -1927,6 +1934,71 @@ export function RevealFile({ root, path }: { root?: string; path: string }) {
     <button className="btn btn-sm btn-icon" aria-label="Open in file explorer" data-tip="Open in file explorer" onClick={() => revealPath(`${root}/${path}`).catch((e) => toast(String(e), "error"))}>
       <Icon name="folder" size={12} />
     </button>
+  );
+}
+
+/** git's diff of a submodule: the commit it points to on each side, "-dirty" when files changed inside. Its lines, else undefined. */
+const SUBMODULE_LINE = /^Subproject commit [0-9a-f]+(-dirty)?$/;
+const submoduleDiff = (hunks?: Hunk[]) => (hunks?.length === 1 && hunks[0].lines.length <= 2 && hunks[0].lines.every((l) => SUBMODULE_LINE.test(l.text)) ? hunks[0].lines : undefined);
+const changedInside = (lines?: Hunk["lines"]) => !!lines?.some((l) => l.kind === "+" && l.text.endsWith("-dirty"));
+
+/** Files changed inside a submodule show in the project only as "-dirty" on its pointer, which the project cannot commit.
+ *  They are committed in the submodule from here, and its new pin gets staged in the project. */
+function SubmoduleCommit({ pid, branch, path }: { pid: string; branch: string; path: string }) {
+  const inside = useSubmoduleFiles(pid, branch, path);
+  const [message, setMessage] = useState("");
+  const commit = useAction<{ sha: string; branch: string }, { projectId: string; branch: string; path: string; message: string }>("submodules.commit", {
+    invalidate: [["overview", pid], ["files", pid], ["diff", pid], ["submoduleFiles", pid]],
+    success: (r, v) => `Committed in ${v.path} on ${r.branch}: ${v.message.split("\n")[0]}`,
+  });
+  const files = inside.data?.files ?? [];
+  const on = inside.data?.branch;
+  const canCommit = !!message.trim() && files.length > 0 && !commit.isPending;
+  const run = () => canCommit && commit.mutate({ projectId: pid, branch, path, message: message.trim() }, { onSuccess: () => setMessage("") });
+  return (
+    <section className="sm-notes sub-commit" aria-label={`Changes inside ${path}`}>
+      <div className="sm-note">
+        <Icon name="alert" size={14} className="c-warn" />
+        <span>
+          Changed inside the submodule <span className="mono">{path}</span>. Commit these files in the submodule first, then commit its new pin here.
+        </span>
+      </div>
+      {inside.error ? (
+        <div className="sm-note"><ErrorBox error={inside.error} /></div>
+      ) : (
+        <ul className="sm-note sub-files">
+          {inside.isLoading && <li className="faint">Reading the submodule…</li>}
+          {files.map((f) => (
+            <li key={f.path}>
+              <span className={`file-st ${{ A: "c-add", D: "c-del", C: "c-acc", M: "c-mod", R: "c-mod", " ": "faint" }[f.status] ?? "faint"}`}>{f.status}</span>
+              <span className="mono grow ellipsis" data-tip={f.path} data-tip-overflow>{f.path}</span>
+              <span className="row mono file-nums">
+                <span className="c-add">{f.additions > 0 && `+${f.additions}`}</span>
+                <span className="c-del">{f.deletions > 0 && `−${f.deletions}`}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="sm-note">
+        <input
+          className="input"
+          placeholder="Commit message"
+          aria-label={`Commit message for ${path}`}
+          value={message}
+          onChange={(e) => setMessage(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && run()}
+        />
+        <button className="btn btn-sm btn-primary" disabled={!canCommit} onClick={run}>
+          <Busy on={commit.isPending}>Commit in {path}</Busy>
+        </button>
+      </div>
+      {inside.data && (
+        <div className="sm-note faint">
+          {on ? <span>On branch <span className="mono">{on}</span>.</span> : <span>Detached, so the commit goes on branch <span className="mono">{branch}</span>.</span>}
+        </div>
+      )}
+    </section>
   );
 }
 
