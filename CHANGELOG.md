@@ -14,6 +14,8 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+## [0.47.2] - 2026-12-12
+
 ### Fixed (App)
 
 - Switch, merge and pull now move submodule clones to the pins the change brings.
