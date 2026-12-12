@@ -14,6 +14,12 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Fixed (App)
+
+- Switch, merge and pull now move submodule clones to the pins the change brings.
+- Push first sends submodule commits that a pin points at and no remote has, so the remote never gets a pin nobody can fetch.
+- Deleting a worktree now names the submodule whose copy holds unpushed commits.
+
 ## [0.47.1] - 2026-12-12
 
 ### Added (App)
