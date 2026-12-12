@@ -7570,9 +7570,12 @@ impl Gitnetix {
         }
         // Removing also deletes the worktree's submodule clones: keep commits that exist nowhere else.
         if !force && checkout {
-            let (_, unpushed, _) = Git::new(path).try_run(&["submodule", "foreach", "--recursive", "--quiet", "git rev-list -n1 HEAD --branches --not --remotes"]).await?;
-            if !unpushed.trim().is_empty() {
-                return Err(Error::Invalid(format!("A submodule in {path} has commits that are not pushed. Push them first.")));
+            // Prints the path of each submodule holding such commits, so the refusal can name it.
+            let each = r#"test -z "$(git rev-list -n1 HEAD --branches --not --remotes)" || echo "$displaypath""#;
+            let (_, unpushed, _) = Git::new(path).try_run(&["submodule", "foreach", "--recursive", "--quiet", each]).await?;
+            let subs: Vec<&str> = unpushed.lines().filter(|l| !l.is_empty()).collect();
+            if !subs.is_empty() {
+                return Err(Error::Invalid(format!("Deleting the worktree would delete commits that are not pushed, in its copy of {}. Push them first.", subs.join(", "))));
             }
         }
         // The one hook waited for: it runs in the worktree while its files are still there (to copy some out), and when

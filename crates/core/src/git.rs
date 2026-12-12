@@ -407,6 +407,19 @@ fn plain_ref(name: &str) -> bool {
     !name.strip_prefix("origin/").unwrap_or(name).starts_with('-')
 }
 
+/// `(path, commit)` of each submodule pin in `git ls-tree -z` output.
+fn gitlinks(out: &str) -> Vec<(&str, &str)> {
+    out.split('\0')
+        .filter_map(|e| {
+            let (meta, path) = e.split_once('\t')?;
+            match meta.split(' ').collect::<Vec<_>>()[..] {
+                ["160000", _, sha] => Some((path, sha)),
+                _ => None,
+            }
+        })
+        .collect()
+}
+
 fn parse_refs(out: &str) -> RefList {
     let mut r = RefList::default();
     let mut tags = Vec::new();
@@ -1124,16 +1137,24 @@ impl Git {
     /// Switch branch. Uncommitted work comes along (git's default when it
     /// does not conflict with the target).
     pub async fn switch(&self, name: &str) -> Result<()> {
-        self.run(&["switch", name]).await.map(|_| ())
+        self.moving_head(&["switch", name]).await
     }
 
     /// Detach HEAD at `rev` (uncommitted work comes along, like a switch).
     pub async fn switch_detach(&self, rev: &str) -> Result<()> {
-        self.run(&["switch", "--detach", rev]).await.map(|_| ())
+        self.moving_head(&["switch", "--detach", rev]).await
     }
 
     pub async fn switch_create(&self, name: &str, from: &str) -> Result<()> {
-        self.run(&["switch", "--no-track", "-c", name, from]).await.map(|_| ())
+        self.moving_head(&["switch", "--no-track", "-c", name, from]).await
+    }
+
+    /// Runs `args`, which may move HEAD, then has the submodule clones follow their pins ([`Git::follow_pins`]).
+    async fn moving_head(&self, args: &[&str]) -> Result<()> {
+        let old = self.pinned_head().await;
+        self.run(args).await?;
+        self.follow_pins(old).await;
+        Ok(())
     }
 
     pub async fn delete_branch(&self, name: &str, force: bool) -> Result<()> {
@@ -1984,11 +2005,156 @@ impl Git {
                 return Err(Error::Invalid(format!("{by}'s policy: changes reach {to} through a pull request, not a direct push")));
             }
         }
+        self.push_pinned(args).await?;
         let (ok, out, err) = self.try_run(args).await?;
         if !ok {
             return Err(Error::Git { cmd: "push".into(), stderr: err.trim().into() });
         }
         Ok(format!("{out}{err}").trim().to_string())
+    }
+
+    /// Before a push (`args`) moves submodule pins on the remote, pushes the submodule commits they now point at that no
+    /// remote has, else the remote gets pins nobody can fetch. Refused when one can't go. Only the pins this push moves,
+    /// as git's own `--recurse-submodules=check`: an older one nobody can fetch does not block it.
+    async fn push_pinned(&self, args: &[&str]) -> Result<()> {
+        let mut plain = args.iter().skip(1).filter(|a| !a.starts_with('-'));
+        let Some(remote) = plain.next() else { return Ok(()) };
+        for spec in plain {
+            let spec = spec.trim_start_matches('+');
+            let (src, dst) = spec.split_once(':').unwrap_or((spec, spec));
+            if src.is_empty() || dst.starts_with("refs/tags/") {
+                continue;
+            }
+            let name = dst.strip_prefix("refs/heads/").unwrap_or(dst);
+            // Against the remote's copy as last fetched; none (a new branch) and every pin counts.
+            let moved = self.moved_pins(&format!("refs/remotes/{remote}/{name}"), src).await?;
+            if moved.is_empty() {
+                continue;
+            }
+            let checkouts = self.worktrees().await?;
+            for (path, sha, _) in &moved {
+                self.push_pin(&checkouts, name, path, sha).await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The submodule pins `to` has and `from` has not (a missing `from` has none), as (path, commit, `from`'s pin there).
+    /// Where `.gitmodules` at `to` puts them: no such file, the usual case, costs this one call.
+    async fn moved_pins(&self, from: &str, to: &str) -> Result<Vec<(String, String, Option<String>)>> {
+        let (ok, listed, _) = self.try_run(&["config", "-z", "--blob", &format!("{to}:.gitmodules"), "--get-regexp", r"^submodule\..*\.path$"]).await?;
+        let paths: Vec<&str> = listed.split('\0').filter_map(|e| e.split_once('\n').map(|(_, p)| p)).collect();
+        if !ok || paths.is_empty() {
+            return Ok(Vec::new());
+        }
+        let (_, now, _) = self.try_run(&[&["ls-tree", "-z", to, "--"][..], &paths].concat()).await?;
+        let (_, had, _) = self.try_run(&[&["ls-tree", "-z", from, "--"][..], &paths].concat()).await?;
+        let had = gitlinks(&had);
+        let was = |path: &str| had.iter().find(|(p, _)| *p == path).map(|(_, s)| s.to_string());
+        Ok(gitlinks(&now).into_iter().filter(|p| !had.contains(p)).map(|(path, sha)| (path.to_string(), sha.to_string(), was(path))).collect())
+    }
+
+    /// HEAD before something that may move it, for [`Git::follow_pins`]; None without `.gitmodules`, no pin to follow.
+    async fn pinned_head(&self) -> Option<String> {
+        if !self.cwd.join(".gitmodules").exists() {
+            return None;
+        }
+        self.rev_parse("HEAD").await.ok()
+    }
+
+    /// After a switch, pull or merge moved HEAD from `old`, each submodule clone that sat on its old pin with nothing
+    /// uncommitted checks out the new one, as `git submodule update` does. Left behind, it shows as a change, and
+    /// committing that puts the old pin back. Best effort: a clone that can't follow stays as it was, in the Logs.
+    async fn follow_pins(&self, old: Option<String>) {
+        let Some(old) = old else { return };
+        if let Err(e) = self.try_follow_pins(&old).await {
+            crate::log::info(format!("Submodules in {} kept their old pins: {e}", self.cwd.display()));
+        }
+    }
+
+    async fn try_follow_pins(&self, old: &str) -> Result<()> {
+        let mut checkouts = None;
+        for (path, sha, was) in self.moved_pins(old, "HEAD").await? {
+            let dir = self.cwd.join(&path);
+            // A submodule new here has no clone to move: `git submodule update --init` fetches it when asked.
+            let Some(was) = was.filter(|_| dir.join(".git").exists()) else { continue };
+            let sub = Git { cwd: dir, index: None, protected: None, ..self.clone() };
+            // Moved or changed inside, the clone is the user's work: it stays.
+            let (_, head, _) = sub.try_run(&["rev-parse", "HEAD"]).await?;
+            let (_, changed, _) = sub.try_run(&["status", "--porcelain", "--untracked-files=no"]).await?;
+            if head.trim() != was || !changed.trim().is_empty() {
+                continue;
+            }
+            let commit = format!("{sha}^{{commit}}");
+            let mut here = sub.try_run(&["cat-file", "-e", &commit]).await?.0;
+            // Merged before any push, the commit may be only in the clone that made it, in another checkout.
+            if !here {
+                if checkouts.is_none() {
+                    checkouts = Some(self.worktrees().await?);
+                }
+                for w in checkouts.iter().flatten() {
+                    let other = Path::new(&w.path).join(&path);
+                    if other.join(".git").exists() && Git::new(&other).try_run(&["cat-file", "-e", &commit]).await?.0 {
+                        here = sub.try_run(&["fetch", "-q", &other.to_string_lossy(), &sha]).await?.0;
+                        break;
+                    }
+                }
+            }
+            // Here already, it needs no fetch: one by its id leaves no ref on it, and `submodule update` would then fetch
+            // from the remote, which may not have it yet.
+            let mut update = vec!["submodule", "update"];
+            if here {
+                update.push("--no-fetch");
+            }
+            update.extend(["--", &path]);
+            let (ok, _, err) = self.try_run(&update).await?;
+            if !ok {
+                crate::log::info(format!("{path} in {} stays on {}: {}", self.cwd.display(), &was[..was.len().min(7)], err.trim()));
+            }
+        }
+        Ok(())
+    }
+
+    /// Pushes commit `sha` of the submodule at `path` from the first of `checkouts` whose clone holds it on a branch (the
+    /// worktree a submodule commit was made in, say), the checked out one first.
+    async fn push_pin(&self, checkouts: &[WorktreeInfo], name: &str, path: &str, sha: &str) -> Result<()> {
+        let short = &sha[..sha.len().min(7)];
+        // A clone that has it on no branch (fetched by its id, to follow a pin): another checkout's may hold it on one.
+        let mut branchless = false;
+        for w in checkouts {
+            let dir = Path::new(&w.path).join(path);
+            if !dir.join(".git").exists() {
+                continue;
+            }
+            // The same sign-ins; the branch policy is the project repository's, not this one's.
+            let sub = Git { cwd: dir, index: None, protected: None, ..self.clone() };
+            // Fails in a clone without the commit: another checkout's may have it.
+            let (ok, unpushed, _) = sub.try_run(&["rev-list", "-n1", sha, "--not", "--remotes"]).await?;
+            if !ok {
+                continue;
+            }
+            if unpushed.trim().is_empty() {
+                return Ok(());
+            }
+            let (_, holders, _) = sub.try_run(&["for-each-ref", "--contains", sha, "--format=%(refname:short)", "refs/heads/"]).await?;
+            let (_, head, _) = sub.try_run(&["symbolic-ref", "-q", "--short", "HEAD"]).await?;
+            let mut holders = holders.lines().filter(|b| plain_ref(b));
+            let Some(branch) = holders.clone().find(|b| *b == head.trim()).or_else(|| holders.next()) else {
+                branchless = true;
+                continue;
+            };
+            // shortcut: one level, the pushed submodule's own submodule pins are not checked; recurse here if someone nests them.
+            let (ok, _, err) = sub.try_run(&["push", "origin", branch]).await?;
+            if !ok {
+                return Err(Error::Invalid(format!("{name} points {path} at {short}, a commit no remote has, and pushing {path}'s branch {branch} failed: {}", err.trim())));
+            }
+            return Ok(());
+        }
+        if branchless {
+            return Err(Error::Invalid(format!("{name} points {path} at {short}, a commit no remote has and no branch in {path} holds. Put it on a branch there and push that first.")));
+        }
+        // No clone has it, so nothing can push it: git's own check lets such a pin through too.
+        Ok(())
     }
 
     /// Delete `tag` on origin; false when origin didn't have it.
@@ -2019,8 +2185,13 @@ impl Git {
     /// this pulls; elsewhere it fetches straight into the ref (ff-only too).
     pub async fn pull_ff(&self, branch: &str, upstream: &str, checked_out: bool) -> Result<String> {
         let (ok, out, err) = if checked_out {
+            let old = self.pinned_head().await;
             // --no-rebase: with pull.rebase set, git refuses any uncommitted change, even ones the fast-forward leaves alone.
-            self.try_run(&["pull", "--ff-only", "--no-rebase"]).await?
+            let pulled = self.try_run(&["pull", "--ff-only", "--no-rebase"]).await?;
+            if pulled.0 {
+                self.follow_pins(old).await;
+            }
+            pulled
         } else {
             let (remote, rbranch) = upstream.split_once('/').unwrap_or(("origin", upstream));
             self.try_run(&["fetch", remote, &format!("refs/heads/{rbranch}:refs/heads/{branch}")]).await?
@@ -2160,14 +2331,16 @@ impl Git {
     }
 
     pub async fn merge_ff_only(&self, from: &str) -> Result<()> {
-        self.run(&["merge", "--ff-only", from]).await.map(|_| ())
+        self.moving_head(&["merge", "--ff-only", from]).await
     }
 
     /// Merge commit in the current checkout. Returns false when it stopped on conflicts,
     /// left in progress; any other failure is aborted.
     pub async fn merge_start(&self, from: &str, message: &str) -> Result<bool> {
+        let old = self.pinned_head().await;
         let (ok, _, err) = self.try_run(&["merge", "--no-ff", "-m", message, from]).await?;
         if ok {
+            self.follow_pins(old).await;
             return Ok(true);
         }
         if !self.conflicted_files().await?.is_empty() {
@@ -2179,11 +2352,13 @@ impl Git {
 
     /// Merge commit in the current checkout. On failure the merge is aborted.
     pub async fn merge_no_ff(&self, from: &str, message: &str) -> Result<String> {
+        let old = self.pinned_head().await;
         let (ok, _, err) = self.try_run(&["merge", "--no-ff", "-m", message, from]).await?;
         if !ok {
             let _ = self.try_run(&["merge", "--abort"]).await;
             return Err(Error::Git { cmd: "merge".into(), stderr: err.trim().into() });
         }
+        self.follow_pins(old).await;
         self.rev_parse("HEAD").await
     }
 
@@ -2805,6 +2980,13 @@ pub fn truncate_utf8(s: &mut String, max: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gitlinks_are_the_submodule_pins_of_ls_tree() {
+        let out = "100644 blob aaa\tREADME.md\0160000 commit bbb\tlibs/kit\0040000 tree ccc\tlibs\0160000 commit ddd\tlibs/my lib\0";
+        assert_eq!(gitlinks(out), [("libs/kit", "bbb"), ("libs/my lib", "ddd")]);
+        assert_eq!(gitlinks(""), []);
+    }
 
     #[test]
     fn describe_output_reads_from_the_right() {

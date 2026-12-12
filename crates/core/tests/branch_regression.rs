@@ -448,6 +448,60 @@ async fn br27_a_branch_built_on_a_merged_one_targets_its_parent() {
     assert_eq!(e.view("feat/b").await["parent"], "release/6.0.0", "fix/a gone, feat/b keeps its target");
 }
 
+/// BR-28: a submodule pinned at another commit on each branch. Its clone takes each branch's pin on a switch, and the pin
+/// a merge or a pull brings, so the project shows nothing to commit (left on the old pin, the clone showed as a change,
+/// and Stage all & Commit put the old pin back). A clone with uncommitted work inside stays where it is.
+#[tokio::test]
+async fn br28_submodule_clones_follow_the_pins_a_switch_merge_or_pull_brings() {
+    let e = env().await;
+    // A local path as the submodule's URL: git refuses the file transport for submodules unless allowed.
+    let file = ["-c", "protocol.file.allow=always"];
+    let lib = e.root.join("lib");
+    std::fs::create_dir(&lib).unwrap();
+    sh(&lib, &["init", "-q", "-b", "main"]);
+    config(&lib, "t@example.com");
+    let mut kits = Vec::new();
+    for n in ["1\n", "2\n", "3\n"] {
+        commit_file(&lib, "kit.txt", n);
+        kits.push(rev(&lib, "HEAD"));
+    }
+    let [one, two, three] = [&kits[0], &kits[1], &kits[2]];
+    sh(&e.repo, &[&file[..], &["submodule", "add", "-q", lib.to_str().unwrap(), "libs/kit"]].concat());
+    let kit = e.repo.join("libs/kit");
+    // main pins one, feat/two pins two; plain git leaves the clone where it was.
+    sh(&kit, &["switch", "-q", "--detach", one]);
+    sh(&e.repo, &["commit", "-qam", "add kit"]);
+    sh(&e.repo, &["switch", "-qc", "feat/two"]);
+    sh(&kit, &["switch", "-q", "--detach", two]);
+    sh(&e.repo, &["commit", "-qam", "kit two"]);
+    sh(&e.repo, &["switch", "-q", "main"]);
+    sh(&kit, &["switch", "-q", "--detach", one]);
+    let follows = |sha: &str| (rev(&kit, "HEAD"), status(&e.repo)) == (sha.to_string(), String::new());
+
+    e.call("workspace.switch", json!({ "branch": "feat/two" })).await;
+    assert!(follows(two), "switched to feat/two: {}", status(&e.repo));
+    e.call("workspace.switch", json!({ "branch": "main" })).await;
+    assert!(follows(one), "back on main: {}", status(&e.repo));
+
+    e.call("branches.merge", json!({ "branch": "feat/two", "into": "main" })).await;
+    assert!(follows(two), "feat/two merged into main: {}", status(&e.repo));
+
+    // A teammate moves main's pin to three; the clone already fetched it.
+    sh(&e.repo, &["push", "-q", "origin", "main"]);
+    let other = e.teammate("main");
+    sh(&other, &["update-index", "--cacheinfo", &format!("160000,{three},libs/kit")]);
+    sh(&other, &["commit", "-qm", "kit three"]);
+    sh(&other, &["push", "-q", "origin", "main"]);
+    sh(&kit, &["fetch", "-q", "origin"]);
+    e.call("branches.pull", json!({ "branch": "main" })).await;
+    assert!(follows(three), "pulled main: {}", status(&e.repo));
+
+    std::fs::write(kit.join("kit.txt"), "mine\n").unwrap();
+    e.call("workspace.switch", json!({ "branch": "feat/two" })).await;
+    assert_eq!(rev(&kit, "HEAD"), *three, "uncommitted work inside: the clone stays");
+    assert_eq!(std::fs::read_to_string(kit.join("kit.txt")).unwrap(), "mine\n");
+}
+
 // ---------------------------------------------------------------- Suggested actions
 
 /// feat/x pushed with a.txt, then a teammate pushes `theirs` (file, body) on top, fetched here.
@@ -839,6 +893,63 @@ async fn cm15_commit_inside_a_submodule_from_its_diff() {
     assert!(err.contains("already has a branch feat/kit"), "{err}");
     assert_eq!(rev(&kit, "feat/kit"), tip);
     assert_eq!(git_out(&kit, &["diff", "--cached", "--name-only"]), "", "nothing staged by the refused commit");
+}
+
+/// CM-16: a commit inside a worktree's submodule, its pin committed, the branch squash merged into main with push from
+/// the main checkout. The submodule's branch is pushed to its own origin first, from the worktree's clone (the main
+/// checkout's lacks the commit), so origin's main pins a commit others can fetch, and the worktree then deletes without
+/// force. Again with the submodule's origin unreachable: main is merged, but not pushed, and the error names the
+/// submodule and its branch.
+#[tokio::test]
+async fn cm16_a_push_pushes_the_submodule_commits_it_pins_first() {
+    let e = env().await;
+    // A local path as the submodule's URL: git refuses the file transport for submodules unless allowed.
+    let file = ["-c", "protocol.file.allow=always"];
+    let lib = e.root.join("lib");
+    std::fs::create_dir(&lib).unwrap();
+    sh(&lib, &["init", "-q", "-b", "main"]);
+    config(&lib, "t@example.com");
+    commit_file(&lib, "kit.txt", "1\n");
+    sh(&e.repo, &[&file[..], &["submodule", "add", "-q", lib.to_str().unwrap(), "libs/kit"]].concat());
+    sh(&e.repo, &["commit", "-qm", "add kit"]);
+    sh(&e.repo, &["push", "-q", "origin", "main"]);
+    let merge = |branch: &str| json!({ "branch": branch, "into": "main", "deleteBranch": true, "squash": true, "squashAi": false, "rebase": true, "push": true, "stay": false });
+
+    // The worktree, its submodule changed and committed from its diff, the new pin committed.
+    let worktree = |name: &str, branch: &str, body: &str| {
+        let wt = e.root.join(name);
+        sh(&e.repo, &["worktree", "add", "-q", "-b", branch, wt.to_str().unwrap()]);
+        sh(&wt, &[&file[..], &["submodule", "update", "--init", "-q"]].concat());
+        config(&wt.join("libs/kit"), "t@example.com");
+        std::fs::write(wt.join("libs/kit/kit.txt"), body).unwrap();
+        wt
+    };
+    let wt = worktree("wt", "feat/kit", "2\n");
+    e.call("submodules.commit", json!({ "branch": "feat/kit", "path": "libs/kit", "message": "kit 2" })).await;
+    e.call("workspace.commit", json!({ "branch": "feat/kit", "message": "bump kit", "all": true })).await;
+    let sha = rev(&wt.join("libs/kit"), "HEAD");
+    assert_eq!(rev(&e.repo.join("libs/kit"), &format!("{sha}^{{commit}}")), "", "only the worktree's clone has it");
+
+    let r = e.call("branches.merge", merge("feat/kit")).await;
+    assert_eq!((r["pushed"].as_bool(), r["pushError"].as_str()), (Some(true), None), "{r:#}");
+    assert_eq!(rev(&lib, "feat/kit"), sha, "the submodule's branch went to its origin");
+    assert_eq!(git_out(&e.origin, &["rev-parse", "main:libs/kit"]), sha, "origin's main pins it");
+    e.call("worktrees.remove", json!({ "branch": "feat/kit", "path": wt.to_string_lossy() })).await;
+    assert!(!wt.exists());
+    // The main checkout's clone followed the merged pin (BR-28), fetched from the worktree's: on no branch there, which
+    // is why the push above went from the worktree's.
+    assert_eq!((rev(&e.repo.join("libs/kit"), "HEAD"), status(&e.repo)), (sha.clone(), String::new()));
+
+    let wt = worktree("wt2", "feat/kit2", "3\n");
+    e.call("submodules.commit", json!({ "branch": "feat/kit2", "path": "libs/kit", "message": "kit 3" })).await;
+    e.call("workspace.commit", json!({ "branch": "feat/kit2", "message": "bump kit again", "all": true })).await;
+    sh(&wt.join("libs/kit"), &["remote", "set-url", "origin", e.root.join("gone").to_str().unwrap()]);
+    let pushed = rev(&e.origin, "main");
+    let r = e.call("branches.merge", merge("feat/kit2")).await;
+    let err = r["pushError"].as_str().unwrap_or_default();
+    assert!(r["pushed"] == false && err.contains("libs/kit's branch feat/kit2"), "{r:#}");
+    assert_eq!(rev(&e.origin, "main"), pushed, "origin's main kept the pin others can fetch");
+    assert_eq!(git_out(&e.repo, &["rev-parse", "main:libs/kit"]), rev(&wt.join("libs/kit"), "HEAD"), "merged all the same");
 }
 
 // ---------------------------------------------------------------- Worktrees

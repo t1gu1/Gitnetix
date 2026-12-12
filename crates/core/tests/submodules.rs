@@ -191,7 +191,7 @@ async fn worktree_gets_submodules() {
     sh(&Path::new(&wt).join("ui-kit"), &[&id[..], &["commit", "-qam", "local"]].concat());
     sh(Path::new(&wt), &[&id[..], &["commit", "-qam", "bump"]].concat());
     let err = rpc::call(&k, "worktrees.remove", json!({ "projectId": pid, "path": wt })).await.unwrap_err().to_string();
-    assert!(err.contains("not pushed"), "{err}");
+    assert!(err.contains("not pushed") && err.contains("copy of ui-kit"), "{err}");
     call(&k, "worktrees.remove", json!({ "projectId": pid, "path": wt, "force": true })).await;
     assert!(!Path::new(&wt).exists());
 }
