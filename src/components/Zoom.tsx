@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { t } from "../i18n";
 import { Icon } from "./Icon";
 
 type Pt = { x: number; y: number };
@@ -127,11 +128,11 @@ export function Zoom({ name, onClose, onStep, onDownload, children }: { name: st
         </div>
       </div>
       {onDownload && (
-        <button type="button" className="ag-zoom-close ag-zoom-download" aria-label={`Download ${name}`} data-tip="Download" onClick={onDownload}>
+        <button type="button" className="ag-zoom-close ag-zoom-download" aria-label={t("Download {name}", { name })} data-tip={t("Download")} onClick={onDownload}>
           <Icon name="download" />
         </button>
       )}
-      <button type="button" className="ag-zoom-close" aria-label="Close full screen" autoFocus onClick={onClose}>
+      <button type="button" className="ag-zoom-close" aria-label={t("Close full screen")} autoFocus onClick={onClose}>
         <Icon name="close" />
       </button>
     </div>,

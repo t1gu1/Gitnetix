@@ -4,14 +4,15 @@ import { useAction, useConfig, useProjectPrefs } from "../api/hooks";
 import type { Config, Project } from "../api/types";
 import { Icon } from "../components/Icon";
 import { SheetBox, SheetLabel, SheetLink, SheetRow } from "../components/Sheet";
-import { plural } from "../lib/format";
+import { t, tn } from "../i18n";
 import { useNav } from "../lib/nav";
 import { copyToClipboard } from "../lib/toast";
 
 /* The files copied or linked into new worktrees: for every project (App › Worktrees) and for the open one. */
 
-const COPIED = "Git leaves ignored files out of a new worktree. These are copied from the main checkout into it when the project has them: a knowledge graph, .env, local settings.";
-const LINKED = "Linked, not copied: the worktree reads and writes the main checkout's own, so it takes no space and changes show in both. For big folders shared by every branch. On Windows, folders need Developer Mode on. A path in both lists is linked.";
+// Functions, not constants: their texts are translated while the page renders.
+const copiedTip = () => t("Git leaves ignored files out of a new worktree. These are copied from the main checkout into it when the project has them: a knowledge graph, .env, local settings.");
+const linkedTip = () => t("Linked, not copied: the worktree reads and writes the main checkout's own, so it takes no space and changes show in both. For big folders shared by every branch. On Windows, folders need Developer Mode on. A path in both lists is linked.");
 
 /** The paths every project gets, under a project's own: faint, changed in App › Worktrees. */
 type Inherited = { paths: string[]; tip: string; edit?: () => void; editLabel: string };
@@ -36,13 +37,13 @@ function PathBox({ title, tip, sub, paths, onSave, group, inherited, linked }: {
       <div key={p} className="wtp-row">
         {icon(p)}
         <span className="mono ellipsis grow">{p}</span>
-        <button className="btn btn-ghost btn-icon btn-sm wtp-x" aria-label={`Remove ${p}`} data-tip="Remove" onClick={() => onSave(paths.filter((x) => x !== p))}>
+        <button className="btn btn-ghost btn-icon btn-sm wtp-x" aria-label={t("Remove {path}", { path: p })} data-tip={t("Remove")} onClick={() => onSave(paths.filter((x) => x !== p))}>
           <Icon name="trash" size={12} />
         </button>
       </div>
     ))
   ) : (
-    <p className="hint wtp-none">None yet.</p>
+    <p className="hint wtp-none">{t("None yet.")}</p>
   );
   return (
     <section className="sheet-box" aria-label={title}>
@@ -53,7 +54,7 @@ function PathBox({ title, tip, sub, paths, onSave, group, inherited, linked }: {
           <span className="sheet-aside">
             <button className="btn btn-ghost btn-sm" onClick={() => copyToClipboard(paths.join("\n"))}>
               <Icon name="copy" size={12} />
-              Copy list
+              {t("Copy list")}
             </button>
           </span>
         )}
@@ -71,8 +72,8 @@ function PathBox({ title, tip, sub, paths, onSave, group, inherited, linked }: {
         >
           <input
             className="input mono grow"
-            aria-label={`Add a path to ${title}`}
-            placeholder="A path from the project root"
+            aria-label={linked ? t("Add a path to Linked") : t("Add a path to Copied")}
+            placeholder={t("A path from the project root")}
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
             onPaste={(e) => {
@@ -85,14 +86,14 @@ function PathBox({ title, tip, sub, paths, onSave, group, inherited, linked }: {
           />
           <button className="btn btn-sm" disabled={!path || listed}>
             <Icon name="plus" size={12} />
-            Add
+            {t("Add")}
           </button>
         </form>
-        {path && listed && <p className="hint">{path} is in the list.</p>}
+        {path && listed && <p className="hint">{t("{path} is in the list.", { path })}</p>}
         {inherited && inherited.paths.length > 0 && (
           <>
             <div className="wtp-lab">
-              <SheetLabel>Every project</SheetLabel>
+              <SheetLabel>{t("Every project")}</SheetLabel>
               {inherited.edit && (
                 <button className="sheet-val" onClick={inherited.edit}>
                   {inherited.editLabel}
@@ -114,7 +115,7 @@ function PathBox({ title, tip, sub, paths, onSave, group, inherited, linked }: {
 }
 
 /** What a project adds to the lists every project gets: "2 copied · 1 linked". */
-const ownCount = (p: Project) => [p.worktreeFiles?.length && `${p.worktreeFiles.length} copied`, p.worktreeLinks?.length && `${p.worktreeLinks.length} linked`].filter(Boolean).join(" · ");
+const ownCount = (p: Project) => [p.worktreeFiles?.length && tn(p.worktreeFiles.length, "{n} copied", "{n} copied"), p.worktreeLinks?.length && tn(p.worktreeLinks.length, "{n} linked", "{n} linked")].filter(Boolean).join(" · ");
 
 /** App › Worktrees: the paths copied and linked into every project's new worktrees, then what each project adds to them. `open` opens the open project's own page. */
 export function WorktreesSection({ cfg, open }: { cfg: Config; open?: (id: string) => void }) {
@@ -123,19 +124,19 @@ export function WorktreesSection({ cfg, open }: { cfg: Config; open?: (id: strin
   return (
     <>
       <div className="wtp-grid">
-        <PathBox title="Copied" tip={COPIED} sub={plural(cfg.worktreeFiles.length, "path")} paths={cfg.worktreeFiles} onSave={(files) => save.mutate({ files })} />
-        <PathBox title="Linked" tip={LINKED} sub={plural(cfg.worktreeLinks.length, "path")} paths={cfg.worktreeLinks} onSave={(links) => save.mutate({ links })} linked />
+        <PathBox title={t("worktree files|Copied")} tip={copiedTip()} sub={tn(cfg.worktreeFiles.length, "{n} path", "{n} paths")} paths={cfg.worktreeFiles} onSave={(files) => save.mutate({ files })} />
+        <PathBox title={t("worktree files|Linked")} tip={linkedTip()} sub={tn(cfg.worktreeLinks.length, "{n} path", "{n} paths")} paths={cfg.worktreeLinks} onSave={(links) => save.mutate({ links })} linked />
       </div>
       {cfg.projects.length > 0 && (
-        <SheetBox title="Each project's own" sub="added to the lists above">
+        <SheetBox title={t("Each project's own")} sub={t("added to the lists above")}>
           <div className="sheet-col">
             {cfg.projects.map((p) => {
               const own = ownCount(p);
               return open && p.id === nav.projectId ? (
-                <SheetLink key={p.id} label={p.name} value={own || "None"} none={!own} onClick={() => open("projectFiles")} />
+                <SheetLink key={p.id} label={p.name} value={own || t("None")} none={!own} onClick={() => open("projectFiles")} />
               ) : (
                 <SheetRow key={p.id} label={p.name}>
-                  <span className={`sheet-v${own ? "" : " none"}`}>{own || "None"}</span>
+                  <span className={`sheet-v${own ? "" : " none"}`}>{own || t("None")}</span>
                 </SheetRow>
               );
             })}
@@ -152,27 +153,27 @@ export function ProjectFilesPage({ project: p, open }: { project: Project; open?
   const c = useConfig().data;
   const cfg = { files: c?.worktreeFiles ?? [], links: c?.worktreeLinks ?? [] };
   const edit = open && (() => open("worktrees"));
-  const sub = (own: number, all: number) => (!all ? plural(own, "path") : own ? `${own} + ${all} from every project` : `${all} from every project`);
+  const sub = (own: number, all: number) => (!all ? tn(own, "{n} path", "{n} paths") : own ? tn(all, "{own} + {n} from every project", "{own} + {n} from every project", { own }) : tn(all, "{n} from every project", "{n} from every project"));
   return (
     <div className="wtp-grid">
       <PathBox
-        title="Copied"
-        tip={COPIED}
+        title={t("worktree files|Copied")}
+        tip={copiedTip()}
         sub={sub(prefs.worktreeFiles.length, cfg.files.length)}
         paths={prefs.worktreeFiles}
         onSave={prefs.setWorktreeFiles}
         group={p.name}
-        inherited={{ paths: cfg.files, tip: "From App › Worktrees: copied into every project's new worktrees. Linked instead when the Linked list has it too.", edit, editLabel: "Edit in App › Worktrees" }}
+        inherited={{ paths: cfg.files, tip: t("From App › Worktrees: copied into every project's new worktrees. Linked instead when the Linked list has it too."), edit, editLabel: t("Edit in App › Worktrees") }}
       />
       <PathBox
-        title="Linked"
-        tip={LINKED}
+        title={t("worktree files|Linked")}
+        tip={linkedTip()}
         linked
         sub={sub(prefs.worktreeLinks.length, cfg.links.length)}
         paths={prefs.worktreeLinks}
         onSave={prefs.setWorktreeLinks}
         group={p.name}
-        inherited={{ paths: cfg.links, tip: "From App › Worktrees: linked into every project's new worktrees.", edit, editLabel: "Edit" }}
+        inherited={{ paths: cfg.links, tip: t("From App › Worktrees: linked into every project's new worktrees."), edit, editLabel: t("Edit") }}
       />
     </div>
   );

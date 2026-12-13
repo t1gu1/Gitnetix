@@ -15,7 +15,7 @@ import { TicketStudyCard } from "../components/NewTicket";
 import { Resizer, usePaneWidth } from "../components/Resizer";
 import { ShellPane, TermTabs, useTermView } from "../components/Shell";
 import { ago, Confirm, Empty, EmptyState, Header, Modal, Seg, swipeProps } from "../components/ui";
-import { plural } from "../lib/format";
+import { t, tn, tx } from "../i18n";
 import { agentKey, call, runTask, useHidden, wtKey } from "../lib/tasks";
 import { copyToClipboard } from "../lib/toast";
 import { useNav } from "../lib/nav";
@@ -48,16 +48,20 @@ type Child = { session: AgentSession; parent?: string; id: string; n: number; te
 /** What a subagent's row says, its colour, and the status it is filtered by: whether it works, waits for you, or what is left of
  *  it once its agent is done too. */
 function childWord(c: Child, wt: WorktreeView | undefined): [string, string, Row["status"]] {
-  if (c.state === "running") return ["Working", "c-acc", "running"];
-  if (c.state === "asking") return ["Waiting for you", "c-warn", "waiting"];
-  if (c.state === "failed") return ["Failed", "c-del", "failed"];
-  if (c.state === "limited") return c.session.limit ? ["Limit hit · Waiting for the reset", "c-warn", "limited"] : ["Limit hit", "c-warn", "stopped"];
-  const ended = c.state === "stopped" ? "Stopped" : "Done";
+  if (c.state === "running") return [t("Working"), "c-acc", "running"];
+  if (c.state === "asking") return [t("Waiting for you"), "c-warn", "waiting"];
+  if (c.state === "failed") return [t("Failed"), "c-del", "failed"];
+  if (c.state === "limited") return c.session.limit ? [t("Limit hit · Waiting for the reset"), "c-warn", "limited"] : [t("Limit hit"), "c-warn", "stopped"];
+  const ended = c.state === "stopped" ? t("Stopped") : t("Done");
   // Its agent may still use, rename or delete its worktree.
   if (c.session.status === "running" || c.session.status === "paused") return [ended, "faint", "stopped"];
-  if (c.test) return ["Test kept", "faint", "done"];
-  return wt && (wt.ahead > 0 || wt.wip > 0) ? ["Ready to merge", "c-add", "done"] : [ended, "faint", "stopped"];
+  if (c.test) return [t("Test kept"), "faint", "done"];
+  return wt && (wt.ahead > 0 || wt.wip > 0) ? [t("Ready to merge"), "c-add", "done"] : [ended, "faint", "stopped"];
 }
+
+/** `r.branch` as shown: a ticket study and a detached worktree have no branch name, their rows are named in words. `r.branch`
+ *  keeps the English: drafts and terminals are keyed by it. */
+const nameOf = (r: Row) => (r.agent?.study ? t("ticket study") : r.branch === "(detached)" ? t("(detached)") : r.branch);
 
 // Statuses left out only show under "All".
 const GROUP: Partial<Record<Row["status"], Exclude<Filter, "all">>> = {
@@ -182,20 +186,20 @@ export function Worktrees({ route }: { route: { key?: string } }) {
 
   return (
     <>
-      <Header title="Worktrees & agents" sub={off.length ? `${shown.length} of ${plural(projects.length, "project")}` : "All projects"} hideWide onBack={pane === "detail" ? () => setPane("list") : undefined} />
+      <Header title={t("Worktrees & agents")} sub={off.length ? tn(projects.length, "{shown} of {n} project", "{shown} of {n} projects", { shown: shown.length }) : t("All projects")} hideWide onBack={pane === "detail" ? () => setPane("list") : undefined} />
       <div className="body split">
-        <section className="master" style={{ "--master-w": `${listW.width}px` } as CSSProperties} data-pane data-active={pane === "list"} aria-label="Worktrees">
+        <section className="master" style={{ "--master-w": `${listW.width}px` } as CSSProperties} data-pane data-active={pane === "list"} aria-label={t("Worktrees")}>
           <div className="master-tools">
             <div className="row" style={{ margin: 0, gap: 8, alignItems: "stretch" }}>
               <div className="grow" style={{ minWidth: 0 }}>
                 <Seg<Filter>
                   grid
-                  label="Filter"
+                  label={t("Filter")}
                   value={filter}
                   onChange={setFilter}
                   options={(["all", "running", "needs"] as Filter[]).map((f) => ({
                     value: f,
-                    label: <>{{ all: "All", running: "Running", needs: "Needs you" }[f]} <span className="faint">{rows.filter((r) => match(r.status, f)).length}</span></>,
+                    label: <>{{ all: t("worktrees|All"), running: t("agent|Running"), needs: t("Needs you") }[f]} <span className="faint">{rows.filter((r) => match(r.status, f)).length}</span></>,
                   }))}
                 />
               </div>
@@ -211,9 +215,9 @@ export function Worktrees({ route }: { route: { key?: string } }) {
                   <span className="ellipsis" data-glint={refreshing || undefined} style={{ "--i": i } as CSSProperties}>{g.name}</span>
                   {!loading && g.items.length > 0 && <span className="wt-count">{g.items.length}</span>}
                   <span className="grow" />
-                  {!loading && !g.items.length && <span className="faint">No worktrees</span>}
+                  {!loading && !g.items.length && <span className="faint">{t("No worktrees")}</span>}
                   {g.id && (
-                    <button className="btn btn-ghost btn-sm btn-icon" aria-label={`New agent session in ${g.name}`} data-tip="New agent session" onClick={() => openStart(g.id)}>
+                    <button className="btn btn-ghost btn-sm btn-icon" aria-label={t("New agent session in {project}", { project: g.name })} data-tip={t("New agent session")} onClick={() => openStart(g.id)}>
                       <Icon name="plus" size={14} />
                     </button>
                   )}
@@ -223,26 +227,27 @@ export function Worktrees({ route }: { route: { key?: string } }) {
                   const [shown, cls] = STATUS_SHOWN[r.status];
                   const label = r.status === "limited" && r.agent?.limit ? limitLabel(r.agent.limit) : shown;
                   // Waiting for you too, while its background work goes on.
-                  const bg = r.agent?.status === "running" && r.agent.tasks?.length ? `${tasksLabel(r.agent.tasks)} in the background` : "";
+                  const bg = r.agent?.status === "running" && r.agent.tasks?.length ? t("{tasks} in the background", { tasks: tasksLabel(r.agent.tasks) }) : "";
                   // A worktree Claude Code made whose session is not here (gone, or the CLI run outside the app).
-                  const sub = !r.wt ? "Directory removed" : bg || r.agent?.request.split("\n")[0] || (claudeWorktree(r.path) ? "made by a Claude Code subagent" : "");
-                  const more = `More actions for ${r.branch}`;
-                  const show = `Show ${r.branch} in the workspace`;
+                  const sub = !r.wt ? t("Directory removed") : bg || r.agent?.request.split("\n")[0] || (claudeWorktree(r.path) ? t("made by a Claude Code subagent") : "");
+                  const name = nameOf(r);
+                  const more = r.agent?.study ? t("More actions for ticket study") : t("More actions for {branch}", { branch: name });
+                  const show = t("Show {branch} in the workspace", { branch: name });
                   return (
                     <div key={r.key} className="wt-item" onContextMenu={(e) => openMenu(r, e)}>
                       <button className="item-btn wt-row" aria-pressed={r.key === cur?.key} title={r.path} onClick={() => { setSel(r.key); setPane("detail"); }}>
                         <span className="row" style={{ gap: 8 }}>
                           {/* A ticket study has no branch: its row is named in words. */}
-                          <span className={`${r.agent?.study ? "" : "mono "}ellipsis grow${r.wt ? "" : " faint"}`}>{r.branch}</span>
+                          <span className={`${r.agent?.study ? "" : "mono "}ellipsis grow${r.wt ? "" : " faint"}`}>{name}</span>
                           {r.wt && (r.wt.additions > 0 || r.wt.deletions > 0) && (
                             <span className="mono wt-stat"><span className="c-add">+{r.wt.additions}</span> <span className="c-del">−{r.wt.deletions}</span></span>
                           )}
                         </span>
                         {r.wt?.base && (
                           <span className="row wt-base" style={{ gap: 6 }}>
-                            <span className="faint ellipsis">from {r.wt.base}</span>
+                            <span className="faint ellipsis">{t("from {base}", { base: r.wt.base })}</span>
                             {r.wt.behind > 0 && (
-                              <span className="c-warn mono" style={{ flex: "none" }} title={`${r.wt.base} has ${plural(r.wt.behind, "commit")} that ${r.branch} doesn't. Update or rebase to catch up.`}>
+                              <span className="c-warn mono" style={{ flex: "none" }} title={tn(r.wt.behind, "{base} has {n} commit that {branch} doesn't. Update or rebase to catch up.", "{base} has {n} commits that {branch} doesn't. Update or rebase to catch up.", { base: r.wt.base, branch: name })}>
                                 ↓{r.wt.behind}
                               </span>
                             )}
@@ -274,28 +279,28 @@ export function Worktrees({ route }: { route: { key?: string } }) {
                 })}
               </div>
             ))}
-            {!loading && !groups.some((g) => g.items.length) && filter !== "all" && <Empty>{filter === "running" ? "No agent running." : "Nothing waiting on you."}</Empty>}
+            {!loading && !groups.some((g) => g.items.length) && filter !== "all" && <Empty>{filter === "running" ? t("No agent running.") : t("Nothing waiting on you.")}</Empty>}
             {!loading && groups.length === 0 && filter === "all" && (
               off.length ? (
                 <Empty>
-                  Every project is hidden.{" "}
-                  <button className="btn btn-sm" onClick={() => setHiddenProjects([])}>Show all projects</button>
+                  {t("Every project is hidden.")}{" "}
+                  <button className="btn btn-sm" onClick={() => setHiddenProjects([])}>{t("Show all projects")}</button>
                 </Empty>
               ) : (
-                <Empty>Nothing here right now.</Empty>
+                <Empty>{t("Nothing here right now.")}</Empty>
               )
             )}
           </div>
           <div className="master-tools" style={{ borderBottom: 0, borderTop: "1px solid var(--line)" }}>
             <button className="btn btn-primary" style={{ height: 48, fontSize: 13.5 }} disabled={!projects.length} onClick={() => openStart(nav.projectId ?? cur?.projectId ?? projects[0]?.id)}>
               <Icon name="sparkle" size={13} />
-              New agent session
+              {t("New agent session")}
             </button>
           </div>
         </section>
-        <Resizer pane={listW} label="Resize worktree list" />
+        <Resizer pane={listW} label={t("Resize worktree list")} />
         <main className="detail wt-pane" data-pane data-active={pane === "detail"} {...swipeProps((dir) => dir < 0 && setPane("list"))}>
-          {cur ? <Detail key={cur.key} r={cur} menu={menu?.key === cur.key ? menu : undefined} onMenuClose={() => setMenu(null)} onSelect={(key) => { setSel(key); setPane("detail"); }} /> : <EmptyState icon="layers" title="No worktree selected">Pick one from the list, or start a new agent session to give a branch its own folder and agent.</EmptyState>}
+          {cur ? <Detail key={cur.key} r={cur} menu={menu?.key === cur.key ? menu : undefined} onMenuClose={() => setMenu(null)} onSelect={(key) => { setSel(key); setPane("detail"); }} /> : <EmptyState icon="layers" title={t("No worktree selected")}>{t("Pick one from the list, or start a new agent session to give a branch its own folder and agent.")}</EmptyState>}
         </main>
       </div>
     </>
@@ -308,22 +313,22 @@ function ChildRow({ r, c, last, selected, onSelect, onMenu, onShow }: { r: Row; 
   const [word, cls] = childWord(c, r.wt);
   const running = c.state === "running";
   const w = r.wt;
-  const more = `More actions for subagent ${c.n}`;
-  const show = `Show ${r.branch} in the workspace`;
+  const more = t("More actions for subagent {n}", { n: c.n });
+  const show = t("Show {branch} in the workspace", { branch: r.branch });
   const dot = <span className="faint">·</span>;
   return (
     <div className="wt-item wt-child" data-last={last || undefined} onContextMenu={onMenu}>
       <button className="item-btn wt-row" aria-pressed={selected} title={c.name} onClick={onSelect}>
         <span className="row" style={{ gap: 6 }}>
-          <span className="wt-sub-n">Subagent {c.n}</span>
-          {c.test && <span className="tag">test</span>}
-          <span className="ellipsis grow">{c.name || "Subagent"}</span>
+          <span className="wt-sub-n">{t("Subagent {n}", { n: c.n })}</span>
+          {c.test && <span className="tag">{t("test")}</span>}
+          <span className="ellipsis grow">{c.name || t("Subagent")}</span>
           {w && (w.additions > 0 || w.deletions > 0) && (
             <span className="mono wt-stat"><span className="c-add">+{w.additions}</span> <span className="c-del">−{w.deletions}</span></span>
           )}
         </span>
         <span className="row wt-base">
-          {w ? <span className="mono faint ellipsis" title={w.path}>{w.branch ?? "(detached)"}</span> : <span className="faint ellipsis">Works in the agent's checkout</span>}
+          {w ? <span className="mono faint ellipsis" title={w.path}>{w.branch ?? t("(detached)")}</span> : <span className="faint ellipsis">{t("Works in the agent's checkout")}</span>}
         </span>
         <span className="row wt-meta">
           <span className={running ? "pulse glow-dot" : `wt-dot ${cls}`} />
@@ -335,8 +340,8 @@ function ChildRow({ r, c, last, selected, onSelect, onMenu, onShow }: { r: Row; 
             </>
           ) : (
             <>
-              {w && w.ahead > 0 && <>{dot}<span className="faint" style={{ flex: "none" }}>{plural(w.ahead, "commit")}</span></>}
-              {w && w.wip > 0 && <>{dot}<span className="faint ellipsis">{plural(w.wip, "file")} uncommitted</span></>}
+              {w && w.ahead > 0 && <>{dot}<span className="faint" style={{ flex: "none" }}>{tn(w.ahead, "{n} commit", "{n} commits")}</span></>}
+              {w && w.wip > 0 && <>{dot}<span className="faint ellipsis">{tn(w.wip, "{n} file uncommitted", "{n} files uncommitted")}</span></>}
               <span className="grow" />
               {c.at && <span className="faint" style={{ flex: "none" }}>{ago(new Date(c.at).toISOString())}</span>}
             </>
@@ -370,14 +375,14 @@ function ProjectFilter({ projects, hidden, onChange }: { projects: { id: string;
         className="btn"
         style={{ flex: "none", height: "auto", fontSize: 12, ...(hidden.length && { borderColor: "var(--accent)", background: "var(--raised)" }) }}
         aria-haspopup="menu"
-        aria-label="Filter by project"
-        data-tip={hidden.length ? `${projects.length - hidden.length} of ${plural(projects.length, "project")} shown` : "Show only these projects"}
+        aria-label={t("Filter by project")}
+        data-tip={hidden.length ? tn(projects.length, "{shown} of {n} project shown", "{shown} of {n} projects shown", { shown: projects.length - hidden.length }) : t("Show only these projects")}
         onClick={(e) => {
           const b = e.currentTarget.getBoundingClientRect();
           setMenu({ x: b.right, y: b.bottom + 2 });
         }}
       >
-        Projects
+        {t("Projects")}
         <Icon name="chevronDown" size={10} />
       </button>
       {menu && (
@@ -385,10 +390,10 @@ function ProjectFilter({ projects, hidden, onChange }: { projects: { id: string;
           x={menu.x}
           y={menu.y}
           alignRight
-          label="Filter by project"
+          label={t("Filter by project")}
           onClose={() => setMenu(null)}
           items={[
-            { id: "all", label: "All projects", icon: null, checked: !hidden.length, keep: true, run: () => onChange(hidden.length ? [] : projects.map((p) => p.id)) },
+            { id: "all", label: t("All projects"), icon: null, checked: !hidden.length, keep: true, run: () => onChange(hidden.length ? [] : projects.map((p) => p.id)) },
             "sep",
             ...projects.map((p) => ({
               id: p.id,
@@ -448,9 +453,9 @@ function Detail({ r, menu, onMenuClose, onSelect }: { r: Row; menu?: { x: number
   const commitInv = [["overview", r.projectId], ["files", r.projectId], ["diff", r.projectId], ["commits", r.projectId]];
   const commit = useAction<{ message: string; aiWritten: boolean }>("workspace.commit", {
     invalidate: commitInv,
-    success: (c) => `${c.aiWritten ? "AI wrote: " : "Committed: "}${c.message.split("\n")[0]}`,
+    success: (c) => (c.aiWritten ? t("AI wrote: {message}", { message: c.message.split("\n")[0] }) : t("Committed: {message}", { message: c.message.split("\n")[0] })),
   });
-  const push = useAction("workspace.push", { invalidate: commitInv, success: `Pushed ${r.branch}` });
+  const push = useAction("workspace.push", { invalidate: commitInv, success: t("Pushed {branch}", { branch: r.branch }) });
   const view = ov.data?.branches.find((x) => x.name === r.branch);
   const base = view?.parent ?? "";
   // Done beside Send turns green once the agent is done, asking nothing: a good time to merge.
@@ -494,34 +499,34 @@ function Detail({ r, menu, onMenuClose, onSelect }: { r: Row; menu?: { x: number
   const retry = (id: string) => msg.mutate({ id, text: "The last run failed. Read the errors above, fix them and try again." });
   // The row's "…" / right-click menu: the terminal fills the pane, so these are the worktree's only action buttons.
   const items = ([
-    child && (child.session.tasks ?? []).some((t) => t.id === child.id) && { id: "stopSub", label: "Stop subagent", icon: "stop", run: () => stopTask.mutate({ id: child.session.id, task: child.id }) },
-    child?.parent && { id: "agent", label: "Open its agent", icon: "sparkle", run: () => onSelect(child.parent!) },
-    a?.status === "waiting" && r.wt && !study && { id: "commit", label: view?.protected ? "Commit changes" : "Commit & Push changes", icon: "sparkle", hint: String(staged || changed), disabled: !changed || commit.isPending || push.isPending, run: commitPush },
-    a?.status === "failed" && { id: "retry", label: "Fix and retry with AI", icon: "sparkle", run: () => retry(a.id) },
-    a?.status === "running" && !term && { id: "pause", label: "Pause", icon: "pause", run: () => pause.mutate({ id: a.id }) },
-    a?.status === "paused" && { id: "resume", label: "Resume", icon: "play", run: () => resume.mutate({ id: a.id }) },
-    busy && a && !term && { id: "stop", label: "Stop agent", icon: "stop", run: () => halt(a) },
-    r.wt && !study && { id: "open", label: "Open in workspace", icon: "external", run: () => openInWorkspace(nav, r) },
-    (!child || r.wt) && { id: "copyName", label: "Copy workspace name", icon: "copy", run: () => copyToClipboard(r.path.split(/[\\/]/).pop() ?? r.path) },
-    a && !busy && !isWorktree && { id: "clear", label: study ? "Discard study…" : "Clear session…", icon: "close", danger: true, run: () => setClearing(true) },
+    child && (child.session.tasks ?? []).some((t) => t.id === child.id) && { id: "stopSub", label: t("Stop subagent"), icon: "stop", run: () => stopTask.mutate({ id: child.session.id, task: child.id }) },
+    child?.parent && { id: "agent", label: t("Open its agent"), icon: "sparkle", run: () => onSelect(child.parent!) },
+    a?.status === "waiting" && r.wt && !study && { id: "commit", label: view?.protected ? t("Commit changes") : t("Commit & Push changes"), icon: "sparkle", hint: String(staged || changed), disabled: !changed || commit.isPending || push.isPending, run: commitPush },
+    a?.status === "failed" && { id: "retry", label: t("Fix and retry with AI"), icon: "sparkle", run: () => retry(a.id) },
+    a?.status === "running" && !term && { id: "pause", label: t("verb|Pause"), icon: "pause", run: () => pause.mutate({ id: a.id }) },
+    a?.status === "paused" && { id: "resume", label: t("verb|Resume"), icon: "play", run: () => resume.mutate({ id: a.id }) },
+    busy && a && !term && { id: "stop", label: t("Stop agent"), icon: "stop", run: () => halt(a) },
+    r.wt && !study && { id: "open", label: t("Open in workspace"), icon: "external", run: () => openInWorkspace(nav, r) },
+    (!child || r.wt) && { id: "copyName", label: t("Copy workspace name"), icon: "copy", run: () => copyToClipboard(r.path.split(/[\\/]/).pop() ?? r.path) },
+    a && !busy && !isWorktree && { id: "clear", label: study ? t("Discard study…") : t("Clear session…"), icon: "close", danger: true, run: () => setClearing(true) },
     isWorktree && "sep",
-    wtOps && { id: "continue", label: "Continue on branch", icon: "swap", run: () => finish.continue(session, true) },
-    isWorktree && lock && { id: "progress", label: "Show rebase progress", icon: "sparkle", run: () => showRun(lock.projectId, lock.branch) },
-    wtOps && view?.conflict && view.inProgress === "rebase" && { id: "conflicts", label: "Resolve with AI", icon: "sparkle", run: () => void startRebase(r.projectId, r.branch, { resume: true }).then(afterRebase) },
-    wtOps && view?.inProgress && { id: "abort", label: `Abort ${view.inProgress}…`, icon: "undo", danger: true, run: () => setAborting(true) },
-    wtOps && view?.exists && r.branch !== ov.data?.defaultBranch && { id: "target", label: "Change target branch…", icon: "merged", run: () => setTargeting(true) },
+    wtOps && { id: "continue", label: t("Continue on branch"), icon: "swap", run: () => finish.continue(session, true) },
+    isWorktree && lock && { id: "progress", label: t("Show rebase progress"), icon: "sparkle", run: () => showRun(lock.projectId, lock.branch) },
+    wtOps && view?.conflict && view.inProgress === "rebase" && { id: "conflicts", label: t("Resolve with AI"), icon: "sparkle", run: () => void startRebase(r.projectId, r.branch, { resume: true }).then(afterRebase) },
+    wtOps && view?.inProgress && { id: "abort", label: { rebase: t("Abort rebase…"), merge: t("Abort merge…"), "cherry-pick": t("Abort cherry-pick…"), revert: t("Abort revert…") }[view.inProgress], icon: "undo", danger: true, run: () => setAborting(true) },
+    wtOps && view?.exists && r.branch !== ov.data?.defaultBranch && { id: "target", label: t("Change target branch…"), icon: "merged", run: () => setTargeting(true) },
     // Work branches only: shared ones (releases, dev) catch up by merging. Not under a working agent.
     wtOps && !view?.inProgress && view?.role === "branch" && !view.protected && !!base && {
       id: "rebase",
-      label: <>Rebase onto <span className="mono">{base}</span></>,
+      label: tx("Rebase onto {parent}", { parent: <span className="mono">{base}</span> }),
       icon: "branch",
-      hint: view.behind ? `${view.behind} behind` : undefined,
+      hint: view.behind ? tn(view.behind, "{n} behind", "{n} behind") : undefined,
       disabled: busy || rebasing || push.isPending,
-      why: busy ? `The agent is ${a?.status}. Stop it, or wait until it shows "Waiting for you".` : rebasing ? "A rebase is already running." : "Pushing. Wait for it to finish.",
+      why: busy ? (a?.status === "paused" ? t("The agent is paused. Stop it, or wait until it shows \"Waiting for you\".") : t("The agent is running. Stop it, or wait until it shows \"Waiting for you\".")) : rebasing ? t("A rebase is already running.") : t("Pushing. Wait for it to finish."),
       run: update,
     },
-    wtOps && { id: "merge", label: "Merge…", icon: "merged", run: () => finish.merge(session, true) },
-    wtOps && { id: "discard", label: "Cancel and Delete all…", icon: "trash", danger: true, run: () => setDiscarding(true) },
+    wtOps && { id: "merge", label: t("Merge…"), icon: "merged", run: () => finish.merge(session, true) },
+    wtOps && { id: "discard", label: t("Cancel and Delete all…"), icon: "trash", danger: true, run: () => setDiscarding(true) },
   ] as (MenuItem | false | undefined)[]).filter((x): x is MenuItem => !!x);
   return (
     <div className="detail-inner" style={{ flex: 1, minHeight: 0 }}>
@@ -530,7 +535,7 @@ function Detail({ r, menu, onMenuClose, onSelect }: { r: Row; menu?: { x: number
         <div className="term-tabs">
           <TermTabs value={termView} onChange={setTermView} path={r.wt ? r.path : undefined} />
           <span className="grow" />
-          <span className="hint row hide-narrow" style={{ padding: "0 14px" }}>Keeps running when you switch project</span>
+          <span className="hint row hide-narrow" style={{ padding: "0 14px" }}>{t("Keeps running when you switch project")}</span>
         </div>
         {termView === "shell" ? (
           <ShellPane projectId={r.projectId} path={r.wt ? r.path : undefined} />
@@ -546,7 +551,7 @@ function Detail({ r, menu, onMenuClose, onSelect }: { r: Row; menu?: { x: number
               child.state !== "running" &&
               child.state !== "asking" &&
               (child.session.status === "running" || child.session.status === "paused" ? (
-                <p className="hint">The agent on <span className="mono">{child.session.branch}</span> is still working: it may still use, rename or delete this worktree. Its merge options show once the agent is done.</p>
+                <p className="hint">{tx("The agent on {branch} is still working: it may still use, rename or delete this worktree. Its merge options show once the agent is done.", { branch: <span className="mono">{child.session.branch}</span> })}</p>
               ) : (
                 <FinishWorktreeCard session={session} finish={finish} />
               ))
@@ -554,10 +559,10 @@ function Detail({ r, menu, onMenuClose, onSelect }: { r: Row; menu?: { x: number
           />
         ) : (
           <>
-            <AgentLog lines={a?.lines ?? []} session={a?.id} cwd={a?.cwd} onOpenFile={openFile} projectId={r.projectId} provider={a ? a.ai?.provider : pick.provider} thinking={a?.status === "running" || msg.isPending || start.isPending || reserved.pending} working={busy} queued={a?.queued} onEditQueued={(q) => setText((t) => [q, t].filter(Boolean).join("\n\n"))} canSendNow={a?.ai?.provider === "claude" && !!a.resumeId} limit={a?.limit} cache={a?.cache} asks={a?.asks} tasks={a?.tasks} signIns={a?.signIns} onCancelLimit={a ? () => halt(a) : undefined} actions={a?.study && <TicketStudyCard session={a} />} picks={picks} onPicks={setPicks} empty={r.wt ? "No agent session on this checkout." : "Directory removed."} />
+            <AgentLog lines={a?.lines ?? []} session={a?.id} cwd={a?.cwd} onOpenFile={openFile} projectId={r.projectId} provider={a ? a.ai?.provider : pick.provider} thinking={a?.status === "running" || msg.isPending || start.isPending || reserved.pending} working={busy} queued={a?.queued} onEditQueued={(q) => setText((t) => [q, t].filter(Boolean).join("\n\n"))} canSendNow={a?.ai?.provider === "claude" && !!a.resumeId} limit={a?.limit} cache={a?.cache} asks={a?.asks} tasks={a?.tasks} signIns={a?.signIns} onCancelLimit={a ? () => halt(a) : undefined} actions={a?.study && <TicketStudyCard session={a} />} picks={picks} onPicks={setPicks} empty={r.wt ? t("No agent session on this checkout.") : t("Directory removed.")} />
             <AgentInput
               id="wt-ask"
-              label="Message the agent"
+              label={t("Message the agent")}
               projectId={r.projectId}
               provider={a?.ai?.provider ?? pick.provider}
               value={text}
@@ -575,7 +580,7 @@ function Detail({ r, menu, onMenuClose, onSelect }: { r: Row; menu?: { x: number
               disabled={(!a && !r.wt) || term}
               pending={msg.isPending || start.isPending || reserved.pending}
               picker={a?.ai ? <AgentPicker value={a.ai} onChange={(p) => configure.mutate({ id: a.id, ...p })} compact /> : !a && r.wt && <AgentPicker value={pick} onChange={setPick} compact perProject />}
-              placeholder={term ? terminalHint(a!) : a?.status === "running" && yourTurn(a.lines) ? "Reply to the agent… it answers now, its background work goes on" : busy ? "Agent is working… a message now waits for it to finish" : a?.limit ? "Stopped at a usage limit… a message continues the agent now" : a ? `Message the agent on ${r.branch}…` : "Start a session: describe what the agent should do…"}
+              placeholder={term ? terminalHint(a!) : a?.status === "running" && yourTurn(a.lines) ? t("Reply to the agent… it answers now, its background work goes on") : busy ? t("Agent is working… a message now waits for it to finish") : a?.limit ? t("Stopped at a usage limit… a message continues the agent now") : study ? t("Message the agent on ticket study…") : a ? t("Message the agent on {branch}…", { branch: nameOf(r) }) : t("Start a session: describe what the agent should do…")}
             />
           </>
         )}
@@ -600,22 +605,22 @@ function Detail({ r, menu, onMenuClose, onSelect }: { r: Row; menu?: { x: number
       {discarding && <DiscardWorktreeModal branch={r.branch} path={r.path} onClose={() => setDiscarding(false)} onConfirm={() => finish.discard(session)} />}
       {clearing && a && (
         <Confirm
-          title={study ? "Discard ticket study" : "Clear agent session"}
-          sub={<span className="mono">{r.branch}</span>}
-          action={study ? "Discard study" : "Clear session"}
+          title={study ? t("Discard ticket study") : t("Clear agent session")}
+          sub={<span className="mono">{nameOf(r)}</span>}
+          action={study ? t("Discard study") : t("Clear session")}
           onBack={() => setClearing(false)}
           onConfirm={() => {
             clearSession(a);
             setClearing(false);
           }}
         >
-          The agent stops if it is working, and its conversation is deleted{study ? ", with its checkouts" : ""}.
+          {study ? t("The agent stops if it is working, and its conversation is deleted, with its checkouts.") : t("The agent stops if it is working, and its conversation is deleted.")}
         </Confirm>
       )}
       {finish.modal}
       {reserved.modal}
       {aborting && <AbortModal pid={r.projectId} branch={r.branch} op={view?.inProgress} base={base} onBack={() => setAborting(false)} onDone={() => setAborting(false)} />}
-      {menu && <ContextMenu x={menu.x} y={menu.y} alignRight={menu.alignRight} label={`Actions for ${r.branch}`} items={items} onClose={onMenuClose} />}
+      {menu && <ContextMenu x={menu.x} y={menu.y} alignRight={menu.alignRight} label={study ? t("Actions for ticket study") : t("Actions for {branch}", { branch: nameOf(r) })} items={items} onClose={onMenuClose} />}
     </div>
   );
 }
@@ -664,7 +669,7 @@ export function StartSession() {
   return s.min ? (
     <button className="btn start-chip" onClick={() => d.setForm(reopen(s, nav.projectId))}>
       <Icon name="sparkle" size={13} />
-      New agent session
+      {t("New agent session")}
     </button>
   ) : (
     <StartModal onClose={close} onMinimize={() => d.setForm({ ...s, min: true })} />
@@ -702,7 +707,7 @@ function StartModal({ onClose, onMinimize }: { onClose: () => void; onMinimize: 
   const go = async () => {
     onClose();
     const r = await runTask({
-      label: "Starting agent session…",
+      label: t("Starting agent session…"),
       // Config: a prefix used for the first time joined the project's branch types.
       invalidate: [["overview", pid], ["agents"], ["worktrees"], ["config"]],
       run: async () => {
@@ -712,7 +717,7 @@ function StartModal({ onClose, onMinimize }: { onClose: () => void; onMinimize: 
             call<{ branch: string }>("items.create", { projectId: pid, from, kind, description: request, branchName: name.trim() || undefined, ticket: ticket.trim() || undefined, where: "worktree", startAgent: true, files: up, ...pick })
           : call<{ branch: string }>("agents.start", { projectId: pid, branch, request, ticket: ticket.trim() || undefined, files: up, ...pick });
       },
-      done: (r) => `Agent started on ${r.branch}`,
+      done: (r) => t("Agent started on {branch}", { branch: r.branch }),
     });
     // Unless another session was opened meanwhile.
     if (!r && !draftOf(START)?.form) {
@@ -723,38 +728,38 @@ function StartModal({ onClose, onMinimize }: { onClose: () => void; onMinimize: 
   };
   return (
     <Modal
-      title="New agent session"
+      title={t("New agent session")}
       width={760}
       actions={
-        <button className="btn btn-ghost btn-icon" aria-label="Minimize" data-tip="Minimize · comes back from the chip in the corner" onClick={onMinimize}>
+        <button className="btn btn-ghost btn-icon" aria-label={t("Minimize")} data-tip={t("Minimize · comes back from the chip in the corner")} onClick={onMinimize}>
           <Icon name="minus" />
         </button>
       }
-      sub={fresh ? from && <>Runs in a new worktree on a branch off <strong className="c-acc">{from}</strong></> : branch && <>Runs in its own worktree on <strong className="c-acc">{branch}</strong></>}
+      sub={fresh ? from && tx("Runs in a new worktree on a branch off {branch}", { branch: <strong className="c-acc">{from}</strong> }) : branch && tx("Runs in its own worktree on {branch}", { branch: <strong className="c-acc">{branch}</strong> })}
       onClose={onClose}
       footer={
         <>
           <button className="btn btn-primary btn-md" disabled={!ready} onClick={go}>
             <Icon name="play" size={12} />
-            Start
+            {t("verb|Start")}
           </button>
         </>
       }
     >
-      <Seg<"existing" | "new"> grid label="Branch" value={mode} onChange={(m) => set({ mode: m })} options={[{ value: "existing", label: "Existing branch" }, { value: "new", label: "New branch" }]} />
+      <Seg<"existing" | "new"> grid label={t("Branch")} value={mode} onChange={(m) => set({ mode: m })} options={[{ value: "existing", label: t("Existing branch") }, { value: "new", label: t("New branch") }]} />
       {/* Wraps on a phone: the ticket and agent go to a second line instead of squeezing the project and branch away. */}
       <div className="row" style={{ gap: 10, alignItems: "flex-start", flexWrap: "wrap" }}>
         {/* Set shares, twice as much for the branch: a long picked name gets cut instead of squeezing the project. */}
         <div className="field" style={{ flex: "1 1 0", minWidth: 90 }}>
-          <span>Project</span>
-          <MenuChoice className="select menu-select glow-name" label="Project" value={pid} options={projects.map((p) => ({ value: p.id, label: p.name }))} onChange={(v) => set({ pid: v, branch: undefined, from: undefined, mode: undefined, ticket: undefined })} />
+          <span>{t("Project")}</span>
+          <MenuChoice className="select menu-select glow-name" label={t("Project")} value={pid} options={projects.map((p) => ({ value: p.id, label: p.name }))} onChange={(v) => set({ pid: v, branch: undefined, from: undefined, mode: undefined, ticket: undefined })} />
         </div>
         <div className="field" style={{ flex: "2 1 0", minWidth: 150 }}>
-          <span>{fresh ? "Branches off" : "Branch"}</span>
+          <span>{fresh ? t("Branches off") : t("Branch")}</span>
           <MenuChoice
             className="select menu-select glow-name"
-            label={fresh ? "Branches off" : "Branch"}
-            search="Filter branches"
+            label={fresh ? t("Branches off") : t("Branch")}
+            search={t("Filter branches")}
             value={fresh ? from : branch}
             options={(fresh ? all : branches).map((b) => ({ value: b.name, label: label(b) }))}
             onChange={(v) => set(fresh ? { from: v } : { branch: v })}
@@ -762,31 +767,31 @@ function StartModal({ onClose, onMinimize }: { onClose: () => void; onMinimize: 
         </div>
         {/* Linked to the branch: the agent gets the ticket's content from Jira, Trello, Asana or Linear. */}
         <div className="field" style={{ flex: "0 1 110px", minWidth: 0 }}>
-          <label htmlFor="ag-ticket">Ticket <span className="faint" style={{ fontWeight: 400 }}>optional</span></label>
+          <label htmlFor="ag-ticket">{t("Ticket")} <span className="faint" style={{ fontWeight: 400 }}>{t("optional")}</span></label>
           <input id="ag-ticket" className="input mono" placeholder="ATL-212" value={ticket} onChange={(e) => set({ ticket: e.target.value })} />
         </div>
         <div className="field" style={{ flex: "0 1 auto", minWidth: 0 }}>
-          <span>Agent</span>
+          <span>{t("Agent")}</span>
           <AgentPicker value={pick} onChange={setPick} perProject={!!pid} />
         </div>
       </div>
       {fresh && <TypePicker pid={pid} release={false} value={kind} onChange={(k) => set({ kind: k, name: withType(name, k) })} />}
       {fresh && (
         <div className="field">
-          <label htmlFor="ag-name">Branch name <span className="faint" style={{ fontWeight: 400 }}>optional</span></label>
+          <label htmlFor="ag-name">{t("Branch name")} <span className="faint" style={{ fontWeight: 400 }}>{t("optional")}</span></label>
           <input
             id="ag-name"
             className="input mono"
-            placeholder="Leave empty to name it from the request"
+            placeholder={t("Leave empty to name it from the request")}
             value={name}
             // Git names can't hold spaces: each one becomes a dash as you type.
             onChange={(e) => set({ name: e.target.value.replace(/\s/g, "-") })}
           />
         </div>
       )}
-      {ov && !fresh && !branches.length && <p className="hint c-del">{ov.defaultBranch} is reserved: create a new branch to start an agent session.</p>}
+      {ov && !fresh && !branches.length && <p className="hint c-del">{t("{branch} is reserved: create a new branch to start an agent session.", { branch: ov.defaultBranch })}</p>}
       {!fresh && branch && branch === ov?.currentBranch && (
-        <p className="hint">{branch} is checked out in the main checkout: it is switched off it first, which needs no uncommitted changes there.</p>
+        <p className="hint">{t("{branch} is checked out in the main checkout: it is switched off it first, which needs no uncommitted changes there.", { branch })}</p>
       )}
       <RequestField value={request} onChange={setRequest} files={files} onFiles={setFiles} onSubmit={() => ready && go()} projectId={pid} provider={pick.provider} />
     </Modal>

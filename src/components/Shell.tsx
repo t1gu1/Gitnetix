@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState } from "react";
 
 import { rpc } from "../api/transport";
+import { t } from "../i18n";
 import { useStored } from "../lib/stored";
 import { ContextMenu } from "./ContextMenu";
 import { Icon } from "./Icon";
@@ -41,7 +42,7 @@ export function TermTabs({ value, onChange, path }: { value: TermView; onChange:
   };
   const close = (n: number) => {
     rpc("shell.close", { path, tab: n }).catch(() => {});
-    const rest = tabs.filter((t) => t !== n);
+    const rest = tabs.filter((x) => x !== n);
     if (n === cur) pick(rest[Math.max(0, tabs.indexOf(n) - 1)], rest);
     else setShells({ tabs: rest, cur });
   };
@@ -50,19 +51,19 @@ export function TermTabs({ value, onChange, path }: { value: TermView; onChange:
     <>
       <button type="button" className="term-tab" style={{ borderLeft: 0 }} aria-pressed={value === "agent"} onClick={() => onChange("agent")}>
         <Icon name="sparkle" size={12} />
-        Agent
+        {t("Agent")}
       </button>
       <button type="button" className="term-tab" style={path ? { paddingRight: 8 } : { borderRight: "1px solid var(--line)" }} aria-pressed={value === "shell"} onClick={() => onChange("shell")}>
         <Icon name="terminal" size={12} />
-        Shell
+        {t("Shell")}
       </button>
       {path && (
         <button
           type="button"
           className="term-tab term-tab-menu"
           aria-haspopup="menu"
-          aria-label="Terminals"
-          data-tip="Terminals"
+          aria-label={t("Terminals")}
+          data-tip={t("Terminals")}
           onClick={(e) => {
             const r = e.currentTarget.getBoundingClientRect();
             setMenu({ x: r.left, y: r.bottom + 2 });
@@ -74,18 +75,18 @@ export function TermTabs({ value, onChange, path }: { value: TermView; onChange:
       {menu && (
         <ContextMenu
           {...menu}
-          label="Terminals"
+          label={t("Terminals")}
           onClose={() => setMenu(undefined)}
           items={[
             ...tabs.map((n, i) => ({
               id: `t${n}`,
-              label: `Terminal ${i + 1}`,
+              label: t("Terminal {n}", { n: i + 1 }),
               icon: n === cur ? "check" : undefined,
-              del: tabs.length > 1 ? { label: `Close Terminal ${i + 1}`, run: () => close(n) } : undefined,
+              del: tabs.length > 1 ? { label: t("Close Terminal {n}", { n: i + 1 }), run: () => close(n) } : undefined,
               run: () => pick(n),
             })),
             "sep",
-            { id: "new", label: "New terminal", icon: "plus", run: () => pick(next, [...tabs, next]) },
+            { id: "new", label: t("New terminal"), icon: "plus", run: () => pick(next, [...tabs, next]) },
           ]}
         />
       )}

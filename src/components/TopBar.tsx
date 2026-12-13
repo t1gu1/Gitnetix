@@ -11,8 +11,8 @@ import { createPortal } from "react-dom";
 import { useAction, useAgents, useConfig, useProjects, useReorderProjects } from "../api/hooks";
 import { currentRelay, isLocal } from "../api/transport";
 import type { ProjectSummary } from "../api/types";
+import { t, tn } from "../i18n";
 import { lastWorkIn } from "../lib/agentLog";
-import { plural } from "../lib/format";
 import { showKeys, useKeys } from "../lib/keys";
 import { animates } from "../lib/motion";
 import { PAGES, useNav, type Route } from "../lib/nav";
@@ -271,8 +271,8 @@ export function TopBar() {
       <header className="hdr">
         <button
           className={`hdr-icon hide-narrow${runningAll > 0 ? " glow-working" : ""}`}
-          aria-label="Worktrees & agents"
-          data-tip={`Worktrees & agents${runningAll > 0 ? `, ${runningAll} running` : ""} (${showKeys(keys.worktrees)})`}
+          aria-label={t("Worktrees & agents")}
+          data-tip={runningAll > 0 ? tn(runningAll, "Worktrees & agents, {n} running ({keys})", "Worktrees & agents, {n} running ({keys})", { keys: showKeys(keys.worktrees) }) : t("Worktrees & agents ({keys})", { keys: showKeys(keys.worktrees) })}
           aria-current={wt ? "page" : undefined}
           onClick={() => nav.go({ name: "worktrees" })}
         >
@@ -280,7 +280,7 @@ export function TopBar() {
         </button>
         <nav
           ref={bar}
-          aria-label="Projects"
+          aria-label={t("Projects")}
           className="tabs-projects"
           // Pointer capture lives on the bar, not the tab: reordering moves the tab's DOM node, which would drop
           // capture mid-drag. Capture keeps events coming outside the window; losing it (release, cancel) ends the drag.
@@ -304,8 +304,8 @@ export function TopBar() {
               <button
                 className="tab-project-open"
                 aria-pressed={!wt && p.id === nav.projectId}
-                aria-label={dotOn(p.id) ? `${p.name}, something new` : undefined}
-                title={`Drag to reorder, or ${showKeys(keys.moveLeft)} and ${showKeys(keys.moveRight)}`}
+                aria-label={dotOn(p.id) ? t("{project}, something new", { project: p.name }) : undefined}
+                title={t("Drag to reorder, or {left} and {right}", { left: showKeys(keys.moveLeft), right: showKeys(keys.moveRight) })}
                 onPointerDown={(e) => {
                   touch.current = e.pointerType === "touch";
                   if (e.button !== 0) return;
@@ -333,8 +333,8 @@ export function TopBar() {
                     className="pulse glow-dot"
                     title={
                       p.runningAgents > 0
-                        ? "AI task running"
-                        : "An agent of another project is working in one of its worktrees"
+                        ? t("AI task running")
+                        : t("An agent of another project is working in one of its worktrees")
                     }
                   />
                 )}
@@ -343,8 +343,8 @@ export function TopBar() {
               </button>
               <button
                 className="tab-project-close"
-                aria-label={`Close ${p.name}`}
-                title="Close tab (project stays saved)"
+                aria-label={t("Close {project}", { project: p.name })}
+                title={t("Close tab (project stays saved)")}
                 disabled={hide.isPending}
                 onClick={() => close(p.id)}
               >
@@ -363,7 +363,7 @@ export function TopBar() {
           <button
             className="btn btn-ghost btn-icon"
             style={{ height: "auto", width: 42, flex: "none", border: 0, borderRight: "1px solid var(--line)", borderRadius: 0 }}
-            aria-label="Add project"
+            aria-label={t("Add project")}
             onClick={() => nav.go({ name: "home" })}
           >
             <Icon name="plus" />
@@ -373,8 +373,8 @@ export function TopBar() {
           {!isLocal && <ComputerButton />}
           <button
             className="hdr-gear hide-narrow"
-            aria-label={newer ? "Settings, update available" : "Settings"}
-            data-tip={`Settings (${showKeys(keys.settings)})${newer ? `. Gitnetix ${newer.version} is available` : ""}`}
+            aria-label={newer ? t("Settings, update available") : t("Settings")}
+            data-tip={newer ? t("Settings ({keys}). Gitnetix {version} is available", { keys: showKeys(keys.settings), version: newer.version }) : t("Settings ({keys})", { keys: showKeys(keys.settings) })}
             onClick={() => nav.go({ name: "menu" })}
           >
             <Icon name="gear" size={16} />
@@ -383,7 +383,7 @@ export function TopBar() {
           <ProfileButton />
         </div>
       </header>
-      <nav ref={pagesBar} aria-label="Pages" className="tabs-pages" hidden={wt}>
+      <nav ref={pagesBar} aria-label={t("Pages")} className="tabs-pages" hidden={wt}>
         {/* The accent underline, sliding from the previous page's tab to the new one. */}
         {ink && <span className="tabs-ink" style={ink} aria-hidden />}
         {PAGES.map((p) => {
@@ -396,8 +396,8 @@ export function TopBar() {
               key={p.label}
               className="tab-page"
               aria-current={active ? "page" : undefined}
-              aria-label={news ? `${p.label}, something new` : undefined}
-              data-tip={news ? `New: ${plural(n, p.route.name === "prs" ? "pull request" : "ticket")}, marked with a red dot` : undefined}
+              aria-label={news ? (p.route.name === "prs" ? t("Pull requests, something new") : t("Tickets, something new")) : undefined}
+              data-tip={news ? (p.route.name === "prs" ? tn(n, "New: {n} pull request, marked with a red dot", "New: {n} pull requests, marked with a red dot") : tn(n, "New: {n} ticket, marked with a red dot", "New: {n} tickets, marked with a red dot")) : undefined}
               onClick={() => nav.go(p.route)}
             >
               <Icon name={p.icon} size={14} />
@@ -416,15 +416,23 @@ function ComputerButton() {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const items = useComputerItems();
   const newer = useComputerNewer();
-  const name = currentRelay() || "your desktop";
+  const relay = currentRelay();
   return (
     <>
       <button
         className="hdr-gear hide-narrow"
         aria-haspopup="menu"
         aria-expanded={!!menu}
-        aria-label={`Computer, connected to ${name}${newer ? `, Gitnetix ${newer} available` : ""}`}
-        data-tip={menu ? undefined : `Connected to ${name}. Switch computer, update or pair`}
+        aria-label={
+          relay
+            ? newer
+              ? t("Computer, connected to {computer}, Gitnetix {version} available", { computer: relay, version: newer })
+              : t("Computer, connected to {computer}", { computer: relay })
+            : newer
+              ? t("Computer, connected to your desktop, Gitnetix {version} available", { version: newer })
+              : t("Computer, connected to your desktop")
+        }
+        data-tip={menu ? undefined : relay ? t("Connected to {computer}. Switch computer, update or pair", { computer: relay }) : t("Connected to your desktop. Switch computer, update or pair")}
         onClick={(e) => {
           const b = e.currentTarget.getBoundingClientRect();
           setMenu({ x: b.right - 6, y: b.bottom + 4 });
@@ -433,7 +441,7 @@ function ComputerButton() {
         <Icon name="swap" size={16} />
         {newer && <span className="update-dot" aria-hidden />}
       </button>
-      {menu && <ContextMenu {...menu} alignRight label="Computers" items={items} onClose={() => setMenu(null)} />}
+      {menu && <ContextMenu {...menu} alignRight label={t("Computers")} items={items} onClose={() => setMenu(null)} />}
     </>
   );
 }

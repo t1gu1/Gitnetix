@@ -4,8 +4,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useAction, useFiles, useOverview, useTicketComments } from "../api/hooks";
 import { openExternal, rpc } from "../api/transport";
 import type { CommentReaction, FileChange, LinkedLines, Permalink, Ticket, TicketComment } from "../api/types";
+import { list, t, tn } from "../i18n";
 import { EMOJI_GROUPS, emojiName, emojiOf, FREQUENT } from "../lib/emoji";
-import { plural } from "../lib/format";
 import { composing, MAC } from "../lib/keys";
 import { useNav } from "../lib/nav";
 import { toast } from "../lib/toast";
@@ -29,25 +29,26 @@ const CAN: Record<Ticket["source"], { reply: boolean; files: boolean; markdown: 
   asana: { reply: false, files: true, markdown: false },
 };
 
-/** "Ana, Bo and Cy". */
-const names = (l: string[]) => (l.length < 2 ? l.join("") : `${l.slice(0, -1).join(", ")} and ${l[l.length - 1]}`);
-
-/** Who left reaction `r`: "You, Ana and Bo"; by count where the tracker gives no names ("You and 2 others"). The
- *  tracker lists the user first among `people` when `mine`. */
-function whoReacted(r: CommentReaction) {
-  if (r.people?.length) return names(r.mine ? ["You", ...r.people.slice(1)] : r.people);
+/** Who left reaction `r`, shown as `emoji`: "You, Ana and Bo reacted with 👍"; by count where the tracker gives no names
+ *  ("You and 2 others reacted with 👍"). The tracker lists the user first among `people` when `mine`. */
+function whoReacted(r: CommentReaction, emoji: string) {
+  if (r.people?.length) {
+    // Counted though the English doesn't change: other languages' verb agrees with one name or several.
+    if (!r.mine) return tn(r.people.length, "{people} reacted with {emoji}", "{people} reacted with {emoji}", { people: list(r.people), emoji });
+    return r.people.length > 1 ? t("including you|{people} reacted with {emoji}", { people: list([t("You"), ...r.people.slice(1)]), emoji }) : t("You reacted with {emoji}", { emoji });
+  }
   const others = r.count - (r.mine ? 1 : 0);
-  const rest = others === 1 ? "1 other" : `${others} others`;
-  return r.mine ? (others ? `You and ${rest}` : "You") : others === 1 ? "1 person" : `${others} people`;
+  if (!r.mine) return tn(others, "{n} person reacted with {emoji}", "{n} people reacted with {emoji}", { emoji });
+  return others ? tn(others, "You and {n} other reacted with {emoji}", "You and {n} others reacted with {emoji}", { emoji }) : t("You reacted with {emoji}", { emoji });
 }
 
 /** The ticket's comments: each thread in its own box, its first comment then the replies on a line from its avatar, and
  *  Reply as the box's last row where the tracker has threads; then a box for a new comment. */
-export function TicketComments({ t, name, html, ask }: { t: Ticket; name: string; html: Media; ask?: ReactNode }) {
+export function TicketComments({ t: tk, name, html, ask }: { t: Ticket; name: string; html: Media; ask?: ReactNode }) {
   const nav = useNav();
   // Links to code point into the repository holding the ticket's branch.
-  const pid = t.branchProject ?? nav.projectId!;
-  const q = useTicketComments(t);
+  const pid = tk.branchProject ?? nav.projectId!;
+  const q = useTicketComments(tk);
   const threads = q.data ?? [];
   const count = threads.reduce((n, c) => n + 1 + c.replies.length, 0);
   // Each open reply keeps its draft until posted or cancelled, whatever other thread gets one.
@@ -55,20 +56,20 @@ export function TicketComments({ t, name, html, ask }: { t: Ticket; name: string
   const box = useRef<HTMLDivElement>(null);
   return (
     <section className="section">
-      <h2>Comments {count > 0 && <span className="mono">{count}</span>}</h2>
+      <h2>{t("Comments")} {count > 0 && <span className="mono">{count}</span>}</h2>
       {ask}
       {q.isLoading ? (
-        <span className="muted">Loading comments…</span>
+        <span className="muted">{t("Loading comments…")}</span>
       ) : q.error ? (
         <ErrorBox error={q.error} />
       ) : threads.length === 0 ? (
-        <span className="muted">No comments in {name}.</span>
+        <span className="muted">{t("No comments in {tracker}.", { tracker: name })}</span>
       ) : (
         <div className="tk-threads">
           {threads.map((c) => (
             <Thread
               key={c.id}
-              t={t}
+              t={tk}
               c={c}
               pid={pid}
               name={name}
@@ -88,7 +89,7 @@ export function TicketComments({ t, name, html, ask }: { t: Ticket; name: string
       )}
       {!q.isLoading && (
         <div ref={box}>
-          <Composer key={`${t.source}:${t.id}`} t={t} pid={pid} name={name} drop={() => box.current} />
+          <Composer key={`${tk.source}:${tk.id}`} t={tk} pid={pid} name={name} drop={() => box.current} />
         </div>
       )}
     </section>
@@ -96,8 +97,8 @@ export function TicketComments({ t, name, html, ask }: { t: Ticket; name: string
 }
 
 /** A thread's box. Files dropped on it open its reply with them. */
-function Thread({ t, c, pid, name, html, writing, onWrite }: { t: Ticket; c: TicketComment; pid: string; name: string; html: Media; writing: boolean; onWrite: (on: boolean) => void }) {
-  const can = CAN[t.source];
+function Thread({ t: tk, c, pid, name, html, writing, onWrite }: { t: Ticket; c: TicketComment; pid: string; name: string; html: Media; writing: boolean; onWrite: (on: boolean) => void }) {
+  const can = CAN[tk.source];
   const box = useRef<HTMLElement>(null);
   const [dropped, setDropped] = useState<Attachment[]>([]);
   // The tool the closed row's icon asked for, run once the reply opens.
@@ -120,11 +121,11 @@ function Thread({ t, c, pid, name, html, writing, onWrite }: { t: Ticket; c: Tic
   return (
     <article ref={box} className="tk-thread" data-writing={writing || undefined} data-over={over || undefined}>
       <div className="tk-thread-in">
-        <Comment t={t} c={c} pid={pid} html={html} rail={c.replies.length > 0} />
+        <Comment t={tk} c={c} pid={pid} html={html} rail={c.replies.length > 0} />
         {c.replies.length > 0 && (
           <div className="tk-replies">
             {c.replies.map((r) => (
-              <Comment key={r.id} t={t} c={r} pid={pid} html={html} reply />
+              <Comment key={r.id} t={tk} c={r} pid={pid} html={html} reply />
             ))}
           </div>
         )}
@@ -132,7 +133,7 @@ function Thread({ t, c, pid, name, html, writing, onWrite }: { t: Ticket; c: Tic
       {can.reply &&
         (writing ? (
           <Composer
-            t={t}
+            t={tk}
             pid={pid}
             name={name}
             parent={c}
@@ -148,14 +149,14 @@ function Thread({ t, c, pid, name, html, writing, onWrite }: { t: Ticket; c: Tic
           <div className="tk-reply-row">
             <button type="button" className="tk-reply-open" onClick={() => write(true)}>
               <Icon name={over ? "attach" : "undo"} size={13} />
-              {over ? `Drop to reply to ${first} with these files` : `Reply to ${first}…`}
+              {over ? t("Drop to reply to {name} with these files", { name: first }) : t("Reply to {name}…", { name: first })}
             </button>
             {can.files && (
-              <button type="button" className="btn btn-ghost btn-icon" aria-label={`Reply to ${first} with files or pictures`} data-tip="Attach files or pictures" onClick={() => write(true, "attach")}>
+              <button type="button" className="btn btn-ghost btn-icon" aria-label={t("Reply to {name} with files or pictures", { name: first })} data-tip={t("Attach files or pictures")} onClick={() => write(true, "attach")}>
                 <Icon name="attach" size={14} />
               </button>
             )}
-            <button type="button" className="btn btn-ghost btn-icon" aria-label={`Reply to ${first} with a file of the repository`} data-tip="Link a file of the repository" onClick={() => write(true, "link")}>
+            <button type="button" className="btn btn-ghost btn-icon" aria-label={t("Reply to {name} with a file of the repository", { name: first })} data-tip={t("Link a file of the repository")} onClick={() => write(true, "link")}>
               <Icon name="fileCode" size={14} />
             </button>
           </div>
@@ -224,9 +225,9 @@ function bump(list: TicketComment[], v: ReactVars): TicketComment[] {
   });
 }
 
-function Reactions({ t, c, adds }: { t: Ticket; c: TicketComment; adds: boolean }) {
-  const only = CAN[t.source].react;
-  const react = useReact(t);
+function Reactions({ t: tk, c, adds }: { t: Ticket; c: TicketComment; adds: boolean }) {
+  const only = CAN[tk.source].react;
+  const react = useReact(tk);
   return (
     <div className="tk-rx">
       {(c.reactions ?? []).map((r) => {
@@ -239,36 +240,36 @@ function Reactions({ t, c, adds }: { t: Ticket; c: TicketComment; adds: boolean 
             type="button"
             className="reaction"
             aria-pressed={r.mine}
-            aria-label={`${shown} ${r.count}${r.mine ? ", you reacted" : ""}`}
-            data-tip={`${whoReacted(r)} reacted with ${shown}`}
+            aria-label={r.mine ? t("{emoji} {count}, you reacted", { emoji: shown, count: r.count }) : `${shown} ${r.count}`}
+            data-tip={whoReacted(r, shown)}
             disabled={only !== null && !(e && only?.includes(e))}
-            onClick={() => react.mutate({ source: t.source, conn: t.conn, id: t.id, comment: c.id, emoji: r.key, add: !r.mine })}
+            onClick={() => react.mutate({ source: tk.source, conn: tk.conn, id: tk.id, comment: c.id, emoji: r.key, add: !r.mine })}
           >
             <span className="tk-emoji">{shown}</span>
             <span>{r.count}</span>
           </button>
         );
       })}
-      {adds && <AddReaction t={t} c={c} />}
+      {adds && <AddReaction t={tk} c={c} />}
     </div>
   );
 }
 
-function AddReaction({ t, c }: { t: Ticket; c: TicketComment }) {
+function AddReaction({ t: tk, c }: { t: Ticket; c: TicketComment }) {
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLSpanElement>(null);
-  const react = useReact(t);
+  const react = useReact(tk);
   const pick = (e: string) => {
     setOpen(false);
     const had = c.reactions?.find((r) => (r.emoji || emojiOf(r.key)) === e);
-    if (!had?.mine) react.mutate({ source: t.source, conn: t.conn, id: t.id, comment: c.id, emoji: had?.key ?? e, add: true });
+    if (!had?.mine) react.mutate({ source: tk.source, conn: tk.conn, id: tk.id, comment: c.id, emoji: had?.key ?? e, add: true });
   };
   return (
     <span ref={wrap} className="tk-rx-add" data-open={open || undefined}>
-      <button type="button" className="reaction" aria-label="Add a reaction" aria-expanded={open} data-tip={open ? undefined : "Add a reaction"} onClick={() => setOpen(!open)}>
+      <button type="button" className="reaction" aria-label={t("Add a reaction")} aria-expanded={open} data-tip={open ? undefined : t("Add a reaction")} onClick={() => setOpen(!open)}>
         <Icon name="smilePlus" size={14} />
       </button>
-      {open && <EmojiPicker wrap={wrap} only={CAN[t.source].react ?? null} label="Pick a reaction" onPick={pick} onClose={() => setOpen(false)} />}
+      {open && <EmojiPicker wrap={wrap} only={CAN[tk.source].react ?? null} label={t("Pick a reaction")} onPick={pick} onClose={() => setOpen(false)} />}
     </span>
   );
 }
@@ -315,16 +316,17 @@ function EmojiPicker({ wrap, only, label, onPick, onClose }: { wrap: RefObject<H
   }
   const fits = (e: string) => !only || only.includes(e);
   const term = q.trim().toLowerCase().replace(/^:|:$/g, "");
+  const named: Record<string, string> = { Smileys: t("emoji|Smileys"), Hands: t("emoji|Hands"), Symbols: t("emoji|Symbols"), Things: t("emoji|Things") };
   const groups: [string, string[]][] = term
     ? [["", EMOJI_GROUPS.flatMap(([, l]) => l.filter(([, ...n]) => n.some((x) => x.includes(term))).map(([e]) => e)).filter(fits)]]
-    : [["Frequent", FREQUENT.filter(fits)], ...EMOJI_GROUPS.map(([g, l]): [string, string[]] => [g, l.map(([e]) => e).filter(fits)])];
+    : [[t("emoji|Frequent"), FREQUENT.filter(fits)], ...EMOJI_GROUPS.map(([g, l]): [string, string[]] => [named[g] ?? g, l.map(([e]) => e).filter(fits)])];
   const first = groups[0][1][0];
   return (
     <div className="tk-pop tk-pick" role="dialog" aria-label={label}>
       <input
         className="input"
-        placeholder="Search emoji"
-        aria-label="Search emoji"
+        placeholder={t("Search emoji")}
+        aria-label={t("Search emoji")}
         value={q}
         autoFocus
         onChange={(e) => setQ(e.target.value)}
@@ -344,7 +346,7 @@ function EmojiPicker({ wrap, only, label, onPick, onClose }: { wrap: RefObject<H
               <div className="tk-pick-grid">{l.map(button)}</div>
             </div>
           ))}
-        {!first && <p className="faint">No emoji named “{q.trim()}”.</p>}
+        {!first && <p className="faint">{t("No emoji named “{query}”.", { query: q.trim() })}</p>}
       </div>
     </div>
   );
@@ -353,8 +355,8 @@ function EmojiPicker({ wrap, only, label, onPick, onClose }: { wrap: RefObject<H
 /** Where a comment is written: its text and the files going with it, then attach, link a repository file, emoji and
  *  post. `parent`: a reply in that thread, with Cancel. Files dropped on `drop()` or pasted join it; `initial`: the ones
  *  dropped on the thread before it opened. They upload when it posts, so a reply left unsent leaves nothing behind. */
-function Composer({ t, pid, name, parent, initial = [], start, drop, onDone }: { t: Ticket; pid: string; name: string; parent?: TicketComment; initial?: Attachment[]; start?: Start; drop: () => HTMLElement | null | undefined; onDone?: () => void }) {
-  const can = CAN[t.source];
+function Composer({ t: tk, pid, name, parent, initial = [], start, drop, onDone }: { t: Ticket; pid: string; name: string; parent?: TicketComment; initial?: Attachment[]; start?: Start; drop: () => HTMLElement | null | undefined; onDone?: () => void }) {
+  const can = CAN[tk.source];
   const [text, setText] = useState("");
   const [files, setFiles] = useState<Attachment[]>(initial);
   const [reading, setReading] = useState(false);
@@ -373,7 +375,7 @@ function Composer({ t, pid, name, parent, initial = [], start, drop, onDone }: {
   }, [text]);
   const { over, add } = useAttach(drop, files, setFiles, !can.files);
   const post = useAction<unknown, { source: string; conn: string; id: string; body: string; parentId?: string; files: Upload[] }>("tickets.comment", {
-    invalidate: [["ticketComments", t.source, t.conn, t.id], ["ticketFiles", t.source, t.conn, t.id]],
+    invalidate: [["ticketComments", tk.source, tk.conn, tk.id], ["ticketFiles", tk.source, tk.conn, tk.id]],
   });
   const busy = post.isPending || reading;
   const ready = (!!text.trim() || files.length > 0) && !busy;
@@ -384,7 +386,7 @@ function Composer({ t, pid, name, parent, initial = [], start, drop, onDone }: {
       .then(
         (up) =>
           post.mutate(
-            { source: t.source, conn: t.conn, id: t.id, body: text.trim(), parentId: parent?.id, files: up },
+            { source: tk.source, conn: tk.conn, id: tk.id, body: text.trim(), parentId: parent?.id, files: up },
             {
               onSuccess: () => {
                 setText("");
@@ -393,7 +395,7 @@ function Composer({ t, pid, name, parent, initial = [], start, drop, onDone }: {
               },
             },
           ),
-        (e) => toast(`Could not read the files: ${e}`, "error"),
+        (e) => toast(t("Could not read the files: {error}", { error: String(e) }), "error"),
       )
       .finally(() => setReading(false));
   };
@@ -408,17 +410,17 @@ function Composer({ t, pid, name, parent, initial = [], start, drop, onDone }: {
       el?.setSelectionRange(a + s.length, a + s.length);
     });
   };
-  const first = parent?.author.split(/\s+/)[0];
+  const first = parent?.author.split(/\s+/)[0] ?? "";
   const id = parent ? `tk-reply-${parent.id}` : "tk-new-comment";
-  const hint = [can.markdown && "Markdown", can.files && "drop or paste files"].filter(Boolean).join(" · ");
+  const hint = [can.markdown && "Markdown", can.files && t("drop or paste files")].filter(Boolean).join(" · ");
   return (
     <div className="tk-compose" data-over={over || undefined}>
-      <label htmlFor={id} className="sr-only">{parent ? `Reply to ${parent.author}` : `New comment in ${name}`}</label>
+      <label htmlFor={id} className="sr-only">{parent ? t("Reply to {name}", { name: parent.author }) : t("New comment in {tracker}", { tracker: name })}</label>
       <textarea
         id={id}
         ref={field}
         rows={parent ? 2 : 3}
-        placeholder={parent ? `Reply to ${first}…` : `Comment in ${name}…`}
+        placeholder={parent ? t("Reply to {name}…", { name: first }) : t("Comment in {tracker}…", { tracker: name })}
         value={text}
         autoFocus={!!parent}
         onChange={(e) => setText(e.target.value)}
@@ -437,23 +439,23 @@ function Composer({ t, pid, name, parent, initial = [], start, drop, onDone }: {
       )}
       <div className="tk-compose-tools">
         {can.files && (
-          <button type="button" className="btn btn-ghost btn-icon" aria-label="Attach files or pictures" data-tip="Attach files or pictures" onClick={() => chooser.current?.click()}>
+          <button type="button" className="btn btn-ghost btn-icon" aria-label={t("Attach files or pictures")} data-tip={t("Attach files or pictures")} onClick={() => chooser.current?.click()}>
             <Icon name="attach" size={14} />
           </button>
         )}
-        <LinkFile t={t} pid={pid} markdown={can.markdown} startOpen={start === "link"} onLink={insert} />
+        <LinkFile t={tk} pid={pid} markdown={can.markdown} startOpen={start === "link"} onLink={insert} />
         <EmojiInsert onPick={insert} />
         {hint && <span className="hint hide-narrow">{hint}</span>}
         <span className="grow" />
-        <span className="hint hide-narrow">{MAC ? "⌘" : "Ctrl"} ↵</span>
+        <span className="hint hide-narrow">{MAC ? "⌘" : t("key|Ctrl")} ↵</span>
         {parent && (
           <button type="button" className="btn btn-sm btn-ghost" onClick={onDone}>
-            Cancel
+            {t("Cancel")}
           </button>
         )}
         <button type="button" className="btn btn-sm btn-primary" disabled={!ready} onClick={send}>
           <Busy on={busy}>{null}</Busy>
-          {parent ? "Reply" : "Comment"}
+          {parent ? t("Reply") : t("Comment")}
         </button>
       </div>
       {can.files && (
@@ -471,7 +473,7 @@ function Composer({ t, pid, name, parent, initial = [], start, drop, onDone }: {
       {over && (
         <div className="tk-drop" aria-hidden="true">
           <Icon name="attach" size={14} />
-          Drop to attach
+          {t("Drop to attach")}
         </div>
       )}
     </div>
@@ -483,14 +485,14 @@ function EmojiInsert({ onPick }: { onPick: (e: string) => void }) {
   const wrap = useRef<HTMLSpanElement>(null);
   return (
     <span ref={wrap} className="tk-tool-pop">
-      <button type="button" className="btn btn-ghost btn-icon" aria-label="Insert an emoji" aria-expanded={open} data-tip={open ? undefined : "Insert an emoji"} onClick={() => setOpen(!open)}>
+      <button type="button" className="btn btn-ghost btn-icon" aria-label={t("Insert an emoji")} aria-expanded={open} data-tip={open ? undefined : t("Insert an emoji")} onClick={() => setOpen(!open)}>
         <Icon name="smile" size={14} />
       </button>
       {open && (
         <EmojiPicker
           wrap={wrap}
           only={null}
-          label="Insert an emoji"
+          label={t("Insert an emoji")}
           onPick={(e) => {
             setOpen(false);
             onPick(e);
@@ -504,12 +506,12 @@ function EmojiInsert({ onPick }: { onPick: (e: string) => void }) {
 
 /** Links a file of the repository, or some of its lines, as origin has it on the ticket's branch (else the default
  *  branch): a Markdown link where the tracker reads Markdown, the bare address elsewhere. */
-function LinkFile({ t, pid, markdown, startOpen, onLink }: { t: Ticket; pid: string; markdown: boolean; startOpen?: boolean; onLink: (s: string) => void }) {
+function LinkFile({ t: tk, pid, markdown, startOpen, onLink }: { t: Ticket; pid: string; markdown: boolean; startOpen?: boolean; onLink: (s: string) => void }) {
   const [open, setOpen] = useState(!!startOpen);
   const [busy, setBusy] = useState(false);
   const wrap = useRef<HTMLSpanElement>(null);
   const ov = useOverview(open ? pid : undefined).data;
-  const branch = t.branch || ov?.defaultBranch;
+  const branch = tk.branch || ov?.defaultBranch;
   const link = (path: string, lines?: [number, number]) => {
     setOpen(false);
     setBusy(true);
@@ -518,15 +520,15 @@ function LinkFile({ t, pid, markdown, startOpen, onLink }: { t: Ticket; pid: str
         (p) => {
           const at = lines ? `:${lines[0]}${lines[1] !== lines[0] ? `-${lines[1]}` : ""}` : "";
           onLink(markdown ? `[${path.split("/").pop()}${at}](${p.url})` : p.url);
-          if (branch && p.branch !== branch) toast(`Linked ${path} as it is on ${p.branch}: origin has no ${branch} with it yet`);
+          if (branch && p.branch !== branch) toast(t("Linked {path} as it is on {base}: origin has no {branch} with it yet", { path, base: p.branch, branch }));
         },
-        (e) => toast(`Could not link ${path}: ${e instanceof Error ? e.message : e}`, "error"),
+        (e) => toast(t("Could not link {path}: {error}", { path, error: e instanceof Error ? e.message : String(e) }), "error"),
       )
       .finally(() => setBusy(false));
   };
   return (
     <span ref={wrap} className="tk-tool-pop">
-      <button type="button" className="btn btn-ghost btn-icon" aria-label="Link a file of the repository" aria-expanded={open} data-tip={open ? undefined : "Link a file of the repository"} disabled={busy} onClick={() => setOpen(!open)}>
+      <button type="button" className="btn btn-ghost btn-icon" aria-label={t("Link a file of the repository")} aria-expanded={open} data-tip={open ? undefined : t("Link a file of the repository")} disabled={busy} onClick={() => setOpen(!open)}>
         <Busy on={busy}>
           <Icon name="fileCode" size={14} />
         </Busy>
@@ -573,12 +575,12 @@ function FilePick({ wrap, pid, branch, onPick, onClose }: { wrap: RefObject<HTML
     );
   };
   return (
-    <div className="tk-pop tk-files" role="dialog" aria-label="Link a file of the repository">
+    <div className="tk-pop tk-files" role="dialog" aria-label={t("Link a file of the repository")}>
       <input
         className="input"
         autoFocus
-        placeholder="Search files"
-        aria-label="Search files, then :12 or :12-20 for lines"
+        placeholder={t("Search files")}
+        aria-label={t("Search files, then :12 or :12-20 for lines")}
         value={query}
         onChange={(e) => {
           setQuery(e.target.value);
@@ -596,19 +598,19 @@ function FilePick({ wrap, pid, branch, onPick, onClose }: { wrap: RefObject<HTML
       />
       <div ref={list} className="tk-files-list">
         {!branch || q.isLoading ? (
-          <span className="spinner" aria-label="Loading files" />
+          <span className="spinner" aria-label={t("Loading files")} />
         ) : !rows.length ? (
-          <p className="faint">{term ? `No file matches “${m?.[1]}”.` : "No files."}</p>
+          <p className="faint">{term ? t("No file matches “{query}”.", { query: m?.[1] ?? "" }) : t("No files.")}</p>
         ) : (
           <>
-            {changed.length > 0 && <h3>Changed on {branch}</h3>}
+            {changed.length > 0 && <h3>{t("Changed on {branch}", { branch })}</h3>}
             {changed.map(row)}
-            {others.length > 0 && <h3>{changed.length ? "Other files" : `Files on ${branch}`}</h3>}
+            {others.length > 0 && <h3>{changed.length ? t("Other files") : t("Files on {branch}", { branch })}</h3>}
             {others.map((f, i) => row(f, i + changed.length))}
           </>
         )}
       </div>
-      <p className="tk-files-hint">{lines ? `Links lines ${lines[0]}${lines[1] !== lines[0] ? ` to ${lines[1]}` : ""}` : "Type :12 or :12-20 after the name to link lines"} · ↵ to link</p>
+      <p className="tk-files-hint">{lines ? (lines[1] !== lines[0] ? t("Links lines {start} to {end}", { start: lines[0], end: lines[1] }) : t("Links line {start}", { start: lines[0] })) : t("Type :12 or :12-20 after the name to link lines")} · {t("↵ to link")}</p>
     </div>
   );
 }
@@ -624,14 +626,14 @@ function CodeLinks({ t, pid, text }: { t: Ticket; pid: string; text: string }) {
 
 /** Lines of the repository a comment links to, read from this clone: the path opens the file over the page, the arrow
  *  the host's page. Nothing for a link elsewhere or a commit the clone doesn't have. */
-function CodeLink({ t, pid, url }: { t: Ticket; pid: string; url: string }) {
+function CodeLink({ t: tk, pid, url }: { t: Ticket; pid: string; url: string }) {
   const q = useQuery({ queryKey: ["linkedLines", pid, url], queryFn: () => rpc<LinkedLines | null>("workspace.linkedLines", { projectId: pid, url }), staleTime: Infinity, retry: false });
   const ov = useOverview(pid).data;
   const [over, setOver] = useState<{ branch: string; at: { mode: Mode; file: string; preview?: boolean } }>();
   const l = q.data;
   if (!l) return null;
   const open = async () => {
-    const branch = t.branch || ov?.defaultBranch;
+    const branch = tk.branch || ov?.defaultBranch;
     const at = branch ? await mapFileOf(pid, branch, l.path).catch(() => null) : null;
     if (branch && at) setOver({ branch, at });
     else openExternal(url);
@@ -640,13 +642,13 @@ function CodeLink({ t, pid, url }: { t: Ticket; pid: string; url: string }) {
     <figure className="tk-code">
       <figcaption className="tk-code-head">
         <Icon name="fileCode" size={13} />
-        <button type="button" className="tk-code-path" data-tip="Open the file" onClick={open}>
+        <button type="button" className="tk-code-path" data-tip={t("Open the file")} onClick={open}>
           {l.path}
         </button>
-        <span className="mono faint">{l.start === l.end ? `line ${l.start}` : `lines ${l.start}-${l.end}`}</span>
+        <span className="mono faint">{l.start === l.end ? t("line {line}", { line: l.start }) : t("lines {start}-{end}", { start: l.start, end: l.end })}</span>
         <span className="grow" />
         <span className="mono faint hide-narrow">{l.sha}</span>
-        <button type="button" className="btn btn-ghost btn-icon" aria-label="Open in the browser" data-tip="Open in the browser" onClick={() => openExternal(url)}>
+        <button type="button" className="btn btn-ghost btn-icon" aria-label={t("Open in the browser")} data-tip={t("Open in the browser")} onClick={() => openExternal(url)}>
           <Icon name="external" size={12} />
         </button>
       </figcaption>
@@ -658,7 +660,7 @@ function CodeLink({ t, pid, url }: { t: Ticket; pid: string; url: string }) {
           </div>
         ))}
       </div>
-      {l.more > 0 && <div className="tk-code-more">{plural(l.more, "more line")}</div>}
+      {l.more > 0 && <div className="tk-code-more">{tn(l.more, "{n} more line", "{n} more lines")}</div>}
       {over && <FileOver pid={pid} branch={over.branch} at={over.at} onPick={(file) => setOver((o) => o && { ...o, at: { ...o.at, file } })} onClose={() => setOver(undefined)} />}
     </figure>
   );

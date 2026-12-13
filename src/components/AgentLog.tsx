@@ -5,9 +5,10 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAction, useAgentBlobs, useAgentDiff, useAgentFile, useAiCatalog, useConfig, useSkills } from "../api/hooks";
 import { base64, captureArtifact, clipboardFiles, copyAgentFile, copyImage, downloadAgentFile, downloadDataUrl, isLocal, localHead, localImage, onPathDrop, openArtifact, openExternal, revealPath, rpc } from "../api/transport";
 import type { AgentAsk, AgentLimit, AgentSession, AgentTask, Blobs, Hunk, LogLine, PromptCache, Skill, TaskOutput } from "../api/types";
-import { askFields, askReply, blocks, errText, folds, lastOwn, lastReply, outputFile, questions, said, serverLabel, signInLinks, signInsNamed, stepsLabel, subagents, subBlocks, subName, subState, tasksLabel, toSub, took, withYours, type Block, type Field, type Fold, type Got, type Opt, type Question, type SubBlock } from "../lib/agentLog";
+import { locale, num, t, tn, tx, useLang } from "../i18n";
+import { askFields, askReply, blocks, engineText, errText, folds, lastOwn, lastReply, outputFile, questions, said, serverLabel, signInLinks, signInsNamed, stepsLabel, subagents, subBlocks, subName, subState, tasksLabel, toSub, took, withYours, type Block, type Field, type Fold, type Got, type Opt, type Question, type SubBlock } from "../lib/agentLog";
 import { OwnMic } from "../lib/dictation";
-import { bytes, clock, plural } from "../lib/format";
+import { bytes, clock } from "../lib/format";
 import { copyToClipboard, toast } from "../lib/toast";
 import { composing } from "../lib/keys";
 import { FileLink, FileRoot } from "./Adf";
@@ -24,10 +25,11 @@ import { Zoom } from "./Zoom";
 const same = (a: unknown[], b: unknown[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 const Steps = memo(function Steps({ lines, open }: { lines: LogLine[]; open: boolean }) {
+  useLang();
   return (
     <details className="ag-steps" open={open}>
       <summary>
-        <span className="ag-steps-n">{lines.length === 1 ? "1 step" : `${lines.length} steps`}</span>
+        <span className="ag-steps-n">{tn(lines.length, "{n} step", "{n} steps")}</span>
         <span className="ellipsis">{stepsLabel(lines)}</span>
       </summary>
       <div className="ag-steps-list">
@@ -113,6 +115,7 @@ function Choices({ qs, picks, onPicks }: { qs: Question[]; picks: Choice[]; onPi
 
 /** Files in the log, one chip each; images preview from agent `session`, and open full size in a gallery of this group's images. Audio and video files play in a player instead. */
 const Files = memo(function Files({ files, session }: { files: string[]; session?: string }) {
+  useLang();
   const [open, setOpen] = useState<number>();
   const shots = files.filter(isImage);
   return files.length > 0 && (
@@ -143,7 +146,7 @@ function Clamp({ text, open }: { text: string; open?: boolean }) {
       <span ref={ref} className={full ? "ag-said" : long ? "ag-said ag-clamp ag-faded" : "ag-said ag-clamp"}>{text}</span>
       {long && !open && (
         <button type="button" className="ag-link ag-more" aria-expanded={full} onClick={() => setFull(!full)}>
-          {full ? "Show less" : "Show full message"}
+          {full ? t("Show less") : t("Show full message")}
         </button>
       )}
     </>
@@ -162,7 +165,7 @@ function Said({ b, session, clamp = true, open }: { b: { text: string; files: st
 
 /** When a message came: "14:32" today, else "Nov 2, 14:32"; the full date in its tooltip. */
 function When({ at }: { at?: number }) {
-  return at ? <span className="ag-when" data-tip={new Date(at).toLocaleString()}>{clock(at)}</span> : null;
+  return at ? <span className="ag-when" data-tip={new Date(at).toLocaleString(locale())}>{clock(at)}</span> : null;
 }
 
 /** Under a message, shown on hover: when it came, and a button copying `text`. */
@@ -170,7 +173,7 @@ function Meta({ at, text }: { at?: number; text: string }) {
   return (
     <div className="ag-meta">
       <When at={at} />
-      <button type="button" className="btn btn-ghost ag-meta-copy" aria-label="Copy the message" data-tip="Copy" onClick={() => copyToClipboard(text)}>
+      <button type="button" className="btn btn-ghost ag-meta-copy" aria-label={t("Copy the message")} data-tip={t("Copy")} onClick={() => copyToClipboard(text)}>
         <Icon name="copy" size={12} />
       </button>
     </div>
@@ -179,7 +182,7 @@ function Meta({ at, text }: { at?: number; text: string }) {
 
 /** A finished turn's work as one row; `open`, its blocks (`children`) are drawn under it. `at`: its first block, for the search. */
 function FoldRow({ f, at, open, onToggle, mark, children }: { f: Fold; at: number; open: boolean; onToggle: () => void; mark?: ReactNode; children: () => ReactNode }) {
-  const what = f.ms === undefined ? (f.stopped ? "Stopped" : "Worked") : f.stopped ? `Stopped after ${took(f.ms)}` : `Worked for ${took(f.ms)}`;
+  const what = f.ms === undefined ? (f.stopped ? t("Stopped") : t("Worked")) : f.stopped ? t("Stopped after {time}", { time: took(f.ms) }) : t("Worked for {time}", { time: took(f.ms) });
   return (
     <>
       <div className="ag-act">
@@ -187,7 +190,7 @@ function FoldRow({ f, at, open, onToggle, mark, children }: { f: Fold; at: numbe
         <button type="button" className="ag-fold" aria-expanded={open} onClick={onToggle}>
           <Icon name={open ? "chevronDown" : "chevronRight"} size={12} />
           <span>{what}</span>
-          {f.steps > 0 && <span className="faint">· {plural(f.steps, "step")}</span>}
+          {f.steps > 0 && <span className="faint">· {tn(f.steps, "{n} step", "{n} steps")}</span>}
         </button>
       </div>
       {open && <div className="ag-fold-body" data-fold={at}>{children()}</div>}
@@ -217,7 +220,7 @@ function Changes({ b, session, pid }: { b: Extract<Block, { kind: "files" }>; se
   return (
     <div className="ag-changes">
       <div className="ag-changes-head">
-        <span>{plural(b.files.length + b.more, "file")} changed</span>
+        <span>{tn(b.files.length + b.more, "{n} file changed", "{n} files changed")}</span>
         <Stat add={add} del={del} />
       </div>
       {(all ? b.files : b.files.slice(0, FEW_FILES)).map(([path, a, d], i) => {
@@ -228,16 +231,16 @@ function Changes({ b, session, pid }: { b: Extract<Block, { kind: "files" }>; se
               <span className="faint">{path.slice(0, cut)}</span>
               {path.slice(cut)}
             </span>
-            {a === null ? <span className="faint">{isImage(path) ? "image" : "binary"}</span> : <Stat add={a} del={d ?? 0} />}
+            {a === null ? <span className="faint">{isImage(path) ? t("image") : t("binary")}</span> : <Stat add={a} del={d ?? 0} />}
           </button>
         );
       })}
       {b.files.length > FEW_FILES && (
         <button type="button" className="ag-link ag-changes-all" onClick={() => setAll(!all)}>
-          {all ? "Show fewer" : `Show all ${b.files.length}`}
+          {all ? t("Show fewer") : tn(b.files.length, "Show all {n}", "Show all {n}")}
         </button>
       )}
-      {all && b.more > 0 && <span className="faint ag-changes-all">{plural(b.more, "more file")} not listed</span>}
+      {all && b.more > 0 && <span className="faint ag-changes-all">{tn(b.more, "{n} more file not listed", "{n} more files not listed")}</span>}
       {open !== undefined && session && <TurnDiff session={session} pid={pid} b={b} at={open} onStep={setOpen} onClose={() => setOpen(undefined)} />}
     </div>
   );
@@ -279,7 +282,7 @@ function TurnDiff({ session, pid, b, at, onStep, onClose }: { session: string; p
   return (
     <Modal
       title={path}
-      sub={[n > 1 && `${at + 1} / ${n}`, "As this turn changed it"].filter(Boolean).join(" · ")}
+      sub={[n > 1 && `${at + 1} / ${n}`, t("As this turn changed it")].filter(Boolean).join(" · ")}
       width={1000}
       onClose={onClose}
       actions={(modes || n > 1) && (
@@ -287,10 +290,10 @@ function TurnDiff({ session, pid, b, at, onStep, onClose }: { session: string; p
           {modes}
           {n > 1 && (
             <>
-          <button type="button" className="btn btn-ghost btn-icon" aria-label="Previous file" data-tip="Previous file · ←" onClick={() => step(-1)}>
+          <button type="button" className="btn btn-ghost btn-icon" aria-label={t("Previous file")} data-tip={t("Previous file · ←")} onClick={() => step(-1)}>
             <Icon name="chevronLeft" />
           </button>
-          <button type="button" className="btn btn-ghost btn-icon" aria-label="Next file" data-tip="Next file · →" onClick={() => step(1)}>
+          <button type="button" className="btn btn-ghost btn-icon" aria-label={t("Next file")} data-tip={t("Next file · →")} onClick={() => step(1)}>
             <Icon name="chevronRight" />
           </button>
             </>
@@ -302,25 +305,25 @@ function TurnDiff({ session, pid, b, at, onStep, onClose }: { session: string; p
         typeof text === "string" ? (
           <MarkdownDoc pid={pid!} id={`turn:${JSON.stringify([session, b.to, path])}`} text={text} load={load} hunks={diff.data} />
         ) : (
-          <div className="ag-diff">{blobs.isError ? <span className="faint">Could not load the file: {blobs.error.message}</span> : blobs.data ? <span className="faint">Not a text file</span> : <span className="spinner" />}</div>
+          <div className="ag-diff">{blobs.isError ? <span className="faint">{t("Could not load the file: {error}", { error: blobs.error.message })}</span> : blobs.data ? <span className="faint">{t("Not a text file")}</span> : <span className="spinner" />}</div>
         )
       ) : image ? (
         blobs.data ? (
           <ImageDiff key={path} path={path} blobs={blobs.data} mode={imageMode} />
         ) : (
-          <div className="ag-diff">{blobs.isError ? <span className="faint">Could not load the image: {blobs.error.message}</span> : <span className="spinner" />}</div>
+          <div className="ag-diff">{blobs.isError ? <span className="faint">{t("Could not load the image: {error}", { error: blobs.error.message })}</span> : <span className="spinner" />}</div>
         )
       ) : (
       /* The diff fills a sized box: as tall as its rows (21px each, app.css), up to most of the screen. */
       <div className="diff ag-diff" style={{ height: `min(70vh, ${Math.max(120, diffRows(diff.data ?? [], diffMode) * 21 + 20)}px)` }}>
         {diff.isError ? (
-          <span className="faint">Could not load the diff: {diff.error.message}</span>
+          <span className="faint">{t("Could not load the diff: {error}", { error: diff.error.message })}</span>
         ) : !diff.data ? (
           <span className="spinner" />
         ) : diff.data.length ? (
           <DiffView key={path} path={path} hunks={diff.data} mode={diffMode} anyway={anyway} onAnyway={() => setAnyway(true)} />
         ) : (
-          <span className="faint">No text changes to show</span>
+          <span className="faint">{t("No text changes to show")}</span>
         )}
       </div>
       )}
@@ -359,11 +362,12 @@ function useNow(every: number) {
   return now;
 }
 
-/** "2d 4h", "2h 14m", "14:05": the time left of `ms`. */
+/** "2d 4h", "2h 14m", "14:05": the time left of `ms`. Units in the interface language: "2j 4h" in French. */
 function countdown(ms: number) {
   const s = Math.ceil(ms / 1000);
-  if (s >= 86400) return `${Math.floor(s / 86400)}d ${Math.floor((s % 86400) / 3600)}h`;
-  if (s >= 3600) return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
+  const unit = (n: number, unit: string) => num(n, { style: "unit", unit, unitDisplay: "narrow" });
+  if (s >= 86400) return `${unit(Math.floor(s / 86400), "day")} ${unit(Math.floor((s % 86400) / 3600), "hour")}`;
+  if (s >= 3600) return `${unit(Math.floor(s / 3600), "hour")} ${unit(Math.floor((s % 3600) / 60), "minute")}`;
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
@@ -376,14 +380,14 @@ function CacheNote({ cache }: { cache: PromptCache }) {
   const end = cache.at ? cache.at + cache.ttl : 0;
   const now = useNow(end > Date.now() ? 30_000 : 0);
   const left = Math.max(0, end - now);
-  const k = `${Math.round(cache.tokens / 1000)}k tokens`;
+  const k = Math.round(cache.tokens / 1000);
   return left ? (
-    <span className="ag-cache" data-tip={`Sent before then, your message reads its ${k} from the cache. After, it writes them all again, which costs more.`}>
-      Cache warm for {Math.ceil(left / 60_000)} min · {k}
+    <span className="ag-cache" data-tip={tn(k, "Sent before then, your message reads its {n}k token from the cache. After, it writes them all again, which costs more.", "Sent before then, your message reads its {n}k tokens from the cache. After, it writes them all again, which costs more.")}>
+      {tn(k, "Cache warm for {min} min · {n}k token", "Cache warm for {min} min · {n}k tokens", { min: Math.ceil(left / 60_000) })}
     </span>
   ) : (
-    <span className="ag-cache ag-cache-cold" data-tip="For new work, a new session starts smaller.">
-      {cache.at ? "Cache expired" : "New model, no cache"} · your next message writes all {k} again
+    <span className="ag-cache ag-cache-cold" data-tip={t("For new work, a new session starts smaller.")}>
+      {cache.at ? tn(k, "Cache expired · your next message writes all {n}k token again", "Cache expired · your next message writes all {n}k tokens again") : tn(k, "New model, no cache · your next message writes all {n}k token again", "New model, no cache · your next message writes all {n}k tokens again")}
     </span>
   );
 }
@@ -419,7 +423,7 @@ function LimitCard({ session, limit, onCancel }: { session: string; limit: Agent
   // Counted in minutes an hour or more ahead: no need to redraw each second.
   const now = useNow(!at ? 0 : at - Date.now() > 3_600_000 ? 30_000 : 1000);
   const left = at ? Math.max(0, at - now) : 0;
-  const title = at ? "Usage limit reached" : limit.credits ? "Out of credits" : "Usage limit reached";
+  const title = at ? t("Usage limit reached") : limit.credits ? t("Out of credits") : t("Usage limit reached");
   return (
     <div className={at ? "ag-limit" : "ag-limit ag-limit-out"} role="group" aria-label={title}>
       <Ring done={at ? 1 - left / Math.max(1, at - limit.since) : 0}>
@@ -431,24 +435,24 @@ function LimitCard({ session, limit, onCancel }: { session: string; limit: Agent
         <span className="ag-limit-when">
           {!at
             ? limit.credits
-              ? "Add credits to your account, or pick another agent below, then continue."
-              : "Its CLI did not say when the limit resets. Continue once it has, or pick another agent below."
+              ? t("Add credits to your account, or pick another agent below, then continue.")
+              : t("Its CLI did not say when the limit resets. Continue once it has, or pick another agent below.")
             : left
-              ? <>Continues by itself at <strong>{clock(at)}</strong></>
-              : "Continuing…"}
+              ? tx("Continues by itself at {time}", { time: <strong>{clock(at)}</strong> })
+              : t("Continuing…")}
         </span>
         <div className="ag-limit-actions">
           <button type="button" className="btn btn-primary btn-sm" disabled={go.isPending} onClick={() => go.mutate({ id: session })}>
             {go.isPending ? <span className="spinner" /> : <Icon name="play" size={12} />}
-            {at ? "Continue now" : "Continue"}
+            {at ? t("Continue now") : t("Continue")}
           </button>
           {onCancel && (
-            <button type="button" className="btn btn-sm" disabled={go.isPending} data-tip={at ? "Don't continue when the limit resets" : "Stop the agent"} onClick={onCancel}>
-              Cancel
+            <button type="button" className="btn btn-sm" disabled={go.isPending} data-tip={at ? t("Don't continue when the limit resets") : t("Stop the agent")} onClick={onCancel}>
+              {t("Cancel")}
             </button>
           )}
         </div>
-        {at && <span className="ag-limit-hint">Added credits, or picked another agent below? Continue now.</span>}
+        {at && <span className="ag-limit-hint">{t("Added credits, or picked another agent below? Continue now.")}</span>}
       </div>
     </div>
   );
@@ -498,7 +502,7 @@ function SignInCard({ provider, failedAt, onContinue }: { provider: string; fail
       .then(() => setOpened(true), setError)
       .finally(() => setBusy(false));
   };
-  const title = done ? (auth.isError ? "Signed in again? You can continue" : "You're signed in, you can continue") : opened ? "When you're done, you can continue" : `Sign in to ${name} again`;
+  const title = done ? (auth.isError ? t("Signed in again? You can continue") : t("You're signed in, you can continue")) : opened ? t("When you're done, you can continue") : t("Sign in to {name} again", { name });
   return (
     <div className="ag-limit" role="group" aria-label={title}>
       <Icon name={done ? "check" : "lock"} size={18} />
@@ -506,27 +510,27 @@ function SignInCard({ provider, failedAt, onContinue }: { provider: string; fail
         <span className="ag-limit-title">{title}</span>
         <span className="ag-limit-when">
           {done
-            ? "The agent goes on where it stopped."
+            ? t("The agent goes on where it stopped.")
             : opened
-              ? "Finish signing in in the terminal and your browser. Continue shows here once you're signed in."
+              ? t("Finish signing in in the terminal and your browser. Continue shows here once you're signed in.")
               : isLocal
-                ? `Its sign-in expired, so the agent stopped. Sign in opens a terminal running ${provider === "claude" ? "claude auth login" : provider}.`
-                : "Its sign-in expired, so the agent stopped. Sign in on the computer running Gitnetix: Continue shows here once you're signed in."}
+                ? t("Its sign-in expired, so the agent stopped. Sign in opens a terminal running {command}.", { command: provider === "claude" ? "claude auth login" : provider })
+                : t("Its sign-in expired, so the agent stopped. Sign in on the computer running Gitnetix: Continue shows here once you're signed in.")}
         </span>
         {!!error && <span className="ag-limit-msg">{errText(error instanceof Error ? error.message : String(error))}</span>}
         <div className="ag-limit-actions">
           {done ? (
             <button type="button" className="btn btn-primary btn-sm" onClick={onContinue}>
               <Icon name="play" size={12} />
-              Continue
+              {t("Continue")}
             </button>
           ) : opened ? (
-            <span className="spinner" aria-label="Waiting for the sign-in" />
+            <span className="spinner" aria-label={t("Waiting for the sign-in")} />
           ) : (
             isLocal && (
               <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={signIn}>
                 {busy && <span className="spinner" />}
-                Sign in
+                {t("Sign in")}
               </button>
             )
           )}
@@ -537,7 +541,7 @@ function SignInCard({ provider, failedAt, onContinue }: { provider: string; fail
 }
 
 /** What a subagent waits on you for, in a few words. */
-const waitingOn = (a: AgentAsk) => (a.form !== undefined ? "Waiting for your answer" : `Waiting for you to allow ${a.tool}`);
+const waitingOn = (a: AgentAsk) => (a.form !== undefined ? t("Waiting for your answer") : t("Waiting for you to allow {tool}", { tool: a.tool }));
 
 /** What agent `session`'s run waits on you for: a question to answer, else an action to allow. `by`: the subagent asking, when it isn't the agent. */
 function AskCard(p: { session: string; ask: AgentAsk; by?: string }) {
@@ -548,7 +552,9 @@ function AskCard(p: { session: string; ask: AgentAsk; by?: string }) {
  *  answer, and Send; Skip lets the agent go on without. A server asking you to open a page shows where it goes, Open opens it. */
 function QuestionCard({ session, ask, by }: { session: string; ask: AgentAsk; by?: string }) {
   const answer = useAction("agents.answer", { invalidate: [["agents"]] });
-  const fields = useMemo(() => askFields(ask), [ask]);
+  // Their Yes and No follow the interface language.
+  const lang = useLang();
+  const fields = useMemo(() => askFields(ask), [ask, lang]); // eslint-disable-line react-hooks/exhaustive-deps
   const [got, setGot] = useState<Got>({});
   const reply = askReply(ask, fields, got);
   const server = ask.tool === "elicitation" ? serverLabel(ask.detail) : "";
@@ -561,12 +567,12 @@ function QuestionCard({ session, ask, by }: { session: string; ask: AgentAsk; by
     const now = got[f.key]?.picked ?? [];
     set(f, f.multi ? { picked: now.includes(i) ? now.filter((x) => x !== i) : [...now, i] } : { picked: now[0] === i ? [] : [i], text: "" });
   };
-  const title = url ? `${server} asks you to open a page` : server ? `${server} asks you` : "The agent asks you";
+  const title = url ? t("{server} asks you to open a page", { server }) : server ? t("{server} asks you", { server }) : t("The agent asks you");
   return (
     <div className="ag-limit ag-asking" role="group" aria-label={title}>
       <Icon name={url ? "external" : "comment"} size={18} />
       <div className="ag-limit-body grow">
-        {by !== undefined && <span className="ag-ask-by ellipsis">Subagent · {by || "Subagent"}</span>}
+        {by !== undefined && <span className="ag-ask-by ellipsis">{t("Subagent")} · {by || t("Subagent")}</span>}
         <span className="ag-limit-title">{title}</span>
         {ask.description && <span className="ag-limit-msg">{ask.description}</span>}
         {url && <code className="ag-ask-detail">{url}</code>}
@@ -592,7 +598,7 @@ function QuestionCard({ session, ask, by }: { session: string; ask: AgentAsk; by
                 className="input"
                 type={f.text === "string" ? "text" : "number"}
                 aria-label={f.title}
-                placeholder={f.opts.length ? "Or type your own answer" : undefined}
+                placeholder={f.opts.length ? t("Or type your own answer") : undefined}
                 value={got[f.key]?.text ?? ""}
                 onChange={(e) => set(f, f.multi || !f.opts.length ? { text: e.target.value } : { text: e.target.value, picked: [] })}
               />
@@ -611,16 +617,16 @@ function QuestionCard({ session, ask, by }: { session: string; ask: AgentAsk; by
               }}
             >
               <Icon name="external" size={12} />
-              Open
+              {t("Open")}
             </button>
           ) : (
             <button type="button" className="btn btn-primary btn-sm" disabled={!reply || answer.isPending} onClick={() => go(true, reply)}>
               <Icon name="send" size={12} />
-              Send
+              {t("Send")}
             </button>
           )}
           <button type="button" className="btn btn-sm" disabled={answer.isPending} onClick={() => go(false)}>
-            {server ? "Decline" : "Skip"}
+            {server ? t("Decline") : t("Skip")}
           </button>
         </div>
       </div>
@@ -637,7 +643,7 @@ function McpSignInCard({ session, server }: { session: string; server: string })
   const tell = useAction("agents.message", { invalidate: [["agents"]] });
   const opened = start.data?.url ? start.data : undefined;
   const signIn = () => start.mutate({ id: session, server }, { onSuccess: (r) => void (r.url && openExternal(r.url)) });
-  const title = !opened ? `Sign in to ${name}` : opened.waits ? `Finish signing in to ${name}` : `Connect ${name}, then continue`;
+  const title = !opened ? t("Sign in to {name}", { name }) : opened.waits ? t("Finish signing in to {name}", { name }) : t("Connect {name}, then continue", { name });
   return (
     <div className="ag-limit" role="group" aria-label={title}>
       <Icon name="lock" size={18} />
@@ -645,31 +651,31 @@ function McpSignInCard({ session, server }: { session: string; server: string })
         <span className="ag-limit-title">{title}</span>
         <span className="ag-limit-when">
           {!opened
-            ? `The agent needs ${name}, which asks you to sign in first. Sign in opens its sign-in page in your browser.`
+            ? t("The agent needs {name}, which asks you to sign in first. Sign in opens its sign-in page in your browser.", { name })
             : opened.waits
-              ? "Sign in on the page your browser opened. The agent goes on by itself once you're signed in."
-              : "Connect it on the claude.ai page your browser opened, then Continue."}
+              ? t("Sign in on the page your browser opened. The agent goes on by itself once you're signed in.")
+              : t("Connect it on the claude.ai page your browser opened, then Continue.")}
         </span>
         {/* shortcut: the sign-in page sends the browser back to localhost, so from a phone it can't finish; take the address it ends on (mcp_oauth_callback_url) if phones need it. */}
-        {!isLocal && !server.startsWith("claude.ai ") && <span className="ag-limit-hint">Sign in from the computer running Gitnetix: the page comes back to it.</span>}
+        {!isLocal && !server.startsWith("claude.ai ") && <span className="ag-limit-hint">{t("Sign in from the computer running Gitnetix: the page comes back to it.")}</span>}
         <div className="ag-limit-actions">
           {!opened ? (
             <button type="button" className="btn btn-primary btn-sm" disabled={start.isPending} onClick={signIn}>
               {start.isPending ? <span className="spinner" /> : <Icon name="external" size={12} />}
-              Sign in
+              {t("Sign in")}
             </button>
           ) : (
             <>
               {opened.waits ? (
-                <span className="spinner" aria-label="Waiting for the sign-in" />
+                <span className="spinner" aria-label={t("Waiting for the sign-in")} />
               ) : (
                 <button type="button" className="btn btn-primary btn-sm" disabled={tell.isPending} onClick={() => tell.mutate({ id: session, text: `I connected ${server}. Go on with what needed it.` })}>
                   <Icon name="play" size={12} />
-                  Continue
+                  {t("Continue")}
                 </button>
               )}
               <button type="button" className="btn btn-sm" onClick={() => void openExternal(opened.url)}>
-                Open again
+                {t("Open again")}
               </button>
             </>
           )}
@@ -685,21 +691,21 @@ function AllowCard({ session, ask, by }: { session: string; ask: AgentAsk; by?: 
   const answer = useAction("agents.answer", { invalidate: [["agents"]] });
   const go = (allow: boolean) => answer.mutate({ id: session, ask: ask.id, allow });
   return (
-    <div className="ag-limit" role="group" aria-label={`Allow ${ask.tool}?`}>
+    <div className="ag-limit" role="group" aria-label={t("Allow {tool}?", { tool: ask.tool })}>
       <Icon name="lock" size={18} />
       <div className="ag-limit-body grow">
-        {by !== undefined && <span className="ag-ask-by ellipsis">Subagent · {by || "Subagent"}</span>}
-        <span className="ag-limit-title">Allow {ask.tool}?</span>
+        {by !== undefined && <span className="ag-ask-by ellipsis">{t("Subagent")} · {by || t("Subagent")}</span>}
+        <span className="ag-limit-title">{t("Allow {tool}?", { tool: ask.tool })}</span>
         {ask.description && <span className="ag-limit-when">{ask.description}</span>}
         {ask.detail && <code className="ag-ask-detail">{ask.detail}</code>}
         <div className="ag-limit-actions ag-ask-actions">
           <button type="button" className="btn btn-primary btn-sm" disabled={answer.isPending} onClick={() => go(true)}>
             <Icon name="check" size={12} />
-            Allow
+            {t("Allow")}
           </button>
           <button type="button" className="btn btn-danger btn-sm" disabled={answer.isPending} onClick={() => go(false)}>
             <Icon name="close" size={12} />
-            Refuse
+            {t("Refuse")}
           </button>
         </div>
       </div>
@@ -710,17 +716,17 @@ function AllowCard({ session, ask, by }: { session: string; ask: AgentAsk; by?: 
 const TASK_ICON: Record<AgentTask["kind"], string> = { workflow: "layers", agent: "sparkle", shell: "terminal", other: "more" };
 
 type SubShown = ReturnType<typeof subState> | "asking";
-const SUB_STATE: Record<SubShown, [label: string, cls: string]> = {
-  running: ["Working", "glow-working"],
-  asking: ["Waiting for you", "c-warn"],
-  done: ["Done", "faint"],
-  failed: ["Failed", "c-del"],
-  stopped: ["Stopped", "faint"],
-  limited: ["Limit hit", "c-warn"],
-};
+const subStates = (): Record<SubShown, [label: string, cls: string]> => ({
+  running: [t("Working"), "glow-working"],
+  asking: [t("Waiting for you"), "c-warn"],
+  done: [t("Done"), "faint"],
+  failed: [t("Failed"), "c-del"],
+  stopped: [t("Stopped"), "faint"],
+  limited: [t("Limit hit"), "c-warn"],
+});
 
 /** Subagent state `s`'s label and colour: one a usage limit stopped waits for the reset while that limit holds its agent (`held`). */
-const subLabel = (s: SubShown, held?: boolean): [string, string] => (s === "limited" && held ? ["Limit hit · Waiting for the reset", "c-warn"] : SUB_STATE[s]);
+const subLabel = (s: SubShown, held?: boolean): [string, string] => (s === "limited" && held ? [t("Limit hit · Waiting for the reset"), "c-warn"] : subStates()[s]);
 
 /** A subagent's steps, its own tool calls. */
 const subSteps = (b: SubBlock) => b.lines.filter((l) => l.kind === "run" || l.kind === "dim");
@@ -733,7 +739,7 @@ function SubagentWork({ b, live, session, lines = b.lines }: { b: SubBlock; live
     <div className="ag-sub-work">
       {b.info.prompt && (
         <div className="ag-sub-asked">
-          <span className="ag-sub-label">Asked</span>
+          <span className="ag-sub-label">{t("Asked")}</span>
           <Clamp text={b.info.prompt} />
         </div>
       )}
@@ -751,12 +757,12 @@ function SubagentWork({ b, live, session, lines = b.lines }: { b: SubBlock; live
           </div>
         ) : x.kind === "you" ? (
           <div key={i} className="ag-sub-you">
-            <span className="ag-sub-label">You, through the agent</span>
+            <span className="ag-sub-label">{t("You, through the agent")}</span>
             <Clamp text={x.text} />
           </div>
         ) : null,
       )}
-      {!list.length && <span className="ag-sub-none">{live ? "Starting…" : "Nothing logged."}</span>}
+      {!list.length && <span className="ag-sub-none">{live ? t("Starting…") : t("Nothing logged.")}</span>}
     </div>
   );
 }
@@ -771,9 +777,9 @@ const plain = (out: string) => out.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "").rep
 function problem(b: SubBlock, state: SubShown): { failed: boolean; title: string; text: string } | undefined {
   const errs = b.lines.filter((l) => l.kind === "err");
   const last = (kind: string) => b.lines.filter((l) => l.kind === kind).at(-1)?.text.replace(/^[✦✕] /, "");
-  if (state === "failed") return { failed: true, title: "It failed", text: last("ai") ?? last("err") ?? "Its CLI gave no reason." };
-  if (state === "limited") return { failed: false, title: "A usage limit stopped it", text: last("ai") ?? last("err") ?? "" };
-  if (errs.length) return { failed: false, title: `${plural(errs.length, "error")} on the way`, text: `Last: ${errText(last("err") ?? "")}` };
+  if (state === "failed") return { failed: true, title: t("It failed"), text: last("ai") ?? last("err") ?? t("Its CLI gave no reason.") };
+  if (state === "limited") return { failed: false, title: t("A usage limit stopped it"), text: last("ai") ?? last("err") ?? "" };
+  if (errs.length) return { failed: false, title: tn(errs.length, "{n} error on the way", "{n} errors on the way"), text: t("Last: {error}", { error: errText(last("err") ?? "") }) };
 }
 
 /** Where a subagent's view sits in a page instead of a modal (Worktrees & agents, `SubagentView`): its number, the agent's branch
@@ -804,9 +810,9 @@ function TaskView({ v, lines, sub, task, working, held, tasks, asks, over, onClo
     retry: false,
   });
   const ended = out.data?.status;
-  const [label, cls] = state ? subLabel(state, held) : task ? ["Running", "glow-working"] : ended === "failed" ? ["Failed", "c-del"] : ended === "stopped" ? ["Stopped", "faint"] : ["Ended", "faint"];
+  const [label, cls] = state ? subLabel(state, held) : task ? [t("Running"), "glow-working"] : ended === "failed" ? [t("Failed"), "c-del"] : ended === "stopped" ? [t("Stopped"), "faint"] : [t("Ended"), "faint"];
   const own = useMemo(() => (sub ? withYours(sub, lines) : []), [sub, lines]);
-  const trouble = sub && state ? problem(sub, state) : ended === "failed" ? { failed: true, title: "It failed", text: out.data?.summary ?? "" } : undefined;
+  const trouble = sub && state ? problem(sub, state) : ended === "failed" ? { failed: true, title: t("It failed"), text: out.data?.summary ?? "" } : undefined;
   // Its last words ask something: the box says you can answer.
   const asksYou = !!sub && /\?\s*$/.test(sub.lines.filter((l) => l.kind === "ai").at(-1)?.text ?? "");
   // Following the end of what it prints, unless scrolled up.
@@ -820,8 +826,8 @@ function TaskView({ v, lines, sub, task, working, held, tasks, asks, over, onClo
     if (!t || !sub) return;
     send.mutate({ id: v.session, text: toSub(v.id, sub.info.description || v.description, t) }, { onSuccess: () => setText("") });
   };
-  const meta = [shell ? "Command" : "Subagent", sub?.info.type, sub?.info.worktree && "own worktree", task && took(Math.max(0, now - task.at))].filter(Boolean).join(" · ");
-  const title = v.description || (shell ? "Background command" : "Subagent");
+  const meta = [shell ? t("Command") : t("Subagent"), sub?.info.type, sub?.info.worktree && t("own worktree"), task && took(Math.max(0, now - task.at))].filter(Boolean).join(" · ");
+  const title = v.description || (shell ? t("Background command") : t("Subagent"));
   const to = out.data?.command && outputFile(out.data.command);
   const head = (
     <span className="ag-view-sub">
@@ -832,7 +838,7 @@ function TaskView({ v, lines, sub, task, working, held, tasks, asks, over, onClo
   const stopIt = task && (
     <button type="button" className="btn btn-sm ag-view-stop" disabled={stop.isPending} onClick={() => stop.mutate({ id: v.session, task: v.id })}>
       <Icon name="stop" size={12} />
-      Stop
+      {t("Stop")}
     </button>
   );
   const reply = sub && (
@@ -841,8 +847,8 @@ function TaskView({ v, lines, sub, task, working, held, tasks, asks, over, onClo
         className="textarea"
         rows={2}
         value={text}
-        placeholder={asksYou ? "Answer the subagent…" : "Message the subagent…"}
-        aria-label="Message the subagent"
+        placeholder={asksYou ? t("Answer the subagent…") : t("Message the subagent…")}
+        aria-label={t("Message the subagent")}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
           if (e.key !== "Enter" || e.shiftKey || composing(e)) return;
@@ -851,10 +857,10 @@ function TaskView({ v, lines, sub, task, working, held, tasks, asks, over, onClo
         }}
       />
       <div className="ag-view-send">
-        <span className="faint">{over || !working ? "The agent passes it on now." : "The agent passes it on once its turn ends."}</span>
+        <span className="faint">{over || !working ? t("The agent passes it on now.") : t("The agent passes it on once its turn ends.")}</span>
         <button type="button" className="btn btn-primary btn-sm" disabled={!text.trim() || send.isPending} onClick={go}>
           <Icon name="send" size={12} />
-          Send
+          {t("Send")}
         </button>
       </div>
     </div>
@@ -887,37 +893,40 @@ function TaskView({ v, lines, sub, task, working, held, tasks, asks, over, onClo
                 follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
               }}
             >
-              {out.data.cut && <span className="faint">… its start is cut{"\n"}</span>}
-              {plain(out.data.output) || <span className="faint">{to ? <>Output goes to {to}</> : "Nothing printed yet."}</span>}
+              {out.data.cut && <span className="faint">{t("… its start is cut")}{"\n"}</span>}
+              {plain(out.data.output) || <span className="faint">{to ? t("Output goes to {file}", { file: to }) : t("Nothing printed yet.")}</span>}
             </pre>
           ) : (
-            <span className="ag-sub-none">{out.isPending ? "Loading…" : out.data ? "Its output file is gone." : out.error ? errText(out.error.message) : "No output to show."}</span>
+            <span className="ag-sub-none">{out.isPending ? t("Loading…") : out.data ? t("Its output file is gone.") : out.error ? errText(out.error.message) : t("No output to show.")}</span>
           )}
           {out.data?.summary && ended !== "failed" && <span className="ag-sub-none">{out.data.summary}</span>}
         </>
       )}
-      {!sub && !shell && <span className="ag-sub-none">{task?.doing || "This task shows no work of its own."}</span>}
+      {!sub && !shell && <span className="ag-sub-none">{task?.doing || t("This task shows no work of its own.")}</span>}
     </FileRoot.Provider>
   );
   if (inline) {
     const { test, name } = subName(v.description);
     return (
-      <div className="ag-view" role="region" aria-label={inline.n ? `Subagent ${inline.n}` : title}>
+      <div className="ag-view" role="region" aria-label={inline.n ? t("Subagent {n}", { n: inline.n }) : title}>
         <div className="ag-view-head">
           <div className="col grow" style={{ gap: 3, minWidth: 0 }}>
             <h2 className="ag-view-title">
-              {inline.n && <span className="ag-view-n">Subagent {inline.n}</span>}
-              {test && <span className="tag">test</span>}
+              {inline.n && <span className="ag-view-n">{t("Subagent {n}", { n: inline.n })}</span>}
+              {test && <span className="tag">{t("test")}</span>}
               <span className="ellipsis">{name || title}</span>
             </h2>
             <span className="muted ag-view-meta">
               {head}
               {inline.parent && (
                 <span className="ag-view-by">
-                  for the agent on{" "}
-                  <button type="button" className="link-btn mono" data-tip="Open the agent" onClick={inline.onParent}>
-                    {inline.parent}
-                  </button>
+                  {tx("for the agent on {branch}", {
+                    branch: (
+                      <button type="button" className="link-btn mono" data-tip={t("Open the agent")} onClick={inline.onParent}>
+                        {inline.parent}
+                      </button>
+                    ),
+                  })}
                 </span>
               )}
             </span>
@@ -954,25 +963,25 @@ function Subagent({ b, n, state, held, session, onView }: { b: SubBlock; n?: num
   const steps = subSteps(b);
   const [label, cls] = subLabel(state, held);
   const live = state === "running" || state === "asking";
-  const meta = [b.info.type, b.info.worktree && "own worktree", plural(steps.length, "step")].filter(Boolean).join(" · ");
+  const meta = [b.info.type, b.info.worktree && t("own worktree"), tn(steps.length, "{n} step", "{n} steps")].filter(Boolean).join(" · ");
   return (
     <div className="ag-act">
       <div className="ag-sub">
         <div className="ag-sub-top">
           <button type="button" className="ag-sub-head" aria-expanded={open} onClick={() => setOpen(!open)}>
             <Icon name={open ? "chevronDown" : "chevronRight"} size={12} />
-            <span className="ag-sub-what ellipsis" title={b.info.description}>{b.info.description || "Subagent"}</span>
+            <span className="ag-sub-what ellipsis" title={b.info.description}>{b.info.description || t("Subagent")}</span>
             <span className={`ag-sub-state ${cls}`}>
               <span>{label}</span>
             </span>
           </button>
           {onView && (
-            <button type="button" className="btn btn-ghost btn-icon ag-sub-view" aria-label={`Open ${b.info.description || "the subagent"}`} data-tip="Open its view" onClick={onView}>
+            <button type="button" className="btn btn-ghost btn-icon ag-sub-view" aria-label={b.info.description ? t("Open {name}", { name: b.info.description }) : t("Open the subagent")} data-tip={t("Open its view")} onClick={onView}>
               <Icon name="maximize" size={12} />
             </button>
           )}
         </div>
-        <span className="ag-sub-meta ellipsis">Subagent{n ? ` ${n}` : ""} · {meta}</span>
+        <span className="ag-sub-meta ellipsis">{n ? t("Subagent {n}", { n }) : t("Subagent")} · {meta}</span>
         {live && !open && steps.length > 0 && <span className="ag-sub-now ellipsis">{steps[steps.length - 1].text.trim()}</span>}
         {open && <SubagentWork b={b} live={live} session={session} />}
       </div>
@@ -989,51 +998,51 @@ function TasksCard({ tasks, session, subs, over, asks, onView }: { tasks: AgentT
   const now = useNow(1000);
   const stop = useAction<unknown, { id: string; task: string }>("agents.stopTask");
   return (
-    <div className="ag-bg" role="group" aria-label="Working in the background">
+    <div className="ag-bg" role="group" aria-label={t("Working in the background")}>
       <div className="ag-bg-head">
-        <span className="ag-bg-title">Working in the background</span>
+        <span className="ag-bg-title">{t("Working in the background")}</span>
         <span className="faint">{tasksLabel(tasks)}</span>
       </div>
       <ul className="ag-bg-list">
-        {tasks.map((t) => (
-          <li key={t.id} className="ag-bg-task">
-            <Icon name={TASK_ICON[t.kind]} size={13} />
-            {session && (subs.has(t.id) || t.kind === "shell") ? (
-              <button type="button" className="ag-bg-what ag-bg-open ellipsis" title={t.description} data-tip={t.kind === "shell" ? "See what it runs and prints" : "See what it does"} onClick={() => onView(t)}>
-                <span className="ellipsis">{t.description || (t.kind === "shell" ? "Background command" : "Subagent")}</span>
+        {tasks.map((task) => (
+          <li key={task.id} className="ag-bg-task">
+            <Icon name={TASK_ICON[task.kind]} size={13} />
+            {session && (subs.has(task.id) || task.kind === "shell") ? (
+              <button type="button" className="ag-bg-what ag-bg-open ellipsis" title={task.description} data-tip={task.kind === "shell" ? t("See what it runs and prints") : t("See what it does")} onClick={() => onView(task)}>
+                <span className="ellipsis">{task.description || (task.kind === "shell" ? t("Background command") : t("Subagent"))}</span>
                 <Icon name="chevronRight" size={11} />
               </button>
             ) : (
-              <span className="ag-bg-what ellipsis" title={t.description}>{t.description || "Background task"}</span>
+              <span className="ag-bg-what ellipsis" title={task.description}>{task.description || t("Background task")}</span>
             )}
-            <span className="ag-bg-time">{took(Math.max(0, now - t.at))}</span>
+            <span className="ag-bg-time">{took(Math.max(0, now - task.at))}</span>
             {session && (
               <button
                 type="button"
                 className="btn btn-ghost btn-icon ag-bg-stop"
-                aria-label={`Stop ${t.description || "this background task"}`}
-                data-tip="Stop this task"
-                disabled={stop.isPending && stop.variables?.task === t.id}
-                onClick={() => stop.mutate({ id: session, task: t.id })}
+                aria-label={task.description ? t("Stop {name}", { name: task.description }) : t("Stop this background task")}
+                data-tip={t("Stop this task")}
+                disabled={stop.isPending && stop.variables?.task === task.id}
+                onClick={() => stop.mutate({ id: session, task: task.id })}
               >
                 <Icon name="stop" size={12} />
               </button>
             )}
-            {t.agents && (
+            {task.agents && (
               <span className="ag-bg-agents">
-                <span className="ag-bg-bar" aria-hidden="true"><i style={{ width: `${(100 * t.agents[0]) / Math.max(1, t.agents[1])}%` }} /></span>
-                {t.agents[0]} of {plural(t.agents[1], "agent")} done
+                <span className="ag-bg-bar" aria-hidden="true"><i style={{ width: `${(100 * task.agents[0]) / Math.max(1, task.agents[1])}%` }} /></span>
+                {tn(task.agents[1], "{done} of {n} agent done", "{done} of {n} agents done", { done: task.agents[0] })}
               </span>
             )}
-            {asks.some((a) => a.agent === t.id) ? (
-              <span className="ag-bg-doing ag-bg-asks">{waitingOn(asks.find((a) => a.agent === t.id)!)}</span>
+            {asks.some((a) => a.agent === task.id) ? (
+              <span className="ag-bg-doing ag-bg-asks">{waitingOn(asks.find((a) => a.agent === task.id)!)}</span>
             ) : (
-              t.doing && <span className="ag-bg-doing ellipsis" title={t.doing}>{t.doing}</span>
+              task.doing && <span className="ag-bg-doing ellipsis" title={task.doing}>{task.doing}</span>
             )}
           </li>
         ))}
       </ul>
-      <span className="ag-bg-hint">{over ? "You can reply now: the agent answers while this works, and carries on with your task when it ends." : "The agent carries on with your task when this work ends."}</span>
+      <span className="ag-bg-hint">{over ? t("You can reply now: the agent answers while this works, and carries on with your task when it ends.") : t("The agent carries on with your task when this work ends.")}</span>
     </div>
   );
 }
@@ -1060,6 +1069,8 @@ const NO_FOLDS: ReadonlySet<number> = new Set();
  */
 export function AgentLog({ lines, empty, picks, onPicks, actions, thinking, working, provider, session, queued = [], onEditQueued, canSendNow, limit, onCancelLimit, asks = [], tasks = [], signIns, cwd, onOpenFile, projectId, cache }: { lines: LogLine[]; empty?: ReactNode; picks: Choice[]; onPicks: (c: Choice[]) => void; actions?: ReactNode; thinking?: boolean; working?: boolean; provider?: string; session?: string; queued?: string[]; onEditQueued?: (text: string) => void; canSendNow?: boolean; limit?: AgentLimit | null; onCancelLimit?: () => void; asks?: AgentAsk[]; tasks?: AgentTask[]; signIns?: string[]; cwd?: string; onOpenFile?: (path: string) => Promise<boolean>; projectId?: string; cache?: PromptCache | null }) {
   const me = useMe();
+  // The history below is memoized: it is drawn again in a new language.
+  const lang = useLang();
   const ref = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const list = blocks(lines);
@@ -1304,13 +1315,13 @@ export function AgentLog({ lines, empty, picks, onPicks, actions, thinking, work
               {canRetry && !signedOut && i === list.length - 1 && (
                 <button type="button" className="btn btn-sm ag-retry" onClick={() => again.current?.()}>
                   <Icon name="refresh" size={12} />
-                  Retry
+                  {t("Retry")}
                 </button>
               )}
             </div>
           );
         case "ok":
-          return <div key={i} className="ag-note ag-ok">✓ {b.text}</div>;
+          return <div key={i} className="ag-note ag-ok">✓ {engineText(b.text)}</div>;
         case "limit":
           // The latest one shows as its card while it holds the agent.
           return held && i === list.length - 1 ? null : <div key={i} className="ag-note ag-limited">{errText(b.text)}</div>;
@@ -1319,7 +1330,7 @@ export function AgentLog({ lines, empty, picks, onPicks, actions, thinking, work
           return <Subagent key={i} b={b} n={subagents(lines).get(b.id)?.n} state={state} held={held} session={session} onView={session ? () => setViewed({ id: b.id, kind: "agent", description: b.info.description, session }) : undefined} />;
         }
         default:
-          return <div key={i} className="ag-note">{b.text}</div>;
+          return <div key={i} className="ag-note">{engineText(b.text)}</div>;
       }
     };
     const out: ReactNode[] = [];
@@ -1333,13 +1344,13 @@ export function AgentLog({ lines, empty, picks, onPicks, actions, thinking, work
       } else if (i >= from) out.push(one(list[i], i, opens.has(i)));
     }
     return out;
-  }, [list, fold, from, task, opens, mark, me, session, canRetry, signedOut, held, working, going, asking, opened, searched, hits]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [list, fold, from, task, opens, mark, me, session, canRetry, signedOut, held, working, going, asking, opened, searched, hits, lang]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <>
       {finding && (
         <FindBar
           className="ag-find"
-          label="Find in the chat"
+          label={t("Find in the chat")}
           icon={<Icon name="search" size={14} className="faint" />}
           query={query}
           onQuery={(v) => {
@@ -1371,9 +1382,9 @@ export function AgentLog({ lines, empty, picks, onPicks, actions, thinking, work
         {task && gone && (
           <div className="ag-task">
             <div className="ag-task-card">
-              <button type="button" className="ag-task-bar" aria-expanded={peek} data-tip={peek ? "Fold" : "Read the whole task"} onClick={() => setPeek(!peek)}>
+              <button type="button" className="ag-task-bar" aria-expanded={peek} data-tip={peek ? t("Fold") : t("Read the whole task")} onClick={() => setPeek(!peek)}>
                 <Avatar profile={me} size={18} />
-                <span className="ag-task-label">Task</span>
+                <span className="ag-task-label">{t("Task")}</span>
                 <span className="ellipsis grow">{!peek && (task.text || task.files.join(", "))}</span>
                 <Icon name={peek ? "chevronUp" : "chevronDown"} size={12} />
               </button>
@@ -1385,17 +1396,17 @@ export function AgentLog({ lines, empty, picks, onPicks, actions, thinking, work
             </div>
           </div>
         )}
-        {lines.length === 0 && <div className="ag-empty">{empty ?? "No output yet."}</div>}
+        {lines.length === 0 && <div className="ag-empty">{empty ?? t("No output yet.")}</div>}
         <FileRoot.Provider value={fileRoot}>{history}</FileRoot.Provider>
         {viewing && projectId && session && <LocalFile pid={projectId} session={session} path={viewing} onClose={() => setViewing(undefined)} />}
         {over && (
           <div className="ag-wait">
-            <span className="ag-wait-chip">Your turn!</span>
+            <span className="ag-wait-chip">{t("Your turn!")}</span>
             {cache && cache.tokens >= BIG_CACHE && <CacheNote cache={cache} />}
             {qs.length > 0 && (
               <div className="ag-sugg" role="group" aria-labelledby="ag-sugg-label">
                 {mark}
-                <span id="ag-sugg-label" className="ag-sugg-label">Suggestions</span>
+                <span id="ag-sugg-label" className="ag-sugg-label">{t("Suggestions")}</span>
                 <Choices qs={qs} picks={picks} onPicks={onPicks} />
               </div>
             )}
@@ -1418,36 +1429,36 @@ export function AgentLog({ lines, empty, picks, onPicks, actions, thinking, work
         {working && tasks.length > 0 && <TasksCard tasks={tasks} session={session} subs={subs} over={over} asks={asks} onView={(t) => session && setViewed({ id: t.id, kind: t.kind, description: t.description, session })} />}
         {viewed && viewed.session === session && <TaskView v={viewed} lines={lines} sub={subs.get(viewed.id)} task={tasks.find((t) => t.id === viewed.id)} working={!!working} held={held} tasks={tasks} asks={asks} over={over} onClose={() => setViewed(undefined)} cwd={cwd} pid={projectId} />}
         {thinking && !asks.length && !over && (
-          <div className="ag-act" role="status" aria-label="Agent is thinking">
+          <div className="ag-act" role="status" aria-label={t("Agent is thinking")}>
             {fresh && mark}
             <span className="ag-dots" aria-hidden="true"><i /><i /><i /></span>
           </div>
         )}
         {held && <LimitCard session={session} limit={limit} onCancel={onCancelLimit} />}
         {signedOut && <SignInCard provider={provider ?? "claude"} failedAt={list.at(-1)?.at ?? 0} onContinue={() => again.current?.()} />}
-        {queued.map((t, i) => (
+        {queued.map((msg, i) => (
           <div key={i} className="ag-you ag-queued">
             <div className="ag-you-row">
               <Avatar profile={me} size={22} />
               <div className="ag-bubble">
-                <Said b={said(t)} session={session} />
+                <Said b={said(msg)} session={session} />
               </div>
             </div>
             <div className="ag-queued-bar">
-              {i === queued.length - 1 && <span>{limit ? "Queued · sends when the agent continues" : "Queued · sends when the agent finishes"}</span>}
+              {i === queued.length - 1 && <span>{limit ? t("Queued · sends when the agent continues") : t("Queued · sends when the agent finishes")}</span>}
               {session && (
                 <>
                   {onEditQueued && (
-                    <button type="button" className="ag-link" disabled={unqueue.isPending} onClick={() => unqueue.mutate({ id: session, index: i, text: t }, { onSuccess: (r) => onEditQueued(r) })}>
-                      Edit
+                    <button type="button" className="ag-link" disabled={unqueue.isPending} onClick={() => unqueue.mutate({ id: session, index: i, text: msg }, { onSuccess: (r) => onEditQueued(r) })}>
+                      {t("Edit")}
                     </button>
                   )}
-                  <button type="button" className="ag-link" disabled={unqueue.isPending} onClick={() => unqueue.mutate({ id: session, index: i, text: t })}>
-                    Remove
+                  <button type="button" className="ag-link" disabled={unqueue.isPending} onClick={() => unqueue.mutate({ id: session, index: i, text: msg })}>
+                    {t("Remove")}
                   </button>
                   {i === queued.length - 1 && canSendNow && !limit && (
-                    <button type="button" className="ag-link" disabled={sendNow.isPending} data-tip="Stop the agent and send this now" onClick={() => sendNow.mutate({ id: session })}>
-                      Send now
+                    <button type="button" className="ag-link" disabled={sendNow.isPending} data-tip={t("Stop the agent and send this now")} onClick={() => sendNow.mutate({ id: session })}>
+                      {t("Send now")}
                     </button>
                   )}
                 </>
@@ -1459,8 +1470,8 @@ export function AgentLog({ lines, empty, picks, onPicks, actions, thinking, work
           <div className="ag-jump">
             <button type="button" className="btn btn-sm" onClick={toEnd}>
               <Icon name="chevronDown" size={12} />
-              {news > 0 ? `${news} new` : "Jump to the end"}
-              {queued.length > 0 && <span className="faint">· {queued.length} queued</span>}
+              {news > 0 ? tn(news, "{n} new", "{n} new") : t("Jump to the end")}
+              {queued.length > 0 && <span className="faint">· {tn(queued.length, "{n} queued", "{n} queued")}</span>}
             </button>
           </div>
         )}
@@ -1497,7 +1508,7 @@ export function Preview({ at, children }: { at: HTMLElement; children: ReactNode
 /** Image `path` agent `session` was sent or shows, loaded when it first appears. */
 function Shot({ session, path }: { session: string; path: string }) {
   const shot = useAgentFile(session, path);
-  return shot.data ? <img src={dataUrl(path, shot.data)} alt={nameOf(path)} data-agent={session} data-src={path} /> : shot.isError ? <span className="faint">Could not load {nameOf(path)}</span> : <span className="spinner" />;
+  return shot.data ? <img src={dataUrl(path, shot.data)} alt={nameOf(path)} data-agent={session} data-src={path} /> : shot.isError ? <span className="faint">{t("Could not load {name}", { name: nameOf(path) })}</span> : <span className="spinner" />;
 }
 
 /** ←/→ `step` back and forth through `n` things shown full size, when there are several. */
@@ -1517,14 +1528,15 @@ export function useArrows(n: number, step: (d: number) => void) {
   }, [n]);
 }
 
-/** The previous and next buttons over the edges of what is shown full size. */
+/** The previous and next buttons over the edges of what is shown full size: `what` is "image" or "file". */
 export function Arrows({ what, step }: { what: string; step: (d: number) => void }) {
+  const image = what === "image";
   return (
     <>
-      <button type="button" className="ag-shot-nav ag-shot-prev" aria-label={`Previous ${what}`} onClick={() => step(-1)}>
+      <button type="button" className="ag-shot-nav ag-shot-prev" aria-label={image ? t("Previous image") : t("Previous file")} onClick={() => step(-1)}>
         <Icon name="chevronLeft" />
       </button>
-      <button type="button" className="ag-shot-nav ag-shot-next" aria-label={`Next ${what}`} onClick={() => step(1)}>
+      <button type="button" className="ag-shot-nav ag-shot-next" aria-label={image ? t("Next image") : t("Next file")} onClick={() => step(1)}>
         <Icon name="chevronRight" />
       </button>
     </>
@@ -1547,8 +1559,8 @@ function Gallery({ session, paths, at, onClose }: { session: string; paths: stri
   // One outside its attachments folder, read from disk (`useAgentFile`), which the window's own copy won't take: the picture shown goes.
   const shown = useAgentFile(session, path).data;
   const or = <T,>(e: unknown, go: (url: string) => Promise<T>) => (shown ? go(dataUrl(path, shown)) : Promise.reject(e));
-  const copy = () => copyAgentFile(session, path).catch((e) => or(e, copyImage)).then(() => toast("Copied", "ok"), (e) => toast(`Could not copy ${name}: ${e}`, "error"));
-  const download = () => downloadAgentFile(session, path).catch((e) => or(e, (url) => downloadDataUrl(name, url))).then((to) => toast(`Saved to ${to}`, "ok"), (e) => toast(`Could not save ${name}: ${e}`, "error"));
+  const copy = () => copyAgentFile(session, path).catch((e) => or(e, copyImage)).then(() => toast(t("Copied"), "ok"), (e) => toast(t("Could not copy {name}: {error}", { name, error: String(e) }), "error"));
+  const download = () => downloadAgentFile(session, path).catch((e) => or(e, (url) => downloadDataUrl(name, url))).then((to) => toast(t("Saved to {path}", { path: to }), "ok"), (e) => toast(t("Could not save {name}: {error}", { name, error: String(e) }), "error"));
   return (
     <Modal
       title={name}
@@ -1556,17 +1568,17 @@ function Gallery({ session, paths, at, onClose }: { session: string; paths: stri
       onClose={onClose}
       actions={isLocal && (
         <>
-          <button type="button" className="btn btn-ghost btn-icon" aria-label={`Copy ${name}`} data-tip="Copy the file" onClick={copy}>
+          <button type="button" className="btn btn-ghost btn-icon" aria-label={t("Copy {name}", { name })} data-tip={t("Copy the file")} onClick={copy}>
             <Icon name="copy" />
           </button>
-          <button type="button" className="btn btn-ghost btn-icon" aria-label={`Download ${name}`} data-tip="Save to Downloads" onClick={download}>
+          <button type="button" className="btn btn-ghost btn-icon" aria-label={t("Download {name}", { name })} data-tip={t("Save to Downloads")} onClick={download}>
             <Icon name="download" />
           </button>
         </>
       )}
     >
       <div className="ag-shot">
-        <button ref={opener} type="button" className="ag-shot-open" aria-label={`Zoom into ${name}`} onClick={() => setFull(true)}>
+        <button ref={opener} type="button" className="ag-shot-open" aria-label={t("Zoom into {name}", { name })} onClick={() => setFull(true)}>
           <Shot session={session} path={path} />
         </button>
         {n > 1 && <Arrows what="image" step={step} />}
@@ -1608,14 +1620,14 @@ export async function peek(file: Attachment): Promise<Peeked> {
     }
   }
   const head = new Uint8Array(path ? await localHead(file) : await file.slice(0, TEXT_CAP + 1).arrayBuffer());
-  if (!head.length) return { none: "Empty file" };
+  if (!head.length) return { none: t("Empty file") };
   const cut = head.length > TEXT_CAP;
   try {
     if (head.includes(0)) throw new Error("binary");
     // Streamed when cut, so a character split at the cap is dropped, not an error.
     return { text: new TextDecoder("utf-8", { fatal: true }).decode(head.subarray(0, TEXT_CAP), { stream: cut }), cut };
   } catch {
-    return { none: "No preview" };
+    return { none: t("No preview") };
   }
 }
 
@@ -1637,7 +1649,7 @@ function LocalFile({ pid, session, path, onClose }: { pid: string; session: stri
         if (live) setP(p);
         else if (url) URL.revokeObjectURL(url);
       },
-      (e) => live && setP({ none: `Could not read ${name}: ${e}` }),
+      (e) => live && setP({ none: t("Could not read {name}: {error}", { name, error: String(e) }) }),
     );
     return () => {
       live = false;
@@ -1661,10 +1673,10 @@ function LocalFile({ pid, session, path, onClose }: { pid: string; session: stri
   return (
     <Modal
       title={name}
-      sub={p && "cut" in p && p.cut && `First ${bytes(TEXT_CAP)} shown`}
+      sub={p && "cut" in p && p.cut && t("First {size} shown", { size: bytes(TEXT_CAP) })}
       onClose={onClose}
       actions={
-        <button type="button" className="btn btn-ghost btn-icon" aria-label="Open in file explorer" data-tip="Open in file explorer" onClick={() => revealPath(path).catch((e) => toast(String(e), "error"))}>
+        <button type="button" className="btn btn-ghost btn-icon" aria-label={t("Open in file explorer")} data-tip={t("Open in file explorer")} onClick={() => revealPath(path).catch((e) => toast(String(e), "error"))}>
           <Icon name="folder" />
         </button>
       }
@@ -1677,7 +1689,7 @@ function LocalFile({ pid, session, path, onClose }: { pid: string; session: stri
         <div className="ag-shot"><span className="spinner" /></div>
       ) : src ? (
         <div className="ag-shot">
-          <button type="button" className="ag-shot-open" aria-label={`Zoom into ${name}`} onClick={() => setFull(true)}>
+          <button type="button" className="ag-shot-open" aria-label={t("Zoom into {name}", { name })} onClick={() => setFull(true)}>
             <img src={src} alt={name} data-src={path} data-path={path} />
           </button>
         </div>
@@ -1686,7 +1698,7 @@ function LocalFile({ pid, session, path, onClose }: { pid: string; session: stri
       ) : "text" in p ? (
         <pre className="ag-peek-text">{p.text}</pre>
       ) : (
-        <div className="ag-shot"><span className="faint">{"none" in p ? p.none : "No preview"}</span></div>
+        <div className="ag-shot"><span className="faint">{"none" in p ? p.none : t("No preview")}</span></div>
       )}
       {full && src && (
         <Zoom name={name} onClose={() => setFull(false)}>
@@ -1712,7 +1724,7 @@ function Peek({ files, at, onStep, onRemove, onClose }: { files: Attachment[]; a
         if (live) setShown({ file, p });
         else if (url) URL.revokeObjectURL(url);
       },
-      (e) => live && setShown({ file, p: { none: `Could not read ${name}: ${e}` } }),
+      (e) => live && setShown({ file, p: { none: t("Could not read {name}: {error}", { name, error: String(e) }) } }),
     );
     return () => {
       live = false;
@@ -1732,14 +1744,14 @@ function Peek({ files, at, onStep, onRemove, onClose }: { files: Attachment[]; a
     window.addEventListener("keydown", k, true);
     return () => window.removeEventListener("keydown", k, true);
   }, [onClose]);
-  const sub = [n > 1 && `${at + 1} / ${n}`, typeof file !== "string" && bytes(file.size), p && "cut" in p && p.cut && `First ${bytes(TEXT_CAP)} shown`].filter(Boolean).join(" · ");
+  const sub = [n > 1 && `${at + 1} / ${n}`, typeof file !== "string" && bytes(file.size), p && "cut" in p && p.cut && t("First {size} shown", { size: bytes(TEXT_CAP) })].filter(Boolean).join(" · ");
   return (
     <Modal
       title={name}
       sub={sub}
       onClose={onClose}
       actions={
-        <button type="button" className="btn btn-ghost btn-icon" aria-label={`Remove ${name}`} data-tip="Remove from the message" onClick={onRemove}>
+        <button type="button" className="btn btn-ghost btn-icon" aria-label={t("Remove {name}", { name })} data-tip={t("Remove from the message")} onClick={onRemove}>
           <Icon name="trash" />
         </button>
       }
@@ -1748,7 +1760,7 @@ function Peek({ files, at, onStep, onRemove, onClose }: { files: Attachment[]; a
         {!p ? (
           <span className="spinner" />
         ) : "url" in p ? (
-          <img src={p.url} alt={name} onError={() => setShown({ file, p: { none: `Could not load ${name}` } })} />
+          <img src={p.url} alt={name} onError={() => setShown({ file, p: { none: t("Could not load {name}", { name }) } })} />
         ) : "text" in p ? (
           <pre className="ag-peek-text">{p.text}</pre>
         ) : (
@@ -1840,7 +1852,7 @@ export function FileChip({ file, session, onOpen, onRemove }: { file: Attachment
         <button
           type="button"
           className="ag-file-x"
-          aria-label={`Remove ${name}`}
+          aria-label={t("Remove {name}", { name })}
           // Not opening the chip's preview on the way.
           onClick={(e) => {
             e.stopPropagation();
@@ -1866,7 +1878,7 @@ export function useAttach(target: () => HTMLElement | null | undefined, files: A
   const add = (more: Attachment[]) => {
     if (!more.length) return;
     const all = [...files, ...more];
-    if (all.reduce((n, a) => n + (typeof a === "string" ? 0 : a.size), 0) > MAX_UPLOAD) return toast(`Files sent together are limited to ${bytes(MAX_UPLOAD)}`, "error");
+    if (all.reduce((n, a) => n + (typeof a === "string" ? 0 : a.size), 0) > MAX_UPLOAD) return toast(t("Files sent together are limited to {size}", { size: bytes(MAX_UPLOAD) }), "error");
     onFiles(all);
   };
   // The drop listeners outlive renders: they call the latest `add`.
@@ -1917,55 +1929,55 @@ export const artifactLink = (text: string) => /https:\/\/claude\.ai\/(?:code\/)?
 function ArtifactAsk({ link, onAttach, onChoose, onDismiss }: { link: string; onAttach: (path: string) => void; onChoose: () => void; onDismiss: () => void }) {
   const [step, setStep] = useState<"ask" | "open" | "failed">(isLocal ? "ask" : "failed");
   const [busy, setBusy] = useState(false);
-  const run = (what: string, job: () => Promise<void>) => {
+  const run = (failed: (e: unknown) => string, job: () => Promise<void>) => {
     setBusy(true);
     job()
       .catch((e) => {
-        toast(`${what}: ${e}`, "error");
+        toast(failed(e), "error");
         setStep("failed");
       })
       .finally(() => setBusy(false));
   };
-  const open = () => run("Could not open claude.ai", () => openArtifact(link).then(() => setStep("open")));
-  const capture = () => run("Could not take the picture", () => captureArtifact().then(onAttach));
+  const open = () => run((e) => t("Could not open claude.ai: {error}", { error: String(e) }), () => openArtifact(link).then(() => setStep("open")));
+  const capture = () => run((e) => t("Could not take the picture: {error}", { error: String(e) }), () => captureArtifact().then(onAttach));
   return (
-    <div className="ag-limit ag-artifact" role="group" aria-label="Private claude.ai link">
+    <div className="ag-limit ag-artifact" role="group" aria-label={t("Private claude.ai link")}>
       <Icon name="lock" size={18} />
       <div className="ag-limit-body grow">
-        <span className="ag-limit-title">The agent can't open this claude.ai link</span>
+        <span className="ag-limit-title">{t("The agent can't open this claude.ai link")}</span>
         <span className="ag-limit-when">
           {step === "ask"
-            ? "It is private to your claude.ai account. Open it with your claude.ai sign-in, and Gitnetix attaches a picture of it."
+            ? t("It is private to your claude.ai account. Open it with your claude.ai sign-in, and Gitnetix attaches a picture of it.")
             : step === "open"
-              ? "Sign in to claude.ai in the window that opened and show the artboard. Make the window bigger to fit it, then attach what it shows."
-              : "Export it from claude.ai as HTML or a PNG, then attach the file or drop it here."}
+              ? t("Sign in to claude.ai in the window that opened and show the artboard. Make the window bigger to fit it, then attach what it shows.")
+              : t("Export it from claude.ai as HTML or a PNG, then attach the file or drop it here.")}
         </span>
         <div className="ag-limit-actions">
           {/* After a failure the export leads, and the sign-in stays to try again (the window may have been closed). */}
           {step !== "open" && isLocal && (
             <button type="button" className={`btn btn-sm ${step === "ask" ? "btn-primary" : "btn-ghost"}`} disabled={busy} onClick={open}>
               <Icon name="external" size={12} />
-              Open with my claude.ai sign-in
+              {t("Open with my claude.ai sign-in")}
             </button>
           )}
           {step === "open" && (
             <>
               <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={capture}>
                 {busy ? <span className="spinner" /> : <Icon name="image" size={12} />}
-                Attach what the window shows
+                {t("Attach what the window shows")}
               </button>
               <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={open}>
-                Show the window
+                {t("Show the window")}
               </button>
             </>
           )}
           <button type="button" className={`btn btn-sm ${step === "failed" ? "btn-primary" : "btn-ghost"}`} onClick={onChoose}>
             <Icon name="attach" size={12} />
-            Attach a file
+            {t("Attach a file")}
           </button>
         </div>
       </div>
-      <button type="button" className="btn btn-ghost btn-icon" aria-label="Dismiss" data-tip="Dismiss" onClick={onDismiss}>
+      <button type="button" className="btn btn-ghost btn-icon" aria-label={t("Dismiss")} data-tip={t("Dismiss")} onClick={onDismiss}>
         <Icon name="close" size={12} />
       </button>
     </div>
@@ -1981,7 +1993,7 @@ export function paste(e: ClipboardEvent<HTMLTextAreaElement>, files: Attachment[
   }
   if (!isLocal || e.clipboardData.getData("text/plain")) return;
   e.preventDefault();
-  clipboardFiles().then((more) => add(lettered(files, more)), (err) => toast(`Could not paste: ${err}`, "error"));
+  clipboardFiles().then((more) => add(lettered(files, more)), (err) => toast(t("Could not paste: {error}", { error: String(err) }), "error"));
 }
 
 /** Pasted images with no name of their own ("image.png") become A.png, B.png… after the letters the message already holds, so it can say "on image A". */
@@ -2048,8 +2060,8 @@ function useSkillMenu(box: RefObject<HTMLTextAreaElement | null>, value: string,
   const menu =
     r &&
     createPortal(
-      <div ref={list} id={`${box.current!.id}-skills`} className="ctx-menu skill-menu" role="listbox" aria-label="Skills" style={{ left: r.left, width: Math.min(r.width, 460), maxHeight: Math.min(320, room), ...(up ? { bottom: innerHeight - r.top + 4 } : { top: r.bottom + 4 }), ["--origin" as string]: up ? "bottom left" : "top left" }}>
-        <div className="skill-head">Skills · Enter or Tab to use</div>
+      <div ref={list} id={`${box.current!.id}-skills`} className="ctx-menu skill-menu" role="listbox" aria-label={t("Skills")} style={{ left: r.left, width: Math.min(r.width, 460), maxHeight: Math.min(320, room), ...(up ? { bottom: innerHeight - r.top + 4 } : { top: r.bottom + 4 }), ["--origin" as string]: up ? "bottom left" : "top left" }}>
+        <div className="skill-head">{t("Skills · Enter or Tab to use")}</div>
         {hits.map((s, i) => (
           <button
             key={s.name}
@@ -2175,7 +2187,7 @@ export function RequestField({ value, onChange, files, onFiles, onSubmit, projec
   }, [value]);
   return (
     <div ref={field} className="field">
-      <label htmlFor="ag-req">What should the agent do?</label>
+      <label htmlFor="ag-req">{t("What should the agent do?")}</label>
       <div className="skill-box">
         {skills.marks}
         <textarea
@@ -2184,7 +2196,7 @@ export function RequestField({ value, onChange, files, onFiles, onSubmit, projec
           {...skills.bind}
           className="textarea"
           rows={10}
-          placeholder="Let users sign in with Google and GitHub."
+          placeholder={t("Let users sign in with Google and GitHub.")}
           value={value}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={(e) => {
@@ -2206,13 +2218,13 @@ export function RequestField({ value, onChange, files, onFiles, onSubmit, projec
       <div className="row" style={{ justifyContent: "space-between" }}>
         <button type="button" className="btn btn-ghost btn-sm" onClick={() => chooser.current?.click()}>
           <Icon name="attach" size={12} />
-          Attach files
+          {t("Attach files")}
         </button>
-        <span className="hint">⌘↵ to start · / for skills · drop files to attach</span>
+        <span className="hint">{t("⌘↵ to start · / for skills · drop files to attach")}</span>
       </div>
       {linked.length > 0 && (
-        <span className="hint" data-tip="Linked in the project's settings. The agent knows where they are and reads their code only when the work needs it, without editing them.">
-          Knows about the linked {linked.length > 1 ? "projects" : "project"} {linked.join(", ")}
+        <span className="hint" data-tip={t("Linked in the project's settings. The agent knows where they are and reads their code only when the work needs it, without editing them.")}>
+          {tn(linked.length, "Knows about the linked project {projects}", "Knows about the linked projects {projects}", { projects: linked.join(", ") })}
         </span>
       )}
       <input
@@ -2229,7 +2241,7 @@ export function RequestField({ value, onChange, files, onFiles, onSubmit, projec
       {over && (
         <div className="ag-drop" aria-hidden="true">
           <Icon name="attach" size={18} />
-          Drop to attach
+          {t("Drop to attach")}
         </div>
       )}
     </div>
@@ -2347,7 +2359,7 @@ export function AgentInput({ id, label, value, onChange, files, onFiles, picks, 
             <span key={`${p.qi}.${p.n}`} className="ag-file ag-pick" title={p.q}>
               <span className="c-acc">{p.key ? `${p.key} · ${p.n}` : p.n}</span>
               <span className="ellipsis">{p.label}</span>
-              <button type="button" className="ag-file-x" aria-label={`Remove answer ${p.n}`} onClick={() => onPicks(picks.filter((x) => x !== p))}>
+              <button type="button" className="ag-file-x" aria-label={t("Remove answer {n}", { n: p.n })} onClick={() => onPicks(picks.filter((x) => x !== p))}>
                 <Icon name="close" size={10} />
               </button>
             </span>
@@ -2388,7 +2400,7 @@ export function AgentInput({ id, label, value, onChange, files, onFiles, picks, 
         {skills.menu}
         {/* Under the text: attach and dictate, the model, then the action. */}
         <div className="term-tools">
-          <button type="button" className="btn btn-ghost btn-icon term-attach" aria-label="Attach files" data-tip="Attach files or images" disabled={disabled} onClick={() => chooser.current?.click()}>
+          <button type="button" className="btn btn-ghost btn-icon term-attach" aria-label={t("Attach files")} data-tip={t("Attach files or images")} disabled={disabled} onClick={() => chooser.current?.click()}>
             <Icon name="attach" size={14} />
           </button>
           <OwnMic field={input} disabled={disabled} />
@@ -2397,20 +2409,20 @@ export function AgentInput({ id, label, value, onChange, files, onFiles, picks, 
           <span className="term-acts">
             {/* A worktree session's close options, opened by its owner: a dialog inside this form would submit it. */}
             {onDone && (
-              <button type="button" className="btn term-send term-done" aria-label="Done" data-ready={doneReady || undefined} data-tip={doneReady ? "The agent is done: a good time to merge" : "Close this worktree session: continue on its branch or merge it"} onClick={onDone}>
+              <button type="button" className="btn term-send term-done" aria-label={t("Done")} data-ready={doneReady || undefined} data-tip={doneReady ? t("The agent is done: a good time to merge") : t("Close this worktree session: continue on its branch or merge it")} onClick={onDone}>
                 <Icon name="check" size={14} />
-                <span className="term-label">Done</span>
+                <span className="term-label">{t("Done")}</span>
               </button>
             )}
             {onStop && !typed ? (
-              <button type="button" className="btn btn-danger term-send" aria-label="Stop the agent" data-tip="Stop" onClick={onStop}>
+              <button type="button" className="btn btn-danger term-send" aria-label={t("Stop the agent")} data-tip={t("Stop")} onClick={onStop}>
                 <Icon name="stop" size={14} />
-                <span className="term-label">Stop</span>
+                <span className="term-label">{t("Stop")}</span>
               </button>
             ) : (
-              <button type="submit" className="btn btn-primary term-send" aria-label={onStop ? "Queue the message" : "Send"} data-tip={onStop ? "Queue · sends when the agent finishes" : "Send · Shift+Enter for a new line"} disabled={!ready}>
+              <button type="submit" className="btn btn-primary term-send" aria-label={onStop ? t("Queue the message") : t("Send")} data-tip={onStop ? t("Queue · sends when the agent finishes") : t("Send · Shift+Enter for a new line")} disabled={!ready}>
                 {pending ? <span className="spinner" /> : <Icon name="send" size={14} />}
-                <span className="term-label">{onStop ? "Queue" : "Send"}</span>
+                <span className="term-label">{onStop ? t("verb|Queue") : t("Send")}</span>
               </button>
             )}
           </span>
@@ -2419,7 +2431,7 @@ export function AgentInput({ id, label, value, onChange, files, onFiles, picks, 
       {over && (
         <div className="ag-drop" aria-hidden="true">
           <Icon name="attach" size={18} />
-          Drop to attach
+          {t("Drop to attach")}
         </div>
       )}
     </form>

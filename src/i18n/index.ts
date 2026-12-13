@@ -119,8 +119,9 @@ export const withNodes = (text: string, nodes: Record<string, ReactNode>) =>
 export const locale = () => (lang === "pseudo" ? "en" : lang);
 /** A number written the interface language's way: `num(1.5, { maximumFractionDigits: 1 })` is "1,5" in French. */
 export const num = (n: number, o?: Intl.NumberFormatOptions) => (o ? new Intl.NumberFormat(locale(), o) : counting(locale())[1]).format(n);
-/** Names joined the interface language's way: "a, b, and c", "a, b et c", "a、b和c". */
-export const list = (items: string[]) => new Intl.ListFormat(locale(), { type: "conjunction" }).format(items);
+/** Names joined the interface language's way: "a, b and c", "a, b et c", "a、b和c". English takes British English's
+ *  list, without the serial comma the app's English never writes. */
+export const list = (items: string[]) => new Intl.ListFormat(locale() === "en" ? "en-GB" : locale(), { type: "conjunction" }).format(items);
 
 // The dev builds' pseudo-language stays in this window: saved in the config, it would reach the account and the
 // language AI writes in.

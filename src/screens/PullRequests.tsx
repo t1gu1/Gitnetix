@@ -13,7 +13,7 @@ import { dataUrl, decodeText, ImageDiff, isImage, MARKDOWN, useImageMode } from 
 import { PictureSource } from "../components/Picture";
 import { Resizer, usePaneWidth } from "../components/Resizer";
 import { ago, Busy, Empty, EmptyState, ErrorBox, Header, Loading, Markdown, MarkdownDoc, MEDIA, MediaAsk, Modal, NewDot, repoPath, Seg, swipeProps } from "../components/ui";
-import { plural } from "../lib/format";
+import { list, t, tn, tx } from "../i18n";
 import { hostShows } from "../lib/prStatus";
 import { useNav } from "../lib/nav";
 import { useStored, useStoredFlag } from "../lib/stored";
@@ -28,14 +28,14 @@ type Tab = "open" | "review" | "closed";
 type View = "conversation" | "files";
 type Who = "mine" | "others" | "all";
 const GROUPS: PrSummary["state"][] = ["open", "draft", "merged", "closed"];
-const GROUP_LABEL: Record<PrSummary["state"], string> = { open: "Open", draft: "Draft", merged: "Merged", closed: "Closed" };
-const EMOJI: [string, string, string][] = [
-  ["THUMBS_UP", "👍", "Thumbs up"],
-  ["THUMBS_DOWN", "👎", "Thumbs down"],
-  ["LAUGH", "😄", "Laugh"],
-  ["HOORAY", "🎉", "Hooray"],
-  ["HEART", "❤️", "Heart"],
-  ["ROCKET", "🚀", "Rocket"],
+const groupLabel = (s: PrSummary["state"]) => ({ open: t("prs|Open"), draft: t("prs|Draft"), merged: t("prs|Merged"), closed: t("prs|Closed") })[s];
+const emojis = (): [string, string, string][] => [
+  ["THUMBS_UP", "👍", t("Thumbs up")],
+  ["THUMBS_DOWN", "👎", t("Thumbs down")],
+  ["LAUGH", "😄", t("Laugh")],
+  ["HOORAY", "🎉", t("Hooray")],
+  ["HEART", "❤️", t("Heart")],
+  ["ROCKET", "🚀", t("Rocket")],
 ];
 
 const HOSTS: Record<string, string> = { github: "GitHub", azure: "Azure DevOps", gitlab: "GitLab", bitbucket: "Bitbucket", gitea: "Gitea" };
@@ -110,7 +110,7 @@ export function PullRequests({ initial }: { initial?: number }) {
   const people = [...new Set(list.map((p) => p.author))].sort((a, b) => a.localeCompare(b));
   // Each person's pull requests in the status groups' order; the sort is stable, so the latest updated stay first within a status.
   const rows = by === "person" ? [...list].sort((a, b) => GROUPS.indexOf(a.state) - GROUPS.indexOf(b.state)) : list;
-  const grouped = (by === "person" ? people.map((n) => ({ id: n, label: n })) : GROUPS.map((s) => ({ id: s, label: GROUP_LABEL[s] })))
+  const grouped = (by === "person" ? people.map((n) => ({ id: n, label: n })) : GROUPS.map((s) => ({ id: s, label: groupLabel(s) })))
     .map((g) => {
       const items = rows.filter((p) => (by === "person" ? p.author : p.state) === g.id);
       // With others' pull requests, a status group splits by author, in the By person order.
@@ -133,13 +133,13 @@ export function PullRequests({ initial }: { initial?: number }) {
 
   return (
     <>
-      <Header title="Pull requests" sub={`${ov?.project.name ?? ""}${prs.data ? ` · ${host} ${repo}` : ""}`} hideWide onBack={pane === "detail" ? () => setPane("list") : undefined} />
+      <Header title={t("Pull requests")} sub={`${ov?.project.name ?? ""}${prs.data ? ` · ${host} ${repo}` : ""}`} hideWide onBack={pane === "detail" ? () => setPane("list") : undefined} />
       {/* A failed refresh keeps the list it already has: the page shows the error only when it has nothing to show. */}
       {prs.error && !prs.data ? (
         <EmptyState
           icon="pr"
-          title={errCode === "unsupported" ? "Git provider not supported" : errCode === "not_connected" ? "No Git provider connected" : "Couldn't load pull requests"}
-          action={<button className="btn btn-primary btn-md" onClick={() => nav.go({ name: "menu", section: "git" })}>Open Git providers</button>}
+          title={errCode === "unsupported" ? t("Git provider not supported") : errCode === "not_connected" ? t("No Git provider connected") : t("Couldn't load pull requests")}
+          action={<button className="btn btn-primary btn-md" onClick={() => nav.go({ name: "menu", section: "git" })}>{t("Open Git providers")}</button>}
         >
           {prs.error.message}
         </EmptyState>
@@ -148,49 +148,49 @@ export function PullRequests({ initial }: { initial?: number }) {
           {/* The branch map's toolbar: the title, the filters, then search, sync and the new pull request. In a narrow
               window the detail pane goes without it. */}
           <div className="map-bar pr-bar" data-detail={pane === "detail" || undefined}>
-            <h2 className="map-title hide-narrow">Pull requests</h2>
+            <h2 className="map-title hide-narrow">{t("Pull requests")}</h2>
             {repo && <span className="pr-where mono ellipsis hide-narrow">{host} · {repo}</span>}
             <Seg<Tab>
-              label="Filter"
+              label={t("Filter")}
               value={tab}
               onChange={(t) => { setTab(t); choose(undefined); }}
-              options={(["open", "review", "closed"] as Tab[]).map((t) => ({
-                value: t,
-                label: <>{t === "open" ? "Open" : t === "review" ? "To review" : "Closed"} <span className="faint">{items.filter((p) => inTab(p, t)).length}</span>{tabNews(t) && <NewDot />}</>,
+              options={(["open", "review", "closed"] as Tab[]).map((v) => ({
+                value: v,
+                label: <>{v === "open" ? t("prs|Open") : v === "review" ? t("To review") : t("prs|Closed")} <span className="faint">{items.filter((p) => inTab(p, v)).length}</span>{tabNews(v) && <NewDot />}</>,
               }))}
             />
             {tab !== "review" && (
               <Seg<Who>
-                label="Author"
+                label={t("Author")}
                 value={who}
                 onChange={(w) => { setWho(w); choose(undefined); }}
-                options={(["mine", "others", "all"] as Who[]).map((w) => ({ value: w, label: <>{w === "mine" ? "Mine" : w === "others" ? "Others" : "All"}{whoNews(w) && <NewDot />}</> }))}
+                options={(["mine", "others", "all"] as Who[]).map((w) => ({ value: w, label: <>{w === "mine" ? t("Mine") : w === "others" ? t("Others") : t("prs|All")}{whoNews(w) && <NewDot />}</> }))}
               />
             )}
             <Seg
-              label="Group by"
+              label={t("Group by")}
               value={by}
               onChange={setGroup}
-              options={[{ value: "status", label: "By status" }, ...(onlyMine ? [] : [{ value: "person" as const, label: "By person" }])]}
+              options={[{ value: "status", label: t("By status") }, ...(onlyMine ? [] : [{ value: "person" as const, label: t("By person") }])]}
             />
             <span className="grow" />
             <div className="pr-search">
               <Icon name="search" size={13} className="faint" />
-              <label htmlFor="pr-q" className="sr-only">Search pull requests</label>
-              <input id="pr-q" className="input" placeholder="Search by number, title, branch or author" value={search} onChange={(e) => setSearch(e.target.value, false)} onBlur={() => setSearch(search)} />
+              <label htmlFor="pr-q" className="sr-only">{t("Search pull requests")}</label>
+              <input id="pr-q" className="input" placeholder={t("Search by number, title, branch or author")} value={search} onChange={(e) => setSearch(e.target.value, false)} onBlur={() => setSearch(search)} />
             </div>
             {unread.length > 0 && (
-              <button className="btn btn-sm btn-icon" aria-label="Mark all as seen" data-tip={`Mark all as seen: clears the red dots of ${plural(unread.length, "pull request")}`} onClick={() => markOpened(qc, pid, "prs")}>
+              <button className="btn btn-sm btn-icon" aria-label={t("Mark all as seen")} data-tip={tn(unread.length, "Mark all as seen: clears the red dots of {n} pull request", "Mark all as seen: clears the red dots of {n} pull requests")} onClick={() => markOpened(qc, pid, "prs")}>
                 <Icon name="check" size={14} />
               </button>
             )}
-            <button className="btn btn-sm btn-icon" aria-label="Sync now" data-tip={prs.dataUpdatedAt ? `Sync now · synced ${ago(new Date(prs.dataUpdatedAt).toISOString())}` : "Sync now"} onClick={sync}>
+            <button className="btn btn-sm btn-icon" aria-label={t("Sync now")} data-tip={prs.dataUpdatedAt ? t("Sync now · synced {ago}", { ago: ago(new Date(prs.dataUpdatedAt).toISOString()) }) : t("Sync now")} onClick={sync}>
               <Busy on={prs.isFetching}><Icon name="refresh" size={14} /></Busy>
             </button>
             <NewPr pid={pid} repo={repo} fork={fork} onOpened={opened} />
           </div>
           <div className="body split">
-            <section aria-label="Pull request list" className="master" style={{ "--master-w": `${listW.width}px` } as CSSProperties} data-pane data-active={pane === "list"}>
+            <section aria-label={t("Pull request list")} className="master" style={{ "--master-w": `${listW.width}px` } as CSSProperties} data-pane data-active={pane === "list"}>
               {fork?.parent && (
                 <div className="master-tools">
                   <ForkPick fork={fork} onPick={pickRepo} />
@@ -201,7 +201,7 @@ export function PullRequests({ initial }: { initial?: number }) {
                 {opening.length > 0 && (
                   <div>
                     <div className="group-head">
-                      <span>Opening</span>
+                      <span>{t("pr|Opening")}</span>
                       <span className="mono">{opening.length}</span>
                     </div>
                     <div className="col" style={{ gap: 2 }}>
@@ -209,9 +209,9 @@ export function PullRequests({ initial }: { initial?: number }) {
                         <button key={r.id} className="item-btn pr-row" aria-pressed={r.id === shown?.id} onClick={() => { show(r.id); setPane("detail"); }}>
                           <span className="spinner" aria-hidden="true" />
                           <span className="pr-row-text">
-                            <span className="pr-row-title">Opening pull request…</span>
+                            <span className="pr-row-title">{t("Opening pull request…")}</span>
                             <span className="pr-row-meta">
-                              <span>You</span>
+                              <span>{t("You")}</span>
                               <span className="mono pr-row-route">
                                 {r.vars.branch}
                                 {r.vars.base && <> <span className="pr-arrow">→</span> {r.vars.base}</>}
@@ -223,7 +223,7 @@ export function PullRequests({ initial }: { initial?: number }) {
                     </div>
                   </div>
                 )}
-                {!prs.isLoading && !pick.isPending && list.length === 0 && !opening.length && <Empty>{term && all.length ? "No pull requests match this search." : "Nothing here."}</Empty>}
+                {!prs.isLoading && !pick.isPending && list.length === 0 && !opening.length && <Empty>{term && all.length ? t("No pull requests match this search.") : t("Nothing here.")}</Empty>}
                 {grouped.map((g) => (
                   <div key={g.id}>
                     <div className="group-head" data-who={by === "person" || undefined}>
@@ -253,26 +253,26 @@ export function PullRequests({ initial }: { initial?: number }) {
                 ))}
               </div>
               <div className="pr-legend" aria-hidden="true">
-                <span className="label">Legend</span>
+                <span className="label">{t("Legend")}</span>
                 <span className="pr-legend-keys">
                   {(tab === "closed" ? (["merged", "closed"] as const) : (["open", "draft"] as const)).map((s) => (
-                    <span key={s}><span className="pr-ring" data-state={s} />{GROUP_LABEL[s]}</span>
+                    <span key={s}><span className="pr-ring" data-state={s} />{groupLabel(s)}</span>
                   ))}
                 </span>
               </div>
             </section>
-            <Resizer pane={listW} label="Resize pull request list" />
+            <Resizer pane={listW} label={t("Resize pull request list")} />
             <main className="detail" data-pane data-active={pane === "detail"} {...swipeProps((dir) => dir < 0 && setPane("list"))}>
               {shown?.status === "pending" ? (
-                <EmptyState busy icon="pr" title="Opening pull request">
+                <EmptyState busy icon="pr" title={t("Opening pull request")}>
                   <span className="mono">
                     {shown.vars.branch}
                     {shown.vars.base && ` → ${shown.vars.base}`}
                   </span>
                   <br />
-                  Gitnetix pushes the branch, then AI writes the title and description from its commits. It shows here once {host} has it.
+                  {t("Gitnetix pushes the branch, then AI writes the title and description from its commits. It shows here once {host} has it.", { host })}
                 </EmptyState>
-              ) : current ? <Detail key={current} pid={pid} number={current} /> : <EmptyState icon="pr" title="No pull request selected">Pick one from the list to read its description, checks and reviews.</EmptyState>}
+              ) : current ? <Detail key={current} pid={pid} number={current} /> : <EmptyState icon="pr" title={t("No pull request selected")}>{t("Pick one from the list to read its description, checks and reviews.")}</EmptyState>}
             </main>
           </div>
         </>
@@ -286,15 +286,15 @@ function ForkPick({ fork, onPick }: { fork: PrFork; onPick: (to: string) => void
   const to = fork.to ?? fork.origin;
   return (
     <div className="pr-repo">
-      <span className="label" aria-hidden="true">Pull requests on</span>
+      <span className="label" aria-hidden="true">{t("Pull requests on")}</span>
       <Seg<string>
         grid
-        label="Pull requests on"
+        label={t("Pull requests on")}
         value={to}
         onChange={(r) => r !== to && onPick(r)}
         options={[fork.parent!, fork.origin].map((r) => ({ value: r, label: <span className="mono ellipsis" data-tip={r} data-tip-overflow>{r}</span> }))}
       />
-      {!fork.to && <p className="hint">{fork.origin} is your fork of {fork.parent}. Pick {fork.parent} to open your pull requests there.</p>}
+      {!fork.to && <p className="hint">{t("{fork} is your fork of {parent}. Pick {parent} to open your pull requests there.", { fork: fork.origin, parent: fork.parent! })}</p>}
     </div>
   );
 }
@@ -307,12 +307,12 @@ function PrRow({ p, base, active, fresh, onPick }: { p: PrSummary; base?: string
       <span className="pr-ring" data-state={p.state} />
       <span className="pr-row-text">
         <span className="pr-row-title">
-          {fresh && <NewDot tip={`${p.mine ? "Ready to merge" : "New pull request"}. Open it to clear the dot.`} />}
+          {fresh && <NewDot tip={p.mine ? t("Ready to merge. Open it to clear the dot.") : t("New pull request. Open it to clear the dot.")} />}
           {p.title}
         </span>
         <span className="pr-row-meta">
           <span className="mono">#{p.number}</span>
-          {p.fork && <span className="tag">Fork</span>}
+          {p.fork && <span className="tag">{t("repo|Fork")}</span>}
           <span className="mono pr-row-route">
             {p.head}
             {p.base !== base && <> <span className="pr-arrow">→</span> {p.base}</>}
@@ -331,7 +331,7 @@ function NewPr({ pid, repo, fork, onOpened }: { pid: string; repo?: string; fork
   const ov = useOverview(pid).data;
   const branch = nav.selectedBranch ?? ov?.currentBranch;
   const [asking, setAsking] = useState(false);
-  const create = useAction<PrSummary>("prs.create", { invalidate: [["prs", pid]], success: (r) => (r.fork ? `Forked ${repo} and opened #${r.number}` : `Opened #${r.number}`) });
+  const create = useAction<PrSummary>("prs.create", { invalidate: [["prs", pid]], success: (r) => (r.fork ? t("Forked {repo} and opened #{number}", { repo: repo ?? "", number: r.number }) : t("Opened #{number}", { number: r.number })) });
   // From the mutation cache, so it still shows after leaving the page and coming back.
   const creating = usePendingBranches("prs.create", pid).length > 0;
   const viaFork = !!fork && !fork.canPush;
@@ -341,11 +341,11 @@ function NewPr({ pid, repo, fork, onOpened }: { pid: string; repo?: string; fork
       <button
         className="btn btn-sm btn-primary pr-new-btn"
         aria-disabled={creating || undefined}
-        data-tip={creating ? undefined : "Pick its branches; AI writes its title and description"}
+        data-tip={creating ? undefined : t("Pick its branches; AI writes its title and description")}
         onClick={() => !creating && setAsking(true)}
       >
         <Busy on={creating}><Icon name={viaFork ? "branch" : "sparkle"} size={13} /></Busy>
-        <span>{creating ? (viaFork ? "Forking and pushing…" : "Opening pull request…") : "New pull request"}</span>
+        <span>{creating ? (viaFork ? t("Forking and pushing…") : t("Opening pull request…")) : t("New pull request")}</span>
         {!creating && branch && <span className="pr-new-from mono ellipsis">{branch}</span>}
       </button>
       {asking && (
@@ -377,7 +377,7 @@ function branchOptions(ov: Overview, not: string | null, parent?: string | null)
     .map((b) => ({
       value: b.name,
       label: b.name,
-      hint: b.name === parent ? "parent" : b.name === ov.defaultBranch ? "default" : b.role === "release" ? "release" : b.checkedOut ? "checked out" : undefined,
+      hint: b.name === parent ? t("parent") : b.name === ov.defaultBranch ? t("default") : b.role === "release" ? t("release") : b.checkedOut ? t("checked out") : undefined,
     }));
 }
 
@@ -414,31 +414,31 @@ function NewPrModal({ pid, repo, fork, start, onClose, onShow, onCreate }: {
   const list = (commits.data ?? []).filter((c) => !c.base);
   const blocked =
     self && !viaFork
-      ? `${from} can't merge into itself: pick another branch to merge into.`
+      ? t("{branch} can't merge into itself: pick another branch to merge into.", { branch: from })
       : bv && !viaFork && (!bv.remote || bv.ahead - bv.upstreamAhead <= 0) && to === bv.parent
-        ? `Push commits to ${from} before opening a pull request.`
+        ? t("Push commits to {branch} before opening a pull request.", { branch: from })
         : !self && commits.data && list.length === 0
-          ? `${from} has no commits that ${to} doesn't have.`
+          ? t("{branch} has no commits that {base} doesn't have.", { branch: from, base: to })
           : undefined;
   const how = viaFork
-    ? `You can't push to ${repo}. This forks it to your GitHub account, pushes ${from} there and opens the pull request on ${repo}.`
+    ? t("You can't push to {repo}. This forks it to your GitHub account, pushes {branch} there and opens the pull request on {repo}.", { repo: repo ?? "", branch: from })
     : repos
       ? on === repos.parent
-        ? `Pushes ${from} to your fork ${repos.origin}, then opens the pull request on ${repos.parent}.`
-        : `Between two branches of your fork ${repos.origin}. ${repos.parent} sees nothing.`
+        ? t("Pushes {branch} to your fork {fork}, then opens the pull request on {parent}.", { branch: from, fork: repos.origin, parent: repos.parent })
+        : t("Between two branches of your fork {fork}. {parent} sees nothing.", { fork: repos.origin, parent: repos.parent })
       : null;
   const ready = !already && !blocked && (self || !!commits.data);
   return (
     <Modal
-      title="New pull request"
-      sub="AI writes its title and description from the changes."
+      title={t("New pull request")}
+      sub={t("AI writes its title and description from the changes.")}
       onClose={onClose}
       width={580}
       footer={
         <>
           <button className="btn btn-md btn-primary" disabled={!ready} onClick={() => onCreate({ branch: from, base: to, ...(repos && { to: on }) })}>
             <Icon name={viaFork ? "branch" : "sparkle"} size={13} />
-            {viaFork ? "Fork and open pull request" : "Open pull request"}
+            {viaFork ? t("Fork and open pull request") : t("Open pull request")}
           </button>
         </>
       }
@@ -446,15 +446,15 @@ function NewPrModal({ pid, repo, fork, start, onClose, onShow, onCreate }: {
       <div className="pr-new">
         {repos && (
           <div className="field">
-            <span className="flabel">Open it on</span>
+            <span className="flabel">{t("Open it on")}</span>
             <Seg<string>
               grid
-              label="Open it on"
+              label={t("Open it on")}
               value={on}
               onChange={setOn}
               options={[
-                { value: repos.parent, label: <span className="pr-on"><span className="mono ellipsis">{repos.parent}</span><small>Contribute to the original</small></span> },
-                { value: repos.origin, label: <span className="pr-on"><span className="mono ellipsis">{repos.origin}</span><small>Your fork</small></span> },
+                { value: repos.parent, label: <span className="pr-on"><span className="mono ellipsis">{repos.parent}</span><small>{t("Contribute to the original")}</small></span> },
+                { value: repos.origin, label: <span className="pr-on"><span className="mono ellipsis">{repos.origin}</span><small>{t("Your fork")}</small></span> },
               ]}
             />
           </div>
@@ -462,12 +462,12 @@ function NewPrModal({ pid, repo, fork, start, onClose, onShow, onCreate }: {
         {how && <p className="hint">{how}</p>}
         <div className="pr-from-to">
           <div className="field">
-            <label htmlFor="pr-from">From</label>
+            <label htmlFor="pr-from">{t("pr|From")}</label>
             <MenuChoice
               id="pr-from"
               className="select menu-select mono"
-              label="From"
-              search="Filter branches"
+              label={t("pr|From")}
+              search={t("Filter branches")}
               value={from}
               options={branchOptions(ov, null)}
               onChange={(b) => {
@@ -478,17 +478,17 @@ function NewPrModal({ pid, repo, fork, start, onClose, onShow, onCreate }: {
           </div>
           <span className="pr-arrow" aria-hidden="true">→</span>
           <div className="field">
-            <label htmlFor="pr-to">To</label>
+            <label htmlFor="pr-to">{t("pr|To")}</label>
             {/* shortcut: on a fork, the branches listed are origin's, not those of the repository it opens on; list that one's from its host if they differ. */}
-            <MenuChoice id="pr-to" className="select menu-select mono" label="To" search="Filter branches" value={to} options={branchOptions(ov, viaFork ? null : from, bv?.parent)} onChange={setPicked} />
+            <MenuChoice id="pr-to" className="select menu-select mono" label={t("pr|To")} search={t("Filter branches")} value={to} options={branchOptions(ov, viaFork ? null : from, bv?.parent)} onChange={setPicked} />
           </div>
         </div>
         {already ? (
           <div className="pr-already">
             <span>
-              #{already.number} is already open from <span className="mono">{from}</span> into <span className="mono">{already.base}</span>. Commits you push to it show there.
+              {tx("#{number} is already open from {branch} into {base}. Commits you push to it show there.", { number: already.number, branch: <span className="mono">{from}</span>, base: <span className="mono">{already.base}</span> })}
             </span>
-            <button className="btn btn-sm" onClick={() => onShow(already.number)}>Show #{already.number}</button>
+            <button className="btn btn-sm" onClick={() => onShow(already.number)}>{t("Show #{number}", { number: already.number })}</button>
           </div>
         ) : blocked ? (
           <div className="err-box warn">{blocked}</div>
@@ -496,7 +496,7 @@ function NewPrModal({ pid, repo, fork, start, onClose, onShow, onCreate }: {
           !self && (
             <div className="pr-preview" aria-busy={commits.isFetching || undefined}>
               <div className="pr-preview-head">
-                <span className="label">{commits.data ? plural(list.length, "commit") : "Commits"}</span>
+                <span className="label">{commits.data ? tn(list.length, "{n} commit", "{n} commits") : t("Commits")}</span>
                 {commits.isFetching && <span className="spinner" />}
               </div>
               {commits.error && <div style={{ padding: "8px 12px" }}><ErrorBox error={commits.error} /></div>}
@@ -507,7 +507,7 @@ function NewPrModal({ pid, repo, fork, start, onClose, onShow, onCreate }: {
                   <span className="mono faint">{ago(c.date)}</span>
                 </div>
               ))}
-              {list.length > COMMITS_SHOWN && <span className="pr-preview-more">and {plural(list.length - COMMITS_SHOWN, "more commit")}</span>}
+              {list.length > COMMITS_SHOWN && <span className="pr-preview-more">{tn(list.length - COMMITS_SHOWN, "and {n} more commit", "and {n} more commits")}</span>}
             </div>
           )
         )}
@@ -535,19 +535,19 @@ function Detail({ pid, number }: { pid: string; number: number }) {
       qc.setQueryData<PrDetail>(["pr", pid, number], (p) => p && { ...p, state: "merged" });
       qc.setQueryData<{ items: PrSummary[] }>(["prs", pid], (l) => l && { ...l, items: l.items.map((p) => (p.number === number ? { ...p, state: "merged" } : p)) });
     },
-    success: `Merged #${number}`,
+    success: t("Merged #{number}", { number }),
   });
   // From the mutation cache, so it still shows after picking another pull request and coming back.
   const merging = useMutationState({
     filters: { mutationKey: ["prs.merge"], status: "pending" },
     select: (m) => m.state.variables as { projectId?: string; number?: number } | undefined,
   }).some((v) => v?.projectId === pid && v.number === number);
-  const update = useAction("prs.update", { invalidate: inv, success: `Saved to ${host}` });
+  const update = useAction("prs.update", { invalidate: inv, success: t("Saved to {host}", { host }) });
   const close = useAction<{ deleteError: string | null }>("prs.close", {
     invalidate: [...inv, ["overview", pid], ["files", pid], ["worktrees"]],
-    success: (r) => (r.deleteError ? undefined : `Closed #${number}`),
+    success: (r) => (r.deleteError ? undefined : t("Closed #{number}", { number })),
   });
-  const reopen = useAction("prs.close", { invalidate: inv, success: `Reopened #${number}` });
+  const reopen = useAction("prs.close", { invalidate: inv, success: t("Reopened #{number}", { number }) });
   const gen = useAction<{ title: string; body: string }>("prs.generate");
   const move = useAction("prs.retarget", { invalidate: inv });
   // The branch picked to merge into instead, asked about before it changes; and whether AI rewrites the text for it.
@@ -568,7 +568,7 @@ function Detail({ pid, number }: { pid: string; number: number }) {
   const files = usePrFiles(pid, q.data);
 
   if (q.isLoading) return <Loading />;
-  if (q.error && !q.data) return <EmptyState icon="pr" title="Couldn't load pull request">{q.error.message}</EmptyState>;
+  if (q.error && !q.data) return <EmptyState icon="pr" title={t("Couldn't load pull request")}>{q.error.message}</EmptyState>;
   const d = q.data!;
   const open = d.state === "open" || d.state === "draft";
   const pending = d.checks.filter((c) => c.status === "run" || c.status === "wait").length;
@@ -595,7 +595,7 @@ function Detail({ pid, number }: { pid: string; number: number }) {
     open && !d.conflict && d.state !== "draft" ? (
       <button className="btn btn-primary btn-sm" disabled={merging || pending > 0} onClick={() => merge.mutate({ projectId: pid, number })}>
         {merging && <span className="spinner" />}
-        {merging ? `Merging into ${d.base}…` : `Merge into ${d.base}`}
+        {merging ? t("Merging into {branch}…", { branch: d.base }) : t("Merge into {branch}", { branch: d.base })}
       </button>
     ) : open && d.conflict ? (
       <button
@@ -606,12 +606,12 @@ function Detail({ pid, number }: { pid: string; number: number }) {
         }}
       >
         <Icon name="sparkle" size={12} />
-        Resolve conflicts with AI
+        {t("Resolve conflicts with AI")}
       </button>
     ) : d.state === "closed" ? (
       <button className="btn btn-primary btn-sm" disabled={reopen.isPending} onClick={() => reopen.mutate({ projectId: pid, number, reopen: true })}>
         {reopen.isPending && <span className="spinner" />}
-        Reopen
+        {t("Reopen")}
       </button>
     ) : null;
 
@@ -621,14 +621,14 @@ function Detail({ pid, number }: { pid: string; number: number }) {
         <div className="pr-strip-top">
           {editing ? (
             <div className="field grow">
-              <label htmlFor="pr-title">Title</label>
+              <label htmlFor="pr-title">{t("Title")}</label>
               <input id="pr-title" className="input" value={title} onChange={(e) => setTitle(e.target.value)} />
             </div>
           ) : (
             <div className="pr-title">
               <h1>{d.title}</h1>
               {open && (
-                <button className="btn btn-ghost btn-icon btn-sm pr-wide" aria-label="Edit title and description" onClick={startEdit}>
+                <button className="btn btn-ghost btn-icon btn-sm pr-wide" aria-label={t("Edit title and description")} onClick={startEdit}>
                   <Icon name="edit" size={13} />
                 </button>
               )}
@@ -638,14 +638,14 @@ function Detail({ pid, number }: { pid: string; number: number }) {
             <span className="mono faint">#{d.number}</span>
             <span className="pr-meta-by">
               <Avatar name={d.author} picture={d.authorAvatar} size={16} />
-              {d.mine ? "Opened by you" : `Opened by ${d.author}`} · updated {ago(d.updatedAt)}
+              {d.mine ? t("Opened by you · updated {ago}", { ago: ago(d.updatedAt) }) : t("Opened by {author} · updated {ago}", { author: d.author, ago: ago(d.updatedAt) })}
             </span>
-            {d.fork && <span className="tag" data-tip="Its branch lives in a fork">Fork</span>}
+            {d.fork && <span className="tag" data-tip={t("Its branch lives in a fork")}>{t("repo|Fork")}</span>}
           </div>
           <span className="grow" />
           <div className="pr-actions">
             {open && (
-              <button className="btn btn-sm" aria-expanded={reviewOpen} onClick={() => setReviewOpen(!reviewOpen)}>Review</button>
+              <button className="btn btn-sm" aria-expanded={reviewOpen} onClick={() => setReviewOpen(!reviewOpen)}>{t("Review")}</button>
             )}
             {open && (
               <button
@@ -665,25 +665,25 @@ function Detail({ pid, number }: { pid: string; number: number }) {
                 }
               >
                 <Busy on={gen.isPending}><Icon name="sparkle" size={12} /></Busy>
-                Rewrite with AI
+                {t("Rewrite with AI")}
               </button>
             )}
             <button className="btn btn-sm pr-wide" onClick={() => openExternal(d.url)}>
               <Icon name="external" size={12} />
-              Open on {host}
+              {t("Open on {host}", { host })}
             </button>
-            <button className="btn btn-sm btn-icon pr-wide" aria-label={`Copy ${host} link`} data-tip={`Copy ${host} link`} onClick={() => copyToClipboard(d.url)}>
+            <button className="btn btn-sm btn-icon pr-wide" aria-label={t("Copy {host} link", { host })} data-tip={t("Copy {host} link", { host })} onClick={() => copyToClipboard(d.url)}>
               <Icon name="copy" size={13} />
             </button>
             {open && (
-              <button className="btn btn-sm btn-icon btn-danger pr-wide" aria-label="Close pull request" data-tip="Close pull request" disabled={close.isPending} onClick={() => setConfirmClose(true)}>
+              <button className="btn btn-sm btn-icon btn-danger pr-wide" aria-label={t("Close pull request")} data-tip={t("Close pull request")} disabled={close.isPending} onClick={() => setConfirmClose(true)}>
                 <Icon name="prClosed" size={14} />
               </button>
             )}
             {/* Narrow, the rest goes in a menu. */}
             <button
               className="btn btn-sm btn-icon pr-narrow"
-              aria-label="More actions"
+              aria-label={t("More actions")}
               aria-haspopup="menu"
               onClick={(e) => {
                 const r = e.currentTarget.getBoundingClientRect();
@@ -697,16 +697,16 @@ function Detail({ pid, number }: { pid: string; number: number }) {
                 x={more.x}
                 y={more.y}
                 alignRight
-                label="More actions"
+                label={t("More actions")}
                 onClose={() => setMore(null)}
                 items={[
-                  { id: "open", label: `Open on ${host}`, icon: "external", run: () => openExternal(d.url) },
-                  { id: "copy", label: `Copy ${host} link`, icon: "copy", run: () => copyToClipboard(d.url) },
+                  { id: "open", label: t("Open on {host}", { host }), icon: "external", run: () => openExternal(d.url) },
+                  { id: "copy", label: t("Copy {host} link", { host }), icon: "copy", run: () => copyToClipboard(d.url) },
                   ...(open
                     ? ([
-                        { id: "edit", label: "Edit title and description", icon: "edit", run: startEdit },
+                        { id: "edit", label: t("Edit title and description"), icon: "edit", run: startEdit },
                         "sep",
-                        { id: "close", label: "Close pull request", icon: "prClosed", danger: true, disabled: close.isPending, run: () => setConfirmClose(true) },
+                        { id: "close", label: t("Close pull request"), icon: "prClosed", danger: true, disabled: close.isPending, run: () => setConfirmClose(true) },
                       ] as MenuItem[])
                     : []),
                 ]}
@@ -731,19 +731,19 @@ function Detail({ pid, number }: { pid: string; number: number }) {
 
       {confirmClose && (
         <Modal
-          title={`Close #${number}?`}
+          title={t("Close #{number}?", { number })}
           onClose={() => setConfirmClose(false)}
           footer={
             <>
               <button className="btn btn-md" autoFocus onClick={() => setConfirmClose(false)}>
-                Back
+                {t("Back")}
               </button>
               <button className="btn btn-md btn-danger" disabled={close.isPending} onClick={() =>
                   close.mutate(
                     { projectId: pid, number, ...(deleteBranch && !d.fork && { deleteBranch: d.head }) },
                     {
                       onSuccess: (r) => {
-                        if (r.deleteError) toast(`Closed #${number}, but the branch was kept: ${r.deleteError}`, "error");
+                        if (r.deleteError) toast(t("Closed #{number}, but the branch was kept: {error}", { number, error: r.deleteError }), "error");
                         setConfirmClose(false);
                       },
                     },
@@ -751,23 +751,21 @@ function Detail({ pid, number }: { pid: string; number: number }) {
                 }
               >
                 {close.isPending && <span className="spinner" />}
-                {deleteBranch ? "Close and delete branch" : "Close without merging"}
+                {deleteBranch ? t("Close and delete branch") : t("Close without merging")}
               </button>
             </>
           }
         >
           <p style={{ margin: 0, lineHeight: 1.55 }}>
-            {deleteBranch ? (
-              <>Abandons the pull request on {host} and deletes <span className="mono">{d.head}</span> here and on origin, with its worktree. Commits not merged elsewhere are lost.</>
-            ) : (
-              <>Abandons the pull request on {host}. The branch <span className="mono">{d.head}</span> and its commits stay, and you can reopen it later.</>
-            )}
+            {deleteBranch
+              ? tx("Abandons the pull request on {host} and deletes {branch} here and on origin, with its worktree. Commits not merged elsewhere are lost.", { host, branch: <span className="mono">{d.head}</span> })
+              : tx("Abandons the pull request on {host}. The branch {branch} and its commits stay, and you can reopen it later.", { host, branch: <span className="mono">{d.head}</span> })}
           </p>
           {/* A fork's branch lives in the fork: one of that name here is someone else's work. */}
           {!d.fork && (
             <label className="check" style={{ marginTop: 12 }}>
               <input type="checkbox" checked={deleteBranch} onChange={() => setDeleteBranch(!deleteBranch)} />
-              <span>Also delete <span className="mono">{d.head}</span>, locally and on origin</span>
+              <span>{tx("Also delete {branch}, locally and on origin", { branch: <span className="mono">{d.head}</span> })}</span>
             </label>
           )}
         </Modal>
@@ -775,8 +773,8 @@ function Detail({ pid, number }: { pid: string; number: number }) {
 
       {retarget && (
         <Modal
-          title={`Change #${number}'s target to ${retarget}?`}
-          sub={<>From <span className="mono">{d.base}</span> to <span className="mono">{retarget}</span> on {host}.</>}
+          title={t("Change #{number}'s target to {branch}?", { number, branch: retarget })}
+          sub={tx("From {base} to {branch} on {host}.", { base: <span className="mono">{d.base}</span>, branch: <span className="mono">{retarget}</span>, host })}
           onClose={() => setRetarget(null)}
           width={480}
           footer={
@@ -789,7 +787,7 @@ function Detail({ pid, number }: { pid: string; number: number }) {
                     { projectId: pid, number, base: retarget },
                     {
                       onSuccess: () => {
-                        toast(`#${number} now merges into ${retarget}`);
+                        toast(t("#{number} now merges into {branch}", { number, branch: retarget }));
                         // Rewritten into the editor: saved only once looked at.
                         if (rewrite)
                           gen.mutate(
@@ -809,7 +807,7 @@ function Detail({ pid, number }: { pid: string; number: number }) {
                 }
               >
                 {move.isPending && <span className="spinner" />}
-                Change target
+                {t("Change target")}
               </button>
             </>
           }
@@ -817,8 +815,8 @@ function Detail({ pid, number }: { pid: string; number: number }) {
           <label className="check pr-rewrite">
             <input type="checkbox" checked={rewrite} onChange={() => setRewrite(!rewrite)} />
             <span>
-              Rewrite the title and description with AI
-              <small>They were written from the changes against {d.base}. You see the new ones before they are saved.</small>
+              {t("Rewrite the title and description with AI")}
+              <small>{t("They were written from the changes against {base}. You see the new ones before they are saved.", { base: d.base })}</small>
             </span>
           </label>
         </Modal>
@@ -830,7 +828,7 @@ function Detail({ pid, number }: { pid: string; number: number }) {
         </div>
       )}
 
-      <div className="pr-tabs" role="tablist" aria-label="Show">
+      <div className="pr-tabs" role="tablist" aria-label={t("Show")}>
         {(["conversation", "files"] as View[]).map((v) => (
           <button
             key={v}
@@ -842,7 +840,7 @@ function Detail({ pid, number }: { pid: string; number: number }) {
             }}
           >
             <Icon name={v === "files" ? "file" : "comment"} size={13} />
-            {v === "files" ? "Files changed" : "Conversation"}
+            {v === "files" ? t("Files changed") : t("Conversation")}
             <span className="faint mono">{v === "files" ? (files.data?.length ?? "") : d.threads.length}</span>
           </button>
         ))}
@@ -856,27 +854,27 @@ function Detail({ pid, number }: { pid: string; number: number }) {
 
       {view === "conversation" && (
         <div className="pr-conv" data-stacked={short || undefined}>
-          <section className="pr-desc" aria-label="Description">
+          <section className="pr-desc" aria-label={t("Description")}>
             <div className="pr-sec-head">
-              <h2>Description</h2>
+              <h2>{t("Description")}</h2>
               <span className="grow" />
               {open && !editing && (
                 <button className="btn btn-sm btn-ghost" onClick={startEdit}>
                   <Icon name="edit" size={12} />
-                  Edit
+                  {t("Edit")}
                 </button>
               )}
             </div>
             {hidden && !editing && <MediaAsk onShow={() => prefs.setDialogs({ prMedia: true })} />}
             {editing ? (
               <div className="col">
-                <label htmlFor="pr-body" className="sr-only">Description</label>
+                <label htmlFor="pr-body" className="sr-only">{t("Description")}</label>
                 <textarea id="pr-body" className="textarea mono" rows={14} style={{ fontSize: 12.5 }} value={body} onChange={(e) => setBody(e.target.value)} />
                 <div className="row wrap">
                   <span className="grow" />
-                  <button className="btn" onClick={() => setEditing(false)}>Cancel</button>
+                  <button className="btn" onClick={() => setEditing(false)}>{t("Cancel")}</button>
                   <button className="btn btn-primary" disabled={!title.trim() || update.isPending} onClick={() => update.mutate({ projectId: pid, number, title, body }, { onSuccess: () => setEditing(false) })}>
-                    Save to {host}
+                    {t("Save to {host}", { host })}
                   </button>
                 </div>
               </div>
@@ -887,16 +885,16 @@ function Detail({ pid, number }: { pid: string; number: number }) {
                 </PictureSource.Provider>
               </div>
             ) : (
-              <span className="muted">No description.</span>
+              <span className="muted">{t("No description.")}</span>
             )}
           </section>
 
-          <section className="pr-talk" aria-label="Conversation">
+          <section className="pr-talk" aria-label={t("Conversation")}>
             <div className="pr-sec-head">
-              <h2>Conversation</h2>
-              <span className="hint">{d.threads.length ? `${unresolved} unresolved of ${d.threads.length}` : ""}</span>
+              <h2>{t("Conversation")}</h2>
+              <span className="hint">{d.threads.length ? tn(unresolved, "{n} unresolved of {total}", "{n} unresolved of {total}", { total: d.threads.length }) : ""}</span>
               <span className="grow" />
-              <Seg label="Show" value={filter} onChange={setFilter} options={[{ value: "all", label: "All" }, { value: "open", label: "Unresolved" }]} />
+              <Seg label={t("Show")} value={filter} onChange={setFilter} options={[{ value: "all", label: t("conversations|All") }, { value: "open", label: t("Unresolved") }]} />
             </div>
             {threads.length > 0 && (
               <div className="pr-rail">
@@ -909,7 +907,7 @@ function Detail({ pid, number }: { pid: string; number: number }) {
                 </PictureSource.Provider>
               </div>
             )}
-            {threads.length === 0 && <span className="muted">{d.threads.length === 0 ? "No comments yet." : "Every conversation is resolved."}</span>}
+            {threads.length === 0 && <span className="muted">{d.threads.length === 0 ? t("No comments yet.") : t("Every conversation is resolved.")}</span>}
             <div className="pr-talk-new">
               <NewComment pid={pid} number={number} />
             </div>
@@ -921,8 +919,9 @@ function Detail({ pid, number }: { pid: string; number: number }) {
 }
 
 const CHECK_ORDER = { fail: 0, run: 1, wait: 2, pass: 3 };
-const CHECK_WORD = { pass: "Passed", fail: "Failed", run: "Running", wait: "Waiting" };
-const VOTE_WORD = { approve: "Approved", changes: "Changes requested", comment: "Commented", pending: "Review requested" };
+const checkWord = (s: keyof typeof CHECK_ORDER) => ({ pass: t("check|Passed"), fail: t("check|Failed"), run: t("check|Running"), wait: t("check|Waiting") })[s];
+const voteWord = (v: PrDetail["reviewers"][number]["vote"]) =>
+  ({ approve: t("Approved"), changes: t("Changes requested"), comment: t("Commented"), pending: t("Review requested") })[v];
 /** Checks listed before "Show all": the failing and running ones come first. */
 const CHECKS_SHOWN = 6;
 
@@ -964,30 +963,30 @@ function PrLine({ d, bv, host, action, bases, onBase, onUnresolved }: {
   const checks = [...d.checks].sort((a, b) => CHECK_ORDER[a.status] - CHECK_ORDER[b.status]);
   const sentence =
     d.state === "merged"
-      ? `Merged into ${d.base}.`
+      ? t("Merged into {base}.", { base: d.base })
       : d.state === "closed"
-        ? "Closed without merging."
+        ? t("Closed without merging.")
         : d.conflict
-          ? `Conflicts with ${d.base}: resolve them on ${d.head} to merge it.`
+          ? t("Conflicts with {base}: resolve them on {branch} to merge it.", { base: d.base, branch: d.head })
           : failing
-            ? `${plural(failing, "check")} failing.`
+            ? tn(failing, "{n} check failing.", "{n} checks failing.")
             : pending
-              ? `Merge waits for ${plural(pending, "check")} still running.`
+              ? tn(pending, "Merge waits for {n} check still running.", "Merge waits for {n} checks still running.")
               : d.state === "draft"
-                ? `A draft: mark it ready for review on ${host} to merge it.`
+                ? t("A draft: mark it ready for review on {host} to merge it.", { host })
                 : asked.length
-                  ? `${asked.join(", ")} asked for changes.`
+                  ? tn(asked.length, "{names} asked for changes.", "{names} asked for changes.", { names: list(asked) })
                   : approvals
-                    ? `Ready to merge into ${d.base}.`
+                    ? t("Ready to merge into {base}.", { base: d.base })
                     : d.reviewers.length
-                      ? "Waiting for a review."
-                      : "No review asked for yet.";
+                      ? t("Waiting for a review.")
+                      : t("No review asked for yet.");
   const gates: Gate[] = [
     ...(d.checks.length
-      ? [{ key: "checks", label: "Checks", value: <>{passed}<small>/{d.checks.length}</small></>, state: failing ? "fail" : pending ? "wait" : "pass", running: pending > 0 } as Gate]
+      ? [{ key: "checks", label: t("Checks"), value: <>{passed}<small>/{d.checks.length}</small></>, state: failing ? "fail" : pending ? "wait" : "pass", running: pending > 0 } as Gate]
       : []),
-    { key: "review", label: "Review", value: <>{approvals}<small>/{d.reviewers.length}</small></>, state: asked.length ? "fail" : approvals ? "pass" : "wait" },
-    { key: "talk", label: "Unresolved", value: unresolved, state: unresolved ? "wait" : "pass" },
+    { key: "review", label: t("noun|Review"), value: <>{approvals}<small>/{d.reviewers.length}</small></>, state: asked.length ? "fail" : approvals ? "pass" : "wait" },
+    { key: "talk", label: t("Unresolved"), value: unresolved, state: unresolved ? "wait" : "pass" },
   ];
   const merged = d.state === "merged";
   const shut = d.state === "closed";
@@ -1003,7 +1002,7 @@ function PrLine({ d, bv, host, action, bases, onBase, onUnresolved }: {
           <span className="mono ellipsis" data-tip={d.head} data-tip-overflow>{kind ? bv.short : d.head}</span>
         </span>
         {bv && bv.parent === d.base && bv.behind > 0 && (
-          <span className="pr-chip mono" data-tip={`${plural(bv.behind, "commit")} of ${d.base} not in ${d.head} yet`}>
+          <span className="pr-chip mono" data-tip={tn(bv.behind, "{n} commit of {base} not in {branch} yet", "{n} commits of {base} not in {branch} yet", { base: d.base, branch: d.head })}>
             <span className="c-del">↓{bv.behind}</span>
           </span>
         )}
@@ -1015,7 +1014,7 @@ function PrLine({ d, bv, host, action, bases, onBase, onUnresolved }: {
             <button
               className="pr-gate"
               aria-expanded={g.key === "talk" ? undefined : pop === g.key}
-              aria-label={g.key === "talk" ? `${plural(unresolved, "unresolved conversation")}, show them` : undefined}
+              aria-label={g.key === "talk" ? tn(unresolved, "{n} unresolved conversation, show it", "{n} unresolved conversations, show them") : undefined}
               onClick={() => (g.key === "talk" ? onUnresolved() : setPop(pop === g.key ? null : g.key))}
             >
               <span className="pr-stn" data-state={g.state === "pass" ? "pass" : g.state === "fail" ? "fail" : i === reach ? "now" : undefined} />
@@ -1024,31 +1023,31 @@ function PrLine({ d, bv, host, action, bases, onBase, onUnresolved }: {
               {g.running && <span className="pulse pr-check-dot run" />}
             </button>
             {pop === "checks" && g.key === "checks" && (
-              <div className="pr-pop" role="group" aria-label="Checks">
+              <div className="pr-pop" role="group" aria-label={t("Checks")}>
                 <ul className="pr-status-list">
                   {(all ? checks : checks.slice(0, CHECKS_SHOWN)).map((c, i) => {
                     const row = (
                       <>
                         <span className={`pulse pr-check-dot ${c.status}`} />
                         <span className="grow ellipsis">{c.name}</span>
-                        <span className={c.status === "fail" ? "c-del" : "muted"}>{CHECK_WORD[c.status]}</span>
+                        <span className={c.status === "fail" ? "c-del" : "muted"}>{checkWord(c.status)}</span>
                         {c.url && <Icon name="external" size={11} className="faint" />}
                       </>
                     );
-                    return <li key={i}>{c.url ? <button className="pr-status-row" data-tip="Open its logs" onClick={() => openExternal(c.url!)}>{row}</button> : <div className="pr-status-row">{row}</div>}</li>;
+                    return <li key={i}>{c.url ? <button className="pr-status-row" data-tip={t("Open its logs")} onClick={() => openExternal(c.url!)}>{row}</button> : <div className="pr-status-row">{row}</div>}</li>;
                   })}
                 </ul>
                 {checks.length > CHECKS_SHOWN && (
                   <button className="btn btn-sm" aria-expanded={all} onClick={() => setAll(!all)}>
-                    {all ? "Show fewer" : `Show all ${checks.length}`}
+                    {all ? t("Show fewer") : tn(checks.length, "Show all {n}", "Show all {n}")}
                   </button>
                 )}
               </div>
             )}
             {pop === "review" && g.key === "review" && (
-              <div className="pr-pop" role="group" aria-label="Reviewers">
+              <div className="pr-pop" role="group" aria-label={t("Reviewers")}>
                 {d.reviewers.length === 0 ? (
-                  <span className="hint">No reviewers yet.</span>
+                  <span className="hint">{t("No reviewers yet.")}</span>
                 ) : (
                   <ul className="pr-status-list">
                     {d.reviewers.map((r) => (
@@ -1057,7 +1056,7 @@ function PrLine({ d, bv, host, action, bases, onBase, onUnresolved }: {
                         <span className="grow ellipsis">{r.login}</span>
                         <span className={r.vote === "changes" ? "c-warn" : r.vote === "approve" ? "c-current" : "faint"}>
                           {r.vote === "approve" && <Icon name="check" size={11} />}
-                          {VOTE_WORD[r.vote]}
+                          {voteWord(r.vote)}
                         </span>
                       </li>
                     ))}
@@ -1072,7 +1071,7 @@ function PrLine({ d, bv, host, action, bases, onBase, onUnresolved }: {
       <span className="pr-line-base">
         <span className="pr-stn" data-main data-state={merged ? "pass" : undefined} />
         {bases ? (
-          <MenuChoice className="pr-base-pick" label={`Merges into ${d.base}: change it`} search="Filter branches" value={d.base} options={bases} onChange={(b) => b !== d.base && onBase(b)} />
+          <MenuChoice className="pr-base-pick" label={t("Merges into {base}: change it", { base: d.base })} search={t("Filter branches")} value={d.base} options={bases} onChange={(b) => b !== d.base && onBase(b)} />
         ) : (
           d.base
         )}
@@ -1158,7 +1157,7 @@ function PrFiles({ pid, d, media, focus }: { pid: string; d: PrDetail; media: bo
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const post = useAction("prs.lineComment", { invalidate: [["pr", pid, d.number]], success: `Comment posted to ${host}` });
+  const post = useAction("prs.lineComment", { invalidate: [["pr", pid, d.number]], success: t("Comment posted to {host}", { host }) });
   const byFile = useMemo(() => {
     const m = new Map<string, PrThread[]>();
     for (const t of d.threads) if (t.path) m.set(t.path, [...(m.get(t.path) ?? []), t]);
@@ -1248,7 +1247,7 @@ function PrFiles({ pid, d, media, focus }: { pid: string; d: PrDetail; media: bo
     picked,
     onPick: (from, to) => {
       if (!file) return;
-      if (mode === "full" && !hostShows(diff.data?.[from.hunk]?.lines ?? [], from.i, to.i)) return toast(`${host} takes comments only on lines near a change, the ones Unified shows.`);
+      if (mode === "full" && !hostShows(diff.data?.[from.hunk]?.lines ?? [], from.i, to.i)) return toast(t("{host} takes comments only on lines near a change, the ones Unified shows.", { host }));
       setNote((n) => ({ path: file.path, drawn: at, from, to, text: n?.path === file.path ? n.text : "" }));
     },
     below: (at) =>
@@ -1275,27 +1274,27 @@ function PrFiles({ pid, d, media, focus }: { pid: string; d: PrDetail; media: bo
     margin: wide && !hidden && placed.length > 0 && <PrMargin pid={pid} number={d.number} threads={placed} active={active} media={media} mode={mode} branch={agentBranch(d)} onPick={(id) => pick(id)} />,
   };
 
-  if (!d.headSha) return <EmptyState icon="pr" title="Couldn't read the changes">{host} named no head commit for this pull request.</EmptyState>;
+  if (!d.headSha) return <EmptyState icon="pr" title={t("Couldn't read the changes")}>{t("{host} named no head commit for this pull request.", { host })}</EmptyState>;
   if (files.isLoading) return <Loading />;
-  if (files.error) return <EmptyState icon="pr" title="Couldn't read the changes">{files.error.message}</EmptyState>;
-  if (!file) return <EmptyState icon="pr" title="No changes">This pull request changes no files.</EmptyState>;
+  if (files.error) return <EmptyState icon="pr" title={t("Couldn't read the changes")}>{files.error.message}</EmptyState>;
+  if (!file) return <EmptyState icon="pr" title={t("No changes")}>{t("This pull request changes no files.")}</EmptyState>;
   const cut = file.path.lastIndexOf("/");
   return (
-    <section className="pr-files" aria-label="Files changed" style={{ "--files-w": `${listW.width}px` } as CSSProperties}>
-      <nav className="pr-files-list" aria-label="Changed files">
+    <section className="pr-files" aria-label={t("Files changed")} style={{ "--files-w": `${listW.width}px` } as CSSProperties}>
+      <nav className="pr-files-list" aria-label={t("Changed files")}>
         <div className="pr-files-head">
           {asTree && (
             <button
               className="btn btn-sm btn-icon"
-              aria-label={fold.closed ? "Expand all folders" : "Collapse all folders"}
-              data-tip={fold.closed ? "Expand all" : "Collapse all"}
+              aria-label={fold.closed ? t("Expand all folders") : t("Collapse all folders")}
+              data-tip={fold.closed ? t("Expand all") : t("Collapse all")}
               aria-expanded={!fold.closed}
               onClick={toggleFold}
             >
               <Icon name="chevronDown" size={12} className="chev" />
             </button>
           )}
-          <button className="btn btn-sm btn-icon" aria-label={asTree ? "Show files as a list" : "Show files as a tree"} data-tip={asTree ? "List view" : "Tree view"} onClick={() => setAsTree(!asTree)}>
+          <button className="btn btn-sm btn-icon" aria-label={asTree ? t("Show files as a list") : t("Show files as a tree")} data-tip={asTree ? t("List view") : t("Tree view")} onClick={() => setAsTree(!asTree)}>
             <Icon name={asTree ? "menu" : "folder"} size={12} />
           </button>
         </div>
@@ -1310,7 +1309,7 @@ function PrFiles({ pid, d, media, focus }: { pid: string; d: PrDetail; media: bo
             badge={(f) => {
               const n = byFile.get(f.path)?.length ?? 0;
               return n > 0 && (
-                <span className="pr-file-threads" aria-label={plural(n, "conversation")}>
+                <span className="pr-file-threads" aria-label={tn(n, "{n} conversation", "{n} conversations")}>
                   <Icon name="comment" size={11} />
                   {n}
                 </span>
@@ -1319,7 +1318,7 @@ function PrFiles({ pid, d, media, focus }: { pid: string; d: PrDetail; media: bo
           />
         </ul>
       </nav>
-      <Resizer pane={listW} label="Resize the changed files list" />
+      <Resizer pane={listW} label={t("Resize the changed files list")} />
       <div className="pr-code" ref={measure}>
         <div className="code-file pr-code-bar">
           <span className="code-path mono ellipsis grow" data-tip={file.from ? `${file.from} → ${file.path}` : file.path} data-tip-overflow>
@@ -1329,7 +1328,13 @@ function PrFiles({ pid, d, media, focus }: { pid: string; d: PrDetail; media: bo
           </span>
           {lines && (
             <span className="hint ellipsis hide-narrow">
-              {mode === "full" ? `Click ${ranges ? "or drag " : ""}line numbers near a change to comment` : ranges ? "Click or drag line numbers, or a hunk's Comment, to comment" : "Click a line number to comment"}
+              {mode === "full"
+                ? ranges
+                  ? t("Click or drag line numbers near a change to comment")
+                  : t("Click line numbers near a change to comment")
+                : ranges
+                  ? t("Click or drag line numbers, or a hunk's Comment, to comment")
+                  : t("Click a line number to comment")}
             </span>
           )}
           {placed.length > 0 && (
@@ -1337,7 +1342,7 @@ function PrFiles({ pid, d, media, focus }: { pid: string; d: PrDetail; media: bo
               <StepButtons prev={prev && (() => pick(prev.id, true))} next={next && (() => pick(next.id, true))} />
               {wide && (
                 <button className="btn btn-sm" onClick={() => { setHidden(!hidden); setActive(null); }}>
-                  {hidden ? "Expand all" : "Collapse all"}
+                  {hidden ? t("Expand all") : t("Collapse all")}
                 </button>
               )}
             </>
@@ -1357,7 +1362,7 @@ function PrFiles({ pid, d, media, focus }: { pid: string; d: PrDetail; media: bo
           {showPreview && <MarkdownDoc pid={pid} id={`pr:${JSON.stringify([pid, d.number, d.headSha, file.path])}`} text={text} load={(src) => prPicture(pid, d, file.path, src)} hunks={diff.data} />}
           {lines && diff.data && diff.data.length > 0 && <DiffView path={file.path} hunks={diff.data} mode={mode} review={review} anyway={anyway} onAnyway={() => setAnyway(true)} />}
           {lines && diff.data && diff.data.length === 0 && (
-            <div className="empty" style={{ fontFamily: "var(--sans)" }}>{file.from ? `Renamed from ${file.from}, no other changes.` : "Binary file, or no changes to its text."}</div>
+            <div className="empty" style={{ fontFamily: "var(--sans)" }}>{file.from ? t("Renamed from {path}, no other changes.", { path: file.from }) : t("Binary file, or no changes to its text.")}</div>
           )}
         </div>
         {shown && (
@@ -1381,10 +1386,10 @@ function PrFiles({ pid, d, media, focus }: { pid: string; d: PrDetail; media: bo
 /** A picture the Markdown file at `file` links to, from pull request `d`'s head, as a data URL. */
 async function prPicture(pid: string, d: PrDetail, file: string, src: string) {
   const pic = repoPath(file, src);
-  if (!pic || !isImage(pic)) throw new Error("Not a picture of the repository");
+  if (!pic || !isImage(pic)) throw new Error(t("Not a picture of the repository"));
   const b = await rpc<Blobs>("prs.blobs", { projectId: pid, ...prRefs(d), path: pic });
   const b64 = b.new ?? b.old;
-  if (!b64) throw new Error("Picture not found");
+  if (!b64) throw new Error(t("Picture not found"));
   return dataUrl(pic, b64);
 }
 
@@ -1392,10 +1397,10 @@ async function prPicture(pid: string, d: PrDetail, file: string, src: string) {
 function StepButtons({ prev, next }: { prev?: () => void; next?: () => void }) {
   return (
     <>
-      <button className="btn btn-ghost btn-icon btn-sm" aria-label="Previous conversation" data-tip="Previous conversation" disabled={!prev} onClick={prev}>
+      <button className="btn btn-ghost btn-icon btn-sm" aria-label={t("Previous conversation")} data-tip={t("Previous conversation")} disabled={!prev} onClick={prev}>
         <Icon name="chevronUp" size={14} />
       </button>
-      <button className="btn btn-ghost btn-icon btn-sm" aria-label="Next conversation" data-tip="Next conversation" disabled={!next} onClick={next}>
+      <button className="btn btn-ghost btn-icon btn-sm" aria-label={t("Next conversation")} data-tip={t("Next conversation")} disabled={!next} onClick={next}>
         <Icon name="chevronDown" size={14} />
       </button>
     </>
@@ -1446,7 +1451,7 @@ function PrMargin({ pid, number, threads, active, media, mode, branch, onPick }:
     rail.current?.querySelector("[data-on]")?.scrollIntoView({ block: "nearest" });
   }, [active]);
   return (
-    <aside ref={rail} className="pr-margin" aria-label="Conversations">
+    <aside ref={rail} className="pr-margin" aria-label={t("Conversations")}>
       {threads.map((t) => {
         const on = t.id === active;
         return (
@@ -1460,12 +1465,12 @@ function PrMargin({ pid, number, threads, active, media, mode, branch, onPick }:
 }
 
 /** A conversation in the margin until picked: who started it, when, the start of what they wrote, how many replies. */
-function ThreadCard({ t, media, onOpen }: { t: PrThread; media: boolean; onOpen: () => void }) {
-  const first = t.comments[0];
-  const replies = t.comments.length - 1;
+function ThreadCard({ t: th, media, onOpen }: { t: PrThread; media: boolean; onOpen: () => void }) {
+  const first = th.comments[0];
+  const replies = th.comments.length - 1;
   return (
-    <article id={`pr-thread-${t.id}`} className="thread pr-card" onClick={onOpen}>
-      <button className="pr-card-head" aria-label={`Open the conversation${first ? ` started by ${first.author}` : ""}`}>
+    <article id={`pr-thread-${th.id}`} className="thread pr-card" onClick={onOpen}>
+      <button className="pr-card-head" aria-label={first ? t("Open the conversation started by {author}", { author: first.author }) : t("Open the conversation")}>
         {first && <Avatar name={first.author} size={18} decorative />}
         <span className="ellipsis" style={{ fontWeight: 500 }}>{first?.author}</span>
         <span className="faint grow" style={{ fontSize: 12 }}>{first ? ago(first.createdAt) : ""}</span>
@@ -1478,7 +1483,7 @@ function ThreadCard({ t, media, onOpen }: { t: PrThread; media: boolean; onOpen:
       {replies > 0 && (
         <span className="pr-card-foot">
           <Icon name="comment" size={11} />
-          {replies === 1 ? "1 reply" : `${replies} replies`}
+          {tn(replies, "{n} reply", "{n} replies")}
         </span>
       )}
     </article>
@@ -1487,7 +1492,7 @@ function ThreadCard({ t, media, onOpen }: { t: PrThread; media: boolean; onOpen:
 
 /** A conversation over the code pane when the pane has no room for the margin (the whole screen on a phone): the
  * lines it is on, its comments, the reply box kept at the bottom. Back, or Escape, returns to the diff where it was. */
-function PrThreadPane({ pid, number, t, media, branch, count, prev, next, onClose }: { pid: string; number: number; t: PrThread; media: boolean; branch?: string; count: string | null; prev?: () => void; next?: () => void; onClose: () => void }) {
+function PrThreadPane({ pid, number, t: th, media, branch, count, prev, next, onClose }: { pid: string; number: number; t: PrThread; media: boolean; branch?: string; count: string | null; prev?: () => void; next?: () => void; onClose: () => void }) {
   useEffect(() => {
     // Not from a box being typed in: Escape there would throw its text away.
     const key = (e: KeyboardEvent) => {
@@ -1497,13 +1502,13 @@ function PrThreadPane({ pid, number, t, media, branch, count, prev, next, onClos
     return () => window.removeEventListener("keydown", key);
   }, [onClose]);
   return (
-    <section className="pr-thread-pane" aria-label="Conversation">
+    <section className="pr-thread-pane" aria-label={t("Conversation")}>
       <header className="hdr">
-        <button className="hdr-icon" aria-label="Back to the code" onClick={onClose}>
+        <button className="hdr-icon" aria-label={t("Back to the code")} onClick={onClose}>
           <Icon name="back" size={16} />
         </button>
         <div className="hdr-title">
-          <strong>Conversation</strong>
+          <strong>{t("Conversation")}</strong>
           {count && <span className="muted mono">{count}</span>}
         </div>
         <div className="hdr-tools">
@@ -1511,7 +1516,7 @@ function PrThreadPane({ pid, number, t, media, branch, count, prev, next, onClos
         </div>
       </header>
       <div className="pr-thread-pane-body">
-        <ThreadView key={t.id} pid={pid} number={number} t={t} media={media} branch={branch} expand />
+        <ThreadView key={th.id} pid={pid} number={number} t={th} media={media} branch={branch} expand />
       </div>
     </section>
   );
@@ -1540,7 +1545,13 @@ function NoteForm({
 }) {
   const num = (a: DiffAt) => (a.kind === "-" ? a.old : a.new);
   const one = note.from.hunk === note.to.hunk && note.from.i === note.to.i;
-  const what = one ? `${note.to.kind === "-" ? "removed line" : "line"} ${num(note.to)}` : `lines ${num(note.from)} to ${num(note.to)}`;
+  const at = num(note.to);
+  // Each case whole: the comment box's label, and the lines alone, which start the hint under it.
+  const [what, lines] = one
+    ? note.to.kind === "-"
+      ? [t("Comment on removed line {line}", { line: at }), t("Removed line {line}", { line: at })]
+      : [t("Comment on line {line}", { line: at }), t("Line {line}", { line: at })]
+    : [t("Comment on lines {from} to {to}", { from: num(note.from), to: at }), t("Lines {from} to {to}", { from: num(note.from), to: at })];
   // Opened under lines near the bottom of the view: brought in whole, buttons too.
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -1563,7 +1574,7 @@ function NoteForm({
   };
   return (
     <div ref={box} className="note-form">
-      <label htmlFor="pr-note" className="sr-only">Comment on {what}</label>
+      <label htmlFor="pr-note" className="sr-only">{what}</label>
       <textarea
         ref={area}
         id="pr-note"
@@ -1571,7 +1582,7 @@ function NoteForm({
         // Tall enough to show a suggestion's code, up to 14 lines.
         rows={Math.min(14, Math.max(3, note.text.split("\n").length))}
         autoFocus
-        placeholder={`Comment on ${what}…`}
+        placeholder={`${what}…`}
         value={note.text}
         onChange={(e) => onText(e.target.value)}
         onKeyDown={(e) => {
@@ -1586,19 +1597,18 @@ function NoteForm({
       />
       <div className="row wrap" style={{ margin: 0, gap: 6 }}>
         {suggestion && (
-          <button className="btn btn-sm" data-tip={`Put in the picked lines as a change the author can apply on ${host}`} onClick={suggest}>
+          <button className="btn btn-sm" data-tip={t("Put in the picked lines as a change the author can apply on {host}", { host })} onClick={suggest}>
             <Icon name="suggest" size={12} />
-            Suggest change
+            {t("Suggest change")}
           </button>
         )}
         <span className="hint grow">
-          {what[0].toUpperCase() + what.slice(1)}
-          {ranges ? " · shift-click or drag line numbers for more" : ` · ${host} comments on one line at a time`}
+          {lines} · {ranges ? t("shift-click or drag line numbers for more") : t("{host} comments on one line at a time", { host })}
         </span>
-        <button className="btn btn-sm" onClick={onCancel}>Cancel</button>
+        <button className="btn btn-sm" onClick={onCancel}>{t("Cancel")}</button>
         <button className="btn btn-sm btn-primary" disabled={!note.text.trim() || busy} onClick={onSend}>
           <Busy on={busy}>{null}</Busy>
-          Comment
+          {t("Comment")}
         </button>
       </div>
     </div>
@@ -1610,49 +1620,49 @@ function ReviewForm({ pid, d, onDone }: { pid: string; d: PrDetail; onDone: () =
   // GitHub and Gitea refuse votes from a PR's author; the others take them.
   const authorOnly = d.mine && (host === "GitHub" || host === "Gitea");
   const opts: [string, string, string][] = authorOnly
-    ? [["comment", "Comment", "General feedback, no explicit approval."]]
+    ? [["comment", t("Comment"), t("General feedback, no explicit approval.")]]
     : [
-        ["comment", "Comment", "General feedback, no explicit approval."],
-        ["approve", "Approve", "Ready to merge."],
-        ["changes", "Request changes", "Must be addressed before merging."],
+        ["comment", t("Comment"), t("General feedback, no explicit approval.")],
+        ["approve", t("Approve"), t("Ready to merge.")],
+        ["changes", t("Request changes"), t("Must be addressed before merging.")],
       ];
   const [vote, setVote] = useState(opts[0][0]);
   const [text, setText] = useState("");
-  const submit = useAction("prs.review", { invalidate: [["pr", pid, d.number]], success: `Review posted to ${host}` });
+  const submit = useAction("prs.review", { invalidate: [["pr", pid, d.number]], success: t("Review posted to {host}", { host }) });
   const draft = useAction<{ text: string }>("prs.draftReview");
   return (
-    <section aria-label="Submit review" className="col card" style={{ padding: 16, gap: 12 }}>
+    <section aria-label={t("Submit review")} className="col card" style={{ padding: 16, gap: 12 }}>
       {/* Not a .section, so the h2's browser margins and .row's 10px margin are reset here. */}
       <div className="row wrap" style={{ margin: "0 0 4px", alignItems: "baseline", rowGap: 2 }}>
-        <h2 className="grow" style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>Submit review</h2>
-        <span className="hint">{host === "GitHub" || host === "Gitea" ? `Posted to ${host} as a review` : `Posted to ${host} as your vote and a comment`}</span>
+        <h2 className="grow" style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>{t("Submit review")}</h2>
+        <span className="hint">{host === "GitHub" || host === "Gitea" ? t("Posted to {host} as a review", { host }) : t("Posted to {host} as your vote and a comment", { host })}</span>
       </div>
       <div className="field">
-        <label htmlFor="pr-review-text">Summary <span className="faint" style={{ fontWeight: 400 }}>optional</span></label>
-        <textarea id="pr-review-text" className="textarea" rows={3} placeholder="Overall feedback for the author…" value={text} onChange={(e) => setText(e.target.value)} />
+        <label htmlFor="pr-review-text">{t("Summary")} <span className="faint" style={{ fontWeight: 400 }}>{t("optional")}</span></label>
+        <textarea id="pr-review-text" className="textarea" rows={3} placeholder={t("Overall feedback for the author…")} value={text} onChange={(e) => setText(e.target.value)} />
       </div>
       <fieldset className="col" style={{ margin: 0, padding: 0, border: 0, gap: 6 }}>
-        <legend className="muted" style={{ fontSize: 12, fontWeight: 500, padding: "0 0 6px" }}>Review type</legend>
-        {opts.map(([v, t, s]) => (
+        <legend className="muted" style={{ fontSize: 12, fontWeight: 500, padding: "0 0 6px" }}>{t("Review type")}</legend>
+        {opts.map(([v, label, s]) => (
           <button key={v} type="button" className="radio-card" aria-pressed={vote === v} onClick={() => setVote(v)}>
             <span className="radio-dot" />
             <span className="col" style={{ gap: 2 }}>
-              <span style={{ fontWeight: 500 }}>{t}</span>
+              <span style={{ fontWeight: 500 }}>{label}</span>
               <span className="muted" style={{ fontSize: 12 }}>{s}</span>
             </span>
           </button>
         ))}
       </fieldset>
-      {authorOnly && <span className="hint">You opened this pull request, so GitHub only lets you comment on it.</span>}
+      {authorOnly && <span className="hint">{t("You opened this pull request, so {host} only lets you comment on it.", { host })}</span>}
       <div className="row wrap" style={{ margin: 0 }}>
         <button className="btn" disabled={draft.isPending} onClick={() => draft.mutate({ projectId: pid, number: d.number }, { onSuccess: (r) => setText(r.text) })}>
           <Busy on={draft.isPending}><Icon name="sparkle" size={12} className="c-acc" /></Busy>
-          Draft with AI
+          {t("Draft with AI")}
         </button>
         <span className="grow" />
-        <button className="btn" onClick={onDone}>Cancel</button>
+        <button className="btn" onClick={onDone}>{t("Cancel")}</button>
         <button className="btn btn-primary" disabled={submit.isPending || (vote === "comment" && !text.trim())} onClick={() => submit.mutate({ projectId: pid, number: d.number, vote, body: text }, { onSuccess: onDone })}>
-          Submit review
+          {t("Submit review")}
         </button>
       </div>
     </section>
@@ -1673,16 +1683,16 @@ function threadRequest(t: PrThread, number: number): string {
   return `Make the change agreed on in this review conversation of pull request #${number}${at}.${code}\n\n${talk}`;
 }
 
-function ThreadView({ pid, number, t, media, branch, inline, expand, onShowCode }: { pid: string; number: number; t: PrThread; media: boolean; branch?: string; inline?: boolean; expand?: boolean; onShowCode?: () => void }) {
+function ThreadView({ pid, number, t: th, media, branch, inline, expand, onShowCode }: { pid: string; number: number; t: PrThread; media: boolean; branch?: string; inline?: boolean; expand?: boolean; onShowCode?: () => void }) {
   const host = useHost(pid);
   // Azure DevOps comments only take likes, Bitbucket's none.
-  const emoji = host === "Azure DevOps" ? EMOJI.slice(0, 1) : host === "Bitbucket" ? [] : EMOJI;
+  const emoji = host === "Azure DevOps" ? emojis().slice(0, 1) : host === "Bitbucket" ? [] : emojis();
   // Gitea's API can't resolve a conversation.
-  const resolvable = t.resolvable && host !== "Gitea";
-  const [open, setOpen] = useState(expand || !t.resolved);
+  const resolvable = th.resolvable && host !== "Gitea";
+  const [open, setOpen] = useState(expand || !th.resolved);
   const [draft, setDraft] = useState("");
   const [picker, setPicker] = useState<string | null>(null);
-  useEffect(() => setOpen(expand || !t.resolved), [t.resolved, expand]);
+  useEffect(() => setOpen(expand || !th.resolved), [th.resolved, expand]);
   const inv = [["pr", pid, number]];
   const reply = useAction("prs.reply", { invalidate: inv });
   const comment = useAction("prs.comment", { invalidate: inv });
@@ -1696,17 +1706,17 @@ function ThreadView({ pid, number, t, media, branch, inline, expand, onShowCode 
   // The agent already working on the branch gets the request instead: a second one would edit the same files.
   const hidden = useHidden();
   const session = useAgents((l) => (branch ? l.find((a) => a.projectId === pid && a.branch === branch && !hidden.has(agentKey(a.id)) && !hidden.has(wtKey(a.cwd)))?.id : undefined)).data;
-  const tell = useAction("agents.message", { invalidate: [["agents"]], success: `Sent to the agent on ${branch}` });
-  const first = t.comments[0];
-  const file = t.path ? `${t.path}${t.line ? `:${t.line}` : ""}` : null;
+  const tell = useAction("agents.message", { invalidate: [["agents"]], success: t("Sent to the agent on {branch}", { branch: branch ?? "" }) });
+  const first = th.comments[0];
+  const file = th.path ? `${th.path}${th.line ? `:${th.line}` : ""}` : null;
 
   if (!open) {
     return (
-      <article id={`pr-thread-${t.id}`} className="thread row" style={{ padding: "8px 14px", gap: 10 }}>
-        <span className="tag">Resolved</span>
+      <article id={`pr-thread-${th.id}`} className="thread row" style={{ padding: "8px 14px", gap: 10 }}>
+        <span className="tag">{t("Resolved")}</span>
         {file && !inline && <span className="mono faint" style={{ fontSize: 11.5 }}>{file}</span>}
         <span className="ellipsis grow muted">{first ? `${first.author}: ${first.body}` : ""}</span>
-        <button className="btn btn-sm" onClick={() => setOpen(true)}>Show</button>
+        <button className="btn btn-sm" onClick={() => setOpen(true)}>{t("Show")}</button>
       </article>
     );
   }
@@ -1714,79 +1724,79 @@ function ThreadView({ pid, number, t, media, branch, inline, expand, onShowCode 
     const text = draft.trim();
     if (!text) return;
     const done = { onSuccess: () => setDraft("") };
-    if (t.resolvable && first?.databaseId) reply.mutate({ projectId: pid, number, threadId: t.id, commentId: first.databaseId, body: text }, done);
+    if (th.resolvable && first?.databaseId) reply.mutate({ projectId: pid, number, threadId: th.id, commentId: first.databaseId, body: text }, done);
     else comment.mutate({ projectId: pid, number, body: text }, done);
   };
   return (
-    <article id={`pr-thread-${t.id}`} className="thread">
+    <article id={`pr-thread-${th.id}`} className="thread">
       {file && !inline && (
         <>
           <div className="thread-file">
             <Icon name="file" size={12} />
             <span className="grow ellipsis">{file}</span>
-            {t.outdated && <span className="tag">Outdated</span>}
+            {th.outdated && <span className="tag">{t("Outdated")}</span>}
             {onShowCode && (
               <button className="btn btn-ghost btn-sm" onClick={onShowCode}>
                 <Icon name="file" size={11} />
-                Show in code
+                {t("Show in code")}
               </button>
             )}
           </div>
-          {t.snippet.length > 0 && (
+          {th.snippet.length > 0 && (
             <div className="snippet">
-              {t.snippet.map((l, i) => (
+              {th.snippet.map((l, i) => (
                 <div key={i} className={l.startsWith("+") ? "c-add" : l.startsWith("-") ? "c-del" : "muted"}>{l}</div>
               ))}
             </div>
           )}
         </>
       )}
-      {t.comments.map((c) => (
+      {th.comments.map((c) => (
         <div key={c.id} className="comment">
           <Avatar name={c.author} size={28} />
           <div className="col grow" style={{ gap: 6, minWidth: 0 }}>
             <div className="row" style={{ gap: 8 }}>
               <span style={{ fontWeight: 500 }}>{c.author}</span>
-              {t.review && (
-                <span className={`tag ${t.review === "changes" ? "c-warn" : ""}`}>
-                  {{ approve: "Approved", changes: "Requested changes", comment: "Reviewed" }[t.review]}
+              {th.review && (
+                <span className={`tag ${th.review === "changes" ? "c-warn" : ""}`}>
+                  {{ approve: t("Approved"), changes: t("Requested changes"), comment: t("Reviewed") }[th.review]}
                 </span>
               )}
               <span className="faint grow" style={{ fontSize: 12 }}>{ago(c.createdAt)}</span>
               {c.canEdit && editing?.id !== c.id && (
-                <button className="btn btn-ghost btn-icon btn-sm" aria-label="Edit comment" onClick={() => setEditing({ id: c.id, text: c.body })}>
+                <button className="btn btn-ghost btn-icon btn-sm" aria-label={t("Edit comment")} onClick={() => setEditing({ id: c.id, text: c.body })}>
                   <Icon name="edit" size={12} />
                 </button>
               )}
             </div>
             {editing?.id === c.id ? (
               <div className="col" style={{ gap: 6 }}>
-                <label htmlFor={`edit-${c.id}`} className="sr-only">Edit comment</label>
+                <label htmlFor={`edit-${c.id}`} className="sr-only">{t("Edit comment")}</label>
                 <textarea id={`edit-${c.id}`} className="textarea" rows={3} autoFocus value={editing.text} onChange={(e) => setEditing({ id: c.id, text: e.target.value })} />
                 <div className="row" style={{ gap: 6 }}>
                   <button
                     className="btn btn-sm"
                     disabled={!editing.text.trim() || improve.isPending}
-                    title="Fix spelling and grammar and smooth the wording"
+                    title={t("Fix spelling and grammar and smooth the wording")}
                     onClick={() =>
                       improve.mutate(
-                        { projectId: pid, number, threadId: t.id, draft: editing.text, editing: c.id },
+                        { projectId: pid, number, threadId: th.id, draft: editing.text, editing: c.id },
                         { onSuccess: (r) => setEditing((e) => (e?.id === c.id ? { id: c.id, text: r.text } : e)) },
                       )
                     }
                   >
                     <Busy on={improve.isPending}><Icon name="sparkle" size={11} className="c-acc" /></Busy>
-                    Improve
+                    {t("Improve")}
                   </button>
                   <span className="grow" />
-                  <button className="btn btn-sm" onClick={() => setEditing(null)}>Cancel</button>
+                  <button className="btn btn-sm" onClick={() => setEditing(null)}>{t("Cancel")}</button>
                   <button
                     className="btn btn-sm btn-primary"
                     disabled={!editing.text.trim() || editing.text === c.body || save.isPending}
                     onClick={() => save.mutate({ projectId: pid, commentId: c.id, body: editing.text }, { onSuccess: () => setEditing(null) })}
                   >
                     <Busy on={save.isPending}>{null}</Busy>
-                    Save
+                    {t("Save")}
                   </button>
                 </div>
               </div>
@@ -1794,19 +1804,20 @@ function ThreadView({ pid, number, t, media, branch, inline, expand, onShowCode 
               <div className="comment-body"><Markdown text={c.body} html={media} breaks /></div>
             )}
             <div className="row wrap" style={{ gap: 6, position: "relative" }}>
+              {/* Labels name the emoji, which screen readers say in the user's language; content is the host's code. */}
               {c.reactions.map((r) => (
-                <button key={r.content} className="reaction" aria-pressed={r.mine} aria-label={`${r.content} ${r.count}${r.mine ? ", you reacted" : ""}`} onClick={() => react.mutate({ projectId: pid, subjectId: c.id, content: r.content, add: !r.mine })}>
+                <button key={r.content} className="reaction" aria-pressed={r.mine} aria-label={r.mine ? t("{reaction} {count}, you reacted", { reaction: r.emoji, count: r.count }) : `${r.emoji} ${r.count}`} onClick={() => react.mutate({ projectId: pid, subjectId: c.id, content: r.content, add: !r.mine })}>
                   <span>{r.emoji}</span>
                   <span>{r.count}</span>
                 </button>
               ))}
               {emoji.length > 0 && (
-                <button className="reaction" aria-label="Add reaction" aria-expanded={picker === c.id} onClick={() => setPicker(picker === c.id ? null : c.id)}>
+                <button className="reaction" aria-label={t("Add reaction")} aria-expanded={picker === c.id} onClick={() => setPicker(picker === c.id ? null : c.id)}>
                   <Icon name="smile" size={13} stroke={1.3} />
                 </button>
               )}
               {picker === c.id && (
-                <div role="group" aria-label="Pick a reaction" className="row card" style={{ gap: 2, padding: 4 }}>
+                <div role="group" aria-label={t("Pick a reaction")} className="row card" style={{ gap: 2, padding: 4 }}>
                   {emoji.map(([content, e, label]) => (
                     <button key={content} className="btn btn-ghost btn-sm" aria-label={label} onClick={() => { react.mutate({ projectId: pid, subjectId: c.id, content, add: true }); setPicker(null); }}>
                       {e}
@@ -1819,44 +1830,44 @@ function ThreadView({ pid, number, t, media, branch, inline, expand, onShowCode 
         </div>
       ))}
       <div className="col" style={{ padding: "10px 14px 14px", borderTop: "1px solid var(--line)" }}>
-        <label htmlFor={`reply-${t.id}`} className="sr-only">Reply</label>
-        <textarea id={`reply-${t.id}`} className="textarea" rows={2} placeholder="Reply…" value={draft} onChange={(e) => setDraft(e.target.value)} />
+        <label htmlFor={`reply-${th.id}`} className="sr-only">{t("noun|Reply")}</label>
+        <textarea id={`reply-${th.id}`} className="textarea" rows={2} placeholder={t("Reply…")} value={draft} onChange={(e) => setDraft(e.target.value)} />
         <div className="row wrap">
           <button
             className="btn btn-sm"
             disabled={ai.isPending}
-            title={draft.trim() ? "Fix spelling and grammar and smooth the wording of your reply" : undefined}
-            onClick={() => ai.mutate({ projectId: pid, number, threadId: t.id, draft }, { onSuccess: (r) => setDraft(r.text) })}
+            title={draft.trim() ? t("Fix spelling and grammar and smooth the wording of your reply") : undefined}
+            onClick={() => ai.mutate({ projectId: pid, number, threadId: th.id, draft }, { onSuccess: (r) => setDraft(r.text) })}
           >
             <Busy on={ai.isPending}><Icon name="sparkle" size={11} className="c-acc" /></Busy>
-            {draft.trim() ? "Improve reply" : "Draft reply"}
+            {draft.trim() ? t("Improve reply") : t("Draft reply")}
           </button>
           {branch && session && (
-            <button className="btn btn-sm" disabled={tell.isPending} data-tip={`Sends this conversation to the agent on ${branch}`} onClick={() => tell.mutate({ id: session, text: threadRequest(t, number), files: [] })}>
+            <button className="btn btn-sm" disabled={tell.isPending} data-tip={t("Sends this conversation to the agent on {branch}", { branch })} onClick={() => tell.mutate({ id: session, text: threadRequest(th, number), files: [] })}>
               <Busy on={tell.isPending}><Icon name="send" size={11} /></Busy>
-              Send to agent
+              {t("Send to agent")}
             </button>
           )}
           {branch && !session && (
-            <button className="btn btn-sm" data-tip={`New agent session on ${branch}, with this conversation as its request`} onClick={() => startOn(pid, branch, threadRequest(t, number))}>
+            <button className="btn btn-sm" data-tip={t("New agent session on {branch}, with this conversation as its request", { branch })} onClick={() => startOn(pid, branch, threadRequest(th, number))}>
               <Icon name="play" size={11} />
-              Start agent
+              {t("Start agent")}
             </button>
           )}
           <span className="grow" />
-          {resolvable && !t.resolved && (
-            <button className="btn btn-sm" onClick={() => resolve.mutate({ projectId: pid, threadId: t.id, resolved: true })}>
+          {resolvable && !th.resolved && (
+            <button className="btn btn-sm" onClick={() => resolve.mutate({ projectId: pid, threadId: th.id, resolved: true })}>
               <Icon name="check" size={11} />
-              Resolve
+              {t("Resolve")}
             </button>
           )}
-          {t.resolved && (
+          {th.resolved && (
             <>
-              <button className="btn btn-sm" onClick={() => setOpen(false)}>Hide</button>
-              {resolvable && <button className="btn btn-sm" onClick={() => resolve.mutate({ projectId: pid, threadId: t.id, resolved: false })}>Reopen</button>}
+              <button className="btn btn-sm" onClick={() => setOpen(false)}>{t("Hide")}</button>
+              {resolvable && <button className="btn btn-sm" onClick={() => resolve.mutate({ projectId: pid, threadId: th.id, resolved: false })}>{t("Reopen")}</button>}
             </>
           )}
-          <button className="btn btn-sm btn-primary" disabled={!draft.trim() || reply.isPending || comment.isPending} onClick={send}>Reply</button>
+          <button className="btn btn-sm btn-primary" disabled={!draft.trim() || reply.isPending || comment.isPending} onClick={send}>{t("Reply")}</button>
         </div>
       </div>
     </article>
@@ -1868,11 +1879,11 @@ function NewComment({ pid, number }: { pid: string; number: number }) {
   const comment = useAction("prs.comment", { invalidate: [["pr", pid, number]] });
   return (
     <div className="col" style={{ marginTop: 10 }}>
-      <label htmlFor="pr-new-comment" className="sr-only">New comment</label>
-      <textarea id="pr-new-comment" className="textarea" rows={3} placeholder="Leave a comment on this pull request…" value={text} onChange={(e) => setText(e.target.value)} />
+      <label htmlFor="pr-new-comment" className="sr-only">{t("New comment")}</label>
+      <textarea id="pr-new-comment" className="textarea" rows={3} placeholder={t("Leave a comment on this pull request…")} value={text} onChange={(e) => setText(e.target.value)} />
       <div className="row" style={{ justifyContent: "flex-end" }}>
         <button className="btn btn-primary" disabled={!text.trim() || comment.isPending} onClick={() => comment.mutate({ projectId: pid, number, body: text }, { onSuccess: () => setText("") })}>
-          Comment
+          {t("Comment")}
         </button>
       </div>
     </div>

@@ -65,6 +65,12 @@
 :lang(zh-Hans) * {
   letter-spacing: 0 !important;
 }
+/* Their glyphs need 12px at least: the 11px section labels go up a pixel. */
+:lang(ja) .label,
+:lang(zh-Hans) .label {
+  font-size: 12px;
+  line-height: 15px;
+}
 :root {
   --r-sm: 2px;
   --r: 3px;
@@ -10208,6 +10214,10 @@ button.pr-status-row:hover > .grow {
 .code-file.pr-code-bar {
   padding-left: 14px;
 }
+/* The hint gives way before the file's name: in French it is twice the English. */
+.pr-code-bar > .hint {
+  flex-shrink: 100;
+}
 /* Conversations of the file that no drawn line holds: outdated, or on code out of the diff's hunks. */
 .pr-elsewhere {
   flex: none;
@@ -15301,7 +15311,9 @@ label.sheet-row {
 }
 .rn-nums {
   display: flex;
-  gap: 20px;
+  /* Longer words ("Commits", "Tickets") push the last count to a second line rather than out of the box. */
+  flex-wrap: wrap;
+  gap: 6px 20px;
   margin-top: 4px;
   color: var(--muted);
 }

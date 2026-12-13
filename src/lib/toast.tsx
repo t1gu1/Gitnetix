@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 
 import { copyText, isLocal } from "../api/transport";
 import { Icon } from "../components/Icon";
+import { t } from "../i18n";
 
 type Kind = "info" | "ok" | "error" | "busy";
 interface Toast {
@@ -74,14 +75,14 @@ export function sayIn(projectId: string, text: string) {
  * click is handled, so one made after a wait (a sign-in code, dictated words) did nothing. */
 export function writeClipboard(text: string): Promise<void> {
   if (isLocal) return copyText(text);
-  return navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject(new Error("this page can't reach the clipboard"));
+  return navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject(new Error(t("this page can't reach the clipboard")));
 }
 
 /** Puts `text` on the clipboard and says how it went: `said`, for `ms`, when it's there. True when it's there. */
-export function copyToClipboard(text: string, said = "Copied", ms?: number) {
+export function copyToClipboard(text: string, said = t("Copied"), ms?: number) {
   return writeClipboard(text).then(
     () => (toast(said, "ok", ms), true),
-    (e) => (toast(`Could not copy: ${e instanceof Error ? e.message : e}`, "error"), false),
+    (e) => (toast(t("Could not copy: {error}", { error: e instanceof Error ? e.message : String(e) }), "error"), false),
   );
 }
 

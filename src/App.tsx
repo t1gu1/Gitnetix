@@ -15,7 +15,7 @@ import { TooltipLayer } from "./components/Tooltip";
 import { isPageRoute, TopBar } from "./components/TopBar";
 import { UpdatePrompt, useComputerNewer } from "./components/UpdatePrompt";
 import { Loading, useThumb } from "./components/ui";
-import { chosen, setLang, useLang } from "./i18n";
+import { chosen, setLang, t, useLang } from "./i18n";
 import { Dictation } from "./lib/dictation";
 import { useAppKeys } from "./lib/keys";
 import { useApplyAnimations, usePauseWhenIdle } from "./lib/motion";
@@ -75,11 +75,12 @@ function Engine({ onUnpair }: { onUnpair: () => void }) {
   );
 }
 
+// Labels are getters: translated when a screen reads them, not when this module loads.
 const MOBILE_TABS: { route: Route; label: string; icon: string }[] = [
-  { route: { name: "workspace" }, label: "Branch map", icon: "branch" },
-  { route: { name: "worktrees" }, label: "Agents", icon: "layers" },
-  { route: { name: "prs" }, label: "PRs", icon: "pr" },
-  { route: { name: "tickets" }, label: "Tickets", icon: "ticket" },
+  { route: { name: "workspace" }, get label() { return t("Branch map"); }, icon: "branch" },
+  { route: { name: "worktrees" }, get label() { return t("Agents"); }, icon: "layers" },
+  { route: { name: "prs" }, get label() { return t("PRs"); }, icon: "pr" },
+  { route: { name: "tickets" }, get label() { return t("Tickets"); }, icon: "ticket" },
 ];
 /** Pages without a bottom tab, listed under "More" since the page tabs are hidden on mobile. */
 const MORE_PAGES = PAGES.filter((p) => !MOBILE_TABS.some((t) => t.route.name === p.route.name));
@@ -196,11 +197,13 @@ function MobileTabs() {
   const computerNewer = useComputerNewer();
   const computerItems = useComputerItems();
   const pair: Entry[] = isLocal ? [] : ["sep", ...computerItems];
+  // Only these two pages get news (newsPages).
+  const newsLabel: Record<string, string> = { prs: t("PRs, something new"), tickets: t("Tickets, something new") };
   return (
     <nav
       ref={bar}
       className="mobile-tabs"
-      aria-label="Sections"
+      aria-label={t("Sections")}
       // Dragging across the bar opens the tab under the pointer, like Seg.
       onPointerDown={(e) => {
         const t = e.target as Element;
@@ -222,7 +225,7 @@ function MobileTabs() {
         <button
           key={t.label}
           aria-pressed={!nav.menuOpen && r.name === t.route.name}
-          aria-label={unread.includes(t.route.name) ? `${t.label}, something new` : undefined}
+          aria-label={unread.includes(t.route.name) ? newsLabel[t.route.name] : undefined}
           onClick={() => {
             // Tapped again while shown: back to the map from under the agent panel.
             if (!nav.menuOpen && r.name === "workspace" && t.route.name === "workspace") window.dispatchEvent(new Event(SHOW_MAP));
@@ -239,7 +242,7 @@ function MobileTabs() {
       <button
         aria-haspopup="menu"
         aria-pressed={!nav.menuOpen && inMore}
-        aria-label={computerNewer ? `More, Gitnetix ${computerNewer} for the computer` : undefined}
+        aria-label={computerNewer ? t("More, Gitnetix {version} for the computer", { version: computerNewer }) : undefined}
         onClick={(e) => {
           const b = e.currentTarget.getBoundingClientRect();
           // Inset from the screen edge, which the menu would otherwise hug at its 8px minimum.
@@ -250,13 +253,13 @@ function MobileTabs() {
           <Icon name="more" size={18} />
           {computerNewer && <span className="update-dot" aria-hidden />}
         </span>
-        More
+        {t("More")}
       </button>
       {more && (
         <ContextMenu
           {...more}
           alignRight
-          label="More pages"
+          label={t("More pages")}
           items={[...MORE_PAGES.map((p): MenuItem => ({ id: p.route.name, label: p.label, icon: p.icon, run: () => nav.go(p.route) })), ...pair]}
           onClose={() => setMore(null)}
         />

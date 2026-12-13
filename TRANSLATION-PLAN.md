@@ -37,7 +37,7 @@ No change needed. It sends no email, its error codes are stable, and the app enc
 3. One setting. Settings › App › Language becomes the interface language, and stays the language AI writes in before any dictation. On first run it follows the OS language when the app has it, else English. The AI writing languages stay per project and gain the new languages.
 4. No reviewer for now; users or volunteers later. A language reaches release builds once its catalog is complete, and shows "Beta" until a native speaker has reviewed its glossary and main screens. The owner reviews French.
 5. Tone: French "vous", German "du", Spanish "tú", Japanese です and ます, Chinese 你. The skill gives the evidence for each.
-6. Git terms: German keeps the English words. Spanish and French keep the commands people type (commit, push, pull, fetch, rebase, stash, cherry-pick, checkout) and translate branch, merge, tag, repository and remote; the owner chose this for French on 2026-12-11. Japanese writes them in katakana, and Chinese uses the words of Git's own Chinese translation. The skill holds the glossary.
+6. Git terms: German keeps the English words. Spanish and French keep the commands people type (commit, push, pull, fetch, rebase, stash, cherry-pick, checkout) and translate branch, merge, tag, repository and remote; the owner chose this for French on 2026-12-11. Japanese writes them in katakana, and Chinese uses the words of Git's own Chinese translation. The skill holds the glossary. French also keeps "hook" and "release" and says "modèle de prompt" for a template; the owner chose all three on 2026-12-12.
 7. No i18n library. The English text is the key, gettext style, so components stay readable. One JSON catalog per language, and `Intl` for plurals, dates, numbers and lists. If outside translators join later, Lingui uses the same model with PO files.
 8. A change that adds or changes interface text updates the five catalogs in the same change. CLAUDE.md says so.
 9. Stays English: logs, git output, AI prompts and templates, `CHOICE_FORMAT`, RPC and MCP descriptions, CHANGELOG, release notes and release pages.
@@ -60,7 +60,7 @@ Moved out of step 1:
 - `src/lib/format.ts` (`plural`, `stashCount`, `lasted`, `bytes`, dates) and lists such as the connected services in `src/screens/Menu.tsx` move to `tn` and `Intl` in the interface language in step 2, with the screens that use them. Moved alone, they would show English dates to English users whose OS is in another language.
 - First run following the OS language: with the release, step 5.
 - Glossary terms in `check:i18n`: once a reviewer has settled the glossary.
-- Labels and buttons at 12px at least in Japanese and Chinese, and `hyphens: auto` for German: per screen in step 2, from the screenshots.
+- Labels and buttons at 12px at least in Japanese and Chinese, and `hyphens: auto` for German: per screen in step 2, from the screenshots. The 11px section labels (`.label`) take 12px in both since batch 4.
 
 ### Step 2. Interface text, screen by screen
 
@@ -75,9 +75,9 @@ Batch 1, first run and welcome (done 2026-12-11): the six first-run steps, Welco
 
 Left for later batches:
 
-- The Settings menu's links and page titles, such as Git providers and Companion & MCP: with menu and settings, named as in the glossary.
-- `lasted()` and `clock()` in `src/lib/format.ts`: with tickets and the agent panel, their only screens.
-- Shortcut names (`SHORTCUTS`), which "{keys} is {shortcut}" shows: with menu and settings.
+- The Settings menu's links and page titles, such as Git providers and Companion & MCP: done in batch 4.
+- `lasted()` and `clock()` in `src/lib/format.ts`: `clock()` done in batch 3; `lasted()` with tickets, its only screen.
+- Shortcut names (`SHORTCUTS`), which "{keys} is {shortcut}" shows: done in batch 4.
 - 28 German texts are more than 1.5 times the English, all short labels and buttons ("Überspringen", "Hinzufügen", "Speichern"). Those on screen fit in the screenshots. The others show only during an action, such as a clone or a shortcut that is taken, or in a connected account's rows.
 
 Batch 2, workspace (done 2026-12-12): the branch map with its toolbar, boxes, commit rows and legend, the selected branch's card, the branch menu and the commit menu, the new branch dialog with its type picker and type editor, the merge, rebase, reset, rename, delete, cleanup, publish and abort dialogs, the changed files, the commit box, the diff view with image diffs, the terminal panel and the worktree cards in the workspace, the shared dialogs and buttons of `src/components/ui.tsx`, First branch's map preview, and the project's page tabs. 1,200 texts in each catalog, 1,561 in all.
@@ -87,19 +87,81 @@ Batch 2, workspace (done 2026-12-12): the branch map with its toolbar, boxes, co
 - `withNodes()` puts React nodes in the placeholders of a `tn()` text, for a count next to a branch name in code font.
 - Branch types take the `branch type|` context ("Test" is also a button). French, German and Spanish keep them English, as the branch prefixes are; Japanese and Chinese translate them.
 - English fixed on the way: "The 1 newer commit leaves the branch", no forced push for a reset that drops no commit, "If AI can't resolve a conflict, the branch goes back as it was.", and the cleanup toast with one sentence per kind of branch.
+- Usage statistics (`src/lib/usage.ts`) record button labels and dialog titles as shown, so translated, and `scrub()` turns words with accents and Japanese or Chinese ones into "…". The owner chose on 2026-12-12 to keep it that way.
 
 Left for later batches:
 
-- Usage statistics (`src/lib/usage.ts`) record button labels and dialog titles as shown, so translated, and `scrub()` turns words with accents and Japanese or Chinese ones into "…".
-- English the workspace shows from modules of other batches: `tasksLabel`, `limitLabel` and `terminalHint` in `src/lib/agentLog.ts` (agent panel: Workspace lowercases the first letter of `limitLabel`, which German nouns can't take), `PR_TONE_LABEL` in `src/lib/prStatus.ts` (pull requests), and the engine's messages (step 3).
+- English the workspace shows from modules of other batches: the engine's messages (step 3). `tasksLabel`, `limitLabel` and `terminalHint` are done in batch 3, `PR_TONE_LABEL` in batch 5, and the closed agent bar no longer lowercases `limitLabel`: it has its own texts.
 - The stash list, file history and docs screens: their own batches.
 - 85 German texts are more than 1.5 times the English (28 before this batch), all short labels.
+
+Batch 3, agent panel (done 2026-12-12): the agent's log with its steps, replies, changed files, question cards, sign-in prompts, usage limit card and background work, the message box with its attachments, voice dictation, the agent consent dialog, pictures, audio and video in replies, the right-click menu on pictures and code, the terminal tabs, and the closed agent bar.
+
+Batch 4, menu and settings (done 2026-12-12): the settings sheet with its profile card and its project, App and AI & connections boxes, Appearance, Animations, Notifications, Voice dictation, Shortcuts, AI setup with its provider pages and task routing, the agent picker, Hooks, worktree files, the top bar with its project tabs, and the update and computer menus of the settings header. With batch 3: 788 texts in each catalog, 2,349 in all.
+
+- `clock()` writes times with `Intl` in the interface language. A date and a time join through the catalog's "{date}, {time}", since WebKit's English joins them with "at".
+- `list()` takes British English's list for English: "a, b and c", without the serial comma the app's English never writes.
+- The lines the engine writes in an agent's log ("✓ Finished · 2 turns", "■ Agent stopped", "✕ Agent run failed"…) show in the interface language: `engineText()` in `src/lib/agentLog.ts` matches them when the panel draws, and saved logs stay as written. The engine's "1 turns" now reads "1 turn".
+- Key names on Windows and Linux follow the skill (Strg, Maj, Échap…) through `key|` texts in `keyCaps()`; macOS symbols stay.
+- Durations in the agent panel take `Intl`'s short style outside English ("3 min 13 s", "3 Min. 13 Sek."): its narrow French drops the space before the unit. English keeps "3m 13s".
+- Japanese and Chinese section labels (`.label`) take 12px instead of 11px.
+- English fixed on the way: the picker summary "Use agent permissions permissions" (and "Accept edits permissions"), the timing of two hook moments, and the comments notification's note on Asana. "Merging" and "Committing" as settings headings take `section|`: in Japanese the shared text read "merge in progress".
+
+Left for later batches:
+
+- `lasted()` in `src/lib/format.ts`: done in batch 6.
+- English from modules of later batches: `src/screens/Worktrees.tsx` ("… in the background", its message box placeholders), desktop notifications in `src/api/hooks.ts` ("hit a usage limit · …" now holds a translated `limitLabel`), the Gitnetix account, Templates, Logs and Usage stats pages. The Usage stats page shows only to the app's creator.
+- Engine data on AI setup: the provider "Other" and the makers "Local models" and "Any OpenAI-compatible endpoint" come from `crates/core/src/ai.rs` (step 3). CLI errors in an agent's log stay as the CLI wrote them.
+- 138 German texts are more than 1.5 times the English (85 before these batches).
+
+Batch 5, pull requests (done 2026-12-12): the pull requests page with its filters, groups and legend, a pull request's page with its stages (checks, review, conversations), description, conversation, review threads and changed files, the review form, the new pull request dialog, the close and change base dialogs, and the pull request states the branch map shows (`prToneLabel()` in `src/lib/prStatus.ts`). 199 texts in each catalog, 2,548 in all.
+
+- One pull request's state takes the `pr|` context (`pr|Draft` on the branch map), the list's groups and filters `prs|` (`prs|Draft` is "Brouillons" in French), a check's states `check|`, and the review stage `noun|Review`, apart from the Review button.
+- Stays English: what comes from the Git host (titles, descriptions, comments, check and label names), the request Start agent gives an agent on a thread, and the suggestion block posted to the host.
+- English fixed on the way: "You opened this pull request, so GitHub only lets you comment on it." names the project's host, since it shows on Gitea too. "{names} asked for changes." joins the names with "and". One unresolved conversation reads "show it". A reaction's label names its emoji, which screen readers say in the user's language, instead of the host's code (`THUMBS_UP`).
+- In a pull request's diff bar, the comment hint now gives way before the file's name, which French's longer hint cut to "lo…".
+- 153 German texts are more than 1.5 times the English (138 before this batch).
+
+Batch 6, tickets (done 2026-12-12): the tickets page with its trackers menu, filters and groups, a ticket's page with its fields, acceptance criteria, files, comments with replies, reactions and the emoji picker, the work steps (ticket, branch, pull request, release, shipped) and their side fields, the New ticket dialog with its study, and the Check criteria and Update ticket dialogs.
+
+Batch 7, release notes (done 2026-12-12): the range, what goes in, the notes with their preview and Markdown, and the ship options (hosted release, CHANGELOG.md, clipboard). With batch 6: 338 texts in each catalog, 2,886 in all.
+
+- `lasted()` writes "for 5 min", "for 3 days" and "since Dec 2" in the interface language, and the status line joins the status and it through "{status} {duration}", so Japanese writes 進行中（5 分前から）.
+- Stays English: what comes from the tracker (titles, descriptions, comments, status, type, priority, field, label, sprint and version names), emoji names, which are search words and go to the tracker as they are, and the notes AI writes, which follow the project's AI writing language.
+- New contexts: `ticket|` and `tickets|` (Done, Parent, Shipped; Mine, Everyone, By person, Creating), `pr|Open`, `pr|Merged` and `pr|Closed` for a ticket's pull request, `version|None` apart from a ticket type's "None" (French "Aucune" and "Aucun"), `criterion|` (Met, Partly, Missing, Can't tell), `emoji|` for the picker's groups, `range|From` and `range|To`, `changes|Internal`.
+- English fixed on the way: "Links lines 12" for one line reads "Links line 12", "Assigning to Unassigned…" reads "Unassigning…", the trackers of "No open tickets from …" join with "and", and one unplanned ticket reads "Ask AI which release the unplanned ticket belongs in". Counts now take the singular ("1 commit", "1 of 1 change").
+- The release notes counts (commits, merges, tickets) wrap to a second line when their words are long: the pseudo-language pushed the last one out of its box, and German was at the edge.
+- 187 German texts are more than 1.5 times the English (153 before these batches).
+
+Left for later batches:
+
+- The built-in release template's name, "Customer-facing", comes from `crates/core/src/templates.rs` (step 3).
+- The release notes Language buttons cut every name to one letter in the narrow column, in English too.
+
+Batch 8, analytics (done 2026-12-12): the Commits tab with its days, key figures, commits per day chart, a day's commits, lead time per release and a release's detail; the projects and people pickers; the sprints page with a sprint's progress, forecast, key figures, burndown, people, scope changes, stages and tickets; the weekly report with its weeks, people, labels and tickets done; the Ask AI panels; the table views and the CSV exports.
+
+Batch 9, worktrees (done 2026-12-12): the worktrees and agents page with its filters, the rows of worktrees, agents and subagents, their menu, the detail pane around the agent panel, and the New agent session dialog. With batch 8: 539 texts in each catalog, 3,425 in all.
+
+- Dates follow the interface language (`day()`, `weekday()`, `span()` and `dayRange()` in `src/components/Charts.tsx`), and the key figures keep French "1 234,5" as one number. The engine writes a release's day in US English ("Nov 19, 2026"); the analytics page shows it in the interface language.
+- The Ask AI panels' suggested questions are translated: they are sent as the question, and the engine's prompt answers in the question's language.
+- CSV column headers follow the interface language, like the table views that show the same rows. Dates, numbers, keys and URLs stay as data.
+- The sprints page reuses the ticket states ("To do", "In progress", "In review", "Ready to merge", `ticket|Done`). `FileOver` in `src/screens/Worktrees.tsx` has no text of its own: it shows the workspace's diff, translated in batch 2.
+- Stays English: what comes from the tracker (ticket titles, types, statuses, labels and people), and what the engine computes as text: the Commits tab's key figures (label, value and comparison, `crates/core/src/analytics.rs`), the "Unassigned" person (`crates/core/src/tickets/mod.rs`) and the trackers' sync errors (step 3).
+- New contexts: `sprint|` (Start, End, Closed, Running, running, active, closed, Behind, Completed, and `S{n}` on chart axes), `ticket|Key` and `ticket|Where`, `tickets|` counts and `tickets|All`, `unit|`, `work|left`, `week|running`, `week|slow`, `weeks|The last {n}`, `features|None`, `fixes|None`, `commit authors|By`, `commit type|Other`, `worktrees|All`, `verb|Start`, `verb|Pause`, `verb|Resume`. `{a}, {b}` joins counts, so Japanese and Chinese write 、 and ，.
+- English fixed on the way: counts take the singular ("1 commit", "1 pt"), numbers from 1,000 are grouped, a range's releases end with "and", "Finishing everything takes 1.8 a day" names its unit ("1.8 pts"), "+ 3 more" reads "+3 more" as elsewhere, and the sprint forecast writes its end date in full ("by Monday, December 21."), since French "déc." doubled the sentence's period.
+- 210 German texts are more than 1.5 times the English (187 before these batches).
+
+Left for later batches:
+
+- A detached worktree's discard, merge and abort dialogs name it "(detached)" in English: they get the branch value, not the shown name (`nameOf()` in `src/screens/Worktrees.tsx`).
+- The weekly report counts bugs by their type's name (`isBug()` in `src/screens/Weekly.tsx`: Bug, Bogue, défaut, defect). A Jira site in Chinese or Japanese names them otherwise, so their bugs go uncounted.
 
 ### Step 3. Engine messages
 
 - `msg!("{branch} is checked out in {path}", branch = …, path = …)` keeps the English template and its values apart. `Display` stays English, so logs stay English. `rpc.rs` translates the message for the window into the interface language, from catalogs in the same format (`crates/core/i18n/*.json`, built in with `include_str!`).
 - Errors users see first: `Invalid`, `NotFound`, `Refused`, `WouldOverwrite`, `NotConnected`, `NoPushAccess`, `NotRepo`, `Upgrade`. Git's stderr inside them stays as git wrote it.
 - Phone push text in `crates/core/src/phone.rs`.
+- Analytics: the Commits tab's key figures (`crates/core/src/analytics.rs`: label, value and comparison), the "Unassigned" person of the sprint and weekly reports (`crates/core/src/tickets/mod.rs`), and the trackers' sync errors (`SprintReport.errors`, `WeeklyReport.errors`).
 - Back-end errors: the app and the site map known codes to their own text. An unknown code shows the server's English message.
 
 ### Step 4. System and packaging

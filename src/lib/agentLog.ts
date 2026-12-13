@@ -1,5 +1,6 @@
 import type { AgentAsk, AgentLimit, AgentSession, AgentStatus, AgentTask, LogLine } from "../api/types";
-import { clock, plural } from "./format";
+import { list, locale, num, t, tn } from "../i18n";
+import { clock } from "./format";
 
 /** A file a turn changed and its added and removed lines, null for a binary file. */
 export type Changed = [path: string, added: number | null, removed: number | null];
@@ -136,8 +137,9 @@ const TERMINAL_CLIS: Record<string, [string, (id: string) => string]> = {
 
 /** The prompt box of a CLI session run by hand in a terminal (`terminal`), which Gitnetix only shows. */
 export const terminalHint = (s: AgentSession) => {
-  const [name, resume] = TERMINAL_CLIS[s.terminal ?? ""] ?? ["The CLI", (id: string) => id];
-  return s.status === "running" || s.status === "waiting" ? `${name} runs in your terminal: reply there` : `Ran in a terminal: ${resume(s.resumeId ?? s.id)} picks it up`;
+  const [name, resume] = TERMINAL_CLIS[s.terminal ?? ""] ?? ["", (id: string) => id];
+  if (s.status === "running" || s.status === "waiting") return name ? t("{cli} runs in your terminal: reply there", { cli: name }) : t("The CLI runs in your terminal: reply there");
+  return t("Ran in a terminal: {command} picks it up", { command: resume(s.resumeId ?? s.id) });
 };
 
 /** The file shell `command` sends its output to (`cmd > /tmp/run.log 2>&1` → "/tmp/run.log"), so a command view with nothing printed can say where it went. Skips quoted text, stderr-only and /dev/null. */
@@ -417,7 +419,7 @@ export function askFields(a: AgentAsk): Field[] {
         : one.oneOf
           ? one.oneOf.map((o) => ({ value: o.const, label: o.title ?? String(o.const) }))
           : p.type === "boolean"
-            ? [{ value: true, label: "Yes" }, { value: false, label: "No" }]
+            ? [{ value: true, label: t("Yes") }, { value: false, label: t("No") }]
             : [];
       const text = opts.length ? "" : p.type === "number" || p.type === "integer" ? p.type : "string";
       return { key: k, title: p.title ?? k, hint: p.description, opts, multi: p.type === "array", text, required: !!f.requested_schema?.required?.includes(k) };
@@ -473,17 +475,17 @@ export function signInLinks(text: string): { label: string; url: string }[] {
 /** What a session's status shows as: "limited" while a usage limit holds it. */
 export type ShownStatus = AgentStatus | "limited";
 
-/** Each shown status's label and colour class, as on Worktrees & agents. */
+/** Each shown status's label and colour class, as on Worktrees & agents. Getters: the label is read in the language shown then. */
 export const STATUS_SHOWN: Record<ShownStatus | "idle", [string, string]> = {
-  running: ["Running", "c-acc"],
-  waiting: ["Waiting for you", "c-warn"],
+  get running(): [string, string] { return [t("agent|Running"), "c-acc"]; },
+  get waiting(): [string, string] { return [t("Waiting for you"), "c-warn"]; },
   // Its label says when it continues (`limitLabel`).
-  limited: ["Usage limit", "c-warn"],
-  paused: ["Paused", "muted"],
-  failed: ["Failed", "c-del"],
-  done: ["Done", "c-add"],
-  stopped: ["Stopped", "faint"],
-  idle: ["No agent", "faint"],
+  get limited(): [string, string] { return [t("Usage limit"), "c-warn"]; },
+  get paused(): [string, string] { return [t("agent|Paused"), "muted"]; },
+  get failed(): [string, string] { return [t("agent|Failed"), "c-del"]; },
+  get done(): [string, string] { return [t("agent|Done"), "c-add"]; },
+  get stopped(): [string, string] { return [t("agent|Stopped"), "faint"]; },
+  get idle(): [string, string] { return [t("No agent"), "faint"]; },
 };
 
 /** A session a usage limit holds is "limited". A worktree run that ended asking you nothing (its branch `b` known) is done, even with nothing to merge: its Done button beside Send turns green.
@@ -498,25 +500,24 @@ export const shownStatus = (s: AgentSession, b?: unknown): ShownStatus =>
         : s.status;
 
 /** A usage limit in a few words: when the agent continues, or why it waits for you. */
-export const limitLabel = (l: AgentLimit) => (l.continueAt ? `Continues at ${clock(l.continueAt)}` : l.credits ? "Out of credits" : "Usage limit reached");
+export const limitLabel = (l: AgentLimit) => (l.continueAt ? t("Continues at {time}", { time: clock(l.continueAt) }) : l.credits ? t("Out of credits") : t("Usage limit reached"));
 
-// What a tool's calls did, said once for all of them. `files`: calls on the same file count once.
-const TOOLS: { names: string[]; say: (n: number) => string; files?: boolean }[] = [
-  { names: ["Read"], say: (n) => `read ${plural(n, "file")}`, files: true },
-  { names: ["Edit", "MultiEdit", "Write", "NotebookEdit"], say: (n) => `edited ${plural(n, "file")}`, files: true },
-  { names: ["Bash"], say: (n) => `ran ${plural(n, "command")}` },
-  { names: ["Grep", "Glob", "LS"], say: (n) => `searched ${times(n)}` },
-  { names: ["WebSearch"], say: (n) => `searched the web ${times(n)}` },
-  { names: ["WebFetch"], say: (n) => `fetched ${plural(n, "page")}` },
-  { names: ["Task", "Agent"], say: (n) => `started ${plural(n, "subagent")}` },
-  { names: ["Workflow"], say: (n) => `started ${plural(n, "workflow")}` },
+// What a tool's calls did, said once for all of them: `first` begins the row, the others follow in its list. `files`: calls on the same file count once.
+const TOOLS: { names: string[]; say: (n: number, first: boolean) => string; files?: boolean }[] = [
+  { names: ["Read"], say: (n, first) => (first ? tn(n, "Read {n} file", "Read {n} files") : tn(n, "read {n} file", "read {n} files")), files: true },
+  { names: ["Edit", "MultiEdit", "Write", "NotebookEdit"], say: (n, first) => (first ? tn(n, "Edited {n} file", "Edited {n} files") : tn(n, "edited {n} file", "edited {n} files")), files: true },
+  { names: ["Bash"], say: (n, first) => (first ? tn(n, "Ran {n} command", "Ran {n} commands") : tn(n, "ran {n} command", "ran {n} commands")) },
+  { names: ["Grep", "Glob", "LS"], say: (n, first) => (n === 2 ? (first ? t("Searched twice") : t("searched twice")) : first ? tn(n, "Searched once", "Searched {n} times") : tn(n, "searched once", "searched {n} times")) },
+  { names: ["WebSearch"], say: (n, first) => (n === 2 ? (first ? t("Searched the web twice") : t("searched the web twice")) : first ? tn(n, "Searched the web once", "Searched the web {n} times") : tn(n, "searched the web once", "searched the web {n} times")) },
+  { names: ["WebFetch"], say: (n, first) => (first ? tn(n, "Fetched {n} page", "Fetched {n} pages") : tn(n, "fetched {n} page", "fetched {n} pages")) },
+  { names: ["Task", "Agent"], say: (n, first) => (first ? tn(n, "Started {n} subagent", "Started {n} subagents") : tn(n, "started {n} subagent", "started {n} subagents")) },
+  { names: ["Workflow"], say: (n, first) => (first ? tn(n, "Started {n} workflow", "Started {n} workflows") : tn(n, "started {n} workflow", "started {n} workflows")) },
   // What a subagent said as it worked (agents.rs).
-  { names: ["Subagent"], say: (n) => `got ${plural(n, "subagent update")}` },
-  { names: ["TodoWrite"], say: () => "updated its to-do list" },
+  { names: ["Subagent"], say: (n, first) => (first ? tn(n, "Got {n} subagent update", "Got {n} subagent updates") : tn(n, "got {n} subagent update", "got {n} subagent updates")) },
+  { names: ["TodoWrite"], say: (_, first) => (first ? t("Updated its to-do list") : t("updated its to-do list")) },
 ];
-const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${n} times`);
 
-/** "Read 3 files, edited 2 files and ran 4 commands". Lines that are no tool the agent names (another CLI's output) are counted by their first word: "output ×3 · done". */
+/** "Read 3 files, edited 2 files, and ran 4 commands". Lines that are no tool the agent names (another CLI's output) are counted by their first word: "output ×3 · done". */
 export function stepsLabel(lines: LogLine[]) {
   const seen = TOOLS.map(() => new Set<string>());
   const others = new Map<string, number>();
@@ -524,33 +525,40 @@ export function stepsLabel(lines: LogLine[]) {
     const [name = "", ...rest] = l.text.trim().split(/\s+/);
     const t = TOOLS.findIndex((x) => x.names.includes(name));
     if (t >= 0) seen[t].add(TOOLS[t].files ? rest.join(" ") : String(i));
-    else others.set(name || "output", (others.get(name || "output") ?? 0) + 1);
+    else others.set(name, (others.get(name) ?? 0) + 1);
   });
-  const did = TOOLS.flatMap((t, i) => (seen[i].size ? [t.say(seen[i].size)] : []));
-  if (!did.length) return [...others].map(([n, c]) => (c > 1 ? `${n} ×${c}` : n)).join(" · ");
+  const first = seen.findIndex((s) => s.size);
+  const did = TOOLS.flatMap((x, i) => (seen[i].size ? [x.say(seen[i].size, i === first)] : []));
+  if (!did.length) return [...others].map(([n, c]) => (c > 1 ? `${n || t("output")} ×${num(c)}` : n || t("output"))).join(" · ");
   const rest = [...others.values()].reduce((a, b) => a + b, 0);
-  if (rest) did.push(plural(rest, "other step"));
-  const s = did.length > 1 ? `${did.slice(0, -1).join(", ")} and ${did.at(-1)}` : did[0];
-  return s[0].toUpperCase() + s.slice(1);
+  if (rest) did.push(tn(rest, "{n} other step", "{n} other steps"));
+  return list(did);
 }
-
-const KIND: Record<AgentTask["kind"], string> = { workflow: "workflow", agent: "subagent", shell: "command", other: "task" };
 
 /** "1 workflow and 2 subagents": what a run has going in the background. */
 export function tasksLabel(tasks: AgentTask[]) {
-  const n = new Map<string, number>();
-  for (const t of tasks) n.set(KIND[t.kind], (n.get(KIND[t.kind]) ?? 0) + 1);
-  const said = [...n].map(([k, c]) => plural(c, k));
-  return said.length > 1 ? `${said.slice(0, -1).join(", ")} and ${said.at(-1)}` : (said[0] ?? "");
+  const n = new Map<AgentTask["kind"], number>();
+  for (const x of tasks) n.set(x.kind, (n.get(x.kind) ?? 0) + 1);
+  return list([...n].map(([k, c]) => (k === "workflow" ? tn(c, "{n} workflow", "{n} workflows") : k === "agent" ? tn(c, "{n} subagent", "{n} subagents") : k === "shell" ? tn(c, "{n} command", "{n} commands") : tn(c, "{n} task", "{n} tasks"))));
+}
+
+const units = new Map<string, Intl.NumberFormat>();
+/** `n` seconds, minutes or hours, short in the interface language: "45s", "2 min" in French. Made once per language and unit: a log has a row per turn. */
+function short(n: number, unit: "second" | "minute" | "hour") {
+  const key = `${locale()} ${unit}`;
+  // English narrow is "2m", but French narrow is "2min", without the space French puts before a unit: the others take the short style.
+  if (!units.has(key)) units.set(key, new Intl.NumberFormat(locale(), { style: "unit", unit, unitDisplay: locale() === "en" ? "narrow" : "short" }));
+  return units.get(key)!.format(n);
 }
 
 /** "45s", "2m 14s", "1h 5m". */
 export function took(ms: number) {
   const s = Math.max(1, Math.round(ms / 1000));
-  if (s < 60) return `${s}s`;
+  if (s < 60) return short(s, "second");
   const m = Math.floor(s / 60);
-  if (m < 60) return s % 60 ? `${m}m ${s % 60}s` : `${m}m`;
-  return m % 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${Math.floor(m / 60)}h`;
+  if (m < 60) return s % 60 ? `${short(m, "minute")} ${short(s % 60, "second")}` : short(m, "minute");
+  const h = Math.floor(m / 60);
+  return m % 60 ? `${short(h, "hour")} ${short(m % 60, "minute")}` : short(h, "hour");
 }
 
 /** A finished turn's work in one row: its blocks from where it is keyed up to `end`, how long the turn took, its steps, and whether you stopped it. */
@@ -594,6 +602,32 @@ export function folds(list: Block[], working: boolean): Map<number, Fold> {
 /** Claude's "Claude AI usage limit reached|1760000000": the time it resets at, in local time. */
 export function errText(text: string) {
   const m = /^(.*usage limit reached)\|(\d{9,})/i.exec(text);
-  if (!m) return text;
-  return `${m[1]} · resets ${clock(Number(m[2]) * 1000)}`;
+  if (!m) return engineText(text);
+  return t("{error} · resets {time}", { error: m[1], time: clock(Number(m[2]) * 1000) });
+}
+
+/** The lines the engine writes itself in an agent's log (agents.rs), in the interface language. The log keeps them as
+ *  written, in English, so sessions saved before a language change read the same. */
+const ENGINE: [RegExp, (m: RegExpExecArray) => string][] = [
+  [/^Finished · (\d+) turns?(.*)$/, (m) => tn(Number(m[1]), "Finished · {n} turn", "Finished · {n} turns") + m[2]],
+  [/^Signed in to (.+)$/, (m) => t("Signed in to {name}", { name: m[1] })],
+  [/^Agent run failed$/, () => t("Agent run failed")],
+  [/^Could not start the agent: ([^]*)$/, (m) => t("Could not start the agent: {error}", { error: m[1] })],
+  [/^Could not continue after the usage limit: ([^]*)$/, (m) => t("Could not continue after the usage limit: {error}", { error: m[1] })],
+  [/^Sign-in to (.+?) failed: ([^]*)$/, (m) => t("Sign-in to {server} failed: {error}", { server: m[1], error: m[2] })],
+  [/^■ Stopped when Gitnetix quit$/, () => `■ ${t("Stopped when Gitnetix quit")}`],
+  [/^■ Agent stopped$/, () => `■ ${t("Agent stopped")}`],
+  [/^■ Stopped to send your message$/, () => `■ ${t("Stopped to send your message")}`],
+  [/^■ Closed in the terminal$/, () => `■ ${t("Closed in the terminal")}`],
+  [/^▶ Continuing after the usage limit$/, () => `▶ ${t("Continuing after the usage limit")}`],
+  [/^▶ Trying again$/, () => `▶ ${t("Trying again")}`],
+  [/^▶ Resumed$/, () => `▶ ${t("Resumed")}`],
+  [/^⏸ Paused by you$/, () => `⏸ ${t("Paused by you")}`],
+];
+export function engineText(text: string) {
+  for (const [re, say] of ENGINE) {
+    const m = re.exec(text);
+    if (m) return say(m);
+  }
+  return text;
 }

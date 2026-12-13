@@ -4,25 +4,27 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useConfig } from "../api/hooks";
 import { rpc } from "../api/transport";
 import type { Config } from "../api/types";
+import { t } from "../i18n";
 
 /** The app's animations that can be turned off one by one, by id. The stylesheet stops each under `:root[data-anim-off~="<id>"]`. */
+// Labels and hints are getters: translated when a screen reads them, not when this module loads.
 export const ANIMATIONS: { id: string; label: string; hint: string }[] = [
-  { id: "path", label: "Branch path pulse", hint: "The streak running down the checked-out branch's line on the branch map" },
-  { id: "shine", label: "Current branch shine", hint: "The light sweeping over the checked-out branch's name on the branch map, and over project names while the worktree list loads, and the colours flowing through the new agent session's project and branch names" },
-  { id: "nudge", label: "Push button nudge", hint: "The push button wiggling while commits wait to be pushed" },
-  { id: "wip", label: "WIP badge pulse", hint: "The WIP badge fading in and out while files have uncommitted changes" },
-  { id: "activity", label: "Activity pulse", hint: "The dot pulsing next to running agents, AI work and checks, and a branch's AI working and waiting labels" },
-  { id: "tabs", label: "Project tab drag", hint: "The stretch, pop and spring back when reordering project tabs" },
-  { id: "menu", label: "Menu slide", hint: "The menu sliding in and out" },
-  { id: "pages", label: "Page fade", hint: "Pages fading up into place when opened" },
-  { id: "lists", label: "List entrances", hint: "Files, commits and agent replies fading in as they appear, chart bars growing" },
-  { id: "dialogs", label: "Dialog pop", hint: "Dialogs, context menus and notifications popping in" },
-  { id: "minimize", label: "Minimize to the corner", hint: "A minimized new branch dialog closing into its chip, which then slides to the bottom left corner" },
-  { id: "panes", label: "Panel slide", hint: "On mobile, a branch's Timeline and Code panels sliding in when switching between them" },
-  { id: "seg", label: "Tab highlight slide", hint: "The highlight, the page underline and the mobile tab bubble sliding from the previous tab to the newly selected one" },
-  { id: "tooltips", label: "Tooltip fade", hint: "Tooltips fading in" },
-  { id: "chevrons", label: "Folding arrows", hint: "Arrows turning as groups open and close" },
-  { id: "wave", label: "Dictation wave", hint: "The bars moving with your voice while dictating, and their ripple while the words are written out" },
+  { id: "path", get label() { return t("Branch path pulse"); }, get hint() { return t("The streak running down the checked-out branch's line on the branch map"); } },
+  { id: "shine", get label() { return t("Current branch shine"); }, get hint() { return t("The light sweeping over the checked-out branch's name on the branch map, and over project names while the worktree list loads, and the colours flowing through the new agent session's project and branch names"); } },
+  { id: "nudge", get label() { return t("Push button nudge"); }, get hint() { return t("The push button wiggling while commits wait to be pushed"); } },
+  { id: "wip", get label() { return t("WIP badge pulse"); }, get hint() { return t("The WIP badge fading in and out while files have uncommitted changes"); } },
+  { id: "activity", get label() { return t("Activity pulse"); }, get hint() { return t("The dot pulsing next to running agents, AI work and checks, and a branch's AI working and waiting labels"); } },
+  { id: "tabs", get label() { return t("Project tab drag"); }, get hint() { return t("The stretch, pop and spring back when reordering project tabs"); } },
+  { id: "menu", get label() { return t("Menu slide"); }, get hint() { return t("The menu sliding in and out"); } },
+  { id: "pages", get label() { return t("Page fade"); }, get hint() { return t("Pages fading up into place when opened"); } },
+  { id: "lists", get label() { return t("List entrances"); }, get hint() { return t("Files, commits and agent replies fading in as they appear, chart bars growing"); } },
+  { id: "dialogs", get label() { return t("Dialog pop"); }, get hint() { return t("Dialogs, context menus and notifications popping in"); } },
+  { id: "minimize", get label() { return t("Minimize to the corner"); }, get hint() { return t("A minimized new branch dialog closing into its chip, which then slides to the bottom left corner"); } },
+  { id: "panes", get label() { return t("Panel slide"); }, get hint() { return t("On mobile, a branch's Timeline and Code panels sliding in when switching between them"); } },
+  { id: "seg", get label() { return t("Tab highlight slide"); }, get hint() { return t("The highlight, the page underline and the mobile tab bubble sliding from the previous tab to the newly selected one"); } },
+  { id: "tooltips", get label() { return t("Tooltip fade"); }, get hint() { return t("Tooltips fading in"); } },
+  { id: "chevrons", get label() { return t("Folding arrows"); }, get hint() { return t("Arrows turning as groups open and close"); } },
+  { id: "wave", get label() { return t("Dictation wave"); }, get hint() { return t("The bars moving with your voice while dictating, and their ripple while the words are written out"); } },
 ];
 
 /** Whether an animation plays: not turned off here, nor by the system's reduced motion. For the ones the code waits on. */

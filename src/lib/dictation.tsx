@@ -3,6 +3,7 @@ import { type CSSProperties, type Ref, type RefObject, useEffect, useRef, useSta
 import { useConfig } from "../api/hooks";
 import { base64, isLocal, rpc } from "../api/transport";
 import { Icon } from "../components/Icon";
+import { num, t } from "../i18n";
 import { comboOf, showKeys, useKeys } from "./keys";
 import { animates } from "./motion";
 import { useNav } from "./nav";
@@ -63,9 +64,9 @@ function release(s: Session) {
 export async function toggleDictation(field: Field | null) {
   if (phase === "listening") return finish();
   if (phase !== "idle") return cancelDictation();
-  if (!canDictate) return toast("The microphone needs the Gitnetix app, or this page over https", "error");
-  if (!isLocal && !TYPE) return toast("This browser can't record in a format Gitnetix reads", "error");
-  if (!field) return toast("Click in a text box first");
+  if (!canDictate) return toast(t("The microphone needs the Gitnetix app, or this page over https"), "error");
+  if (!isLocal && !TYPE) return toast(t("This browser can't record in a format Gitnetix reads"), "error");
+  if (!field) return toast(t("Click in a text box first"));
   if (isLocal) return listen(field);
   // Made inside the key press or tap: WebKit only lets audio start from one.
   const ctx = new AudioContext();
@@ -89,7 +90,7 @@ export async function toggleDictation(field: Field | null) {
     if (session !== s) return;
     session = null;
     set("idle");
-    toast(`No microphone: ${e instanceof Error ? e.message : e}`, "error");
+    toast(t("No microphone: {error}", { error: e instanceof Error ? e.message : String(e) }), "error");
   }
 }
 
@@ -104,7 +105,7 @@ function listen(field: Field) {
     if (session !== s || phase !== "listening") return; // finish() reports it
     session = null;
     set("idle");
-    toast(`No microphone: ${e}`, "error");
+    toast(t("No microphone: {error}", { error: String(e) }), "error");
   });
 }
 
@@ -133,7 +134,7 @@ async function finish() {
     const after = el.value;
     const text = flat(el, await rewriting);
     if (session !== s || !el.isConnected || text === flat(el, heard)) return;
-    if (el.value !== after) return toast("The text box changed meanwhile, so the words stay as heard");
+    if (el.value !== after) return toast(t("The text box changed meanwhile, so the words stay as heard"));
     write(el, placed.glue + text, placed.at, after.length - placed.tail);
   } catch (e) {
     if (session === s) toast(e instanceof Error ? e.message : String(e), "error");
@@ -180,7 +181,7 @@ async function polish(el: Field, text: string, typed: string) {
     const r = await rpc<{ text: string }>("dictation.polish", { ...at, text, field: describe(el), typed: typed.slice(-2000) });
     return r.text.trim() || text;
   } catch (e) {
-    toast(`AI couldn't rewrite it, so the words went in as heard: ${e instanceof Error ? e.message : e}`, "error");
+    toast(t("AI couldn't rewrite it, so the words went in as heard: {error}", { error: e instanceof Error ? e.message : String(e) }), "error");
     return text;
   }
 }
@@ -210,10 +211,10 @@ const flat = (el: Field, text: string) => (el.tagName === "INPUT" ? text.replace
 
 /** `text` in at `el`'s caret, and where it went: from `at`, with `glue` before it and `tail` characters after it. */
 function put(el: Field, text: string) {
-  if (!text) return void toast("No speech heard");
+  if (!text) return void toast(t("No speech heard"));
   text = flat(el, text);
   // The box closed meanwhile (its dialog, say): keep the words rather than drop them.
-  if (!el.isConnected) return void writeClipboard(text).then(() => toast("The text box closed, so the text was copied", "ok"), () => toast(text, "info", 15000));
+  if (!el.isConnected) return void writeClipboard(text).then(() => toast(t("The text box closed, so the text was copied"), "ok"), () => toast(text, "info", 15000));
   el.focus();
   const at = el.selectionStart ?? el.value.length;
   const end = el.selectionEnd ?? at;
@@ -346,7 +347,7 @@ function Mic({ ref, field, phase, keys = "", disabled }: { ref?: Ref<HTMLButtonE
       className="field-mic"
       disabled={disabled}
       data-on={(phase === "listening" && session?.field === field) || undefined}
-      aria-label={`${phase === "idle" ? "Dictate" : phase === "listening" ? "Stop dictating" : "Cancel dictation"} ${keys}`.trim()}
+      aria-label={`${phase === "idle" ? t("Dictate") : phase === "listening" ? t("Stop dictating") : t("Cancel dictation")} ${keys}`.trim()}
       // Keeps the box focused, and the keyboard up (or down).
       onPointerDown={(e) => e.preventDefault()}
       onClick={() => toggleDictation(field)}
@@ -492,12 +493,12 @@ function Wave({ listening, polishing, keys }: { listening: boolean; polishing: b
         </span>
         <span className="grow">
           {listening
-            ? "Listening"
+            ? t("Listening")
             : polishing
-              ? "Rewriting with AI…"
+              ? t("Rewriting with AI…")
               : got && got.done < got.total
-                ? `Downloading the speech model · ${Math.floor((got.done / got.total) * 100)}%`
-                : "Transcribing…"}
+                ? t("Downloading the speech model · {percent}", { percent: num(Math.floor((got.done / got.total) * 100) / 100, { style: "percent" }) })
+                : t("Transcribing…")}
         </span>
         {listening && (
           <span className="mono faint" aria-hidden>
@@ -511,14 +512,14 @@ function Wave({ listening, polishing, keys }: { listening: boolean; polishing: b
         ))}
       </div>
       <div className="dictation-foot">
-        <span className="hint dictation-keys grow">{`${showKeys(keys)} again to ${listening ? "finish" : "cancel"}`}</span>
+        <span className="hint dictation-keys grow">{listening ? t("{keys} again to finish", { keys: showKeys(keys) }) : t("{keys} again to cancel", { keys: showKeys(keys) })}</span>
         <button className="btn btn-sm" onPointerDown={(e) => e.preventDefault()} onClick={cancelDictation}>
-          Cancel
+          {t("Cancel")}
         </button>
         {/* No focus change on press: the text goes back into the box being typed in. */}
         <button className="btn btn-primary btn-sm" disabled={!listening} onPointerDown={(e) => e.preventDefault()} onClick={finish}>
           <Icon name="stop" size={11} stroke={2} />
-          Stop
+          {t("Stop")}
         </button>
       </div>
     </div>

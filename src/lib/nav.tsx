@@ -8,7 +8,7 @@ import { applyTheme, DEFAULT_THEME, resolveTheme } from "./themes";
 export type Route =
   | { name: "home" }
   | { name: "workspace" }
-  /** `section`: a settings page of the menu to open on (an id from GROUPS: "git", "tools"…). */
+  /** `section`: a settings page of the menu to open on (an id from settingGroups(): "git", "tools"…). */
   | { name: "menu"; section?: string }
   | { name: "notes" }
   | { name: "prs"; number?: number }

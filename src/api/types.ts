@@ -518,7 +518,7 @@ export interface Route {
   provider?: string | null;
   model?: string | null;
   effort?: string | null;
-  /** Agents only: how their actions get approved (`PERMISSIONS`). Empty = Bypass. */
+  /** Agents only: how their actions get approved (`permissions()` in AgentPicker.tsx). Empty = Bypass. */
   permission?: string | null;
   /** Claude agents only: Claude Code's ultracode. */
   ultracode?: boolean | null;

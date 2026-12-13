@@ -1,6 +1,7 @@
 import { createContext, Fragment, type ReactNode, useContext } from "react";
 
 import { isLocal, openExternal, revealPath } from "../api/transport";
+import { locale, t } from "../i18n";
 import { toast } from "../lib/toast";
 import { Icon } from "./Icon";
 import { Linked, Picture, PictureSource } from "./Picture";
@@ -91,13 +92,13 @@ export function FileLink({ to, code, children }: { to: string; code?: boolean; c
       if (rel && open && (await open(rel))) return;
       if (viewable) view!(await abs());
       else if (isLocal) await revealPath(await abs());
-      else toast(`${p} is not in the project's files`, "error");
+      else toast(t("{path} is not in the project's files", { path: p }), "error");
     } catch (e) {
-      toast(`Could not show ${p}: ${e}`, "error");
+      toast(t("Could not show {name}: {error}", { name: p, error: String(e) }), "error");
     }
   };
   return (
-    <a href="#" data-tip={rel || viewable ? "Open the file" : "Show in folder"} onClick={(e) => { e.preventDefault(); show(); }}>
+    <a href="#" data-tip={rel || viewable ? t("Open the file") : t("Show in folder")} onClick={(e) => { e.preventDefault(); show(); }}>
       {children}
     </a>
   );
@@ -146,7 +147,7 @@ function node(n: AdfNode, key: number): ReactNode {
         <li key={key}>
           <span className={done ? "c-add" : "faint"} aria-hidden="true"><Icon name={done ? "check" : "stop"} size={12} /></span>
           <span className={done ? "muted" : ""}>{kids}</span>
-          <span className="sr-only">{done ? "(done)" : "(not done)"}</span>
+          <span className="sr-only">{done ? t("(done)") : t("(not done)")}</span>
         </li>
       );
     }
@@ -162,7 +163,7 @@ function node(n: AdfNode, key: number): ReactNode {
       return <div key={key} className={`adf-panel adf-${a.panelType ?? "info"}`}>{kids}</div>;
     case "expand":
     case "nestedExpand":
-      return <details key={key}><summary>{a.title || "Details"}</summary>{kids}</details>;
+      return <details key={key}><summary>{a.title || t("Details")}</summary>{kids}</details>;
     case "table":
       return <div key={key} className="adf-table"><table><tbody>{kids}</tbody></table></div>;
     case "tableRow":
@@ -172,13 +173,13 @@ function node(n: AdfNode, key: number): ReactNode {
     case "tableCell":
       return <td key={key} {...cell}>{kids}</td>;
     case "mention":
-      return <span key={key} className="adf-chip">{String(a.text ?? "@someone").replace(/^@?/, "@")}</span>;
+      return <span key={key} className="adf-chip">{String(a.text ?? t("@someone")).replace(/^@?/, "@")}</span>;
     case "status":
       return <span key={key} className="adf-chip">{a.text}</span>;
     case "emoji":
       return <Fragment key={key}>{a.text ?? a.shortName}</Fragment>;
     case "date":
-      return <span key={key} className="adf-chip">{new Date(Number(a.timestamp)).toLocaleDateString()}</span>;
+      return <span key={key} className="adf-chip">{new Date(Number(a.timestamp)).toLocaleDateString(locale())}</span>;
     case "inlineCard":
     case "blockCard":
     case "embedCard":
@@ -196,7 +197,7 @@ function node(n: AdfNode, key: number): ReactNode {
 function Media({ a }: { a: Record<string, any> }) {
   const source = useContext(PictureSource);
   const src = a.type === "external" ? a.url : a.alt;
-  return source && typeof src === "string" && src ? <Picture src={src} alt={a.alt ?? ""} /> : <span className="faint">[Attachment, open in Jira to see it]</span>;
+  return source && typeof src === "string" && src ? <Picture src={src} alt={a.alt ?? ""} /> : <span className="faint">{t("[Attachment, open in Jira to see it]")}</span>;
 }
 
 /** A Jira description, laid out as Jira shows it. */

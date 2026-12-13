@@ -68,7 +68,18 @@ One form per term, used everywhere. † marks a choice a native reviewer still h
 | remote | le dépôt distant | das Remote, Remote-Repository | el remoto | リモート | 远程仓库 |
 | upstream | l'amont, la branche amont | der Upstream, Upstream-Branch | el upstream, rama upstream | アップストリーム | 上游, 上游分支 |
 | pull request | la pull request, les pull requests † | der Pull Request, die Pull Requests | la pull request, las pull requests | プルリクエスト | 拉取请求 |
-| fork | le fork, forker † | der Fork, forken | el fork | フォーク | 复刻 † |
+| fork | le fork, créer un fork † | der Fork, forken | el fork | フォーク | 复刻 † |
+| review (of a pull request) | la revue, relire; the Review button "Examiner", shared with a subagent's Review (owner's choice, 2026-12-12) | das Review, die Reviews; the Review button "Prüfen" | la revisión, revisar | レビュー | 评审 |
+| reviewer | le relecteur | der Reviewer, die Reviewer | el revisor | レビュー担当者 | 评审人 |
+| approve, approved | approuver, "A approuvé" | genehmigen, "Genehmigt" | aprobar, "Aprobó" | 承認, 承認済み | 批准, 已批准 |
+| request changes | demander des modifications, "Modifications demandées" | Änderungen anfordern, "Änderungen angefordert" | solicitar cambios, "Cambios solicitados" | 変更をリクエスト, 変更をリクエスト済み | 请求更改, 已请求更改 |
+| check (CI) | la vérification | der Check, die Checks | la comprobación | チェック | 检查 |
+| conversation (a review thread), resolve it | la conversation, résoudre | die Unterhaltung, lösen | la conversación, resolver | 会話, 解決 | 对话, 解决 |
+| suggest a change | suggérer une modification | Änderung vorschlagen | sugerir un cambio | 変更を提案 | 建议更改 |
+| draft (a pull request's state) | le brouillon | der Entwurf | el borrador | ドラフト | 草稿 |
+| draft (what AI writes) | rédiger | entwerfen | redactar | 下書き | 起草 |
+| head commit (a pull request's last commit) | le dernier commit | der Head-Commit | el último commit | 最新コミット | 最新提交 |
+| reaction (to a comment) | la réaction | die Reaktion | la reacción | リアクション | 表情回应 |
 | clone | cloner | klonen | clonar | クローン | 克隆 |
 | worktree (`git worktree`) | le worktree, les worktrees | der Worktree, die Worktrees | el worktree, los worktrees | ワークツリー | 工作树 |
 | working directory, working tree | le répertoire de travail | das Arbeitsverzeichnis | el directorio de trabajo | 作業ディレクトリ | 工作目录 |
@@ -96,8 +107,8 @@ One form per term, used everywhere. † marks a choice a native reviewer still h
 | branch types (Feature, Fix, Chore…) | as in English | as in English | as in English | 機能, 修正, 性能, スタイル, テスト, 雑務, ビルド, the others as in English | 功能, 修复, 重构, 性能, 样式, 测试, 文档, 杂务, 无障碍, 构建 |
 | revert | faire un revert, le revert | der Revert, reverten | revertir | リバート † | 还原 |
 | diff | le diff | der Diff | el diff | 差分 | 差异 |
-| release | la release, les releases † | das Release, die Releases | la versión | リリース | 版本; to release: 发布 |
-| release branch | la branche de release † | der Release-Branch | la rama de versión | リリースブランチ | 发布分支 |
+| release | la release, les releases (owner's choice, 2026-12-12) | das Release, die Releases | la versión | リリース | 版本; to release: 发布 |
+| release branch | la branche de release | der Release-Branch | la rama de versión | リリースブランチ | 发布分支 |
 | release notes | les notes de version | die Release Notes | las notas de la versión | リリースノート | 发布说明 |
 | changelog | le journal des modifications | das Changelog | el registro de cambios | 変更履歴 | 更新日志 |
 | hotfix | le hotfix | der Hotfix | el hotfix | ホットフィックス | 热修复 |
@@ -108,8 +119,30 @@ One form per term, used everywhere. † marks a choice a native reviewer still h
 | Analytics (the tab) | Statistiques | Statistiken | Estadísticas | 分析 | 分析 |
 | agent (AI) | l'agent | der Agent, die Agenten | el agente | エージェント | 智能体 † |
 | ticket | le ticket | das Ticket | el ticket | チケット | 工单 † |
+| tracker (Jira, Linear, Trello, Asana, GitHub Issues) | l'outil de suivi | der Tracker | el gestor de tickets | チケット管理ツール | 跟踪工具 |
+| a ticket's status | l'état | der Status | el estado | 状態 | 状态 |
+| To do, In progress, In review, Ready to merge, Done (`ticket|Done`) | À faire, En cours, En revue, Prêt à fusionner, Terminé | Zu erledigen, In Arbeit, Im Review, Bereit zum Mergen, Fertig | Por hacer, En curso, En revisión, Listo para fusionar, Hecho | 未着手, 進行中, レビュー中, マージ可能, 完了 | 待办, 进行中, 评审中, 待合并, 已完成 |
+| assignee, unassigned | le responsable, non assigné | die Zuweisung, ohne Zuweisung | el responsable, sin asignar | 担当者, 未割り当て | 负责人, 未分配 |
+| priority, estimate, time left | la priorité, l'estimation, le temps restant | die Priorität, die Schätzung, die Restzeit | la prioridad, la estimación, el tiempo restante | 優先度, 見積もり, 残り時間 | 优先级, 预估时间, 剩余时间 |
+| fix versions (Jira) | les versions corrigées | die Lösungsversionen | las versiones de corrección | 修正バージョン | 修复版本 |
+| sprint, cycle (Linear) | le sprint, le cycle | der Sprint, der Zyklus | el sprint, el ciclo | スプリント, サイクル | 冲刺, 周期 |
+| velocity, burndown, burn rate (sprint charts) | la vélocité, le burndown, le rythme | die Velocity, der Burndown, die Burn-Rate | la velocidad, el burndown, el ritmo de avance | ベロシティ, バーンダウン, 消化ペース | 速度, 燃尽图, 燃尽速率 |
+| scope (of a sprint) | le périmètre | der Umfang | el alcance | スコープ | 范围 |
+| committed, completed (sprint work) | engagé, terminé | zugesagt, erledigt | comprometido, completado | 計画, 完了 | 承诺, 已完成 |
+| carried in from an earlier sprint, moved to a later one | repris, reporté | übernommen, verschoben | arrastrado, aplazado | 前から持ち越し, 次へ持ち越し | 转入, 顺延 |
+| a sprint's verdict: On track, At risk, Behind; once closed Completed, Mostly done, Fell short | Dans les temps, À risque, En retard; Tout terminé, Presque terminé, Inachevé | Im Plan, Gefährdet, Im Verzug; Geschafft, Fast geschafft, Nicht geschafft | En plazo, En riesgo, Retrasado; Completado, Casi completado, Se quedó corto | 順調, リスクあり, 遅れ; 達成, ほぼ達成, 未達 | 进展顺利, 有风险, 落后; 已完成, 基本完成, 未达目标 |
+| lead time (first commit to release, created to done) | le délai, le délai de traitement | die Durchlaufzeit | el tiempo de entrega | リードタイム | 前置时间 |
+| story points, pts | les points, pts | die Punkte, Pkt. | los puntos, pts | ポイント | 故事点 |
+| key figures | les chiffres clés | die Kennzahlen | las cifras clave | 主要指標 | 关键指标 |
+| working day | le jour ouvré | der Arbeitstag | el día laborable | 営業日 | 工作日 |
+| Weekly (the analytics view) | Par semaine | Wochen | Semanal | 週次 | 每周 |
+| agent session | la session d'agent | die Agentensitzung | la sesión de agente | エージェントセッション | 智能体会话 |
+| Needs you (worktrees filter) | À traiter | Braucht dich | Te necesitan | 要対応 | 待你处理 |
+| acceptance criteria; Met, Partly, Missing, Can't tell | les critères d'acceptation; Rempli, En partie, Non rempli, Indéterminé | die Akzeptanzkriterien | los criterios de aceptación | 受け入れ基準; 達成, 一部達成, 未対応, 判断不可 | 验收标准; 已满足, 部分满足, 未满足, 无法判断 |
+| unplanned, triage | non planifié, trier | ungeplant, triagieren | sin planificar, clasificar | 未計画, トリアージ | 未计划, 分类 |
+| ship (`verb|Ship`), hosted release | publier, la release sur l'hébergeur | ausliefern, das gehostete Release | lanzar, la versión en el servidor | 公開, ホスティング先のリリース | 发布, 托管平台版本 |
 | issue (GitHub) | l'issue † | das Issue | la incidencia | Issue | 议题 |
-| template | le modèle | die Vorlage | la plantilla | テンプレート | 模板 |
+| template (a prompt template) | le modèle de prompt | die Vorlage | la plantilla | テンプレート | 模板 |
 | project | le projet | das Projekt | el proyecto | プロジェクト | 项目 |
 | settings | Réglages | Einstellungen | Ajustes | 設定 | 设置 |
 | sign in | se connecter | anmelden, "Anmelden" | iniciar sesión | サインイン | 登录 |
@@ -128,6 +161,20 @@ One form per term, used everywhere. † marks a choice a native reviewer still h
 | companion API | l'API compagnon † | die Companion-API † | la API complementaria † | コンパニオン API | 配套 API † |
 | pair (a device) | associer, l'appareil associé † | koppeln, das gekoppelte Gerät | emparejar, el dispositivo emparejado | ペアリング | 配对 |
 | MCP server | le serveur MCP | der MCP-Server | el servidor MCP | MCP サーバー | MCP 服务器 |
+| subagent | le sous-agent | der Subagent, die Subagenten | el subagente | サブエージェント | 子智能体 |
+| usage limit | la limite d'utilisation | das Nutzungslimit | el límite de uso | 使用量の上限 | 用量上限 |
+| effort (how hard an AI reasons) and its levels | l'effort : Faible, Moyen, Élevé, Très élevé, Max | der Aufwand: Niedrig, Mittel, Hoch, Sehr hoch, Max | el esfuerzo: Bajo, Medio, Alto, Muy alto, Máximo | 推論レベル: 低, 中, 高, 超高, 最大 † | 推理强度: 低, 中, 高, 超高, 最高 |
+| permission modes: Bypass, Auto-approve, Accept edits, Use agent permissions | les autorisations : Contourner, Approuver automatiquement, Accepter les modifications, Utiliser les autorisations de l'agent | die Berechtigungen: Umgehen, Automatisch genehmigen, Änderungen annehmen, Agentenberechtigungen nutzen | los permisos: Omitir, Aprobar automáticamente, Aceptar ediciones, Usar los permisos del agente | 権限: バイパス, 自動承認, 編集を自動承認, エージェントの権限設定に従う | 权限: 绕过, 自动批准, 接受编辑, 使用智能体权限 |
+| prompt | le prompt | der Prompt | el prompt | プロンプト | 提示词 |
+| model (AI) | le modèle | das Modell | el modelo | モデル | 模型 |
+| provider (AI) | le fournisseur | der Anbieter | el proveedor | プロバイダー | 服务商 |
+| hook (Git) | le hook, les hooks | der Hook, die Hooks | el hook | フック | 钩子 |
+| turn (an agent's) | le tour | die Runde | el turno | ターン | 轮 |
+| step | l'étape | der Schritt | el paso | ステップ | 步 |
+| background work | le travail en arrière-plan | die Hintergrundarbeit | el trabajo en segundo plano | バックグラウンドの作業 | 后台工作 |
+| keyboard shortcut | le raccourci clavier | das Tastenkürzel | el atajo de teclado | キーボードショートカット | 键盘快捷键 |
+| Task routing (AI setup) | Répartition des tâches | Aufgabenzuweisung | Asignación de tareas | タスクの割り当て | 任务分配 |
+| Logs (the page) | Journaux | Logs | Registros | ログ | 日志 |
 
 Notes on the choices:
 
@@ -142,6 +189,12 @@ Notes on the choices:
 - Scope and permission names (`read:user`, api, Pull requests, Contents) and the menus of someone's own GitLab or Gitea server ("Edit profile › Applications") stay English: that server may run in another language.
 - Reset modes stay English (soft, mixed, hard): they are git's option names, and some texts show the option as git takes it.
 - Branch type labels sit six to a row in the new branch dialog: keep them about as short as the English, or keep the English.
+- French keeps "hook", as most French developers say it, rather than Git's "crochet": the owner chose it on 2026-12-12. A template is a "modèle de prompt", never a bare "modèle", which is an AI model.
+- Japanese counts searches with 回 and uses ステップ and ターン as their own units †. Japanese effort levels follow Claude Code's Japanese docs in meaning, not in their Latin letters.
+- A word that is both a progress state and a heading ("Merging" while a merge runs, "Merging" over the merge settings) takes a context on the heading: `section|Merging`.
+- A pull request's state takes `pr|` (`pr|Draft` on the branch map), the pull requests list's groups and filters take `prs|` (`prs|Draft` can be plural: "Brouillons"), and a check's state takes `check|`.
+- Analytics adds `sprint|` (a sprint's dates, tag, state and verdict, and `sprint|S{n}`, its short name on chart axes), `unit|` (the unit a chart counts in), `work|left`, `week|` and `weeks|`, and `ticket|Key` and `ticket|Where` for the CSV columns. `{a}, {b}` joins counts in a list: Japanese writes 、 and Chinese ，. A sprint's scope is not a token's scope: they take different rows.
+- The Ask AI panels' suggested questions are sent to the AI as the question, and it answers in the question's language: translate them as questions a person would type. CSV column headers follow the table views; keep "(h)" as your language writes a unit.
 
 ## French
 
@@ -219,6 +272,7 @@ For whoever writes or changes English interface text:
 - File sizes go through `bytes()` in `src/lib/format.ts`: the number comes from `Intl` and the unit from the catalog ("{n} KB" is "{n} ko" in French), since `Intl` writes "512 byte" in English.
 - Prices stay in US dollars: `Intl.NumberFormat(lang, { style: "currency", currency: "USD" })`.
 - Sorting by name uses `Intl.Collator(lang)`.
+- Don't end a sentence on a placeholder that can end with an abbreviation's period: a short date (French "déc.", German "Dez.") or an amount (German "16 Pkt.") doubles the sentence's own period. Put another word last, or have the code write the date in full, as the sprint forecast does.
 - A language is named in its own language, without a flag: Français, Deutsch, Español, 日本語, 简体中文. Flags stand for countries, not languages.
 
 ## Layout and type

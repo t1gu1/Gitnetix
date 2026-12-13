@@ -14,13 +14,13 @@ export const bytes = (n: number) =>
 export const stashCount = (n: number) => tn(n, "{n} stash", "{n} stashes");
 /** How long since `iso`, after a status: "for 20 min", "for 5 h", "for 3 days", then "since Nov 2". */
 export function lasted(iso: string) {
-  const t = Date.parse(iso);
-  if (!t) return "";
-  const s = Math.max(0, (Date.now() - t) / 1000);
-  if (s < 3600) return `for ${Math.max(1, Math.round(s / 60))} min`;
-  if (s < 86400) return `for ${Math.round(s / 3600)} h`;
-  if (s < 30 * 86400) return `for ${plural(Math.round(s / 86400), "day")}`;
-  return `since ${new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
+  const at = Date.parse(iso);
+  if (!at) return "";
+  const s = Math.max(0, (Date.now() - at) / 1000);
+  if (s < 3600) return tn(Math.max(1, Math.round(s / 60)), "for {n} min", "for {n} min");
+  if (s < 86400) return tn(Math.round(s / 3600), "for {n} h", "for {n} h");
+  if (s < 30 * 86400) return tn(Math.round(s / 86400), "for {n} day", "for {n} days");
+  return t("since {date}", { date: new Date(at).toLocaleDateString(locale(), { month: "short", day: "numeric" }) });
 }
 /** Rough time to go, for a progress line. */
 export function timeLeft(secs: number) {
@@ -29,11 +29,16 @@ export function timeLeft(secs: number) {
   return t("about {n} min left", { n: Math.round(secs / 60) });
 }
 
-/** "14:32" today, else "Nov 2, 14:32", in the user's locale. */
+let clocks: [string, Intl.DateTimeFormat, Intl.DateTimeFormat] | undefined;
+/** "2:32 PM" today, else "Nov 2, 2:32 PM", in the interface language: "14:32" and "2 nov., 14:32" in French. */
 export function clock(at: number) {
   const d = new Date(at);
-  const t = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  return d.toDateString() === new Date().toDateString() ? t : `${d.toLocaleDateString([], { month: "short", day: "numeric" })}, ${t}`;
+  const l = locale();
+  // Made once per language: the agent panel shows one per message.
+  if (clocks?.[0] !== l) clocks = [l, new Intl.DateTimeFormat(l, { hour: "numeric", minute: "2-digit" }), new Intl.DateTimeFormat(l, { month: "short", day: "numeric" })];
+  const time = clocks[1].format(d);
+  // Joined here, not by Intl: WebKit's English date with a time reads "Nov 2 at 2:32 PM".
+  return d.toDateString() === new Date().toDateString() ? time : t("{date}, {time}", { date: clocks[2].format(d), time });
 }
 
 let relative: [string, Intl.RelativeTimeFormat] | undefined;

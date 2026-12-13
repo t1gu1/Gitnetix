@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useAction, useConfig, useFixVersions, useTemplates } from "../api/hooks";
 import { rpc } from "../api/transport";
 import type { AgentSession, TicketPlace } from "../api/types";
+import { t, tx } from "../i18n";
 import { blocks } from "../lib/agentLog";
 import { useNav } from "../lib/nav";
 import { closeNewTicket, kindFor, openNewTicket, sortKinds, sortTemplates, templateFor, ticketDraft, TRACKERS, useTicketAsk, type TicketAsk } from "../lib/newTicket";
@@ -46,7 +47,7 @@ function TicketForm({ projectId, branch, study, draft: kept, edit }: TicketAsk) 
   const templates = sortTemplates((templateList ?? []).filter((t) => t.kind === "ticket" && (t.scope === "all" || t.scope === projectId)));
   // An existing ticket stays where it is.
   const places = useTicketPlaces(projectId, !edit);
-  const tracker = edit && TRACKERS[edit.source];
+  const tracker = edit ? TRACKERS[edit.source] : "";
   // Its text as the tracker has it now (as a study read it, for its draft): what AI rewrites, and what saving checks
   // nobody changed meanwhile.
   const old = useQuery({
@@ -87,7 +88,7 @@ function TicketForm({ projectId, branch, study, draft: kept, edit }: TicketAsk) 
   >("tickets.create", {
     invalidate: [["tickets", projectId], ["overview", projectId], ["agents"], ["worktrees"]],
     patch: (qc, _, r) => markMade(qc, r.key),
-    success: (r, v) => (v.branch ? `Created ${r.key} and linked it to ${v.branch}` : `Created ${r.key}`),
+    success: (r, v) => (v.branch ? t("Created {key} and linked it to {branch}", { key: r.key, branch: v.branch }) : t("Created {key}", { key: r.key })),
     onError: (_, v) => {
       openNewTicket({ projectId, branch, study, draft: { title: v.title, body: v.body, place: placeKey({ source: v.source, conn: v.conn, id: v.place }), kind: v.kind, version: v.affectsVersion } });
       return false;
@@ -95,7 +96,7 @@ function TicketForm({ projectId, branch, study, draft: kept, edit }: TicketAsk) 
   });
   const save = useAction<unknown, { projectId: string; key: string; title: string; body: string; oldTitle: string; oldBody: string; study?: string }>("tickets.setText", {
     invalidate: [["tickets", projectId], ["ticket", projectId], ["agents"], ["worktrees"]],
-    success: `Saved in ${tracker}`,
+    success: t("Saved in {tracker}", { tracker }),
   });
   // Jira only, at the review step: some workflows refuse a ticket without its Affects version.
   const [version, setVersion] = useState(kept?.version ?? "");
@@ -142,7 +143,7 @@ function TicketForm({ projectId, branch, study, draft: kept, edit }: TicketAsk) 
       {
         onSuccess: (s) => {
           closeNewTicket();
-          toast("Ticket study started. The ticket shows under the agent's reply once written", "ok");
+          toast(t("Ticket study started. The ticket shows under the agent's reply once written"), "ok");
           nav.go({ name: "worktrees", key: s.cwd });
         },
       },
@@ -173,17 +174,17 @@ function TicketForm({ projectId, branch, study, draft: kept, edit }: TicketAsk) 
     nav.go({ name: "tickets" });
   };
 
-  const heading = edit ? `Edit ${edit.key}` : study ? "Review ticket" : branch ? "New ticket from branch" : "New ticket";
+  const heading = edit ? t("Edit {key}", { key: edit.key }) : study ? t("Review ticket") : branch ? t("New ticket from branch") : t("New ticket");
   const sub = edit ? (
-    study ? "Rewritten by the ticket study. Edit it, then save it" : step === "draft" ? `Check it before it goes to ${tracker}` : "Say what it should ask for. AI rewrites the title, the description and the acceptance criteria from what the ticket says now"
+    study ? t("Rewritten by the ticket study. Edit it, then save it") : step === "draft" ? t("Check it before it goes to {tracker}", { tracker }) : t("Say what it should ask for. AI rewrites the title, the description and the acceptance criteria from what the ticket says now")
   ) : study ? (
-    "Written by the ticket study. Edit it, then create it"
+    t("Written by the ticket study. Edit it, then create it")
   ) : branch ? (
-    <>AI writes it from the work on <span className="mono">{branch}</span>, and the branch gets it</>
+    tx("AI writes it from the work on {branch}, and the branch gets it", { branch: <span className="mono">{branch}</span> })
   ) : step === "draft" ? (
-    "Check what AI wrote before it goes to the tracker"
+    t("Check what AI wrote before it goes to the tracker")
   ) : (
-    "Say what it should ask for. AI writes the title, the description and the acceptance criteria"
+    t("Say what it should ask for. AI writes the title, the description and the acceptance criteria")
   );
 
   if (!templateList || (edit && !base)) {
@@ -207,42 +208,43 @@ function TicketForm({ projectId, branch, study, draft: kept, edit }: TicketAsk) 
               nav.go({ name: "menu", section: "tools" });
             }}
           >
-            Connect a tracker
+            {t("Connect a tracker")}
           </button>
         }
       >
         <p style={{ margin: 0, lineHeight: 1.55 }}>
-          No tracker takes tickets for {project?.name ?? "this project"} yet. Connect Jira, Linear, Trello or Asana, or sign in to GitHub for the issues of a GitHub repository.
+          {project ? t("No tracker takes tickets for {project} yet.", { project: project.name }) : t("No tracker takes tickets for this project yet.")}{" "}
+          {t("Connect Jira, Linear, Trello or Asana, or sign in to GitHub for the issues of a GitHub repository.")}
         </p>
         {!!places.data?.errors.length && <span className="hint">{places.data.errors.join(" · ")}</span>}
       </Modal>
     );
   }
 
-  const kindLabel = place?.source === "jira" || place?.kinds[0]?.id.startsWith("type:") ? "Issue type" : "Label";
+  const kindLabel = place?.source === "jira" || place?.kinds[0]?.id.startsWith("type:") ? t("Issue type") : t("Label");
   // Each tracker is asked, some once per board or project: the rest of the form can be filled meanwhile.
   const destination = places.isLoading ? (
     <div className="field">
-      <span className="flabel">Goes to</span>
+      <span className="flabel">{t("Goes to")}</span>
       <div className="select menu-select faint" aria-busy="true">
-        <span className="ellipsis">Asking your trackers…</span>
+        <span className="ellipsis">{t("Asking your trackers…")}</span>
         <span className="spinner" />
       </div>
     </div>
   ) : places.error ? (
     <div className="field">
-      <span className="flabel">Goes to</span>
+      <span className="flabel">{t("Goes to")}</span>
       <ErrorBox error={places.error} />
       <button className="btn btn-sm" style={{ alignSelf: "flex-start" }} onClick={() => places.refetch()}>
-        Retry
+        {t("Retry")}
       </button>
     </div>
   ) : (
     <div className="col" style={{ gap: 6 }}>
       <div style={{ display: "grid", gridTemplateColumns: versions.length ? "minmax(0, 2fr) repeat(2, minmax(0, 1fr))" : place?.kinds.length ? "minmax(0, 3fr) minmax(0, 2fr)" : "minmax(0, 1fr)", gap: 12 }}>
         <div className="field">
-          <label htmlFor="nt-place">Goes to</label>
-          <MenuChoice id="nt-place" className="select menu-select" label="Goes to" value={place ? placeKey(place) : ""} options={list.map((p) => ({ value: placeKey(p), label: p.name }))} onChange={pickPlace} />
+          <label htmlFor="nt-place">{t("Goes to")}</label>
+          <MenuChoice id="nt-place" className="select menu-select" label={t("Goes to")} value={place ? placeKey(place) : ""} options={list.map((p) => ({ value: placeKey(p), label: p.name }))} onChange={pickPlace} />
         </div>
         {!!place?.kinds.length && (
           <div className="field">
@@ -252,26 +254,26 @@ function TicketForm({ projectId, branch, study, draft: kept, edit }: TicketAsk) 
               className="select menu-select"
               label={kindLabel}
               value={kind}
-              options={[...(place.kindRequired ? [] : [{ value: "", label: "None" }]), ...place.kinds.map((k) => ({ value: k.id, label: k.name }))]}
+              options={[...(place.kindRequired ? [] : [{ value: "", label: t("None") }]), ...place.kinds.map((k) => ({ value: k.id, label: k.name }))]}
               onChange={setKind}
             />
           </div>
         )}
         {!!versions.length && (
           <div className="field">
-            <label htmlFor="nt-version">Affects version</label>
+            <label htmlFor="nt-version">{t("Affects version")}</label>
             <MenuChoice
               id="nt-version"
               className="select menu-select"
-              label="Affects version"
+              label={t("Affects version")}
               value={version}
-              options={[{ value: "", label: "None" }, ...versions.map((v) => ({ value: v.id, label: v.name }))]}
+              options={[{ value: "", label: t("version|None") }, ...versions.map((v) => ({ value: v.id, label: v.name }))]}
               onChange={setVersion}
             />
           </div>
         )}
       </div>
-      {!!places.data?.errors.length && <span className="hint">Left out: {places.data.errors.join(" · ")}</span>}
+      {!!places.data?.errors.length && <span className="hint">{t("Left out: {errors}", { errors: places.data.errors.join(" · ") })}</span>}
     </div>
   );
 
@@ -280,24 +282,24 @@ function TicketForm({ projectId, branch, study, draft: kept, edit }: TicketAsk) 
       <>
         {edit && (
           <button className="btn btn-md" disabled={busy} onClick={byHand}>
-            Edit by hand
+            {t("Edit by hand")}
           </button>
         )}
         <button className="btn btn-primary btn-md" disabled={!placeOk || !tpl || (fromText && !request.trim()) || busy} onClick={studying ? startStudy : write}>
           {busy ? <span className="spinner" /> : <Icon name="sparkle" size={12} />}
-          {studying ? (start.isPending ? "Starting study…" : "Start study") : draft.isPending ? "Writing ticket…" : "Write ticket"}
+          {studying ? (start.isPending ? t("Starting study…") : t("Start study")) : draft.isPending ? t("Writing ticket…") : t("Write ticket")}
         </button>
       </>
     ) : (
       <>
         {!study && (
           <button className="btn btn-md" disabled={busy} onClick={() => setStep("form")}>
-            Back
+            {t("Back")}
           </button>
         )}
         <button className="btn btn-primary btn-md" disabled={!placeOk || !title.trim() || (edit && same) || busy} onClick={submit}>
           {save.isPending && <span className="spinner" />}
-          {edit ? `Save in ${tracker}` : "Create ticket"}
+          {edit ? t("Save in {tracker}", { tracker }) : t("Create ticket")}
         </button>
       </>
     );
@@ -307,39 +309,39 @@ function TicketForm({ projectId, branch, study, draft: kept, edit }: TicketAsk) 
       {step === "form" ? (
         <>
           <div className="field">
-            <span className="flabel" id="nt-type">Template used to write the ticket</span>
-            <Seg grid label="Template" value={tpl?.id ?? ""} onChange={setTemplate} options={templates.map((t) => ({ value: t.id, label: t.name }))} />
+            <span className="flabel" id="nt-type">{t("Template used to write the ticket")}</span>
+            <Seg grid label={t("Template")} value={tpl?.id ?? ""} onChange={setTemplate} options={templates.map((t) => ({ value: t.id, label: t.name }))} />
           </div>
           {!edit && destination}
           {branch ? (
             <div className="field">
               <label htmlFor="nt-request">
-                <span>Notes for AI</span>
-                <span className="faint" style={{ fontWeight: 400 }}>optional</span>
+                <span>{t("Notes for AI")}</span>
+                <span className="faint" style={{ fontWeight: 400 }}>{t("optional")}</span>
               </label>
-              <textarea id="nt-request" className="textarea" rows={3} autoFocus placeholder="What the commits don't say: who asked for it, the goal, a link…" value={request} onChange={(e) => setRequest(e.target.value)} />
+              <textarea id="nt-request" className="textarea" rows={3} autoFocus placeholder={t("What the commits don't say: who asked for it, the goal, a link…")} value={request} onChange={(e) => setRequest(e.target.value)} />
             </div>
           ) : (
             <>
               <div className="field">
                 <label htmlFor="nt-request">
-                  <span>What should the ticket ask for?</span>
-                  {edit && <span className="faint" style={{ fontWeight: 400 }}>optional</span>}
+                  <span>{t("What should the ticket ask for?")}</span>
+                  {edit && <span className="faint" style={{ fontWeight: 400 }}>{t("optional")}</span>}
                 </label>
-                <textarea id="nt-request" className="textarea" rows={5} autoFocus placeholder="Let people export the monthly report as CSV from the Reports screen…" value={request} onChange={(e) => setRequest(e.target.value)} />
+                <textarea id="nt-request" className="textarea" rows={5} autoFocus placeholder={t("Let people export the monthly report as CSV from the Reports screen…")} value={request} onChange={(e) => setRequest(e.target.value)} />
               </div>
               <label className="check">
                 <input type="checkbox" checked={studyOn} onChange={() => setStudyOn(!studyOn)} />
-                <span>Study the code before writing</span>
+                <span>{t("Study the code before writing")}</span>
               </label>
               {studying && (
                 <div className="field">
-                  <span className="flabel">Projects to study</span>
+                  <span className="flabel">{t("Projects to study")}</span>
                   <div className="col" style={{ gap: 2 }}>
                     <label className="check">
                       <input type="checkbox" checked disabled />
                       <span>
-                        {project?.name} <span className="faint">this project</span>
+                        {project?.name} <span className="faint">{t("this project")}</span>
                       </span>
                     </label>
                     {others.map((o) => (
@@ -350,39 +352,39 @@ function TicketForm({ projectId, branch, study, draft: kept, edit }: TicketAsk) 
                     ))}
                   </div>
                   <span className="hint">
-                    An agent reads a throwaway checkout of each project's default branch, runs the app or its tests when that helps, and asks you what is unclear. You
-                    review the ticket before it is {edit ? "saved" : "created"}. The checkouts are deleted after.
+                    {t("An agent reads a throwaway checkout of each project's default branch, runs the app or its tests when that helps, and asks you what is unclear.")}{" "}
+                    {edit ? t("You review the ticket before it is saved.") : t("You review the ticket before it is created.")} {t("The checkouts are deleted after.")}
                   </span>
                 </div>
               )}
             </>
           )}
           <div className="row">
-            <span className="muted" id="nt-lang">Write in</span>
-            <Seg label="Write in" value={lang} onChange={setLang} options={[...LANGS, { value: "spoken", label: "Spoken" }]} />
+            <span className="muted" id="nt-lang">{t("Write in")}</span>
+            <Seg label={t("Write in")} value={lang} onChange={setLang} options={[...LANGS, { value: "spoken", label: t("Spoken") }]} />
           </div>
         </>
       ) : (
         <>
           {!edit && destination}
           <div className="field">
-            <label htmlFor="nt-title">Title</label>
+            <label htmlFor="nt-title">{t("Title")}</label>
             <input id="nt-title" className="input" value={title} onChange={(e) => setTitle(e.target.value)} autoFocus />
           </div>
           <div className="field">
             {/* The dialog's CSS stacks a field's first box as a column: this one stays a row, the tabs at its end. */}
             <div className="row" style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-              <label htmlFor="nt-body">Description</label>
-              <Seg label="Description view" value={view} onChange={setView} options={[{ value: "write", label: "Write" }, { value: "preview", label: "Preview" }]} />
+              <label htmlFor="nt-body">{t("Description")}</label>
+              <Seg label={t("Description view")} value={view} onChange={setView} options={[{ value: "write", label: t("Write") }, { value: "preview", label: t("Preview") }]} />
             </div>
             {view === "write" ? (
               <textarea id="nt-body" className="textarea" rows={14} value={body} onChange={(e) => setBody(e.target.value)} />
             ) : (
-              <div className="nt-preview">{body.trim() ? <Markdown text={body} /> : <span className="faint">No description.</span>}</div>
+              <div className="nt-preview">{body.trim() ? <Markdown text={body} /> : <span className="faint">{t("No description.")}</span>}</div>
             )}
             <span className="hint">
-              {edit ? (same ? `Same as in ${tracker}.` : "Markdown.") : `Markdown. Each "- [ ]" line becomes ${place?.source === "trello" ? "a checklist item" : "an acceptance criterion"}.`}
-              {edit && body.includes("[[") && ` Keep each [[Picture]] and [[Files]] line: it stands for what ${tracker} holds there.`}
+              {edit ? (same ? t("Same as in {tracker}.", { tracker }) : t("Markdown.")) : place?.source === "trello" ? t("Markdown. Each \"- [ ]\" line becomes a checklist item.") : t("Markdown. Each \"- [ ]\" line becomes an acceptance criterion.")}
+              {edit && body.includes("[[") && " " + t("Keep each {picture} and {files} line: it stands for what {tracker} holds there.", { picture: "[[Picture]]", files: "[[Files]]", tracker })}
             </span>
           </div>
         </>
@@ -396,7 +398,7 @@ export function TicketStudyCard({ session: s }: { session: AgentSession }) {
   const st = s.study;
   const cfg = useConfig().data;
   const places = useTicketPlaces(s.projectId, !st?.key).data?.places;
-  const remove = useAction("agents.remove", { invalidate: [["agents"], ["worktrees"]], success: "Discarded the ticket study" });
+  const remove = useAction("agents.remove", { invalidate: [["agents"], ["worktrees"]], success: t("Discarded the ticket study") });
   const [discarding, setDiscarding] = useState(false);
   const draft = useMemo(() => {
     const last = blocks(s.lines).filter((b) => b.kind === "ai").at(-1);
@@ -410,30 +412,30 @@ export function TicketStudyCard({ session: s }: { session: AgentSession }) {
     <div className="ag-finish">
       {draft && !running ? (
         <div className="col" style={{ gap: 4 }}>
-          <span className="muted" style={{ fontSize: 12 }}>{st.key ? `New version of ${st.key} ready` : `Ticket ready${where ? ` for ${where}` : ""}`}</span>
+          <span className="muted" style={{ fontSize: 12 }}>{st.key ? t("New version of {key} ready", { key: st.key }) : where ? t("Ticket ready for {place}", { place: where }) : t("Ticket ready")}</span>
           <strong style={{ fontWeight: 600, lineHeight: 1.4 }}>{draft.title}</strong>
         </div>
       ) : (
         <p className="muted" style={{ margin: 0, lineHeight: 1.55 }}>
-          {running ? `The agent is studying ${names}.` : "The last reply holds no ticket yet: answer the agent, or ask it to write the ticket."} The ticket shows here once
-          written{where ? `, for ${where}` : ""}.
+          {running ? t("The agent is studying {projects}.", { projects: names }) : t("The last reply holds no ticket yet: answer the agent, or ask it to write the ticket.")}{" "}
+          {where ? t("The ticket shows here once written, for {place}.", { place: where }) : t("The ticket shows here once written.")}
         </p>
       )}
       <div className="ag-finish-foot">
         <button className="btn btn-md btn-danger" disabled={remove.isPending} onClick={() => setDiscarding(true)}>
-          Discard study
+          {t("Discard study")}
         </button>
         <button
           className="btn btn-md btn-primary"
           disabled={!draft || running}
           onClick={() => draft && openNewTicket({ projectId: s.projectId, study: { id: s.id, to: st, ...draft }, ...(st.key && { edit: { key: st.key, source: st.source } }) })}
         >
-          {st.key ? "Review and save…" : "Review and create…"}
+          {st.key ? t("Review and save…") : t("Review and create…")}
         </button>
       </div>
       {discarding && (
-        <Confirm title="Discard ticket study" sub={names} action="Discard study" busy={remove.isPending} onBack={() => setDiscarding(false)} onConfirm={() => remove.mutate({ id: s.id }, { onSuccess: () => setDiscarding(false) })}>
-          The agent stops, and its session and its checkouts of {names} are deleted.
+        <Confirm title={t("Discard ticket study")} sub={names} action={t("Discard study")} busy={remove.isPending} onBack={() => setDiscarding(false)} onConfirm={() => remove.mutate({ id: s.id }, { onSuccess: () => setDiscarding(false) })}>
+          {t("The agent stops, and its session and its checkouts of {projects} are deleted.", { projects: names })}
         </Confirm>
       )}
     </div>

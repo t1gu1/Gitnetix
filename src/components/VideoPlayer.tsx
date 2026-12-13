@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { useAgentFile } from "../api/hooks";
 import { isTauri } from "../api/transport";
+import { t } from "../i18n";
 import { Icon } from "./Icon";
 
 const MIME: Record<string, string> = {
@@ -59,8 +60,8 @@ export function VideoPlayer({ session, path }: { session: string; path: string }
     return () => URL.revokeObjectURL(u);
   }, [file.data, path]);
 
-  if (file.isError) return <span className="ag-video faint">Could not load {name}</span>;
-  if (!playable || failed) return <span className="ag-video faint">Can't play {name}</span>;
+  if (file.isError) return <span className="ag-video faint">{t("Could not load {name}", { name })}</span>;
+  if (!playable || failed) return <span className="ag-video faint">{t("Can't play {name}", { name })}</span>;
   return (
     // Dropping `popover` takes it out of the top layer.
     <span ref={box} className="ag-video" role="group" aria-label={name} popover={full ? "manual" : undefined}>
@@ -73,7 +74,7 @@ export function VideoPlayer({ session, path }: { session: string; path: string }
       <span className="ag-video-bar">
         <span className="ellipsis">{name}</span>
         {ownFull && url && (
-          <button type="button" className="btn btn-ghost btn-icon btn-sm" aria-label={full ? "Exit full screen" : `Full screen ${name}`} data-tip={full ? undefined : "Full screen"} onClick={() => setFull(!full)}>
+          <button type="button" className="btn btn-ghost btn-icon btn-sm" aria-label={full ? t("Exit full screen") : t("Full screen {name}", { name })} data-tip={full ? undefined : t("Full screen")} onClick={() => setFull(!full)}>
             <Icon name={full ? "minimize" : "maximize"} />
           </button>
         )}

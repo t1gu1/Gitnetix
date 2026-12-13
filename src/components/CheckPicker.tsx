@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
+import { t, tn } from "../i18n";
 import { Avatar } from "./Avatar";
 import { SEARCH_ABOVE } from "./ContextMenu";
 import { Icon } from "./Icon";
@@ -19,12 +20,18 @@ export interface PickItem {
  */
 export const keepAbsent = (saved: string[], present: string[], next: string[] | null) => (next ? [...saved.filter((s) => !present.includes(s)), ...next] : []);
 
+/** The picker's words for its items, whole texts per kind so each language can phrase them. */
+const texts = (what: "projects" | "people") =>
+  what === "projects"
+    ? { name: t("Projects:"), all: t("All projects"), count: (n: number) => tn(n, "{n} project", "{n} projects"), filter: t("Filter projects"), group: t("Projects to include") }
+    : { name: t("People:"), all: t("All people"), count: (n: number) => tn(n, "{n} person", "{n} people"), filter: t("Filter people"), group: t("People to include") };
+
 /**
- * Dropdown of checkboxes over `items` (`what`: their plural, "projects"), every one checked while `all`. Unchecking
+ * Dropdown of checkboxes over `items` (`what`: what they are), every one checked while `all`. Unchecking
  * one leaves the others checked; "Only" leaves that one alone. Unchecking "All" clears the boxes until one is checked,
  * the filter staying as it was. `onChange(null)` picks all again; otherwise it gives the ids now checked, never none.
  */
-export function CheckPicker({ what, items, all, picked, onChange }: { what: string; items: PickItem[]; all: boolean; picked: string[]; onChange: (ids: string[] | null) => void }) {
+export function CheckPicker({ what, items, all, picked, onChange }: { what: "projects" | "people"; items: PickItem[]; all: boolean; picked: string[]; onChange: (ids: string[] | null) => void }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   // "All" unchecked: no box shows checked, nothing applied yet.
@@ -34,7 +41,8 @@ export function CheckPicker({ what, items, all, picked, onChange }: { what: stri
   const shown = q ? items.filter((it) => `${it.name} ${it.sub ?? ""}`.toLowerCase().includes(q)) : items;
   const on = (id: string) => !cleared && (all || picked.includes(id));
   const checked = items.filter((it) => on(it.id));
-  const label = all ? `All ${what}` : checked.length === 1 ? checked[0].name : `${checked.length} ${what}`;
+  const w = texts(what);
+  const label = all ? w.all : checked.length === 1 ? checked[0].name : w.count(checked.length);
   const toggle = (id: string) => {
     const next = on(id) ? checked.filter((it) => it.id !== id).map((it) => it.id) : [...checked.map((it) => it.id), id];
     if (!next.length) return;
@@ -57,27 +65,27 @@ export function CheckPicker({ what, items, all, picked, onChange }: { what: stri
   return (
     <div ref={ref} style={{ position: "relative" }}>
       <button className="select row" style={{ height: 32, gap: 8 }} aria-haspopup="true" aria-expanded={open} onClick={() => { setOpen(!open); setQuery(""); setCleared(false); }}>
-        <span className="sr-only">{what[0].toUpperCase() + what.slice(1)}: </span>
+        <span className="sr-only">{w.name} </span>
         <span className="ellipsis" style={{ maxWidth: 220 }}>{label}</span>
         <Icon name="chevronDown" size={12} />
       </button>
       {open && (
-        <div className="ctx-menu" role="group" aria-label={`${what[0].toUpperCase() + what.slice(1)} to include`} style={{ position: "absolute", top: 36, left: 0, minWidth: 240, maxHeight: 360, overflowY: "auto" }}>
+        <div className="ctx-menu" role="group" aria-label={w.group} style={{ position: "absolute", top: 36, left: 0, minWidth: 240, maxHeight: 360, overflowY: "auto" }}>
           {items.length > SEARCH_ABOVE && (
             <div className="ctx-filter">
-              <input className="input" autoFocus aria-label={`Filter ${what}`} placeholder={`Filter ${what}`} spellCheck={false} autoComplete="off" value={query} onChange={(e) => setQuery(e.target.value)} />
+              <input className="input" autoFocus aria-label={w.filter} placeholder={w.filter} spellCheck={false} autoComplete="off" value={query} onChange={(e) => setQuery(e.target.value)} />
             </div>
           )}
           {!q && (
             <>
               <label className="check ctx-item">
                 <input type="checkbox" checked={all && !cleared} onChange={(e) => { setCleared(!e.target.checked); if (e.target.checked) onChange(null); }} />
-                <span className="grow ellipsis">All {what}</span>
+                <span className="grow ellipsis">{w.all}</span>
               </label>
               <div className="ctx-sep" role="separator" />
             </>
           )}
-          {!shown.length && <button className="ctx-item" disabled>No match for "{query.trim()}"</button>}
+          {!shown.length && <button className="ctx-item" disabled>{t("No match for “{query}”", { query: query.trim() })}</button>}
           {shown.map((it) => (
             <div key={it.id} className="ctx-row">
               <label className="check ctx-item">
@@ -89,7 +97,7 @@ export function CheckPicker({ what, items, all, picked, onChange }: { what: stri
                   {it.sub && <span className="faint ellipsis" style={{ fontSize: 11 }}>{it.sub}</span>}
                 </span>
               </label>
-              {items.length > 1 && <button className="ctx-only" aria-label={`Only ${it.name}`} onClick={() => { setCleared(false); onChange([it.id]); }}>Only</button>}
+              {items.length > 1 && <button className="ctx-only" aria-label={t("Only {name}", { name: it.name })} onClick={() => { setCleared(false); onChange([it.id]); }}>{t("Only")}</button>}
             </div>
           ))}
         </div>

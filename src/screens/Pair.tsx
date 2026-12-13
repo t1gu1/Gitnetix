@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { command, isLocal, isPhoneApp, isTauri, saveRelay, saveRemote, testRemote } from "../api/transport";
 import { queryClient } from "../api/hooks";
+import { t } from "../i18n";
 import type { Entry, MenuItem } from "../components/ContextMenu";
 import { Icon } from "../components/Icon";
 import { Logo } from "../components/Logo";
@@ -86,8 +87,8 @@ export function useComputerItems(): Entry[] {
   const nav = useNav();
   const computers = useComputers().data ?? [];
   const newer = useComputerNewer();
-  const pcs: Entry[] = computers.length > 1 ? [{ heading: "Computers" }, ...computers.map((c, i): MenuItem => ({ id: `pc-${c.host}`, label: c.name || "Computer", icon: i ? undefined : "check", run: () => { if (i) switchComputer(c.host); } }))] : [];
-  return [...pcs, { id: "update", label: <>Update computer{newer && <span className="update-dot" aria-hidden />}</>, text: "Update computer", icon: "download", run: updateComputer }, { id: "pair", label: "Scan pairing QR code", icon: "qr", run: () => nav.go({ name: "pair" }) }];
+  const pcs: Entry[] = computers.length > 1 ? [{ heading: t("Computers") }, ...computers.map((c, i): MenuItem => ({ id: `pc-${c.host}`, label: c.name || t("Computer"), icon: i ? undefined : "check", run: () => { if (i) switchComputer(c.host); } }))] : [];
+  return [...pcs, { id: "update", label: <>{t("Update computer")}{newer && <span className="update-dot" aria-hidden />}</>, text: t("Update computer"), icon: "download", run: updateComputer }, { id: "pair", label: t("Scan pairing QR code"), icon: "qr", run: () => nav.go({ name: "pair" }) }];
 }
 
 /** Forgets the computer in use. The page starts over on the next one paired here, or on pairing once none is left. */

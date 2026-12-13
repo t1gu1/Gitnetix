@@ -31,7 +31,7 @@ import {
   useWorktrees,
 } from "../api/hooks";
 import { isLocal, revealPath, rpc } from "../api/transport";
-import type { AgentSession, Blobs, BranchView, Commit, FileChange, FileCommit, Hunk, InProgress, LinePick, MergeResult, Overview, RenameResult, Stash } from "../api/types";
+import type { AgentLimit, AgentSession, Blobs, BranchView, Commit, FileChange, FileCommit, Hunk, InProgress, LinePick, MergeResult, Overview, RenameResult, Stash } from "../api/types";
 import { AgentInput, AgentLog, type Choice, type Upload } from "../components/AgentLog";
 import { AgentPicker, useAgentPick, type AgentPick } from "../components/AgentPicker";
 import { Avatar } from "../components/Avatar";
@@ -43,8 +43,8 @@ import { Resizer, usePaneWidth } from "../components/Resizer";
 import { ShellPane, TermTabs, useTermView } from "../components/Shell";
 import { Busy, Confirm, EnterHint, ErrorBox, Loading, MarkdownDoc, Modal, repoPath, Route, Seg, Stop, swipeProps } from "../components/ui";
 import { num, t, tn, tx, withNodes } from "../i18n";
-import { ago, timeLeft } from "../lib/format";
-import { limitLabel, shownStatus, STATUS_SHOWN, subagents, subName, tasksLabel, terminalHint, worktreeTask, yourTurn, type ShownStatus } from "../lib/agentLog";
+import { ago, clock, timeLeft } from "../lib/format";
+import { shownStatus, STATUS_SHOWN, subagents, subName, tasksLabel, terminalHint, worktreeTask, yourTurn, type ShownStatus } from "../lib/agentLog";
 import { startCleanup, useCleaning, type Cleanup } from "../lib/cleanups";
 import { useDraft } from "../lib/drafts";
 import { useIdle } from "../lib/motion";
@@ -3230,6 +3230,8 @@ function CommitBox({ pid, branch, enabled, locked, staged, changed }: { pid: str
 /** How the closed agent bar names a status. */
 const statusWord = (s: ShownStatus) =>
   ({ running: t("running"), waiting: t("waiting"), limited: t("limited"), paused: t("paused"), failed: t("failed"), done: t("done"), stopped: t("stopped") })[s];
+/** How the closed agent bar names a usage limit, after "Agent ·": `limitLabel` begins a line instead. */
+const limitWord = (l: AgentLimit) => (l.continueAt ? t("continues at {time}", { time: clock(l.continueAt) }) : l.credits ? t("out of credits") : t("usage limit reached"));
 
 /** The agent of the selected branch, or the shell of its checkout (`cwd`). Several agents at once are managed on the Worktrees & agents page.
  *  `away`: an agent of another checkout at work in the branch's worktree. */
@@ -3282,7 +3284,7 @@ function Terminal({ pid, branch, cwd, worktree, away, open, setOpen, onCloseWork
               {t("Agent")} ·{" "}
               {/* Coloured as on Worktrees & agents: the running glow, else the status colour. */}
               <span className={st === "running" ? "glow-working" : STATUS_SHOWN[st][1]}>
-                <span>{cur.limit && st === "limited" ? limitLabel(cur.limit).replace(/^./, (c) => c.toLowerCase()) : statusWord(st)}</span>
+                <span>{cur.limit && st === "limited" ? limitWord(cur.limit) : statusWord(st)}</span>
               </span>
               {cur.status === "running" && cur.tasks?.length ? ` · ${t("{tasks} in the background", { tasks: tasksLabel(cur.tasks) })}` : ""}
             </>

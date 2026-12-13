@@ -4,6 +4,7 @@ import type { Update } from "@tauri-apps/plugin-updater";
 
 import { queryClient } from "../api/hooks";
 import { isLocal, openExternal, rpc } from "../api/transport";
+import { t } from "../i18n";
 import { plural } from "../lib/format";
 import { useIdle } from "../lib/motion";
 import { useNotify } from "../lib/useNews";
@@ -72,14 +73,14 @@ export function CheckAndUpdate() {
   const check = () => {
     setChecking(true);
     checkUpdate()
-      .then((u) => !u && toast("Gitnetix is up to date", "ok"))
-      .catch((e) => toast(`Could not check for updates: ${e}`, "error"))
+      .then((u) => !u && toast(t("Gitnetix is up to date"), "ok"))
+      .catch((e) => toast(t("Could not check for updates: {error}", { error: String(e) }), "error"))
       .finally(() => setChecking(false));
   };
   return (
-    <button type="button" className="btn btn-ghost btn-sm" disabled={checking} onClick={check} data-tip={newer ? `Gitnetix ${newer.version} is available` : undefined}>
+    <button type="button" className="btn btn-ghost btn-sm" disabled={checking} onClick={check} data-tip={newer ? t("Gitnetix {version} is available", { version: newer.version }) : undefined}>
       {newer && !checking && <span className="update-dot" aria-hidden />}
-      {checking ? "Checking…" : "Check and update"}
+      {checking ? t("Checking…") : t("Check and update")}
     </button>
   );
 }

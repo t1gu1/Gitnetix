@@ -15,7 +15,7 @@ import { lastWorkIn, shownStatus, subagents, subState, worktreeTask, type ShownS
 import { ago, stashCount } from "../lib/format";
 import { showKeys, useKeys } from "../lib/keys";
 import { useNav } from "../lib/nav";
-import { PR_TONE_LABEL, prTone, type PrTone } from "../lib/prStatus";
+import { prTone, prToneLabel, type PrTone } from "../lib/prStatus";
 import { lockTip, showRun, useRebasing } from "../lib/rebaseRuns";
 import { useStored, useStoredChoice } from "../lib/stored";
 import { teamLine, type TeamLine } from "../lib/team";
@@ -1920,7 +1920,7 @@ function TileView({
             <span className="map-pr">
               <i className="pr-dot" data-tone={pr.tone} />
               {t("PR #{number}", { number: pr.number })}
-              <span className="sr-only">, {PR_TONE_LABEL[pr.tone]}</span>
+              <span className="sr-only">, {prToneLabel(pr.tone)}</span>
             </span>
           )}
         </span>
@@ -2273,11 +2273,11 @@ function SelectedCard({
       {(pr || b.ticket) && (
         <div className="map-card-keys">
           {pr && (
-            <button className="map-card-pr" aria-label={t("Open PR #{number}, {status}", { number: pr.number, status: PR_TONE_LABEL[pr.tone] })} data-tip={t("PR #{number}, {status}. Click to open it.", { number: pr.number, status: PR_TONE_LABEL[pr.tone] })} onClick={() => nav.go({ name: "prs", number: pr.number })}>
+            <button className="map-card-pr" aria-label={t("Open PR #{number}, {status}", { number: pr.number, status: prToneLabel(pr.tone) })} data-tip={t("PR #{number}, {status}. Click to open it.", { number: pr.number, status: prToneLabel(pr.tone) })} onClick={() => nav.go({ name: "prs", number: pr.number })}>
               <span className="map-card-pr-n">#{pr.number}</span>
               <span className="map-card-pr-s">
                 <i className="pr-dot" data-tone={pr.tone} />
-                {PR_TONE_LABEL[pr.tone]}
+                {prToneLabel(pr.tone)}
               </span>
               <Icon name="eye" size={12} className="map-card-open" />
             </button>
