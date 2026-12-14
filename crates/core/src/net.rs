@@ -24,7 +24,8 @@ pub fn resolve(src: &str, base: &str) -> crate::Result<reqwest::Url> {
 /// application/octet-stream (Azure DevOps attachments) gets its type from the file's first bytes. reqwest drops the
 /// sign-in on a redirect to another host (signed storage links).
 pub async fn picture(req: reqwest::RequestBuilder) -> crate::Result<String> {
-    let (header, bytes) = fetch(req.header("accept", "image/*"), "picture").await?;
+    // As a browser asks: Jira's attachment link answers 406 to image/* alone.
+    let (header, bytes) = fetch(req.header("accept", "image/*,*/*;q=0.8"), "picture").await?;
     let mime = if header.starts_with("image/") { header.as_str() } else { sniff(&bytes).ok_or_else(|| crate::Error::Invalid(format!("not a picture ({header})")))? };
     Ok(data_url(mime, &bytes))
 }
@@ -94,5 +95,28 @@ mod tests {
         assert_eq!(sniff(b"RIFF\0\0\0\0WEBPVP8 "), Some("image/webp"));
         assert_eq!(sniff(br#"{"login":"me","email":"me@example.test"}"#), None);
         assert_eq!(sniff(b"<html>Sign in</html>"), None);
+    }
+
+    #[tokio::test]
+    async fn picture_loads_from_a_host_that_refuses_image_only() {
+        use std::io::{Read, Write};
+        // Answers as Jira's /rest/api/3/attachment/content/{id}: 406 unless the request takes any type.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            let n = s.read(&mut buf).unwrap();
+            let req = String::from_utf8_lossy(&buf[..n]).to_lowercase();
+            let png = b"\x89PNG\r\n\x1a\n";
+            if req.lines().any(|l| l.starts_with("accept:") && l.contains("*/*")) {
+                s.write_all(format!("HTTP/1.1 200 OK\r\ncontent-type: image/png\r\ncontent-length: {}\r\n\r\n", png.len()).as_bytes()).unwrap();
+                s.write_all(png).unwrap();
+            } else {
+                s.write_all(b"HTTP/1.1 406 Not Acceptable\r\ncontent-length: 0\r\n\r\n").unwrap();
+            }
+        });
+        let got = picture(client().get(format!("http://{addr}/rest/api/3/attachment/content/1"))).await.unwrap();
+        assert!(got.starts_with("data:image/png;base64,"), "{got}");
     }
 }
