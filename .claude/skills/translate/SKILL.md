@@ -175,6 +175,26 @@ One form per term, used everywhere. † marks a choice a native reviewer still h
 | keyboard shortcut | le raccourci clavier | das Tastenkürzel | el atajo de teclado | キーボードショートカット | 键盘快捷键 |
 | Task routing (AI setup) | Répartition des tâches | Aufgabenzuweisung | Asignación de tareas | タスクの割り当て | 任务分配 |
 | Logs (the page) | Journaux | Logs | Registros | ログ | 日志 |
+| plan (Free, Pro, Team) | l'offre : Gratuite, Pro, Team | der Tarif: Kostenlos, Pro, Team | el plan: Gratis, Pro, Team | プラン: 無料, Pro, Team | 套餐：免费、Pro、Team |
+| subscription, subscribe | l'abonnement, s'abonner | das Abo, abonnieren | la suscripción, suscribirse | サブスクリプション, 申し込む | 订阅 |
+| billing, invoice | la facturation, la facture | die Abrechnung, die Rechnung | la facturación, la factura | 請求, 請求書 | 账单, 发票 |
+| free trial | l'essai gratuit | die Testphase | la prueba gratuita | 無料トライアル | 免费试用 |
+| renews (a subscription's next date) | Renouvellement | Verlängerung | Renovación | 次回更新日 | 下次续订 |
+| cancel (a subscription) | résilier, la résiliation | kündigen, die Kündigung | cancelar, la cancelación | 解約 | 取消订阅 |
+| seat (paid per person) | le siège | der Platz | el puesto | シート | 席位 |
+| sign out | se déconnecter | abmelden | cerrar sesión | サインアウト | 退出登录 |
+| enterprise (a shared project list) | l'entreprise | das Unternehmen | la empresa | エンタープライズ | 企业 |
+| roles: Owner, Admin, Member, Viewer | Propriétaire, Admin, Membre, Lecteur | Inhaber, Admin, Mitglied, Leser | Propietario, Administrador, Miembro, Lector | オーナー, 管理者, メンバー, 閲覧者 | 所有者, 管理员, 成员, 查看者 |
+| policies (an enterprise's) | les politiques | die Richtlinien | las políticas | ポリシー | 策略 |
+| install (a Gitnetix install, noun) | l'installation | die Installation | la instalación | インストール環境 | 安装实例 |
+| recovery key, account key | la clé de récupération, la clé du compte | der Wiederherstellungsschlüssel, der Kontoschlüssel | la clave de recuperación, la clave de la cuenta | 回復キー, アカウントキー | 恢复密钥, 账户密钥 |
+| encrypted, encryption | chiffré, le chiffrement | verschlüsselt, die Verschlüsselung | cifrado, el cifrado | 暗号化 | 加密 |
+| backup | la sauvegarde | das Backup | la copia de seguridad | バックアップ | 备份 |
+| live updates (webhooks through the relay) | l'actualisation en direct | die Live-Updates | las actualizaciones en tiempo real | ライブ更新 | 实时更新 |
+| merge (profiles, not Git) | fusionner | zusammenführen | combinar | 統合 | 合并 |
+| security log | le journal de sécurité | das Sicherheitsprotokoll | el registro de seguridad | セキュリティログ | 安全日志 |
+| dev build | le build de développement | der Dev-Build | la compilación de desarrollo | 開発ビルド | 开发构建 |
+| Update and restart | Mettre à jour et redémarrer | Aktualisieren und neu starten | Actualizar y reiniciar | アップデートして再起動 | 更新并重启 |
 
 Notes on the choices:
 
@@ -195,6 +215,10 @@ Notes on the choices:
 - A pull request's state takes `pr|` (`pr|Draft` on the branch map), the pull requests list's groups and filters take `prs|` (`prs|Draft` can be plural: "Brouillons"), and a check's state takes `check|`.
 - Analytics adds `sprint|` (a sprint's dates, tag, state and verdict, and `sprint|S{n}`, its short name on chart axes), `unit|` (the unit a chart counts in), `work|left`, `week|` and `weeks|`, and `ticket|Key` and `ticket|Where` for the CSV columns. `{a}, {b}` joins counts in a list: Japanese writes 、 and Chinese ，. A sprint's scope is not a token's scope: they take different rows.
 - The Ask AI panels' suggested questions are sent to the AI as the question, and it answers in the question's language: translate them as questions a person would type. CSV column headers follow the table views; keep "(h)" as your language writes a unit.
+- The account pages put a feature's state next to its title and take a context for it: `encryption|On`, `sync|On`, `phone|On`, `phone|Off`, `live|Off`, `live|Connected`. `plan|Free` agrees with the language's word for plan (French "Gratuite", for "l'offre"); Pro and Team stay as written. Security log events take `log|` (`log|Signed in`, `log|Joined`, `log|Left`) and read as a log's past participles ("Installation approuvée").
+- Spanish "equipo" is a computer in this catalog, so an enterprise's people are "tus compañeros" and its projects "proyectos de la empresa".
+- A stash's menu (320px at most) puts a hint beside each action: `menu|Pop onto {branch}` with "then drop it" and "Apply onto {branch}" with "keep it". Where "pop" takes two verbs, the menu row says only "apply" and the hint says what happens to the stash: "Appliquer sur {branch}" with "stash supprimé" or "stash conservé", "Auf {branch} anwenden" with "Stash gelöscht" or "Stash behalten". The button under the list keeps the full "Pop onto {branch}".
+- `log level|Error` and `log level|Info` fill a 48px column on the logs page: keep them to one short word.
 
 ## French
 
@@ -272,7 +296,7 @@ For whoever writes or changes English interface text:
 - File sizes go through `bytes()` in `src/lib/format.ts`: the number comes from `Intl` and the unit from the catalog ("{n} KB" is "{n} ko" in French), since `Intl` writes "512 byte" in English.
 - Prices stay in US dollars: `Intl.NumberFormat(lang, { style: "currency", currency: "USD" })`.
 - Sorting by name uses `Intl.Collator(lang)`.
-- Don't end a sentence on a placeholder that can end with an abbreviation's period: a short date (French "déc.", German "Dez.") or an amount (German "16 Pkt.") doubles the sentence's own period. Put another word last, or have the code write the date in full, as the sprint forecast does.
+- Don't end a sentence on a placeholder that can end with an abbreviation's period: a short date (French "déc.", German "Dez."), an amount (German "16 Pkt.") or a relative time from `ago()` (German "vor 5 Min.", "vor 2 Std.") doubles the sentence's own period. Put another word last, or have the code write the date in full, as the sprint forecast does.
 - A language is named in its own language, without a flag: Français, Deutsch, Español, 日本語, 简体中文. Flags stand for countries, not languages.
 
 ## Layout and type

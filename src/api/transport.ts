@@ -7,6 +7,7 @@
 //    browser at the phone address its stand-in (relay.ts), behind the same
 //    commands (`command`).
 
+import { t } from "../i18n";
 import { agentConsent } from "../lib/agentConsent";
 import type { GitnetixEvent } from "./types";
 
@@ -125,21 +126,21 @@ function normalise(url: string) {
 export async function testRemote(url: string, token: string): Promise<Remote> {
   const r = { url: normalise(url), token: token.trim() };
   const health = await fetch(`${r.url}/health`).catch(() => null);
-  if (!health || !health.ok) throw new RpcError("unreachable", `No Gitnetix at ${r.url}`);
+  if (!health || !health.ok) throw new RpcError("unreachable", t("No Gitnetix at {url}", { url: r.url }));
   const res = await fetch(`${r.url}/rpc`, {
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${r.token}` },
     body: JSON.stringify({ method: "app.info", params: {} }),
   });
-  if (res.status === 401) throw new RpcError("unauthorized", "Wrong pairing token");
-  if (!res.ok) throw new RpcError("http", `Companion answered ${res.status}`);
+  if (res.status === 401) throw new RpcError("unauthorized", t("Wrong pairing token"));
+  if (!res.ok) throw new RpcError("http", t("Companion answered {status}", { status: res.status }));
   return r;
 }
 
 export async function rpc<T = unknown>(method: string, params: Record<string, unknown> = {}): Promise<T> {
   // Agents run with their CLI's approvals off by default (Bypass): the first start waits for the user's yes, asked once.
   if ((method === "agents.start" || (method === "items.create" && params.startAgent === true)) && !(await agentConsent())) {
-    throw new RpcError("cancelled", "Agent not started");
+    throw new RpcError("cancelled", t("Agent not started"));
   }
   if (isLocal || relay !== null) {
     try {
@@ -150,7 +151,7 @@ export async function rpc<T = unknown>(method: string, params: Record<string, un
       throw new RpcError(err.code ?? "other", err.message ?? String(e), err.host, err.repo, err.path);
     }
   }
-  if (!remote) throw new RpcError("not_paired", "Not connected to a Gitnetix desktop");
+  if (!remote) throw new RpcError("not_paired", t("Not connected to a Gitnetix desktop"));
   let res: Response;
   try {
     res = await fetch(`${remote.url}/rpc`, {
@@ -159,7 +160,7 @@ export async function rpc<T = unknown>(method: string, params: Record<string, un
       body: JSON.stringify({ method, params }),
     });
   } catch {
-    throw new RpcError("unreachable", `Cannot reach ${remote.url}`);
+    throw new RpcError("unreachable", t("Cannot reach {url}", { url: remote.url }));
   }
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new RpcError(body.code ?? "http", body.message ?? `HTTP ${res.status}`, body.host, body.repo, body.path);
@@ -285,7 +286,7 @@ export async function localHead(path: string) {
 }
 
 /** Native folder picker on desktop; null elsewhere. */
-export async function pickFolders(title = "Choose Git repositories", multiple = true): Promise<string[] | null> {
+export async function pickFolders(title = t("Choose Git repositories"), multiple = true): Promise<string[] | null> {
   if (!isLocal) return null;
   const { open } = await import("@tauri-apps/plugin-dialog");
   const res = await open({ directory: true, multiple, title });

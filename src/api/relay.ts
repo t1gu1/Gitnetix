@@ -9,6 +9,7 @@ import { hkdf } from "@noble/hashes/hkdf.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { concatBytes, randomBytes, utf8ToBytes } from "@noble/hashes/utils.js";
 
+import { t } from "../i18n";
 import { toast } from "../lib/toast";
 import { ACK, b64, BYE, Channel, DATA, Flow, frame, Handshake, HELLO1, HELLO2, HELLO3, hex, key, keys, type Link, Pace, parseLink, RESET, split, unb64, unhex } from "./noise";
 
@@ -45,12 +46,12 @@ const PING = 10_000;
 const SILENT = 25_000;
 
 const error = (code: string, message: string): RelayError => ({ code, message });
-const lost = () => error("unreachable", "The connection to your computer was lost. Try again");
-const unpaired = () => error("not_paired", "Your computer no longer knows this phone. Pair it again");
+const lost = () => error("unreachable", t("The connection to your computer was lost. Try again"));
+const unpaired = () => error("not_paired", t("Your computer no longer knows this phone. Pair it again"));
 /** Not "unreachable", so this phone doesn't connect back by itself and push the other device off, again and again. */
-const replaced = () => error("replaced", "Another device connected with this phone's pairing, so this one stepped back. Pair this phone again to use both");
+const replaced = () => error("replaced", t("Another device connected with this phone's pairing, so this one stepped back. Pair this phone again to use both"));
 /** `offline`: the computer isn't on the relay, so nothing reached it. */
-const offline = (name: string): RelayError => ({ ...error("unreachable", `${name || "Your computer"} is offline. Open Gitnetix on it`), offline: true });
+const offline = (name: string): RelayError => ({ ...error("unreachable", name ? t("{name} is offline. Open Gitnetix on it", { name }) : t("Your computer is offline. Open Gitnetix on it")), offline: true });
 
 const listeners = new Set<(ev: unknown) => void>();
 
@@ -74,12 +75,12 @@ async function call(method: string, api: string, path: string, token?: string, b
       signal: AbortSignal.timeout(30_000),
     });
   } catch {
-    throw error("unreachable", `Can't reach ${api}. Check this phone's connection`);
+    throw error("unreachable", t("Can't reach {api}. Check this phone's connection", { api }));
   }
   const v = await res.json().catch(() => null);
   if (res.ok) return v;
   const code = res.status === 401 ? "unauthorized" : res.status === 402 ? "upgrade" : (v?.code ?? "http");
-  throw error(code, v?.message ?? "The Gitnetix server refused");
+  throw error(code, v?.message ?? t("The Gitnetix server refused the request"));
 }
 
 /** While pairing: the server the scanned code is for, and the account session there once signed in. Saved, since a
@@ -128,7 +129,7 @@ export async function invoke(cmd: string, args: Record<string, unknown> = {}): P
     case "relay_rpc": {
       const p = client ? null : load()[0];
       if (p) client = new Client(p);
-      if (!client) throw error("not_paired", "Not connected to a Gitnetix desktop");
+      if (!client) throw error("not_paired", t("Not connected to a Gitnetix desktop"));
       // A message for an agent while the computer is away waits on the server for it, unless it carries files.
       if (text("method") === "agents.message" && !(args.params as { files?: unknown[] } | undefined)?.files?.length) {
         const away = await client.reach().then(
@@ -151,7 +152,7 @@ export async function invoke(cmd: string, args: Record<string, unknown> = {}): P
     case "relay_switch": {
       const all = load();
       const i = all.findIndex((p) => p.host === text("host"));
-      if (i < 0) throw error("not_paired", "This phone isn't paired with that computer. Scan its QR code");
+      if (i < 0) throw error("not_paired", t("This phone isn't paired with that computer. Scan its QR code"));
       save([all[i], ...all.filter((_, j) => j !== i)]);
       client?.close();
       client = new Client(all[i]);
@@ -176,12 +177,12 @@ async function signIn(api: string) {
 /** Asks the server whether the person entered the code on GitHub. Signs in without an install key, so the phone never
  * waits for approval among the account's installs. */
 async function signInPoll(deviceCode: string) {
-  if (!signing) throw error("invalid", "Scan the pairing code first");
+  if (!signing) throw error("invalid", t("Scan the pairing code first"));
   // Signed in before a reload: GitHub's code is used up, and the session is here.
   if (signing.access) return { status: "done" };
   const v = await call("POST", signing.api, "/v1/auth/github/token", undefined, { deviceCode });
   if (v?.status === "ok") {
-    if (!v.accessToken) throw error("http", "The Gitnetix server sent no session");
+    if (!v.accessToken) throw error("http", t("The Gitnetix server sent no session"));
     setSigning({ ...signing, access: v.accessToken });
     return { status: "done" };
   }
@@ -192,14 +193,14 @@ async function signInPoll(deviceCode: string) {
  * the computer has its 5 phones, `{full: {name, phones}}`: then again with `remove`, the phone picked to make room. */
 async function pair(link: string, name: string, remove?: string) {
   const l = parseLink(link);
-  if (!l) throw error("invalid", "This pairing code is incomplete or not a Gitnetix one");
+  if (!l) throw error("invalid", t("This pairing code is incomplete or not a Gitnetix one"));
   const access = signing?.api === l.api ? signing.access : undefined;
   if (!access) return signIn(l.api);
   const mine = keys();
   let v;
   try {
     // Room made for this phone: the one picked goes first, with this sign-in. Gone already is as good.
-    if (remove && !unhex(remove)) throw error("invalid", "Not a phone of this computer");
+    if (remove && !unhex(remove)) throw error("invalid", t("Not a phone of this computer"));
     if (remove) await call("DELETE", l.api, `/v1/devices/${remove}`, access).catch((e: RelayError) => { if (e.code !== "not_found") throw e; });
     v = await call("POST", l.api, "/v1/pairing/redeem", access, { code: l.code, name, platform: "web", publicKey: b64(mine.public) });
   } catch (e) {
@@ -209,9 +210,9 @@ async function pair(link: string, name: string, remove?: string) {
     // The server doesn't say which. The account has this computer: its 2-minute code ran out while the phone signed in
     // to GitHub, so the sign-in stays and a fresh code pairs right away. Otherwise the next code signs in again.
     if ((e as RelayError).code === "invalid_code") {
-      if (await owns(l, access)) throw error("invalid_code", "This pairing code expired while you signed in. On your computer, copy or scan a new one. You're signed in now, so it pairs right away");
+      if (await owns(l, access)) throw error("invalid_code", t("This pairing code expired while you signed in. On your computer, copy or scan a new one. You're signed in now, so it pairs right away"));
       setSigning(null);
-      throw error("invalid_code", "This code expired, or your computer uses another GitHub account. Scan or paste the code again, and sign in with the account your computer uses");
+      throw error("invalid_code", t("This code expired, or your computer uses another GitHub account. Scan or paste the code again, and sign in with the account your computer uses"));
     }
     throw e;
   }
@@ -220,7 +221,7 @@ async function pair(link: string, name: string, remove?: string) {
   // The server names the computer that made the code, and it must be the QR code's. Then connect now, so a refused
   // handshake shows on the pairing screen. A phone that couldn't pair leaves the account again.
   try {
-    if (v.host?.id !== l.host) throw error("invalid", "This code was made by another computer");
+    if (v.host?.id !== l.host) throw error("invalid", t("This code was made by another computer"));
     await fresh.call("app.info", {});
   } catch (e) {
     fresh.close();
@@ -245,7 +246,7 @@ const owns = (l: Link, access: string) => call("GET", l.api, "/v1/me/computers",
  * code stays good meanwhile: the server checks before it uses it up. */
 async function full(l: Link, access: string) {
   const pc = ((await call("GET", l.api, "/v1/me/computers", access)) as { id: string; name: string; phones?: unknown[] }[] | null)?.find((c) => c.id === l.host);
-  if (!Array.isArray(pc?.phones)) throw error("too_many_devices", "Your computer has as many phones as it can take. Remove one in its Settings, under Gitnetix account");
+  if (!Array.isArray(pc?.phones)) throw error("too_many_devices", t("Your computer has as many phones as it can take. Remove one in its Settings, under Gitnetix account"));
   return { full: { name: pc.name || l.name, phones: pc.phones } };
 }
 
@@ -256,7 +257,7 @@ async function leave(p: Pairing, method: string, params: unknown) {
   const nonce = randomBytes(24);
   const sealed = xchacha20poly1305(secret, nonce).encrypt(utf8ToBytes(JSON.stringify({ id: hex(randomBytes(16)), at: Date.now(), method, params })));
   await call("POST", p.api, "/v1/relay/inbox", p.token, { data: b64(concatBytes(nonce, sealed)) });
-  toast(`${p.name || "Your computer"} is offline. Your message waits for it, encrypted, and reaches the agent when it is back`, "info", 8000);
+  toast(p.name ? t("{name} is offline. Your message waits for it, encrypted, and reaches the agent when it is back", { name: p.name }) : t("Your computer is offline. Your message waits for it, encrypted, and reaches the agent when it is back"), "info", 8000);
   return { ok: true, queued: true };
 }
 
@@ -274,7 +275,7 @@ async function pushState() {
  * README's "Notifications"). Every computer paired here sends with that one subscription. */
 async function setPush(on: boolean) {
   const [p, ...others] = load();
-  if (!p) throw error("not_paired", "Not connected to a Gitnetix desktop");
+  if (!p) throw error("not_paired", t("Not connected to a Gitnetix desktop"));
   client ??= new Client(p);
   const subscription = async () => (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription();
   if (!on) {
@@ -285,8 +286,8 @@ async function setPush(on: boolean) {
     return pushState();
   }
   const me = await call("GET", p.api, "/v1/relay/me", p.token);
-  if (!me?.push) throw error("push_off", "This Gitnetix server sends no notifications");
-  if ((await Notification.requestPermission()) !== "granted") throw error("denied", "Notifications are blocked for this page. Allow them in this site's settings in the browser");
+  if (!me?.push) throw error("push_off", t("This Gitnetix server sends no notifications"));
+  if ((await Notification.requestPermission()) !== "granted") throw error("denied", t("Notifications are blocked for this page. Allow them in this site's settings in the browser"));
   const sw = await navigator.serviceWorker.register("/sw.js");
   await navigator.serviceWorker.ready;
   const key = unb64(me.push);
@@ -429,7 +430,7 @@ class Conn {
       try {
         msg = this.channel.open(f.data);
       } catch {
-        return this.end(error("relay", "The encrypted channel failed. Try again"));
+        return this.end(error("relay", t("The encrypted channel failed. Try again")));
       }
       if (msg) this.deliver(msg);
       // Straight out, not behind the queue, since the computer may be waiting for it to send more.
@@ -519,18 +520,18 @@ async function connect(client: Client): Promise<Conn> {
     if (!opened) {
       // A browser can't read why the relay refused the socket, so the server says it here.
       const why = await call("GET", p.api, "/v1/relay/me", p.token).then(() => null, (e: RelayError) => e);
-      if (why?.code === "unauthorized") throw error("not_paired", "This phone was removed from your account. Pair it again");
-      if (why?.code === "upgrade") throw error("upgrade", "Reaching your computer from anywhere needs the Pro plan");
-      throw error("unreachable", "Can't reach the Gitnetix relay. Check this phone's connection");
+      if (why?.code === "unauthorized") throw error("not_paired", t("This phone was removed from your account. Pair it again"));
+      if (why?.code === "upgrade") throw error("upgrade", t("Reaching your computer from anywhere needs the Pro plan"));
+      throw error("unreachable", t("Can't reach the Gitnetix relay. Check this phone's connection"));
     }
-    const relayed = () => error("unreachable", "Can't reach the Gitnetix relay. Check this phone's connection");
+    const relayed = () => error("unreachable", t("Can't reach the Gitnetix relay. Check this phone's connection"));
     let ready: { type?: string; peers?: { id: string }[] } = {};
     while (ready.type !== "ready") {
       const m = await next(relayed);
       if (typeof m === "string") ready = JSON.parse(m);
     }
     if (!ready.peers?.some((d) => d.id === p.host)) throw offline(p.name);
-    const quiet = () => error("unreachable", "Your computer didn't answer");
+    const quiet = () => error("unreachable", t("Your computer didn't answer"));
     /** The computer's next handshake step of kind `want`, or why none comes. */
     const fromHost = async (want: number) => {
       for (;;) {
@@ -550,7 +551,7 @@ async function connect(client: Client): Promise<Conn> {
     ws.send(frame(host, HELLO1, hs.write()));
     hs.read(await fromHost(HELLO2));
     // The computer must hold the key its QR code showed, or the relay put itself in the middle.
-    if (hex(hs.remote!) !== hex(pinned)) throw error("not_paired", `${p.name} answered with another key than its QR code showed. Pair it again`);
+    if (hex(hs.remote!) !== hex(pinned)) throw error("not_paired", t("{name} answered with another key than its QR code showed. Pair it again", { name: p.name }));
     ws.send(frame(host, HELLO3, hs.write()));
     const channel = new Channel(hs);
     if (!channel.open(await fromHost(DATA))) throw lost();
@@ -561,6 +562,6 @@ async function connect(client: Client): Promise<Conn> {
   } catch (e) {
     ws.onclose = ws.onmessage = null;
     ws.close();
-    throw (e as RelayError).code ? e : error("relay", `The encrypted channel failed: ${e}`);
+    throw (e as RelayError).code ? e : error("relay", t("The encrypted channel failed: {error}", { error: String(e) }));
   }
 }

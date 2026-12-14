@@ -2,6 +2,7 @@ import { Component, type ReactNode, useEffect, useState } from "react";
 import type { Update } from "@tauri-apps/plugin-updater";
 
 import { isPhoneApp } from "../api/transport";
+import { t, useLang } from "../i18n";
 import { trackError } from "../lib/usage";
 import { checkUpdate, updatePage } from "./UpdatePrompt";
 import { ErrorBox } from "./ui";
@@ -22,6 +23,8 @@ export class Crash extends Component<{ children: ReactNode }, { error?: unknown 
 }
 
 function Crashed({ error }: { error: unknown }) {
+  // Outside the app's root, which re-renders the rest when the language loads or changes.
+  useLang();
   const [update, setUpdate] = useState<Update | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<unknown>(null);
@@ -43,13 +46,13 @@ function Crashed({ error }: { error: unknown }) {
   };
   return (
     <div className="empty" style={{ maxWidth: 640, margin: "12vh auto 0", display: "grid", gap: 14, fontFamily: "var(--sans)" }}>
-      <strong style={{ color: "var(--fg)", fontSize: 15 }}>Gitnetix could not show this window</strong>
+      <strong style={{ color: "var(--fg)", fontSize: 15 }}>{t("Gitnetix could not show this window")}</strong>
       <ErrorBox error={error} />
       {update && (
         <>
-          <span>Gitnetix {update.version} is out and may fix this.</span>
+          <span>{t("Gitnetix {version} is out and may fix this.", { version: update.version })}</span>
           <button type="button" className="btn btn-primary btn-md" style={{ justifySelf: "center" }} disabled={busy} onClick={install}>
-            {busy ? "Downloading…" : "Update and restart"}
+            {busy ? t("Downloading…") : t("Update and restart")}
           </button>
         </>
       )}

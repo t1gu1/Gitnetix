@@ -236,15 +236,15 @@ export function ProfileDialog({ profile, from, menu, onClose }: { profile?: User
   };
   return (
     <Modal
-      title={profile ? "Edit profile" : "New profile"}
-      sub={profile ? undefined : "Its own Git identity, projects, connections, AI setup and settings"}
+      title={profile ? t("Edit profile") : t("New profile")}
+      sub={profile ? undefined : t("Its own Git identity, projects, connections, AI setup and settings")}
       onClose={onClose}
       width={500}
       footer={
         <>
           <button type="submit" form="profile-form" className="btn btn-md btn-primary" disabled={!f.name || !f.ready || save.isPending}>
             {save.isPending && <span className="spinner" />}
-            {profile ? "Save" : "Create and switch"}
+            {profile ? t("Save") : t("Create and switch")}
           </button>
         </>
       }
@@ -253,15 +253,15 @@ export function ProfileDialog({ profile, from, menu, onClose }: { profile?: User
         {f.fields}
         {!profile && (
           <div className="field">
-            <span className="flabel" id="profile-start">Start with</span>
+            <span className="flabel" id="profile-start">{t("Start with")}</span>
             <div role="radiogroup" aria-labelledby="profile-start" className="col" style={{ gap: 6 }}>
               {[undefined, ...list].map((p) => (
                 <button key={p?.id ?? ""} type="button" className="radio-card" role="radio" aria-checked={start === (p?.id ?? "")} style={{ alignItems: "center" }} onClick={() => setStart(p?.id ?? "")}>
                   <span className="radio-dot" />
                   {p && <Avatar profile={p} size={22} />}
                   <span className="col" style={{ gap: 2, minWidth: 0 }}>
-                    <span className="ellipsis" style={{ fontWeight: 500 }}>{p ? `A copy of ${p.name}` : "A fresh start"}</span>
-                    <span className="hint">{p ? "Its projects, connections and tokens, AI setup and settings" : "No projects or connections yet, a short setup follows"}</span>
+                    <span className="ellipsis" style={{ fontWeight: 500 }}>{p ? t("A copy of {name}", { name: p.name }) : t("A fresh start")}</span>
+                    <span className="hint">{p ? t("Its projects, connections and tokens, AI setup and settings") : t("No projects or connections yet, a short setup follows")}</span>
                   </span>
                 </button>
               ))}
@@ -281,9 +281,9 @@ export function DeleteProfile({ profile, onClose }: { profile: UserProfile; onCl
   const next = profile.id === active?.id ? list.find((p) => p.id !== profile.id) : undefined;
   return (
     <Confirm
-      title="Delete profile"
+      title={t("Delete profile")}
       sub={profile.name}
-      action="Delete profile"
+      action={t("Delete profile")}
       busy={del.isPending}
       onBack={onClose}
       onConfirm={() =>
@@ -299,8 +299,9 @@ export function DeleteProfile({ profile, onClose }: { profile: UserProfile; onCl
         )
       }
     >
-      Gitnetix forgets its project list, connections and saved tokens, AI setup and settings. The repositories stay on disk.
-      {next && ` You go on with ${next.name}.`}
+      {next
+        ? t("Gitnetix forgets its project list, connections and saved tokens, AI setup and settings. The repositories stay on disk. You go on with {name}.", { name: next.name })
+        : t("Gitnetix forgets its project list, connections and saved tokens, AI setup and settings. The repositories stay on disk.")}
     </Confirm>
   );
 }
@@ -315,8 +316,8 @@ export function ProfileSplash() {
     arrival.next = null;
     if (!shown) return;
     if (shown.menu) nav.go({ name: "menu" });
-    const t = setTimeout(() => setOn(false), 1400);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => setOn(false), 1400);
+    return () => clearTimeout(timer);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   if (!on || !shown) return null;
   // As listed, with the Git identity its avatar shows: a switch from another window sends the profile without it.
@@ -325,7 +326,7 @@ export function ProfileSplash() {
     <div className="profile-splash" role="status">
       <Avatar profile={p} size={88} />
       <strong>{p.name}</strong>
-      <span>Profile switched</span>
+      <span>{t("Profile switched")}</span>
     </div>,
     document.body,
   );

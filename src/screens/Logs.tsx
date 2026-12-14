@@ -7,10 +7,17 @@ import { Icon } from "../components/Icon";
 import { PageTools, SheetBox, SheetRow, tilde } from "../components/Sheet";
 import { devVersion } from "../components/UpdatePrompt";
 import { Seg } from "../components/ui";
+import { locale, num, t } from "../i18n";
 import { copyToClipboard } from "../lib/toast";
 
 const line = (e: LogEntry) => `${new Date(e.at).toLocaleString()} ${e.error ? "ERROR " : ""}${e.text}`;
-const time = (at: string) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+// Made once per language: the page shows up to 2,000 entries.
+const times = new Map<string, Intl.DateTimeFormat>();
+function time(at: string) {
+  let f = times.get(locale());
+  if (!f) times.set(locale(), (f = new Intl.DateTimeFormat(locale(), { hour: "2-digit", minute: "2-digit", second: "2-digit" })));
+  return f.format(new Date(at));
+}
 
 /** An entry's text: a call's arguments faint ("Will attempt to x.y {…}"), an error's lines after its first faint too. */
 function EntryText({ e }: { e: LogEntry }) {
@@ -56,33 +63,33 @@ export function LogsPane() {
   return (
     <div className="lgs">
       <div className="lgs-top">
-        <section className="sheet-box" aria-label="This run">
+        <section className="sheet-box" aria-label={t("This run")}>
           <header className="sheet-h">
-            <h2 className="wtp-help" data-tip="Every action the app attempts and every error, since it started. Copy it to share with an agent." tabIndex={0}>
-              This run
+            <h2 className="wtp-help" data-tip={t("Every action the app attempts and every error, since it started. Copy it to share with an agent.")} tabIndex={0}>
+              {t("This run")}
             </h2>
-            {log[0] && <span className="hint">since {time(log[0].at)}</span>}
+            {log[0] && <span className="hint">{t("since {time}", { time: time(log[0].at) })}</span>}
             <PageTools>
               <button className="btn btn-sm" disabled={!log.length} onClick={() => copyToClipboard(log.map(line).join("\n"))}>
                 <Icon name="copy" size={12} />
-                Copy all
+                {t("Copy all")}
               </button>
               <button className="btn btn-sm btn-ghost" disabled={!log.length} onClick={() => clear.mutate({})}>
                 <Icon name="trash" size={12} />
-                Clear
+                {t("Clear")}
               </button>
             </PageTools>
           </header>
           <div className="sheet-col">
-            <p className="hint sheet-lab-tip">Every action the app attempts and every error, since it started. Copy it to share with an agent.</p>
-            <SheetRow label="Entries">
-              <span className="sheet-v">{log.length.toLocaleString()}</span>
+            <p className="hint sheet-lab-tip">{t("Every action the app attempts and every error, since it started. Copy it to share with an agent.")}</p>
+            <SheetRow label={t("Entries")}>
+              <span className="sheet-v">{num(log.length)}</span>
             </SheetRow>
-            <SheetRow label="Errors">
-              <span className={`sheet-v${errors ? " lgs-err" : " none"}`}>{errors.toLocaleString()}</span>
+            <SheetRow label={t("Errors")}>
+              <span className={`sheet-v${errors ? " lgs-err" : " none"}`}>{num(errors)}</span>
             </SheetRow>
             {version && (
-              <SheetRow label="Version">
+              <SheetRow label={t("Version")}>
                 <span className="sheet-v mono">
                   v{version}
                   {devVersion && " dev"}
@@ -91,31 +98,31 @@ export function LogsPane() {
             )}
           </div>
         </section>
-        <SheetBox title="On disk" sub="every run">
+        <SheetBox title={t("On disk")} sub={t("every run")}>
           <div className="sheet-col">
-            <SheetRow label="File" tip={file ? undefined : "In Gitnetix's data folder on the computer"}>
+            <SheetRow label={t("File")} tip={file ? undefined : t("In Gitnetix's data folder on the computer")}>
               <span className="sheet-v mono" title={file ?? undefined}>
                 {file ? tilde(file) : "logs/gitnetix.log"}
               </span>
               {file && (
-                <button className="btn btn-ghost btn-icon btn-sm lgs-copy" aria-label="Copy the path" data-tip="Copy the path" onClick={() => copyToClipboard(file)}>
+                <button className="btn btn-ghost btn-icon btn-sm lgs-copy" aria-label={t("Copy the path")} data-tip={t("Copy the path")} onClick={() => copyToClipboard(file)}>
                   <Icon name="copy" size={12} />
                 </button>
               )}
             </SheetRow>
-            <SheetRow label="Older" tip="Past 5 MB the log moves to this file beside it and a new one starts">
+            <SheetRow label={t("log file|Older")} tip={t("Past 5 MB the log moves to this file beside it and a new one starts")}>
               <span className="sheet-v mono">gitnetix.old.log</span>
             </SheetRow>
           </div>
         </SheetBox>
       </div>
-      <section className="sheet-box lgs-entries" aria-label="Entries">
+      <section className="sheet-box lgs-entries" aria-label={t("Entries")}>
         <header className="sheet-h">
-          <h2>Entries</h2>
-          <span className="hint">newest last</span>
+          <h2>{t("Entries")}</h2>
+          <span className="hint">{t("newest last")}</span>
           <span className="sheet-aside">
-            <Seg label="Show" value={only} onChange={setOnly} options={[{ value: "all", label: "All" }, { value: "errors", label: `Errors · ${errors.toLocaleString()}` }]} />
-            <input className="input lgs-find" type="search" data-no-mic aria-label="Find in the entries" placeholder="Find" value={find} onChange={(e) => setFind(e.target.value)} />
+            <Seg label={t("Show")} value={only} onChange={setOnly} options={[{ value: "all", label: t("entries|All") }, { value: "errors", label: t("Errors · {n}", { n: num(errors) }) }]} />
+            <input className="input lgs-find" type="search" data-no-mic aria-label={t("Find in the entries")} placeholder={t("Find")} value={find} onChange={(e) => setFind(e.target.value)} />
           </span>
         </header>
         <div ref={box} className="lgs-lines" role="log">
@@ -123,15 +130,15 @@ export function LogsPane() {
             shown.map((e, i) => (
               <div key={i} className="lgs-l" data-error={e.error || undefined} data-done={e.text.startsWith("Done ") || undefined}>
                 <span className="lgs-t">{time(e.at)}</span>
-                <span className="lgs-lv">{e.error ? "Error" : "Info"}</span>
+                <span className="lgs-lv">{e.error ? t("log level|Error") : t("log level|Info")}</span>
                 <EntryText e={e} />
-                <button className="btn btn-ghost btn-sm btn-icon lgs-l-copy" aria-label="Copy this entry" data-tip="Copy this entry" onClick={() => void copyToClipboard(line(e))}>
+                <button className="btn btn-ghost btn-sm btn-icon lgs-l-copy" aria-label={t("Copy this entry")} data-tip={t("Copy this entry")} onClick={() => void copyToClipboard(line(e))}>
                   <Icon name="copy" size={13} />
                 </button>
               </div>
             ))
           ) : (
-            <p className="hint lgs-none">{log.length ? "No entry matches." : "Nothing logged yet."}</p>
+            <p className="hint lgs-none">{log.length ? t("No entry matches.") : t("Nothing logged yet.")}</p>
           )}
         </div>
       </section>

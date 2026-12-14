@@ -5,10 +5,21 @@ import type { FileCommit } from "../api/types";
 import { Avatar } from "../components/Avatar";
 import { Icon } from "../components/Icon";
 import { Empty, ErrorBox, Loading } from "../components/ui";
-import { ago, plural } from "../lib/format";
+import { locale, t, tn, tx } from "../i18n";
+import { ago } from "../lib/format";
 
 /** Commits fetched at a time: scrolling near the end of the list asks for this many more. */
 const PAGE = 200;
+
+let stamps: [string, Intl.DateTimeFormat] | undefined;
+/** A row's date and time in full, in the interface language. Made once per language: a list holds hundreds of rows. */
+export function stamp(iso: string) {
+  const at = Date.parse(iso);
+  if (Number.isNaN(at)) return "";
+  const l = locale();
+  if (stamps?.[0] !== l) stamps = [l, new Intl.DateTimeFormat(l, { year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" })];
+  return stamps[1].format(at);
+}
 
 /**
  * The commits of a branch that changed one file, renames followed, in place of the file list. One is always picked
@@ -70,13 +81,13 @@ export function FileHistory({
     <>
       <div className="pane-head">
         <span className="row" style={{ gap: 6, minWidth: 0 }}>
-          <button className="btn btn-sm btn-icon pane-back" aria-label="Back to the timeline" data-tip="Back to the timeline (Esc)" onClick={onBack}>
+          <button className="btn btn-sm btn-icon pane-back" aria-label={t("Back to the timeline")} data-tip={t("Back to the timeline (Esc)")} onClick={onBack}>
             <Icon name="back" size={13} />
           </button>
           <Icon name="history" size={13} className="faint" />
           <span className="mono ellipsis" style={{ fontSize: 12.5 }}>{path}</span>
         </span>
-        {log.data && <span className="faint" style={{ fontSize: 11.5, whiteSpace: "nowrap" }}>{plural(list.length, "commit")}</span>}
+        {log.data && <span className="faint" style={{ fontSize: 11.5, whiteSpace: "nowrap" }}>{tn(list.length, "{n} commit", "{n} commits")}</span>}
       </div>
       <div className="scroll commits commit-list" style={{ flex: "1 1 auto" }}>
         {log.isLoading && <Loading />}
@@ -85,18 +96,18 @@ export function FileHistory({
           <button key={c.sha} className="commit-row" aria-pressed={c.sha === selected} onClick={() => onPick(c)}>
             {(c.status !== "M" || c.tags.length > 0) && (
               <span className="commit-tags">
-                {c.tags.map((t) => (
-                  <span key={t} className="commit-tag mono" title={`Tag ${t}`}>
+                {c.tags.map((tag) => (
+                  <span key={tag} className="commit-tag mono" title={t("Tag {tag}", { tag })}>
                     <Icon name="tag" size={10} stroke={1.6} />
-                    {t}
+                    {tag}
                   </span>
                 ))}
-                {c.status === "A" && <span className="tag accent">created</span>}
-                {c.status === "D" && <span className="tag">deleted</span>}
+                {c.status === "A" && <span className="tag accent">{t("file|created")}</span>}
+                {c.status === "D" && <span className="tag">{t("file|deleted")}</span>}
                 {c.status === "R" && (
                   <>
-                    <span className="tag">renamed</span>
-                    <span className="mono faint ellipsis" style={{ fontSize: 11, minWidth: 0 }}>from {c.from}</span>
+                    <span className="tag">{t("file|renamed")}</span>
+                    <span className="mono faint ellipsis" style={{ fontSize: 11, minWidth: 0 }}>{t("from {path}", { path: c.from ?? "" })}</span>
                   </>
                 )}
               </span>
@@ -106,7 +117,7 @@ export function FileHistory({
               <Avatar name={c.author} email={c.email} size={14} />
               <span className="ellipsis">{c.author}</span>
               <span className="mono">{c.sha.slice(0, 7)}</span>
-              <span title={new Date(c.date).toLocaleString()} style={{ whiteSpace: "nowrap" }}>{ago(c.date)}</span>
+              <span title={stamp(c.date)} style={{ whiteSpace: "nowrap" }}>{ago(c.date)}</span>
               <span className="grow" />
               <span className="mono" style={{ whiteSpace: "nowrap" }}>
                 {c.additions > 0 && <span className="c-add">+{c.additions}</span>} {c.deletions > 0 && <span className="c-del">−{c.deletions}</span>}
@@ -114,11 +125,11 @@ export function FileHistory({
             </span>
           </button>
         ))}
-        {log.data && list.length === 0 && <Empty>No commit on <span className="mono">{branch}</span> changed this file yet.</Empty>}
+        {log.data && list.length === 0 && <Empty>{tx("No commit on {branch} changed this file yet.", { branch: <span className="mono">{branch}</span> })}</Empty>}
         {log.isPlaceholderData && <Loading />}
         {more && (
           <button ref={end} className="btn btn-ghost btn-sm" style={{ alignSelf: "center", margin: 8 }} onClick={() => setLimit((l) => l + PAGE)}>
-            Load older commits
+            {t("Load older commits")}
           </button>
         )}
       </div>

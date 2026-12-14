@@ -64,7 +64,7 @@ Moved out of step 1:
 
 ### Step 2. Interface text, screen by screen
 
-Most seen first: onboarding and welcome, workspace (branch map, branch card and its dialogs), agent panel, menu and settings, pull requests, tickets, release notes, analytics with sprints and weekly, worktrees, stash, file history, templates, account, update prompt, logs page, desktop notifications (`src/api/hooks.ts`).
+Most seen first: onboarding and welcome, workspace (branch map, branch card and its dialogs), agent panel, menu and settings, pull requests, tickets, release notes, analytics with sprints and weekly, worktrees, stash, file history, templates, account, update prompt, logs page, desktop notifications (`src/api/hooks.ts`), then the submodules page, the docs page and usage stats.
 
 Each batch is one change. Wrap the texts in `t()`, translate them into the five catalogs following the skill, run `check:i18n`, and screenshot the batch in each language and in the pseudo-language with the headless setup of `scripts/ui-branch-check.mjs`. The owner reads the French screenshots.
 
@@ -156,11 +156,30 @@ Left for later batches:
 - A detached worktree's discard, merge and abort dialogs name it "(detached)" in English: they get the branch value, not the shown name (`nameOf()` in `src/screens/Worktrees.tsx`).
 - The weekly report counts bugs by their type's name (`isBug()` in `src/screens/Weekly.tsx`: Bug, Bogue, défaut, defect). A Jira site in Chinese or Japanese names them otherwise, so their bugs go uncounted.
 
+Batch 10, the screens left (done 2026-12-14): the stash list with its menu and drop dialogs, a file's history, Settings › Templates with the template editor, the Gitnetix account pages (sign-in, plan and billing, encryption key, sync and its conflicts, live updates, backups, phones, computers, enterprises with their members, projects, policies and templates, the security log), the phone's pairing screen and the relay's errors, the update prompt, the logs page, the crash screen, the desktop notifications, the Git login and fork dialogs, and the profile form's last texts. 597 texts in each catalog, 4,022 in all.
+
+- Dates and times follow the interface language: the logs page, the update prompt's release dates, the account's dates and a file's history (before, the system's language).
+- Whole sentences: the update prompt's subtitle is 8 sentences (a dev build or a release, past the kill switch or not, how far behind), and each agent notification is one sentence with the branch and one without (`tell()` in `src/api/hooks.ts`).
+- Lists of names and files join the interface language's way with `list()` ("A, B and C").
+- Stays English: GitHub's release notes in the update prompt; the log entries, which the engine writes; a new template's default body, which is the prompt AI gets; the phone names the app sends to the back-end; what people and servers write (logins, device names, stash messages). From the engine (step 3): the template kinds with their variable hints and rules, the built-in templates' names and bodies, the preview's source line (`crates/core/src/templates.rs`, `app.rs`), the settings' name in a sync conflict, "Gitnetix settings" (`crates/core/src/account.rs`), and the native phone app's relay errors (`crates/relay/src/phone.rs`).
+- New contexts: `stash|Drop`, `stashes|All {n}`, `file|created`, `file|deleted`, `file|renamed`, `skill|On`, `release|Latest`, `release|Yours`, `entries|All`, `authors|All`, `log file|Older`, `log level|Error`, `log level|Info`, `encryption|On`, `sync|On`, `phone|On`, `phone|Off`, `live|Off`, `live|Connected`, `projects|Locked`, `policies|None`, `enterprise|New`, `profiles|Merge`, `profiles|Keep this computer's`, `noun|Mix`, `backup|Restore`, `plan|Free`, `log|Signed in`, `log|Joined`, `log|Left`, `menu|Pop onto {branch}`.
+- English fixed on the way: "Team, 1 seat"; "Applied onto main with 1 conflict: resolve it…"; removing a computer with one phone says "its phone pairs again"; "Deletes this stash made 3d ago" (it read as a deletion 3 days ago); "Rename computer"; the security logs' range reads "Last 12 months", not "Last year"; the No Bypass policy names the "Auto-approve" mode and the signed commits policy the profile's "Sign commits with my SSH key" switch; "The Gitnetix server refused the request"; and a sign-in row's tip says it holds no computer's key.
+- German puts a relative time in parentheses when it would end a sentence: `ago()` writes "vor 5 Min.", whose period doubled the sentence's ("{tag}, das neueste Release: „…“ (vor 5 Min.).").
+- 266 German texts are more than 1.5 times the English (210 before this batch).
+- Room: the stash menu (320px at most) gives the pop row its own key, `menu|Pop onto {branch}`, so French, German and Spanish say "apply" there and the hint says the stash goes; the button under the list keeps the whole "Pop onto {branch}". The enterprise invite field fills its row: it had the browser's 20 characters, too few for "GitHub-Benutzername oder E-Mail".
+- `AuthorFilter` (`src/components/AuthorFilter.tsx`) has no caller: its texts are translated, but no screen shows them.
+
+Left for later batches:
+
+- The phone's first pairing screen (`src/App.tsx:46` and `:66`) shows before any computer's language is known, so it stays English.
+- Not wrapped yet: the Submodules page (`src/screens/Submodules.tsx`) with the submodule commit box (`SubmoduleCommit` in `src/screens/Workspace.tsx`), the Docs page (`src/screens/Docs.tsx`), and Usage stats, which only the app's creator sees (`src/screens/UsageStats.tsx`, `src/lib/usageStats.ts`).
+
 ### Step 3. Engine messages
 
 - `msg!("{branch} is checked out in {path}", branch = …, path = …)` keeps the English template and its values apart. `Display` stays English, so logs stay English. `rpc.rs` translates the message for the window into the interface language, from catalogs in the same format (`crates/core/i18n/*.json`, built in with `include_str!`).
 - Errors users see first: `Invalid`, `NotFound`, `Refused`, `WouldOverwrite`, `NotConnected`, `NoPushAccess`, `NotRepo`, `Upgrade`. Git's stderr inside them stays as git wrote it.
 - Phone push text in `crates/core/src/phone.rs`.
+- Templates: the kinds with their variable hints and rules, the built-in templates' names and bodies, and the preview's source line (`crates/core/src/templates.rs`, `app.rs`). The sync conflict's "Gitnetix settings" (`crates/core/src/account.rs`). The native phone app's relay errors (`crates/relay/src/phone.rs`).
 - Analytics: the Commits tab's key figures (`crates/core/src/analytics.rs`: label, value and comparison), the "Unassigned" person of the sprint and weekly reports (`crates/core/src/tickets/mod.rs`), and the trackers' sync errors (`SprintReport.errors`, `WeeklyReport.errors`).
 - Back-end errors: the app and the site map known codes to their own text. An unknown code shows the server's English message.
 
