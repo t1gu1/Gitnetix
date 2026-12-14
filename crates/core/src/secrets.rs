@@ -1,6 +1,7 @@
-//! API keys and tokens. Stored in the OS keychain when available; otherwise
-//! in a 0600 file next to the config (mobile / headless builds). Until the app
-//! opens its own folder they only last the run: tests never touch the user's.
+//! API keys and tokens. Stored in the OS keychain when available; otherwise, or
+//! for a debug build on its own `GITNETIX_HOME`, in a 0600 file next to the config
+//! (mobile / headless builds). Until the app opens its own folder they only last
+//! the run: tests never touch the user's.
 
 use crate::error::{Error, Result};
 use std::collections::HashMap;
@@ -190,24 +191,28 @@ mod imp {
 
     static VAULT: LazyLock<Vault> = LazyLock::new(|| Vault::new(&OS, WAIT));
 
+    /// A debug build on its own `GITNETIX_HOME`: a session's test server, `bun app:two`, `check:ui-branches`. macOS asks
+    /// again for each rebuilt binary, so a dozen of them stacked a dozen prompts; their tokens stay in a file there.
+    static SANDBOX: LazyLock<bool> = LazyLock::new(|| cfg!(debug_assertions) && std::env::var_os("GITNETIX_HOME").is_some());
+
     pub fn get(key: &str) -> Result<Option<String>> {
-        VAULT.get(key)
+        if *SANDBOX { super::file::get(key) } else { VAULT.get(key) }
     }
 
     pub fn set(key: &str, value: &str) -> Result<()> {
-        VAULT.set(key, value)
+        if *SANDBOX { super::file::set(key, value) } else { VAULT.set(key, value) }
     }
 
     pub fn delete(key: &str) -> Result<()> {
-        VAULT.delete(key)
+        if *SANDBOX { super::file::delete(key) } else { VAULT.delete(key) }
     }
 
     pub fn reload() -> Result<()> {
-        VAULT.reload()
+        if *SANDBOX { super::file::reload() } else { VAULT.reload() }
     }
 
     pub fn keys() -> Result<Vec<String>> {
-        VAULT.keys()
+        if *SANDBOX { super::file::keys() } else { VAULT.keys() }
     }
 
     impl Vault {
@@ -505,8 +510,8 @@ mod imp {
     }
 }
 
-#[cfg(not(feature = "keychain"))]
-mod imp {
+/// Secrets in a 0600 file in the data folder, read again on each call: copies of the app on one folder see each other's.
+mod file {
     use super::*;
     use std::collections::BTreeMap;
 
@@ -549,6 +554,9 @@ mod imp {
         Ok(load().into_keys().collect())
     }
 }
+
+#[cfg(not(feature = "keychain"))]
+use file as imp;
 
 /// Off until the app opens its own folder: till then secrets stay in `RUN_ONLY`, a test's among them.
 static SAVED: AtomicBool = AtomicBool::new(false);

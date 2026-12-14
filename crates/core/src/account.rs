@@ -245,8 +245,9 @@ pub(crate) async fn answer(res: reqwest::Response) -> Result<Value> {
 static RENEWING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// The other copies of the app on this computer (a dev build next to the installed one, the headless server) renew
-/// from the same keychain item: they take turns on a file too, whatever `GITNETIX_HOME` each uses. None while the
-/// tokens only last the run (tests), or when the file can't be locked: then this copy renews as before.
+/// from the same keychain item: they take turns on a file too, whatever `GITNETIX_HOME` each uses (a debug build on
+/// its own keeps its tokens in a file there, and only waits its turn). None while the tokens only last the run (tests),
+/// or when the file can't be locked: then this copy renews as before.
 async fn other_copies_turn() -> Option<std::fs::File> {
     if !secrets::saved_for_good() {
         return None;

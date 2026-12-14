@@ -88,7 +88,8 @@ cargo run -p gitnetix-server
 ```
 
 Config lives in `~/Library/Application Support/gitnetix` (macOS), `~/.config/gitnetix` (Linux),
-or `$GITNETIX_HOME`. API keys and tokens go to the OS keychain.
+or `$GITNETIX_HOME`. API keys and tokens go to the OS keychain; a debug build on its own `$GITNETIX_HOME` (a test
+server, `bun run app:two`) keeps them in `secrets.json` there and never asks for the keychain.
 
 ## Mobile (management app)
 
