@@ -14,6 +14,8 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+## [0.47.3] - 2026-12-14
+
 ### Fixed (App)
 - Fixed a bug in dev mode when testing the app.
 
