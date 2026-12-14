@@ -15,7 +15,7 @@ the in-app update prompt.
 ## [Unreleased]
 
 ### Fixed (App)
-- Debug sandbox tokens are now stored in a file instead of the keychain.
+- Fixed a bug in dev mode when testing the app.
 
 ## [0.47.2] - 2026-12-12
 
