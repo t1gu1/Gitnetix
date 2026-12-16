@@ -14,6 +14,8 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+## [0.47.4] - 2026-12-15
+
 ### Fixed (App)
 - Template models now map to the model name the selected provider lists, and fall back to the route's model when the provider lacks it.
 - Jira image attachments no longer fail with a 406 error, because requests now include a wildcard fallback in the Accept header.
