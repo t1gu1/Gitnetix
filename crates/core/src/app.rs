@@ -3278,6 +3278,11 @@ impl Gitnetix {
     /// ~2 s sooner and on a fraction of the tokens: the prompt already holds the diff, commits or conflicted file.
     /// Agents still read CLAUDE.md, in their worktree.
     async fn ask(&self, task: &str, t: &Template, vars: BTreeMap<String, String>, lang: &str, cwd: Option<&Path>) -> Result<String> {
+        // The CLI's model list first, so `route` can give the template's model the provider's name for it.
+        let first = self.route(task, None)?;
+        if first.method == ConnectMethod::Cli {
+            ai::warm(&first.provider).await;
+        }
         let r = self.route(task, Some(t))?;
         let prompt = templates::render(t, &vars, &self.gen_lang(lang));
         self.complete(task, &r, &prompt, cwd).await
@@ -9461,8 +9466,8 @@ impl Gitnetix {
         let (note, projects) = commit_projects(&git, &kept, to).await;
         t.body.push_str(&note);
         let vars = release_vars(&git, from, to, &kept, inc.tickets, &projects).await;
-        let r = self.route("release", Some(&t))?;
         let out = self.ask("release", &t, vars, language, None).await?;
+        let r = self.route("release", Some(&t))?;
         Ok((out, format!("{} · {} commits read", r.label(), kept.len())))
     }
 

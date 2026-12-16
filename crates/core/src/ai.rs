@@ -139,9 +139,13 @@ pub fn resolve_route(cfg: &AiConfig, route: Route, template_model: Option<&str>)
         .cloned()
         .or_else(detected)
         .ok_or_else(|| Error::NotConnected(format!("AI provider {provider} is not set up")))?;
+    // A template's model comes from Claude's list: the provider's own name for it, or the route's model when it lacks it.
+    // shortcut: kept as typed while the provider's list is unknown (not read yet, Mistral, Other); fit it there too if they break.
+    let listed = known_models(&provider);
+    let template_model = template_model.filter(|s| !s.is_empty()).and_then(|t| {
+        if listed.is_empty() { Some(t.to_string()) } else { listed.iter().find(|m| same_model(&m.id, t)).map(|m| m.id.clone()) }
+    });
     let model = template_model
-        .filter(|s| !s.is_empty())
-        .map(String::from)
         .or(route.model.filter(|s| !s.is_empty()))
         .unwrap_or(conf.model.clone());
     let effort = route.effort.filter(|s| !s.is_empty()).unwrap_or(conf.effort.clone());
@@ -156,16 +160,20 @@ pub fn recommended(provider: &str, models: &[ModelInfo]) -> BTreeMap<String, Rou
     if provider == "claude" {
         return claude;
     }
-    let same = |a: &str, b: &str| a.replace('.', "-") == b.replace('.', "-");
     claude
         .into_iter()
         .filter_map(|(task, r)| {
             let want = r.model?;
-            let m = models.iter().find(|m| same(&m.id, &want))?;
+            let m = models.iter().find(|m| same_model(&m.id, &want))?;
             let effort = r.effort.filter(|e| m.efforts.contains(e));
             Some((task, Route { provider: Some(provider.into()), model: Some(m.id.clone()), effort, ..Default::default() }))
         })
         .collect()
+}
+
+/// The same model under two providers' names: Claude's `claude-haiku-5-5` is Copilot's `claude-haiku-5.5`.
+fn same_model(a: &str, b: &str) -> bool {
+    a.replace('.', "-") == b.replace('.', "-")
 }
 
 /// The effort to pass the CLI: one the model takes, else none, so the CLI uses the model's default.
@@ -1015,6 +1023,28 @@ mod tests {
         assert_eq!(r.model, "claude-haiku-5-5");
         let r = resolve(&cfg, "commit", Some("claude-opus-5-5")).unwrap();
         assert_eq!(r.model, "claude-opus-5-5");
+    }
+
+    #[test]
+    fn fits_a_templates_claude_model_to_the_provider() {
+        // A release template kept Claude's `claude-haiku-5-5` after AI setup moved to Copilot.
+        let mut cfg = AiConfig::default();
+        cfg.default_provider = "copilot".into();
+        cfg.providers.insert("copilot".into(), ProviderConf { model: "gpt-5.6-sol".into(), ..Default::default() });
+        cfg.providers.insert("mistral".into(), ProviderConf::default());
+        cfg.routing.insert("release".into(), Route { provider: Some("copilot".into()), model: Some("claude-sonnet-5.5".into()), ..Default::default() });
+        // A provider whose list is unknown gets the model as typed.
+        let mistral = Route { provider: Some("mistral".into()), ..Default::default() };
+        assert_eq!(resolve_route(&cfg, mistral, Some("claude-haiku-5-5")).unwrap().model, "claude-haiku-5-5");
+        let list = ["claude-haiku-5.5", "claude-sonnet-5.5"].map(|id| ModelInfo { id: id.into(), label: id.into(), efforts: vec![] }).to_vec();
+        LISTED.lock().unwrap().insert("copilot".into(), (Instant::now(), list));
+        assert_eq!(resolve(&cfg, "release", Some("claude-haiku-5-5")).unwrap().model, "claude-haiku-5.5");
+        // A model Copilot lacks: the route's, then the provider's.
+        assert_eq!(resolve(&cfg, "release", Some("claude-fable-5-2")).unwrap().model, "claude-sonnet-5.5");
+        cfg.routing.remove("release");
+        assert_eq!(resolve(&cfg, "release", Some("claude-fable-5-2")).unwrap().model, "gpt-5.6-sol");
+        // Claude's own list still takes its ids.
+        assert_eq!(resolve(&AiConfig::default(), "release", Some("claude-haiku-5-5")).unwrap().model, "claude-haiku-5-5");
     }
 
     #[test]
