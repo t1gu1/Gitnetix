@@ -17,7 +17,7 @@ const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /**
  * Local open branches under `name`, each one before the branches under it. Merged and shipped branches, ones only
- * on origin and ones an agent is working on are left out, with the branches under them; so is the default branch, filed
+ * on origin, ones the git host protects and ones an agent is working on are left out, with the branches under them; so is the default branch, filed
  * under a less advanced trunk for the map only (main under prod).
  */
 export function childrenOf(branches: BranchView[], name: string, defaultBranch: string): Child[] {
@@ -27,7 +27,7 @@ export function childrenOf(branches: BranchView[], name: string, defaultBranch: 
     for (const b of branches) {
       if (b.parent !== parent || seen.has(b.name)) continue;
       seen.add(b.name);
-      if (!b.local || !b.exists || b.merged || b.shipped || b.running) continue;
+      if (!b.local || !b.exists || b.merged || b.shipped || b.running || b.protected) continue;
       out.push({ view: b, depth });
       walk(b.name, depth + 1);
     }
@@ -39,7 +39,7 @@ export function childrenOf(branches: BranchView[], name: string, defaultBranch: 
 /**
  * Rebases each picked branch onto its parent, parents first, AI resolving the conflicts. A branch that fails stays as it
  * was, and so do the branches under it. With `push`, `root` and every branch rebased go to origin when they have an
- * upstream, forced when they were there already. Runs in the background; the toast says how it went.
+ * upstream, forced when they were there already; a `root` the git host protects stays as origin has it. Runs in the background; the toast says how it went.
  */
 function updateChildren(pid: string, root: BranchView, picked: Child[], push: boolean, labelOf: (b: string) => string) {
   const from = labelOf(root.name);
@@ -54,7 +54,7 @@ function updateChildren(pid: string, root: BranchView, picked: Child[], push: bo
       const notes: string[] = [];
       let updated = 0;
       const send = async (b: BranchView, force: boolean) => {
-        if (!push || !b.upstream) return;
+        if (!push || !b.upstream || b.protected) return;
         say(`Pushing ${labelOf(b.name)}…`);
         await call("workspace.push", { projectId: pid, branch: b.name, force }).catch((e) => notes.push(`${labelOf(b.name)} not pushed: ${why(e)}`));
       };
@@ -150,8 +150,14 @@ export function UpdateChildrenModal({ pid, branch, branches, defaultBranch, labe
       </ul>
       <label className="check">
         <input type="checkbox" checked={push} onChange={() => setPush(!push)} />
-        <span>Push the ones on origin, {from} included</span>
+        <span>Push the ones on origin{root?.protected ? "" : `, ${from} included`}</span>
       </label>
+      {root?.protected && (
+        <label className="check" data-tip={`${from} is protected on the git host: changes reach it through a pull request`}>
+          <input type="checkbox" checked={false} disabled />
+          <span className="muted">Push {from} · protected</span>
+        </label>
+      )}
       {push && (
         <p className="muted" style={{ margin: 0, lineHeight: 1.55 }}>
           A rebased branch already on origin is force pushed, releases included: anyone with work on it rebases it too. Origin refuses it if it has commits the branch never had, or if the host protects the branch.

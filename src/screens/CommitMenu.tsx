@@ -1,7 +1,7 @@
 import { useState, type MouseEvent } from "react";
 
-import { useAction, useTagV } from "../api/hooks";
-import type { BranchView, Commit } from "../api/types";
+import { queryClient, useAction, useTagV } from "../api/hooks";
+import type { BranchView, Commit, Overview } from "../api/types";
 import { ContextMenu, type Entry, type MenuItem } from "../components/ContextMenu";
 import { ErrorBox, Modal } from "../components/ui";
 import { plural } from "../lib/format";
@@ -219,6 +219,9 @@ function ResetModal({
   const [forcePush, setForcePush] = useState(false);
   // At origin's tip, the branch already matches origin: nothing to push.
   const canPush = upstream && !commit.origin;
+  // The git host refuses any push to a branch it protects.
+  const locked = !!queryClient.getQueryData<Overview>(["overview", pid])?.branches.find((b) => b.name === branch)?.protected;
+  const pushAfter = forcePush && canPush && !locked;
   const push = useAction("workspace.push", { invalidate: [["overview", pid], ["commits", pid]], success: `Force pushed ${branch}` });
   const done = () => { onDone(); onClose(); };
   const pending = reset.isPending || push.isPending;
@@ -239,12 +242,12 @@ function ResetModal({
               reset.mutate(
                 { projectId: pid, branch, sha: commit.sha, mode, shipped: !!shipped },
                 // A failed push keeps the modal open on its error; the reset already happened.
-                { onSuccess: () => (forcePush && canPush ? push.mutate({ projectId: pid, branch, force: true }, { onSuccess: done }) : done()) },
+                { onSuccess: () => (pushAfter ? push.mutate({ projectId: pid, branch, force: true }, { onSuccess: done }) : done()) },
               )
             }
           >
             {pending && <span className="spinner" />}
-            Reset ({mode}){forcePush && canPush && " & force push"}
+            Reset ({mode}){pushAfter && " & force push"}
           </button>
         </>
       }
@@ -304,9 +307,9 @@ function ResetModal({
         </div>
       )}
       {canPush && (
-        <label className="check">
-          <input type="checkbox" checked={forcePush} onChange={() => setForcePush(!forcePush)} />
-          <span>Force push to origin after the reset</span>
+        <label className="check" data-tip={locked ? `${branch} is protected on the git host: changes reach it through a pull request` : undefined}>
+          <input type="checkbox" checked={forcePush && !locked} disabled={locked} onChange={() => setForcePush(!forcePush)} />
+          <span className={locked ? "muted" : undefined}>Force push to origin after the reset{locked && " · protected"}</span>
         </label>
       )}
       {reset.error && <ErrorBox error={reset.error} />}

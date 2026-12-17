@@ -301,7 +301,8 @@ pub struct BranchView {
     pub local: bool,
     /// Exists on origin.
     pub remote: bool,
-    /// The git host protects it (branch protection or a ruleset): it can't be deleted.
+    /// The git host protects it (branch protection or a ruleset): changes reach it through a pull request, so the app
+    /// doesn't delete it, push it or merge into it.
     pub protected: bool,
     /// Most likely renamed on origin by someone else: following it renames it here too (see [`renamed_to`]).
     #[serde(default)]

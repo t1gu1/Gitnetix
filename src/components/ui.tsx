@@ -267,12 +267,12 @@ export function Route({ from, to, label, make, lose, wait }: { from: ReactNode; 
 
 /** What an action does, stop by stop in the order it runs: a square for a fixed step, a checkbox for an optional one (`onToggle`).
  *  `aside`: a note at the right. `children` after the label: what the stop opens when on (its options). */
-export function Stop({ label, on = true, onToggle, aside, children }: { label: ReactNode; on?: boolean; onToggle?: () => void; aside?: ReactNode; children?: ReactNode }) {
+export function Stop({ label, on = true, onToggle, disabled, tip, aside, children }: { label: ReactNode; on?: boolean; onToggle?: () => void; disabled?: boolean; tip?: string; aside?: ReactNode; children?: ReactNode }) {
   return (
     <li className="stop" data-off={!on || undefined}>
       {onToggle ? (
-        <label className="check">
-          <input type="checkbox" checked={on} onChange={onToggle} />
+        <label className="check" data-tip={tip}>
+          <input type="checkbox" checked={on} disabled={disabled} onChange={onToggle} />
           <span>{label}</span>
         </label>
       ) : (

@@ -2609,7 +2609,23 @@ body.resizing .term {
   border-color: var(--fg);
 }
 .map-tile[data-sel]:not([data-head]) {
-  background: var(--raised);
+  background-color: var(--raised);
+}
+/* Protected on the git host: faint hatching, the read-only zone of a drawing; the info row and the card say it in words. */
+.map-tile[data-protected],
+.map-card[data-protected] {
+  background-image: repeating-linear-gradient(135deg, color-mix(in srgb, var(--fg) 6%, transparent) 0 1px, transparent 1px 8px);
+}
+.tag-lock {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.map-card-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--muted);
 }
 .map-tile[data-stale] {
   border-style: dashed;

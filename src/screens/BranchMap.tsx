@@ -1772,6 +1772,13 @@ function TileView({
         <WipLines pid={o.project.id} b={b} enabled={b.checkedOut || current} />
       </span>,
     );
+  if (b.protected)
+    info.push(
+      <span key="protected">
+        <Icon name="lock" size={12} />
+        Protected · pull requests only
+      </span>,
+    );
   if (trunk) {
     if (b.lastTag) info.push(own ? `${countLabel(own)} commit${own === 1 ? "" : "s"} since ${b.lastTag}` : `at ${b.lastTag}`);
     else if (shippedTip) info.push(`tip ${shippedTip}`);
@@ -1830,6 +1837,7 @@ function TileView({
       data-far={(b.remote && !b.local) || undefined}
       data-gone={!b.exists || undefined}
       data-locked={lock || work ? "" : undefined}
+      data-protected={b.protected || undefined}
       data-hit={hitAt || undefined}
       data-find-at={hitAt || undefined}
       data-branch={b.name}
@@ -2190,12 +2198,18 @@ function SelectedCard({
       : [["Ahead", b.ahead], ["Behind", b.behind, b.behind ? "c-del" : undefined], ["WIP files", b.wip]];
 
   return (
-    <aside className="map-card" aria-label={`Selected branch ${b.name}`} data-folded={folded || undefined}>
+    <aside className="map-card" aria-label={`Selected branch ${b.name}`} data-folded={folded || undefined} data-protected={b.protected || undefined}>
       <div className="map-card-head">
         {/* Its kind and tags on one line above the name. */}
         <div className="map-card-tags">
           {kind && <span className="map-kind">{b.kind}</span>}
           <BranchTags o={o} b={b} />
+          {b.protected && (
+            <span className="tag tag-lock">
+              <Icon name="lock" size={11} />
+              Protected
+            </span>
+          )}
         </div>
         <h3 className="mono">{name}</h3>
         <button className="btn btn-icon map-card-fold" aria-expanded={!folded} aria-label={folded ? "Show the selected branch" : "Fold the selected branch"} onClick={() => setFolded(!folded)}>
@@ -2235,6 +2249,11 @@ function SelectedCard({
                 </div>
               ))}
             </div>
+          )}
+          {b.protected && (
+            <p className="map-card-note">
+              The git host protects <span className="mono">{b.name}</span>: changes reach it through a pull request. Push and merge are locked here.
+            </p>
           )}
           {rows.length > 0 && (
             <dl className="map-status">

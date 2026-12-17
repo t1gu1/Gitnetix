@@ -238,7 +238,7 @@ export interface BranchView {
   local: boolean;
   /** Exists on origin. */
   remote: boolean;
-  /** The git host protects it (branch protection or a ruleset): it can't be deleted. */
+  /** The git host protects it (branch protection or a ruleset): changes reach it through a pull request, so the app doesn't delete it, push it or merge into it. */
   protected: boolean;
   /** Most likely renamed on origin by someone else (its upstream is gone, this origin branch sits at its tip): following renames it here too. */
   renamedTo?: string | null;

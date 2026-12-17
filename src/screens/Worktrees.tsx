@@ -463,7 +463,7 @@ function Detail({ r, menu, onMenuClose, onSelect }: { r: Row; menu?: { x: number
   const wtOps = isWorktree && !rebasing;
   const [aborting, setAborting] = useState(false);
   // Already on origin: the rewritten commits go up forced (with lease: refused if origin has commits never pulled here).
-  const afterRebase = (x?: RebaseResult) => x?.forcePushTo && push.mutate({ projectId: r.projectId, branch: r.branch, force: true });
+  const afterRebase = (x?: RebaseResult) => x?.forcePushTo && !view?.protected && push.mutate({ projectId: r.projectId, branch: r.branch, force: true });
   const update = async () => {
     // Base caught up with origin first; local-only or diverged, it stays as is.
     await rpc("branches.pull", { projectId: r.projectId, branch: base }).catch(() => undefined);
@@ -489,13 +489,14 @@ function Detail({ r, menu, onMenuClose, onSelect }: { r: Row; menu?: { x: number
     else if (reserved.is(r.wt?.branch ?? undefined)) reserved.offer({ request: t, files: up, pick, done: done.onSuccess });
     else start.mutate({ projectId: r.projectId, branch: r.wt?.branch ?? undefined, request: t, files: up, ...pick }, done);
   };
-  const commitPush = () => commit.mutate({ projectId: r.projectId, branch: r.branch, message: "", all: !staged }, { onSuccess: () => push.mutate({ projectId: r.projectId, branch: r.branch }) });
+  // The git host refuses any push to a branch it protects: committed only.
+  const commitPush = () => commit.mutate({ projectId: r.projectId, branch: r.branch, message: "", all: !staged }, { onSuccess: () => !view?.protected && push.mutate({ projectId: r.projectId, branch: r.branch }) });
   const retry = (id: string) => msg.mutate({ id, text: "The last run failed. Read the errors above, fix them and try again." });
   // The row's "…" / right-click menu: the terminal fills the pane, so these are the worktree's only action buttons.
   const items = ([
     child && (child.session.tasks ?? []).some((t) => t.id === child.id) && { id: "stopSub", label: "Stop subagent", icon: "stop", run: () => stopTask.mutate({ id: child.session.id, task: child.id }) },
     child?.parent && { id: "agent", label: "Open its agent", icon: "sparkle", run: () => onSelect(child.parent!) },
-    a?.status === "waiting" && r.wt && !study && { id: "commit", label: "Commit & Push changes", icon: "sparkle", hint: String(staged || changed), disabled: !changed || commit.isPending || push.isPending, run: commitPush },
+    a?.status === "waiting" && r.wt && !study && { id: "commit", label: view?.protected ? "Commit changes" : "Commit & Push changes", icon: "sparkle", hint: String(staged || changed), disabled: !changed || commit.isPending || push.isPending, run: commitPush },
     a?.status === "failed" && { id: "retry", label: "Fix and retry with AI", icon: "sparkle", run: () => retry(a.id) },
     a?.status === "running" && !term && { id: "pause", label: "Pause", icon: "pause", run: () => pause.mutate({ id: a.id }) },
     a?.status === "paused" && { id: "resume", label: "Resume", icon: "play", run: () => resume.mutate({ id: a.id }) },

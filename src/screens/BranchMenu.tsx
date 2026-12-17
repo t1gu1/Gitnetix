@@ -95,7 +95,8 @@ export function useCommit(pid: string) {
   // mutateAsync, not mutate callbacks: those are dropped if the user switches branch before the commit ends.
   return (branch: string, message: string, all: boolean) =>
     commit.mutateAsync({ projectId: pid, branch, message, all }).then(() => {
-      if (autoPush) push.mutate({ projectId: pid, branch });
+      // Not to a branch the git host protects: it takes changes through a pull request.
+      if (autoPush && !queryClient.getQueryData<Overview>(["overview", pid])?.branches.find((x) => x.name === branch)?.protected) push.mutate({ projectId: pid, branch });
     });
 }
 
@@ -257,6 +258,9 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
     // A worktree's branch merges as its session ends: uncommitted changes count (committed or discarded first), then the worktree goes.
     const agentBusy = !!v.worktree && !!working?.includes(v.worktree);
     const toMerge = v.ahead || (v.worktree ? v.wip : 0);
+    // Protected on the git host (branch protection, a ruleset): changes reach it through a pull request, never pushed or merged in from here.
+    const locked = (x: string) => `${labelOf(x)} is protected on the git host: changes reach it through a pull request`;
+    const baseLocked = !!t.base && !!byName.get(t.base)?.protected;
     return {
       switch: {
         id: "switch",
@@ -307,9 +311,11 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
         id: "push",
         label: v.upstream ? "Push" : "Publish to origin",
         short: v.upstream ? `Push ${v.upstreamAhead || ""}`.trim() : "Publish",
-        tip: !v.upstream ? `Publish ${b} to origin` : v.upstreamAhead ? `Push ${plural(v.upstreamAhead, "commit")} to ${v.upstream}` : `Push to ${v.upstream}`,
+        tip: v.protected ? locked(b) : !v.upstream ? `Publish ${b} to origin` : v.upstreamAhead ? `Push ${plural(v.upstreamAhead, "commit")} to ${v.upstream}` : `Push to ${v.upstream}`,
         icon: "push",
-        hint: v.upstreamAhead ? `↑${v.upstreamAhead}` : undefined,
+        hint: v.protected ? "protected" : v.upstreamAhead ? `↑${v.upstreamAhead}` : undefined,
+        disabled: v.protected,
+        why: locked(b),
         run: () => run(push, b, v.upstream ? `Pushed ${b}` : `Published ${b}`),
       },
       forcePush: {
@@ -406,20 +412,22 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
         id: "update",
         label: <>Rebase onto <span className="mono">{parent}</span>…</>,
         short: "Update",
-        tip: v.behind ? `Rebase ${b} onto the ${plural(v.behind, "new commit")} of ${parent}, AI resolving the conflicts${v.upstream ? ", then force push it" : ""}` : `${b} already has everything in ${parent}`,
+        tip: v.protected ? locked(b) : v.behind ? `Rebase ${b} onto the ${plural(v.behind, "new commit")} of ${parent}, AI resolving the conflicts${v.upstream ? ", then force push it" : ""}` : `${b} already has everything in ${parent}`,
         icon: "refresh",
-        hint: v.behind ? `↓${v.behind}` : undefined,
-        disabled: !t.base || !v.behind,
+        hint: v.protected ? "protected" : v.behind ? `↓${v.behind}` : undefined,
+        disabled: !t.base || !v.behind || v.protected,
+        why: v.protected ? locked(b) : undefined,
         run: () => openDialog("rebaseOnto", b, t.base),
       },
       sync: {
         id: "sync",
         label: <>Merge <span className="mono">{parent}</span> into this</>,
         short: "Update",
-        tip: v.behind ? `Merge the ${plural(v.behind, "new commit")} from ${parent} into ${b}` : `${b} already has everything in ${parent}`,
+        tip: v.protected ? locked(b) : v.behind ? `Merge the ${plural(v.behind, "new commit")} from ${parent} into ${b}` : `${b} already has everything in ${parent}`,
         icon: "refresh",
-        hint: v.behind ? `↓${v.behind}` : undefined,
-        disabled: !t.base || !v.behind,
+        hint: v.protected ? "protected" : v.behind ? `↓${v.behind}` : undefined,
+        disabled: !t.base || !v.behind || v.protected,
+        why: v.protected ? locked(b) : undefined,
         run: () =>
           sync.mutate(
             { projectId: pid, branch: b },
@@ -435,7 +443,9 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
         id: "merge",
         label: <>{v.worktree ? "Finish and merge" : "Merge"} into <span className="mono">{parent}</span>…</>,
         short: v.worktree ? "Finish and merge" : "Merge",
-        tip: agentBusy
+        tip: baseLocked
+          ? locked(t.base)
+          : agentBusy
           ? `The agent is still working in the worktree of ${b}`
           : !toMerge
             ? `Nothing to merge into ${parent}`
@@ -443,8 +453,9 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
               ? `Merge ${b} into ${parent}, then delete its worktree. Uncommitted changes get committed or discarded first`
               : `Merge ${plural(v.ahead, "commit")} into ${parent}`,
         icon: "merged",
-        hint: agentBusy ? "agent working" : !toMerge ? "nothing to merge" : v.ahead ? plural(v.ahead, "commit") : plural(v.wip, "file"),
-        disabled: !t.base || !toMerge || agentBusy,
+        hint: baseLocked ? "protected" : agentBusy ? "agent working" : !toMerge ? "nothing to merge" : v.ahead ? plural(v.ahead, "commit") : plural(v.wip, "file"),
+        disabled: !t.base || !toMerge || agentBusy || baseLocked,
+        why: baseLocked ? locked(t.base) : undefined,
         run: () => openDialog("merge", b),
       },
       conflicts: {
@@ -627,6 +638,7 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
     if (t.showStashes) list.push({ id: "stashes", label: "Show stashes", icon: "stash", hint: v.stashes ? String(v.stashes) : undefined, run: t.showStashes });
     if (v.local && canChangelog) list.push(a.changelog);
     // The only way to tag a branch, a worktree's too: it is tagged where it stands.
+    // Open on a protected branch too: an admin the git host lets through publishes from main.
     if (v.local) list.push(a.publish);
     list.push(a.copy);
     if (v.worktree) list.push(a.copyWorkspace);
@@ -673,12 +685,14 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
       };
     if (v.upstreamBehind > 0) return a.pull;
     const needsPush = v.upstreamAhead > 0 || (!v.upstream && v.ahead > 0);
+    // Into a protected base, work goes through a pull request.
+    const merge = byName.get(t.base)?.protected ? a.pr : a.merge;
     if (v.role !== "branch") {
-      // Releases and trunks catch up with the base by a rebase, no checkout needed.
-      if (v.behind > 0 && t.base) return a.update;
+      // Releases and trunks catch up with the base by a rebase, no checkout needed; a protected one through a pull request.
+      if (v.behind > 0 && t.base && !v.protected) return a.update;
       if (needsPush) return a.push;
       // Nothing to pull or push: like work branches, suggest merging what is ahead into the base.
-      if (t.base && v.ahead > 0) return a.merge;
+      if (t.base && v.ahead > 0) return merge;
       if (!v.checkedOut) return a.switch;
       return v.upstream ? a.pull : a.push;
     }
@@ -687,7 +701,7 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
     if (v.worktree) return a.continue;
     if (needsPush) return a.push;
     if (v.behind > 0) return a.rebase;
-    if (v.ahead > 0) return a.merge;
+    if (v.ahead > 0) return merge;
     return v.upstream ? a.pull : a.push;
   };
 

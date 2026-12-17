@@ -2041,7 +2041,11 @@ export function MergeModal({
   const [pick, setPick] = useState<{ x: number; y: number } | null>(null);
   const nav = useNav();
   // Uncommitted work on the branch would be left out of the merge: commit or discard it first.
-  const view = useOverview(pid).data?.branches.find((x) => x.name === branch);
+  const branches = useOverview(pid).data?.branches;
+  const view = branches?.find((x) => x.name === branch);
+  // The git host protects it: changes reach it through a pull request, not a merge from here.
+  const isProtected = (b: string) => !!branches?.find((x) => x.name === b)?.protected;
+  const lockedWhy = (b: string) => `${b} is protected on the git host: open a pull request instead`;
   const wip = view?.wip ?? 0;
   const [asking, setAsking] = useState(false);
   // In the background: the dialog closes and what the merge deletes leaves the lists at once; a toast tells how it goes.
@@ -2089,7 +2093,7 @@ export function MergeModal({
     <>
       {inline}
       <span className="split-btn btn-fill">
-        <button className="btn btn-primary btn-md split-main" onClick={() => (wip ? setAsking(true) : run())}>
+        <button className="btn btn-primary btn-md split-main" disabled={isProtected(base)} data-tip={isProtected(base) ? lockedWhy(base) : undefined} onClick={() => (wip ? setAsking(true) : run())}>
           <span className="ellipsis">Merge into {base}</span>
         </button>
         <button
@@ -2113,7 +2117,7 @@ export function MergeModal({
           alignRight
           label="Merge into"
           search="Filter branches"
-          items={others.map((b) => ({ id: b, label: <span className="mono">{b}</span>, text: b, icon: b === base ? "check" : undefined, hint: b === defaultBase ? "its base" : undefined, run: () => setBase(b) }))}
+          items={others.map((b) => ({ id: b, label: <span className="mono">{b}</span>, text: b, icon: b === base ? "check" : undefined, hint: isProtected(b) ? "protected" : b === defaultBase ? "its base" : undefined, disabled: isProtected(b), why: lockedWhy(b), run: () => setBase(b) }))}
           onClose={() => setPick(null)}
         />
       )}
@@ -2152,7 +2156,13 @@ export function MergeModal({
             label={opts.rebase ? <>Replayed on top of <span className="mono">{base}</span>, which fast-forwards to it</> : <>A merge commit on <span className="mono">{base}</span></>}
           />
           {!stay && <Stop label={<>Switch to <span className="mono">{base}</span></>} />}
-          <Stop label={<>Push <span className="mono">{base}</span> to origin</>} on={opts.push} onToggle={() => set({ push: !opts.push })} />
+          <Stop
+            label={<>Push <span className="mono">{base}</span> to origin{isProtected(base) && " · protected"}</>}
+            on={opts.push && !isProtected(base)}
+            disabled={isProtected(base)}
+            tip={isProtected(base) ? lockedWhy(base) : undefined}
+            onToggle={() => set({ push: !opts.push })}
+          />
           <Stop label={<>Delete <span className="mono">{branch}</span>, here and on origin</>} on={opts.deleteBranch} onToggle={() => set({ deleteBranch: !opts.deleteBranch })} />
         </ol>
       </div>
@@ -2532,6 +2542,9 @@ function RebaseOntoBranchModal({ pid, branch, onto, retarget, branches, defaultB
   const nameOf = (x: string) => (/^[0-9a-f]{40}$/.test(x) ? x.slice(0, 7) : labelOf(x));
   const to = picked ? nameOf(picked) : undefined;
   const upstream = view?.upstream;
+  // The git host refuses any push to a branch it protects.
+  const locked = !!view?.protected;
+  const pushing = push && !locked;
   const stacks = view?.role === "branch" && branches.find((b) => b.name === picked)?.role === "branch";
   // Already its target: a plain rebase onto it.
   const canMove = !!retarget && !!picked && picked !== parent;
@@ -2548,7 +2561,7 @@ function RebaseOntoBranchModal({ pid, branch, onto, retarget, branches, defaultB
     const r = await startRebase(pid, branch, { onto: target, resolve: true });
     // Stopped on conflicts, or aborted: nothing moved for good yet.
     if (!r || r.aborted || r.conflicts.length) return;
-    if (push && upstream) {
+    if (pushing && upstream) {
       const force = !!r.forcePushTo;
       const ok = await call("workspace.push", { projectId: pid, branch, force }).then(
         () => (toast(`${force ? "Force pushed" : "Pushed"} ${name} to ${upstream}`, "ok"), true),
@@ -2576,7 +2589,7 @@ function RebaseOntoBranchModal({ pid, branch, onto, retarget, branches, defaultB
       {!onto && <BranchPicker choices={choices} labelOf={labelOf} picked={picked} onPick={setPicked} />}
       <p className="muted" style={{ margin: 0 }}>
         Replays the commits of {name} on top of {to ?? "the branch picked"}, AI resolving the conflicts on the way.{!view?.checkedOut && " Any it can't resolve put it back as it was."}{canMove && move ? <> {name} then targets {to}.</> : stacks ? <> {name} then sits under {to}.</> : parent && <> {name} keeps targeting {labelOf(parent)}.</>}
-        {upstream && (push ? <> Then it is force pushed: anyone with work on it rebases it too. Origin refuses it if it has commits {name} never had.</> : " Already pushed: it then needs a force push.")}
+        {upstream && (locked ? " The git host protects it: origin keeps its own copy." : pushing ? <> Then it is force pushed: anyone with work on it rebases it too. Origin refuses it if it has commits {name} never had.</> : " Already pushed: it then needs a force push.")}
       </p>
       {canMove && (
         <label className="check">
@@ -2585,9 +2598,9 @@ function RebaseOntoBranchModal({ pid, branch, onto, retarget, branches, defaultB
         </label>
       )}
       {upstream && (
-        <label className="check">
-          <input type="checkbox" checked={push} onChange={() => setPush(!push)} />
-          <span>Force push to <span className="mono">{upstream}</span> after</span>
+        <label className="check" data-tip={locked ? `${name} is protected on the git host: changes reach it through a pull request` : undefined}>
+          <input type="checkbox" checked={pushing} disabled={locked} onChange={() => setPush(!push)} />
+          <span className={locked ? "muted" : undefined}>Force push to <span className="mono">{upstream}</span> after{locked && " · protected"}</span>
         </label>
       )}
     </Modal>
