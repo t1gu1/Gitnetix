@@ -14,6 +14,8 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+## [0.48.1] - 2026-12-17
+
 ### Fixed (App)
 - The update children action no longer pushes the root branch when it has no parent. The default branch, even when filed under prod on the map, is only pulled, so there is nothing to push. The "Push" checkbox label and the protected-root notice follow the same rule.
 
