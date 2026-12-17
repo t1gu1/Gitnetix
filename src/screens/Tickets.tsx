@@ -19,7 +19,7 @@ import { lasted, plural } from "../lib/format";
 import { useNav } from "../lib/nav";
 import { openNewTicket, TRACKERS as SRC } from "../lib/newTicket";
 import { useStored } from "../lib/stored";
-import { toast } from "../lib/toast";
+import { copyToClipboard, toast } from "../lib/toast";
 import { markOpened, useUnread } from "../lib/useNews";
 
 /** Each status's name, in the list's order: the work under way first, then what waits, then what's done. */
@@ -578,10 +578,15 @@ function TicketDetail({
                 Edit
               </button>
               {t.url && (
-                <button className="btn btn-sm" onClick={() => openExternal(t.url)}>
-                  <Icon name="external" size={11} />
-                  Open in {SRC[t.source]}
-                </button>
+                <>
+                  <button className="btn btn-sm" onClick={() => openExternal(t.url)}>
+                    <Icon name="external" size={11} />
+                    Open in {SRC[t.source]}
+                  </button>
+                  <button className="btn btn-sm btn-icon" aria-label={`Copy ${SRC[t.source]} link`} data-tip={`Copy ${SRC[t.source]} link`} onClick={() => copyToClipboard(t.url)}>
+                    <Icon name="copy" size={12} />
+                  </button>
+                </>
               )}
             </div>
             <div className="tk-props">
