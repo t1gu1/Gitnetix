@@ -14,6 +14,10 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Added (App)
+- Protected branches show hatching and a lock note in the map card. The app no longer deletes, pushes, rebases or merges into them, and menus and dialogs disable those actions with a reason.
+- The update children modal remembers the push choice for each project.
+
 ## [0.47.4] - 2026-12-15
 
 ### Fixed (App)
