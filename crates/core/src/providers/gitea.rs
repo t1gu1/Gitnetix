@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 use super::github::{Check, Comment, LineAnchor, PrDetail, PrSummary, Reaction, Reviewer, Thread, UserRepo, EMOJI};
 use super::RepoRef;
 use crate::error::{Error, Result};
+use crate::msg;
 
 pub struct Gitea {
     http: reqwest::Client,
@@ -123,7 +124,7 @@ impl Gitea {
         let base = self.api.trim_end_matches("/api/v1");
         let url = crate::net::resolve(src, base)?;
         if !crate::net::same_origin(&url, base) {
-            return Err(Error::Invalid(format!("{src} is not on {base}")));
+            return Err(Error::Invalid(msg!("{src} is not on {base}", src, base)));
         }
         crate::net::picture(self.http.get(url).header("authorization", &self.auth)).await
     }
@@ -366,7 +367,7 @@ impl Gitea {
     pub async fn reply(&self, number: u64, thread: &str, body: &str) -> Result<()> {
         let mut parts = thread.splitn(3, ':');
         let (Some(new), Some(old), Some(path)) = (parts.next(), parts.next(), parts.next()) else {
-            return Err(Error::Invalid(format!("bad Gitea conversation id {thread}")));
+            return Err(Error::Invalid(msg!("bad Gitea conversation id {thread}", thread)));
         };
         let at = |n: &str| n.parse::<u64>().unwrap_or(0);
         let c = json!({ "path": path, "body": body, "new_position": at(new), "old_position": at(old) });
@@ -385,14 +386,14 @@ impl Gitea {
     }
 
     pub async fn set_resolved(&self, _thread_id: &str, _resolved: bool) -> Result<()> {
-        Err(Error::Unsupported("Gitea's API can't resolve conversations; resolve it on Gitea".into()))
+        Err(Error::Unsupported(msg!("Gitea's API can't resolve conversations; resolve it on Gitea")))
     }
 
     pub async fn react(&self, subject_id: &str, content: &str, add: bool) -> Result<()> {
         if subject_id.starts_with("review/") {
-            return Err(Error::Unsupported("Gitea takes no reactions on a review's summary".into()));
+            return Err(Error::Unsupported(msg!("Gitea takes no reactions on a review's summary")));
         }
-        let gitea = REACTIONS.iter().find(|(c, _)| *c == content).map(|(_, g)| *g).ok_or_else(|| Error::Invalid(format!("reaction {content}")))?;
+        let gitea = REACTIONS.iter().find(|(c, _)| *c == content).map(|(_, g)| *g).ok_or_else(|| Error::Invalid(msg!("reaction {content}", content)))?;
         let method = if add { reqwest::Method::POST } else { reqwest::Method::DELETE };
         self.req(method, &format!("{}/issues/comments/{subject_id}/reactions", self.rp()), Some(json!({ "content": gitea }))).await.map(|_| ())
     }

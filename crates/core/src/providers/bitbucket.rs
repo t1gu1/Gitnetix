@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 use super::github::{Check, Comment, LineAnchor, PrDetail, PrSummary, Reviewer, Thread, UserRepo};
 use super::RepoRef;
 use crate::error::{Error, Result};
+use crate::msg;
 
 /// The Gitnetix OAuth consumer in a Bitbucket workspace, baked in at build time so the secret
 /// stays out of the repo, as for Jira. Its callback URL must be exactly `REDIRECT`; permissions:
@@ -24,7 +25,7 @@ const API: &str = "https://api.bitbucket.org/2.0";
 pub fn client() -> Result<(&'static str, &'static str)> {
     match (CLIENT_ID, CLIENT_SECRET) {
         (Some(id), Some(secret)) if !id.is_empty() && !secret.is_empty() => Ok((id, secret)),
-        _ => Err(Error::Unsupported("Bitbucket sign-in is not set up in this build; use an API token".into())),
+        _ => Err(Error::Unsupported(msg!("Bitbucket sign-in is not set up in this build; use an API token"))),
     }
 }
 
@@ -49,7 +50,7 @@ fn check_status(s: &str) -> &'static str {
 }
 
 fn split_id(id: &str) -> Result<(u64, u64)> {
-    id.split_once('/').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))).ok_or_else(|| Error::Invalid(format!("bad Bitbucket id {id}")))
+    id.split_once('/').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))).ok_or_else(|| Error::Invalid(msg!("bad Bitbucket id {id}", id)))
 }
 
 /// The comment a reply chain starts from.
@@ -183,7 +184,7 @@ impl Bitbucket {
     pub async fn picture(&self, src: &str) -> Result<String> {
         let url = crate::net::resolve(src, "https://bitbucket.org")?;
         if !crate::net::same_origin(&url, "https://bitbucket.org") {
-            return Err(Error::Invalid(format!("{src} is not on Bitbucket")));
+            return Err(Error::Invalid(msg!("{src} is not on Bitbucket", src)));
         }
         crate::net::picture(self.http.get(url).header("authorization", &self.auth)).await
     }
@@ -336,7 +337,7 @@ impl Bitbucket {
 
     pub async fn set_closed(&self, number: u64, closed: bool) -> Result<()> {
         if !closed {
-            return Err(Error::Unsupported("Bitbucket can't reopen a declined pull request; open a new one".into()));
+            return Err(Error::Unsupported(msg!("Bitbucket can't reopen a declined pull request; open a new one")));
         }
         self.send(reqwest::Method::POST, &format!("{}/decline", self.pr(number)), json!({})).await
     }
@@ -387,7 +388,7 @@ impl Bitbucket {
     }
 
     pub async fn react(&self, _subject_id: &str, _content: &str, _add: bool) -> Result<()> {
-        Err(Error::Unsupported("Bitbucket comments take no reactions".into()))
+        Err(Error::Unsupported(msg!("Bitbucket comments take no reactions")))
     }
 
     /// Branches whose pushes are restricted, by exact name; patterns like `release/*` are left out.

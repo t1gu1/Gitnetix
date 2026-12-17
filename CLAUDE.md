@@ -36,4 +36,5 @@ Rules:
 
 - The app, the engine's messages and the website are translated into French, German, Spanish, Japanese and Simplified Chinese. French goes first, as the pilot. Before you translate, review or fix a translation, add a language, or add or change text users see, read `.claude/skills/translate/SKILL.md` and follow it: which Git terms stay English, the glossary, tone, punctuation, plurals and layout checks.
 - English is the source. Interface text goes through `t()` and `tn()` (`src/i18n`). A change that adds or changes text that already goes through them updates every catalog (`src/i18n/*.json`) in the same change and runs `bun run check:i18n`.
+- Engine errors users see go through `msg!` (`crates/core/src/i18n.rs`), never `format!`, with catalogs in `crates/core/i18n/*.json`. The same rule applies: update every catalog in the same change, then run `bun run check:i18n`.
 - `TRANSLATION-PLAN.md` holds the plan for the app and the website. Update it when a step is done or a decision changes.

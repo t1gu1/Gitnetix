@@ -4855,5 +4855,142 @@
   },
   "{n} lines": {
     "other": "{n} 行"
-  }
+  },
+  "Protected · pull requests only": "受保护 · 仅限拉取请求",
+  "branch|Protected": "受保护",
+  "The git host protects {branch}: changes reach it through a pull request. Push and merge are locked here.": "Git 托管平台保护了 {branch}：更改须通过拉取请求合入。此处的推送和合并已锁定。",
+  "{branch} is protected on the git host: changes reach it through a pull request": "{branch} 在 Git 托管平台上受保护：更改须通过拉取请求合入",
+  "protected": "受保护",
+  "Usage stats view": "使用情况视图",
+  "Stats": "统计",
+  "Count per": "统计周期",
+  "System": "系统",
+  "Every system": "所有系统",
+  "Show every install again": "重新显示所有安装实例",
+  "{id} only": "仅限 {id}",
+  "Week of {date}": "{date} 当周",
+  "Week of": "周起始日",
+  "Day": "日期",
+  "chart|returning": "回访",
+  "chart|new": "新增",
+  "chart|starts": "次启动",
+  "Installs per week": "每周安装实例数",
+  "Installs per day": "每日安装实例数",
+  "App starts per week": "每周应用启动次数",
+  "App starts per day": "每日应用启动次数",
+  "New installs per week": "每周新增安装实例数",
+  "New installs per day": "每日新增安装实例数",
+  "Installs, {n} d": "近 {n} 天安装实例",
+  "installs|New": "新增",
+  "installs|Returning": "回访",
+  "App starts": "应用启动次数",
+  "All time": "累计",
+  "Each install counts once a week. New ones were first seen then.": "每个安装实例每周只计一次。“新增”是当周首次出现的安装实例。",
+  "Each install counts once a day. New ones were first seen then.": "每个安装实例每天只计一次。“新增”是当天首次出现的安装实例。",
+  "Each time Gitnetix starts.": "Gitnetix 每启动一次计一次。",
+  "Installs first seen then.": "在该时段首次出现的安装实例。",
+  "Installs": "安装实例",
+  "Starts": "启动次数",
+  "Chart shows": "图表显示",
+  "Systems": "系统",
+  "Installs on each": "各系统上的安装实例数",
+  "Screens": "界面",
+  "Screens and dialogs opened most": "打开最多的界面和对话框",
+  "Opened": "打开次数",
+  "Clicks, starts and quits": "点击、启动和退出",
+  "Action": "操作",
+  "Times": "次数",
+  "Latest events": "最新事件",
+  "Install {id} only": "仅限安装实例 {id}",
+  "Every install, newest first. Pick an install for its own.": "所有安装实例，最新的在前。选择一个安装实例即可只看它的事件。",
+  "When": "时间",
+  "noun|Install": "安装实例",
+  "Most frequent": "最常见",
+  "Most installs": "安装实例最多",
+  "sort|Latest": "最新",
+  "Errors, {n} d": "近 {n} 天错误",
+  "Different errors": "错误种类",
+  "Installs hit": "受影响的安装实例",
+  "New errors": "新错误",
+  "Never met before this range": "本时段之前从未出现",
+  "Errors per week": "每周错误数",
+  "Errors per day": "每日错误数",
+  "On {screen} only": "仅限 {screen}",
+  "Every error met, on every screen.": "所有界面上遇到的所有错误。",
+  "chart|errors": "个错误",
+  "The same message counts on one row, most frequent first. Install {id} only. Without names, paths or code.": "相同的消息合并为一行，最常见的在前。仅限安装实例 {id}。不含名称、路径或代码。",
+  "The same message counts on one row, most frequent first. Without names, paths or code.": "相同的消息合并为一行，最常见的在前。不含名称、路径或代码。",
+  "Error": "错误",
+  "First": "首次出现",
+  "Last": "最近出现",
+  "First met by anyone": "全局首次出现",
+  "Versions": "版本号",
+  "unknown": "未知",
+  "Find in the errors": "在错误中查找",
+  "Find in messages and screens": "在消息和界面中查找",
+  "Screen": "界面",
+  "Every screen": "所有界面",
+  "Sort": "排序",
+  "(no message)": "（无消息）",
+  "error|New": "新",
+  "Copy this error for an AI": "复制此错误供 AI 使用",
+  "No error matches.": "没有匹配的错误。",
+  "No errors.": "没有错误。",
+  "Per week": "每周",
+  "Per day": "每日",
+  "{times} over {span}": "{span}共 {times}",
+  "{when}: {times}": "{when}：{times}",
+  "Unknown": "未知",
+  "Only this install's events and errors": "仅显示此安装实例的事件和错误",
+  "{name}: {times}, by {installs}": "{name}：{times}，来自 {installs}",
+  "{when}: {what}": "{when}：{what}",
+  "Top 10": "前 10 项",
+  "{n} in the last 7 days": {
+    "other": "近 7 天 {n} 个"
+  },
+  "{n} starts": {
+    "other": "{n} 次启动"
+  },
+  "{n} installs": {
+    "other": "{n} 个安装实例"
+  },
+  "The {n} most frequent below": {
+    "other": "下方列出最常见的 {n} 个"
+  },
+  "{pct} of the {n} seen": {
+    "other": "占本时段 {n} 个的 {pct}"
+  },
+  "the last {n} weeks": {
+    "other": "最近 {n} 周"
+  },
+  "the last {n} days": {
+    "other": "最近 {n} 天"
+  },
+  "{n} times": {
+    "other": "{n} 次"
+  },
+  "{screen} and {n} other screens": {
+    "other": "{screen} 及其他 {n} 个界面"
+  },
+  "{title}, the last {n} weeks": {
+    "other": "{title}，最近 {n} 周"
+  },
+  "{title}, the last {n} days": {
+    "other": "{title}，最近 {n} 天"
+  },
+  "rows|All {n}": {
+    "other": "全部 {n} 项"
+  },
+  "Commit changes": "提交更改",
+  "Push the ones on origin": "推送 origin 上已有的分支",
+  "Push {branch} · protected": "推送 {branch} · 受保护",
+  "{branch} is protected on the git host: open a pull request instead": "{branch} 在 Git 托管平台上受保护：请改为创建拉取请求",
+  "The git host protects it: origin keeps its own copy.": "Git 托管平台保护了该分支：origin 会保留自己的副本。",
+  "Same as the previous year": "与前一年持平",
+  "Same as the previous {n} d": "与此前 {n} 天持平",
+  "+{count} vs none the previous year": "+{count}，前一年为 0",
+  "+{count} vs none the previous {n} d": "+{count}，此前 {n} 天为 0",
+  "{pct} vs previous year": "较前一年 {pct}",
+  "{pct} vs previous {n} d": "较此前 {n} 天 {pct}",
+  "screen|Where": "界面"
 }

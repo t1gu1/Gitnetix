@@ -10,6 +10,7 @@ pub mod oauth;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
+use crate::msg;
 use crate::store::Integrations;
 
 /// owner/repo on a git host, parsed from the `origin` remote. Empty for calls about the account, not a repository.
@@ -78,15 +79,15 @@ pub async fn connect(kind: &str, repo: RepoRef, i: &Integrations) -> Result<PrHo
             Ok(PrHost::Bitbucket(bitbucket::Bitbucket::new(repo, oauth::access("bitbucket", "Bitbucket", None, refresh).await?.header())))
         }
         "gitea" => {
-            let base = i.gitea.url.clone().ok_or_else(|| Error::NotConnected("Connect Gitea in the menu, under Git providers".into()))?;
+            let base = i.gitea.url.clone().ok_or_else(|| Error::NotConnected(msg!("Connect Gitea in the menu, under Git providers")))?;
             let refresh = || {
-                let id = i.gitea.client_id.clone().ok_or_else(|| Error::NotConnected("Gitea (sign in again: session expired)".into()))?;
+                let id = i.gitea.client_id.clone().ok_or_else(|| Error::NotConnected(msg!("Gitea (sign in again: session expired)")))?;
                 Ok(oauth::Refresh { url: format!("{base}/login/oauth/access_token"), client_id: id, secret: None })
             };
             let auth = oauth::access("gitea", "Gitea", None, refresh).await?.header();
             Ok(PrHost::Gitea(gitea::Gitea::new(repo, &base, auth)))
         }
-        other => Err(Error::Invalid(format!("unknown git provider {other}"))),
+        other => Err(Error::Invalid(msg!("unknown git provider {other}", other))),
     }
 }
 
@@ -165,7 +166,7 @@ impl PrHost {
             PrHost::GitLab(h) => h.create_hook(url).await,
             PrHost::Bitbucket(h) => h.create_hook(url).await,
             PrHost::Gitea(h) => h.create_hook(url).await,
-            PrHost::GitHub(_) | PrHost::Azure(_) => Err(Error::Unsupported(format!("webhooks on {}", self.provider()))),
+            PrHost::GitHub(_) | PrHost::Azure(_) => Err(Error::Unsupported(msg!("webhooks on {provider}", provider = self.provider()))),
         }
     }
 
@@ -174,7 +175,7 @@ impl PrHost {
             PrHost::GitLab(h) => h.delete_hook(id).await,
             PrHost::Bitbucket(h) => h.delete_hook(id).await,
             PrHost::Gitea(h) => h.delete_hook(id).await,
-            PrHost::GitHub(_) | PrHost::Azure(_) => Err(Error::Unsupported(format!("webhooks on {}", self.provider()))),
+            PrHost::GitHub(_) | PrHost::Azure(_) => Err(Error::Unsupported(msg!("webhooks on {provider}", provider = self.provider()))),
         }
     }
 
@@ -250,7 +251,7 @@ impl PrHost {
             PrHost::GitHub(h) => h.create_release(tag, target, name, body).await,
             PrHost::GitLab(h) => h.create_release(tag, target, name, body).await,
             PrHost::Gitea(h) => h.create_release(tag, target, name, body).await,
-            PrHost::Azure(_) | PrHost::Bitbucket(_) => Err(Error::Unsupported(format!("{} has no releases", self.name()))),
+            PrHost::Azure(_) | PrHost::Bitbucket(_) => Err(Error::Unsupported(msg!("{name} has no releases", name = self.name()))),
         }
     }
     /// Repositories the signed-in account can clone.
@@ -260,7 +261,7 @@ impl PrHost {
             PrHost::GitLab(h) => h.user_repos().await,
             PrHost::Bitbucket(h) => h.user_repos().await,
             PrHost::Gitea(h) => h.user_repos().await,
-            PrHost::Azure(_) => Err(Error::Unsupported("Azure DevOps repositories are not listed".into())),
+            PrHost::Azure(_) => Err(Error::Unsupported(msg!("Azure DevOps repositories are not listed"))),
         }
     }
     pub fn name(&self) -> &'static str {
@@ -287,7 +288,7 @@ fn file_marker(kind: &str) -> &'static [&'static str] {
 /// A web link to lines `lines` (first and last) of `path` at commit `sha`, in the repository whose pages start at
 /// `root` (`https://github.com/acme/web`), as host `kind` writes it.
 pub fn file_link(kind: &str, root: &str, sha: &str, path: &str, lines: Option<(u32, u32)>) -> Result<String> {
-    let mut u = reqwest::Url::parse(root.trim_end_matches('/')).map_err(|e| Error::Invalid(format!("{root}: {e}")))?;
+    let mut u = reqwest::Url::parse(root.trim_end_matches('/')).map_err(|e| Error::Invalid(format!("{root}: {e}").into()))?;
     if kind == "azure" {
         let mut q = u.query_pairs_mut();
         q.append_pair("path", &format!("/{path}")).append_pair("version", &format!("GC{sha}"));
@@ -298,7 +299,7 @@ pub fn file_link(kind: &str, root: &str, sha: &str, path: &str, lines: Option<(u
         drop(q);
         return Ok(u.to_string());
     }
-    u.path_segments_mut().map_err(|_| Error::Invalid(format!("{root} is no web address")))?.pop_if_empty().extend(file_marker(kind)).push(sha).extend(path.split('/'));
+    u.path_segments_mut().map_err(|_| Error::Invalid(msg!("{root} is no web address", root)))?.pop_if_empty().extend(file_marker(kind)).push(sha).extend(path.split('/'));
     if let Some((a, b)) = lines {
         u.set_fragment(Some(&match (kind, a == b) {
             ("bitbucket", true) => format!("lines-{a}"),

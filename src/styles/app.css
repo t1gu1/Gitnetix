@@ -13183,7 +13183,8 @@ label.sheet-row {
   gap: 16px;
 }
 .use-keys {
-  /* The buttons' height, so the legend centers on their line. */
+  /* The buttons' height, so the legend centers on their line. The title's hint wraps instead of the buttons shrinking. */
+  flex: none;
   min-height: 28px;
   gap: 12px;
   margin: 0;
@@ -13249,6 +13250,10 @@ label.sheet-row {
 /* An error per row: its count first, large enough to rank by eye. */
 .use-errs td {
   vertical-align: top;
+}
+/* The count column is 1% wide: Japanese and Chinese would break its heading after each character. */
+.use-errs th {
+  white-space: nowrap;
 }
 .use-err-n {
   width: 1%;

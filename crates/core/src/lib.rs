@@ -15,6 +15,7 @@ pub mod error;
 pub mod events;
 pub mod git;
 pub mod hooks;
+pub mod i18n;
 pub mod limits;
 pub mod live;
 pub mod log;
@@ -38,6 +39,7 @@ pub mod watch;
 
 pub use app::Gitnetix;
 pub use error::{Error, ErrorBody, Result};
+pub use i18n::Msg;
 pub use events::Event;
 
 /// The async runtime the server and the desktop app run on. Its worker threads get 8 MiB of stack, not tokio's 2 MiB: in a

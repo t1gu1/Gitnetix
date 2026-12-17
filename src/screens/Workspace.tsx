@@ -2102,7 +2102,7 @@ export function MergeModal({
   const view = branches?.find((x) => x.name === branch);
   // The git host protects it: changes reach it through a pull request, not a merge from here.
   const isProtected = (b: string) => !!branches?.find((x) => x.name === b)?.protected;
-  const lockedWhy = (b: string) => `${b} is protected on the git host: open a pull request instead`;
+  const lockedWhy = (b: string) => t("{branch} is protected on the git host: open a pull request instead", { branch: b });
   const wip = view?.wip ?? 0;
   const [asking, setAsking] = useState(false);
   // In the background: the dialog closes and what the merge deletes leaves the lists at once; a toast tells how it goes.

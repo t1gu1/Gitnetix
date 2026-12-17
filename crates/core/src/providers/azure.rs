@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 use super::github::{Check, Comment, LineAnchor, PrDetail, PrSummary, Reaction, Reviewer, Thread};
 use super::RepoRef;
 use crate::error::{Error, Result};
+use crate::msg;
 
 /// organization/project/repository of an Azure DevOps remote.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -92,7 +93,7 @@ fn vote(v: &Value) -> &'static str {
 }
 
 fn split_id(id: &str) -> Result<Vec<u64>> {
-    id.split('/').map(|p| p.parse().map_err(|_| Error::Invalid(format!("bad Azure DevOps id {id}")))).collect()
+    id.split('/').map(|p| p.parse().map_err(|_| Error::Invalid(msg!("bad Azure DevOps id {id}", id)))).collect()
 }
 
 /// A policy evaluation's check status. Azure reports "running" for any unmet policy,
@@ -177,7 +178,7 @@ impl Azure {
         let url = crate::net::resolve(src, "https://dev.azure.com")?;
         let legacy = format!("{}.visualstudio.com", self.repo.org);
         if !crate::net::same_origin(&url, "https://dev.azure.com") && !(url.scheme() == "https" && url.host_str() == Some(legacy.as_str())) {
-            return Err(Error::Invalid(format!("{src} is not on Azure DevOps")));
+            return Err(Error::Invalid(msg!("{src} is not on Azure DevOps", src)));
         }
         crate::net::picture(self.http.get(url).header("authorization", &self.auth)).await
     }
@@ -492,21 +493,21 @@ impl Azure {
     }
 
     pub async fn edit_comment(&self, id: &str, body: &str) -> Result<()> {
-        let [pr, t, c] = split_id(id)?[..] else { return Err(Error::NotFound("comment".into())) };
+        let [pr, t, c] = split_id(id)?[..] else { return Err(Error::NotFound(msg!("comment"))) };
         self.send(reqwest::Method::PATCH, &format!("/pullRequests/{pr}/threads/{t}/comments/{c}"), json!({ "content": body })).await.map(|_| ())
     }
 
     pub async fn set_resolved(&self, thread_id: &str, resolved: bool) -> Result<()> {
-        let [pr, t] = split_id(thread_id)?[..] else { return Err(Error::NotFound("thread".into())) };
+        let [pr, t] = split_id(thread_id)?[..] else { return Err(Error::NotFound(msg!("thread"))) };
         let status = if resolved { "fixed" } else { "active" };
         self.send(reqwest::Method::PATCH, &format!("/pullRequests/{pr}/threads/{t}"), json!({ "status": status })).await.map(|_| ())
     }
 
     pub async fn react(&self, subject_id: &str, content: &str, add: bool) -> Result<()> {
         if content != LIKE {
-            return Err(Error::Unsupported("Azure DevOps only has likes (👍)".into()));
+            return Err(Error::Unsupported(msg!("Azure DevOps only has likes (👍)")));
         }
-        let [pr, t, c] = split_id(subject_id)?[..] else { return Err(Error::NotFound("comment".into())) };
+        let [pr, t, c] = split_id(subject_id)?[..] else { return Err(Error::NotFound(msg!("comment"))) };
         let method = if add { reqwest::Method::POST } else { reqwest::Method::DELETE };
         self.req(method, &self.git_url(&format!("/pullRequests/{pr}/threads/{t}/comments/{c}/likes")), None).await.map(|_| ())
     }

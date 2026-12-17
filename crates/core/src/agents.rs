@@ -14,6 +14,7 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 
 use crate::ai::{self, Resolved};
 use crate::error::{Error, Result};
+use crate::msg;
 use crate::events::Event;
 use crate::git::Git;
 use crate::limits::{self, Limit};
@@ -421,7 +422,7 @@ pub fn claude_permission(permission: &str) -> Result<Option<&str>> {
         "" => Ok(Some("bypassPermissions")),
         "cli" => Ok(None),
         m @ ("auto" | "acceptEdits") => Ok(Some(m)),
-        other => Err(Error::Invalid(format!("Unknown agent permission {other}"))),
+        other => Err(Error::Invalid(msg!("Unknown agent permission {other}", other))),
     }
 }
 
@@ -435,7 +436,7 @@ pub fn copilot_permission(permission: &str) -> Result<&'static [&'static str]> {
         "auto" => Ok(&["--assisted-approval"]),
         "acceptEdits" => Ok(&["--allow-tool=write"]),
         "cli" => Ok(&[]),
-        other => Err(Error::Invalid(format!("Unknown agent permission {other}"))),
+        other => Err(Error::Invalid(msg!("Unknown agent permission {other}", other))),
     }
 }
 
@@ -754,7 +755,7 @@ impl AgentManager {
     }
 
     pub fn get(&self, id: &str) -> Result<AgentSession> {
-        self.inner.lock().unwrap().sessions.get(id).cloned().ok_or_else(|| Error::NotFound(format!("agent session {id}")))
+        self.inner.lock().unwrap().sessions.get(id).cloned().ok_or_else(|| Error::NotFound(msg!("agent session {id}", id)))
     }
 
     /// Move the project's sessions on `from` over to its new name.
@@ -876,17 +877,17 @@ sign_ins: Vec::new(),
     /// the old conversation, so it starts a fresh one in the same directory.
     pub fn set_ai(&self, id: &str, r: Resolved) -> Result<AgentSession> {
         if r.method != ConnectMethod::Cli {
-            return Err(Error::Unsupported(format!("{} is not set up as a local CLI, so it cannot run agents.", r.provider)));
+            return Err(Error::Unsupported(msg!("{provider} is not set up as a local CLI, so it cannot run agents.", provider = r.provider)));
         }
         let label = agent_label(&r)?;
         let name = ai::provider_info(&r.provider)?.name;
         let switched = {
             let mut g = self.inner.lock().unwrap();
-            let s = g.sessions.get_mut(id).ok_or_else(|| Error::NotFound(format!("agent session {id}")))?;
+            let s = g.sessions.get_mut(id).ok_or_else(|| Error::NotFound(msg!("agent session {id}", id)))?;
             let switched = s.ai.as_ref().is_some_and(|old| old.provider != r.provider);
             // A running Claude turn would store its resume id after the switch.
             if switched && matches!(s.status, AgentStatus::Running | AgentStatus::Paused) {
-                return Err(Error::Invalid("Wait for the agent to finish or stop it before switching provider.".into()));
+                return Err(Error::Invalid(msg!("Wait for the agent to finish or stop it before switching provider.")));
             }
             if switched {
                 s.resume_id = None;
@@ -941,7 +942,7 @@ sign_ins: Vec::new(),
             return Ok(());
         }
         if !std::path::Path::new(&s.cwd).exists() {
-            return Err(Error::Invalid(format!("{} no longer exists. Start a new session.", s.cwd)));
+            return Err(Error::Invalid(msg!("{cwd} no longer exists. Start a new session.", cwd = s.cwd)));
         }
         // Stopped at a usage limit: this continues it now, with the messages queued for its continue.
         let held = if s.limit.is_some() { s.queued } else { Vec::new() };
@@ -1127,9 +1128,9 @@ sign_ins: Vec::new(),
             .limit
             .clone()
             .filter(|l| due.is_none_or(|d| l.continue_at == Some(d)))
-            .ok_or_else(|| Error::Invalid("The agent is not waiting for a usage limit.".into()))?;
+            .ok_or_else(|| Error::Invalid(msg!("The agent is not waiting for a usage limit.")))?;
         if !Path::new(&s.cwd).exists() {
-            return Err(Error::Invalid(format!("{} no longer exists. Start a new session.", s.cwd)));
+            return Err(Error::Invalid(msg!("{cwd} no longer exists. Start a new session.", cwd = s.cwd)));
         }
         let ai = s.ai.clone().unwrap_or_else(|| r.clone());
         let (prompt, resume) = carried(&s, &ai, &limit);
@@ -1169,11 +1170,11 @@ sign_ins: Vec::new(),
             // No run here: another Gitnetix on this folder runs it and sends its own copy of the queue. Waiting for a
             // usage limit to reset, nothing runs it: its continue sends the queue.
             if !g.kills.contains_key(id) && !g.stopping.contains(id) && g.sessions.get(id).is_none_or(|s| s.limit.is_none()) {
-                return Err(Error::Invalid("Another Gitnetix runs this agent: change its queue from there.".into()));
+                return Err(Error::Invalid(msg!("Another Gitnetix runs this agent: change its queue from there.")));
             }
-            let s = g.sessions.get_mut(id).ok_or_else(|| Error::NotFound(format!("agent session {id}")))?;
+            let s = g.sessions.get_mut(id).ok_or_else(|| Error::NotFound(msg!("agent session {id}", id)))?;
             if s.queued.get(index).map(String::as_str) != Some(text) {
-                return Err(Error::Invalid("That message went out already.".into()));
+                return Err(Error::Invalid(msg!("That message went out already.")));
             }
             (s.queued.remove(index), s.status)
         };
@@ -1192,12 +1193,12 @@ sign_ins: Vec::new(),
         }
         // Another CLI (or Claude before it named its session) starts over: the task would be lost.
         if s.resume_id.is_none() || s.ai.as_ref().is_none_or(|a| !resumes(a)) {
-            return Err(Error::Invalid("This agent can't pick its task back up: your message goes out when its run ends.".into()));
+            return Err(Error::Invalid(msg!("This agent can't pick its task back up: your message goes out when its run ends.")));
         }
         let mut g = self.inner.lock().unwrap();
         // No handle: another Gitnetix on this folder runs it, and a second run would work beside that one.
         let Some((_, kill)) = g.kills.remove(id) else {
-            return Err(Error::Invalid("Another Gitnetix runs this agent: send it from there.".into()));
+            return Err(Error::Invalid(msg!("Another Gitnetix runs this agent: send it from there.")));
         };
         g.send_now.insert(id.into());
         drop(g);
@@ -1213,11 +1214,11 @@ sign_ins: Vec::new(),
             return Err(in_terminal());
         }
         if matches!(s.status, AgentStatus::Running | AgentStatus::Paused) {
-            return Err(Error::Invalid("The agent is still working.".into()));
+            return Err(Error::Invalid(msg!("The agent is still working.")));
         }
-        let prompt = s.last_prompt.ok_or_else(|| Error::Invalid("Nothing to try again: send your message once more.".into()))?;
+        let prompt = s.last_prompt.ok_or_else(|| Error::Invalid(msg!("Nothing to try again: send your message once more.")))?;
         if !Path::new(&s.cwd).exists() {
-            return Err(Error::Invalid(format!("{} no longer exists. Start a new session.", s.cwd)));
+            return Err(Error::Invalid(msg!("{cwd} no longer exists. Start a new session.", cwd = s.cwd)));
         }
         self.push(id, LogLine::new("dim", "  ▶ Trying again"));
         self.set_status(id, AgentStatus::Running);
@@ -1280,7 +1281,7 @@ sign_ins: Vec::new(),
 
     /// Stops (SIGSTOP) or continues (SIGCONT) a run: the CLI and all it started.
     fn signal(&self, id: &str, stop: bool) -> Result<()> {
-        let pid = self.get(id)?.pid.ok_or_else(|| Error::Invalid("No running process".into()))?;
+        let pid = self.get(id)?.pid.ok_or_else(|| Error::Invalid(msg!("No running process")))?;
         #[cfg(unix)]
         {
             signal_group(pid, if stop { libc::SIGSTOP } else { libc::SIGCONT });
@@ -1289,7 +1290,7 @@ sign_ins: Vec::new(),
         #[cfg(not(unix))]
         {
             let _ = (pid, stop);
-            Err(Error::Unsupported("pause/resume on Windows".into()))
+            Err(Error::Unsupported(msg!("pause/resume on Windows")))
         }
     }
 
@@ -1424,7 +1425,7 @@ sign_ins: Vec::new(),
                 let model = if r.model.is_empty() { "llama3.2" } else { r.model.as_str() };
                 cmd.args(["run", model]);
             }
-            other => return Err(Error::Unsupported(format!("agent CLI {other}"))),
+            other => return Err(Error::Unsupported(msg!("agent CLI {other}", other))),
         }
         cmd.stdin(if stdin_prompt { Stdio::piped() } else { Stdio::null() })
             .stdout(Stdio::piped())
@@ -1959,17 +1960,17 @@ sign_ins: Vec::new(),
         {
             let mut g = self.inner.lock().unwrap();
             let tx = g.answers.get(id).map(|(_, tx)| tx.clone());
-            let s = g.sessions.get_mut(id).ok_or_else(|| Error::NotFound(format!("agent session {id}")))?;
-            let i = s.asks.iter().position(|a| a.id == ask).ok_or_else(|| Error::Invalid("Already answered.".into()))?;
+            let s = g.sessions.get_mut(id).ok_or_else(|| Error::NotFound(msg!("agent session {id}", id)))?;
+            let i = s.asks.iter().position(|a| a.id == ask).ok_or_else(|| Error::Invalid(msg!("Already answered.")))?;
             // Another Gitnetix on this folder runs it: the answer goes in from there.
-            let tx = tx.ok_or_else(|| Error::Invalid("This agent runs in another Gitnetix window: answer there.".into()))?;
+            let tx = tx.ok_or_else(|| Error::Invalid(msg!("This agent runs in another Gitnetix window: answer there.")))?;
             let question = s.asks[i].form.is_array();
             let elicitation = s.asks[i].tool == "elicitation";
             if allow && question && !reply.as_object().is_some_and(|o| !o.is_empty() && o.values().all(Value::is_string)) {
-                return Err(Error::Invalid("Pick or type an answer first.".into()));
+                return Err(Error::Invalid(msg!("Pick or type an answer first.")));
             }
             if allow && elicitation && !reply.is_null() && !reply.is_object() {
-                return Err(Error::Invalid("The answer must be the fields the server asked for.".into()));
+                return Err(Error::Invalid(msg!("The answer must be the fields the server asked for.")));
             }
             let a = s.asks.remove(i);
             // Copilot asks only in its ACP runs, whatever level was picked since.
@@ -1995,7 +1996,7 @@ sign_ins: Vec::new(),
                 };
                 json!({ "type": "control_response", "response": { "subtype": "success", "request_id": a.id, "response": response } })
             };
-            tx.send(format!("{line}\n")).map_err(|_| Error::Invalid("The agent's run has ended.".into()))?;
+            tx.send(format!("{line}\n")).map_err(|_| Error::Invalid(msg!("The agent's run has ended.")))?;
         }
         self.asks_changed(id);
         Ok(())
@@ -2006,7 +2007,7 @@ sign_ins: Vec::new(),
     pub async fn sign_in(&self, id: &str, server: &str) -> Result<Value> {
         let s = self.get(id)?;
         if !s.sign_ins.iter().any(|x| x == server) {
-            return Err(Error::Invalid(format!("{server} needs no sign-in.")));
+            return Err(Error::Invalid(msg!("{server} needs no sign-in.", server)));
         }
         let flow = ai::mcp_sign_in(Path::new(&s.cwd), server).await?;
         let waits = flow.wait.is_some();
@@ -2055,20 +2056,20 @@ sign_ins: Vec::new(),
     /// told: once its turn ended and the last task is stopped, the run ends (`tasks_listed`).
     pub fn stop_task(&self, id: &str, task: &str) -> Result<()> {
         let g = self.inner.lock().unwrap();
-        let s = g.sessions.get(id).ok_or_else(|| Error::NotFound(format!("agent session {id}")))?;
+        let s = g.sessions.get(id).ok_or_else(|| Error::NotFound(msg!("agent session {id}", id)))?;
         if !s.tasks.iter().any(|t| t.id == task) {
-            return Err(Error::Invalid("That task has ended already.".into()));
+            return Err(Error::Invalid(msg!("That task has ended already.")));
         }
         // Another Gitnetix on this folder runs it: the stop goes in from there.
-        let (_, tx) = g.answers.get(id).ok_or_else(|| Error::Invalid("This agent runs in another Gitnetix window: stop it there.".into()))?;
+        let (_, tx) = g.answers.get(id).ok_or_else(|| Error::Invalid(msg!("This agent runs in another Gitnetix window: stop it there.")))?;
         let line = json!({ "type": "control_request", "request_id": format!("stop-{task}"), "request": { "subtype": "stop_task", "task_id": task } });
-        tx.send(format!("{line}\n")).map_err(|_| Error::Invalid("The agent's run has ended.".into()))
+        tx.send(format!("{line}\n")).map_err(|_| Error::Invalid(msg!("The agent's run has ended.")))
     }
 
     /// What `task`, a command the current run of `id` started in the background, runs and printed so far, and how it ended.
     pub fn task_output(&self, id: &str, task: &str) -> Result<TaskOutput> {
         const TAIL: u64 = 32 * 1024;
-        let (mut out, path) = self.inner.lock().unwrap().seen.get(id).and_then(|s| s.outputs.get(task)).cloned().ok_or_else(|| Error::NotFound("Its output is gone with the run that started it.".into()))?;
+        let (mut out, path) = self.inner.lock().unwrap().seen.get(id).and_then(|s| s.outputs.get(task)).cloned().ok_or_else(|| Error::NotFound(msg!("Its output is gone with the run that started it.")))?;
         let read = || -> std::io::Result<(String, bool)> {
             use std::io::{Read, Seek, SeekFrom};
             let mut f = std::fs::File::open(&path)?;
@@ -2345,7 +2346,7 @@ const TERMINAL_QUIET_MS: i64 = 45_000;
 const TERMINAL_REQUEST: &str = "In a terminal";
 
 fn in_terminal() -> Error {
-    Error::Invalid("This session runs in a terminal: carry on there.".into())
+    Error::Invalid(msg!("This session runs in a terminal: carry on there."))
 }
 
 /// A CLI's name as the app shows it, by the id the MCP server gives it (`Terminal::cli`).

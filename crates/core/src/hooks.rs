@@ -11,6 +11,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use crate::store::Project;
+use crate::msg;
 
 /// Each moment's id (a key of `Project::hooks`) and how the Logs name it. Keep in step with the UI's MOMENTS.
 pub const MOMENTS: &[(&str, &str)] = &[
@@ -131,7 +132,7 @@ pub async fn wait(p: &Project, moment: &'static str, cwd: &Path, vars: Vars) -> 
     let Some(hook) = live(p, moment) else { return Ok(()) };
     let run = run(&p.id, &p.name, moment, &hook, cwd, &vars).await;
     match run.steps.iter().find(|s| !s.ok()) {
-        Some(s) if !hook.keep_going => Err(crate::error::Error::Invalid(format!("The {} hook failed on `{}`: {}", label(moment), s.command, last_line(&s.output)))),
+        Some(s) if !hook.keep_going => Err(crate::error::Error::Invalid(msg!("The {moment} hook failed on `{command}`: {output}", moment = label(moment), command = s.command, output = last_line(&s.output)))),
         _ => Ok(()),
     }
 }

@@ -1,7 +1,7 @@
-// Checks the interface's catalogs (src/i18n/*.json) against the text the code sends through t() and tn(): every text
-// translated in every catalog, no entry left that no code uses, the same {placeholders} as the English, and every
-// plural form the language needs. German labels much longer than the English are warnings. Exits 1 on an error.
-// How to translate: .claude/skills/translate/SKILL.md.
+// Checks the interface's catalogs (src/i18n/*.json) against the text the code sends through t() and tn(), and the
+// engine's (crates/core/i18n/*.json) against its msg!() templates: every text translated in every catalog, no entry left
+// that no code uses, the same {placeholders} as the English, and every plural form the language needs. German labels
+// much longer than the English are warnings. Exits 1 on an error. How to translate: .claude/skills/translate/SKILL.md.
 //
 //   bun scripts/i18n-check.mjs
 //
@@ -87,18 +87,40 @@ export function check(files, catalogs) {
   return { errors, warnings };
 }
 
+const readCatalogs = (dir) =>
+  Object.fromEntries(
+    readdirSync(dir)
+      .filter((f) => f.endsWith(".json"))
+      .map((f) => [f.slice(0, -5), JSON.parse(readFileSync(join(dir, f), "utf8"))]),
+  );
+
+/** The engine's sources, outside their tests and comments, with each msg!("…") read as a t("…"). */
+export const asTemplates = (text) =>
+  text
+    .split("#[cfg(test)]\nmod tests")[0]
+    .replace(/^[ \t]*\/\/.*$/gm, "")
+    .replace(/(?<![\w.$])(tx?|tn)\(/g, "_$1(")
+    .replace(/(?<![\w.$])msg!\(/g, "t(");
+
+function rustFiles(root) {
+  return ["crates", "src-tauri/src"].flatMap((top) =>
+    readdirSync(join(root, top), { recursive: true })
+      .filter((f) => f.endsWith(".rs") && !/(^|\/)(tests|target)\//.test(f))
+      .map((f) => ({ path: join(top, f), text: asTemplates(readFileSync(join(root, top, f), "utf8")) })),
+  );
+}
+
 if (import.meta.main) {
   const root = join(dirname(fileURLToPath(import.meta.url)), "..");
   const dir = join(root, "src/i18n");
   const files = readdirSync(join(root, "src"), { recursive: true })
     .filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f) && !f.startsWith("i18n"))
     .map((f) => ({ path: relative(root, join(root, "src", f)), text: readFileSync(join(root, "src", f), "utf8") }));
-  const catalogs = Object.fromEntries(
-    readdirSync(dir)
-      .filter((f) => f.endsWith(".json"))
-      .map((f) => [f.slice(0, -5), JSON.parse(readFileSync(join(dir, f), "utf8"))]),
-  );
-  const { errors, warnings } = check(files, catalogs);
+  const catalogs = readCatalogs(dir);
+  const app = check(files, catalogs);
+  const engine = check(rustFiles(root), readCatalogs(join(root, "crates/core/i18n")));
+  const errors = [...app.errors, ...engine.errors.map((e) => `engine: ${e}`)];
+  const warnings = [...app.warnings, ...engine.warnings.map((w) => `engine: ${w}`)];
   for (const w of warnings) console.warn(`warning: ${w}`);
   for (const e of errors) console.error(`error: ${e}`);
   console.log(`${Object.keys(catalogs).join(", ")}: ${errors.length} errors, ${warnings.length} warnings`);

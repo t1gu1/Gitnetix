@@ -1814,7 +1814,7 @@ function TileView({
     info.push(
       <span key="protected">
         <Icon name="lock" size={12} />
-        Protected · pull requests only
+        {t("Protected · pull requests only")}
       </span>,
     );
   if (trunk) {
@@ -2261,7 +2261,7 @@ function SelectedCard({
           {b.protected && (
             <span className="tag tag-lock">
               <Icon name="lock" size={11} />
-              Protected
+              {t("branch|Protected")}
             </span>
           )}
         </div>
@@ -2306,7 +2306,7 @@ function SelectedCard({
           )}
           {b.protected && (
             <p className="map-card-note">
-              The git host protects <span className="mono">{b.name}</span>: changes reach it through a pull request. Push and merge are locked here.
+              {tx("The git host protects {branch}: changes reach it through a pull request. Push and merge are locked here.", { branch: <span className="mono">{b.name}</span> })}
             </p>
           )}
           {rows.length > 0 && (

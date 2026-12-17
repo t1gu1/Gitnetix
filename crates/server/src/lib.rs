@@ -73,6 +73,8 @@ async fn rpc_handler(State(s): State<AppState>, req: Request) -> Response {
     if !token_ok(&s.k, bearer(req.headers())) {
         return unauthorized();
     }
+    // The MCP bridge asks for English: AI agents read the engine's errors in English, like every text for AI.
+    let lang = req.headers().get("x-gitnetix-lang").and_then(|v| v.to_str().ok()).map(String::from);
     let req = match Json::<RpcReq>::from_request(req, &s).await {
         Ok(Json(req)) => req,
         Err(e) => return e.into_response(),
@@ -82,7 +84,13 @@ async fn rpc_handler(State(s): State<AppState>, req: Request) -> Response {
     let k = s.k.clone();
     match tokio::spawn(async move { rpc::call(&k, &req.method, req.params).await }).await {
         Ok(Ok(v)) => Json(v).into_response(),
-        Ok(Err(e)) => (StatusCode::BAD_REQUEST, Json(ErrorBody::from(&e))).into_response(),
+        Ok(Err(e)) => {
+            let body = match &lang {
+                Some(l) => ErrorBody::new(&e, l),
+                None => rpc::error_body(&s.k, &e),
+            };
+            (StatusCode::BAD_REQUEST, Json(body)).into_response()
+        }
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }

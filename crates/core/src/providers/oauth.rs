@@ -18,6 +18,7 @@ use tokio::task::{AbortHandle, JoinHandle};
 
 pub use super::github_auth::{DeviceCode, Poll};
 use crate::error::{Error, Result};
+use crate::msg;
 use crate::secrets;
 
 /// Stored as JSON in the keychain, under the provider's name.
@@ -102,7 +103,7 @@ pub async fn access(key: &str, what: &str, stale: Option<&str>, refresh: impl Fn
     if fresh(&t) {
         return Ok(t);
     }
-    let again = |why: &str| Error::NotConnected(format!("{what} (sign in again: {why})"));
+    let again = |why: &str| Error::NotConnected(msg!("{what} (sign in again: {why})", what, why));
     let rt = t.refresh_token.clone().ok_or_else(|| again("session expired"))?;
     let refused = REFUSED.lock().unwrap().get(key).filter(|(r, _)| *r == rt).map(|(_, why)| why.clone());
     if let Some(why) = refused {
@@ -192,8 +193,8 @@ fn parse_poll(v: &Value, site: &str) -> Result<Poll> {
     match v["error"].as_str() {
         Some("authorization_pending") => Ok(Poll::Pending),
         Some("slow_down") => Ok(Poll::SlowDown(v["interval"].as_u64().unwrap_or(10))),
-        Some("expired_token") => Err(Error::Invalid("the sign-in code expired — start again".into())),
-        Some("access_denied") => Err(Error::Invalid(format!("sign-in was cancelled on {site}"))),
+        Some("expired_token") => Err(Error::Invalid(msg!("the sign-in code expired — start again"))),
+        Some("access_denied") => Err(Error::Invalid(msg!("sign-in was cancelled on {site}", site))),
         Some(e) => Err(Error::Http(format!("{site} sign-in: {}", v["error_description"].as_str().unwrap_or(e)))),
         None => Err(Error::Http(format!("{site} sign-in: unexpected response"))),
     }
@@ -240,12 +241,12 @@ pub async fn browser_start(b: Browser) -> Result<String> {
     if b.secret.is_none() {
         params.extend([("code_challenge", challenge.as_str()), ("code_challenge_method", "S256")]);
     }
-    let url = reqwest::Url::parse_with_params(&b.authorize_url, &params).map_err(|e| Error::Invalid(format!("{}: {e}", b.authorize_url)))?;
+    let url = reqwest::Url::parse_with_params(&b.authorize_url, &params).map_err(|e| Error::Invalid(format!("{}: {e}", b.authorize_url).into()))?;
     let key = b.key;
     let task = tokio::spawn(async move {
         let code = tokio::time::timeout(Duration::from_secs(300), wait_for_code(listener, &state, b.site))
             .await
-            .map_err(|_| Error::Invalid("sign-in timed out — start again".into()))??;
+            .map_err(|_| Error::Invalid(msg!("sign-in timed out — start again")))??;
         let mut form = vec![("grant_type", "authorization_code"), ("code", code.as_str()), ("redirect_uri", redirect.as_str())];
         if b.secret.is_none() {
             form.extend([("client_id", b.client_id.as_str()), ("code_verifier", verifier.as_str())]);
@@ -270,8 +271,8 @@ pub async fn browser_finish(key: &str) -> Result<(Tokens, Browser)> {
         .iter_mut()
         .find(|p| p.0 == key)
         .and_then(|p| p.2.take())
-        .ok_or_else(|| Error::Invalid("no sign-in in progress".into()))?;
-    task.await.map_err(|_| Error::Invalid("sign-in was cancelled".into()))?
+        .ok_or_else(|| Error::Invalid(msg!("no sign-in in progress")))?;
+    task.await.map_err(|_| Error::Invalid(msg!("sign-in was cancelled")))?
 }
 
 /// RFC 7636 S256: base64url of the verifier's SHA-256, without padding.
@@ -319,7 +320,7 @@ pub async fn wait_for_code(listener: TcpListener, state: &str, site: &str) -> Re
 /// The `code` from a "GET /callback?…" request line; None for any other path.
 fn callback_code(request_line: &str, state: &str, site: &str) -> Result<Option<String>> {
     let path = request_line.split_whitespace().nth(1).unwrap_or("");
-    let url = reqwest::Url::parse(&format!("http://localhost{path}")).map_err(|_| Error::Invalid("bad redirect".into()))?;
+    let url = reqwest::Url::parse(&format!("http://localhost{path}")).map_err(|_| Error::Invalid(msg!("bad redirect")))?;
     if url.path() != "/callback" {
         return Ok(None);
     }
@@ -330,11 +331,11 @@ fn callback_code(request_line: &str, state: &str, site: &str) -> Result<Option<S
     }
     if let Some(e) = get("error") {
         return Err(Error::Invalid(match e.as_str() {
-            "access_denied" => format!("sign-in was cancelled on {site}"),
-            _ => format!("{site} sign-in: {}", get("error_description").unwrap_or(e)),
+            "access_denied" => msg!("sign-in was cancelled on {site}", site),
+            _ => format!("{site} sign-in: {}", get("error_description").unwrap_or(e)).into(),
         }));
     }
-    get("code").map(Some).ok_or_else(|| Error::Invalid(format!("{site} sent no code")))
+    get("code").map(Some).ok_or_else(|| Error::Invalid(msg!("{site} sent no code", site)))
 }
 
 #[cfg(test)]

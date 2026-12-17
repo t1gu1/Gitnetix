@@ -14,6 +14,7 @@ use serde::Serialize;
 use tokio::sync::broadcast;
 
 use crate::error::{Error, Result};
+use crate::msg;
 use crate::events::Event;
 
 /// What a UI needs to show a terminal: its recent output, then `shellData` events past `end`.
@@ -250,7 +251,7 @@ impl Shells {
     pub async fn write(&self, path: &str, tab: u32, data: &str) -> Result<()> {
         let w = {
             let g = self.terms.lock().unwrap();
-            g.get(&(key(path), tab)).and_then(|t| t.live.as_ref()).map(|l| l.writer.clone()).ok_or_else(|| Error::NotFound("No shell runs in this checkout".into()))?
+            g.get(&(key(path), tab)).and_then(|t| t.live.as_ref()).map(|l| l.writer.clone()).ok_or_else(|| Error::NotFound(msg!("No shell runs in this checkout")))?
         };
         let data = data.as_bytes().to_vec();
         // A shell that does not read blocks a big paste; that must not stall the engine.

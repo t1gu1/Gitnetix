@@ -17,6 +17,7 @@ use crate::auto_resolve;
 use crate::cache::{key_of, CommitCache, LastCache, ViewCache};
 use crate::dictation::Audio;
 use crate::error::{Error, Result};
+use crate::msg;
 use crate::events::Event;
 use crate::hooks;
 use crate::git::{ticket_keys, Blame, Blobs, BranchInfo, Commit, FileChange, FileCommit, Git, Hunk, LinePick, PrSquash, Side, Identity, StashInfo, TagInfo, WorktreeInfo};
@@ -150,7 +151,7 @@ impl std::str::FromStr for ViewMode {
             "wip" => Ok(ViewMode::Wip),
             "branch" => Ok(ViewMode::Branch),
             "project" => Ok(ViewMode::Project),
-            other => Err(Error::Invalid(format!("unknown mode {other:?}"))),
+            other => Err(Error::Invalid(msg!("unknown mode {other}", other = format!("{:?}", other)))),
         }
     }
 }
@@ -1008,7 +1009,7 @@ pub struct Attachment {
 
 /// The checkout's folder for files sent to its agent and images it shows, in its git dir.
 async fn attach_root(cwd: &Path) -> Result<PathBuf> {
-    Git::new(cwd).git_paths(&[ATTACH_DIR]).await?.into_iter().next().ok_or_else(|| Error::Invalid("no git dir".into()))
+    Git::new(cwd).git_paths(&[ATTACH_DIR]).await?.into_iter().next().ok_or_else(|| Error::Invalid(msg!("no git dir")))
 }
 
 /// Saves `files` in the checkout's git dir and lists their paths after `text`, for the agent to open.
@@ -1035,7 +1036,7 @@ async fn attach(cwd: &Path, text: &str, files: &[Attachment]) -> Result<String> 
             (None, Some(p)) => std::fs::copy(p, &dest).map(|_| ()).map_err(|e| e.to_string()),
             (None, None) => Err("no contents".into()),
         };
-        saved.map_err(|e| Error::Invalid(format!("Could not attach {name}: {e}")))?;
+        saved.map_err(|e| Error::Invalid(msg!("Could not attach {name}: {e}", name, e)))?;
         list.push_str(&format!("\n- {}", dest.display()));
     }
     Ok(format!("{text}\n\nAttached files:{list}").trim_start().to_string())
@@ -1050,22 +1051,22 @@ fn comment_files(files: &[Attachment]) -> Result<Vec<(String, Vec<u8>)>> {
     for f in files {
         let name = Path::new(&f.name).file_name().and_then(|n| n.to_str()).unwrap_or("file").to_string();
         let bytes = match (&f.data, &f.path) {
-            (Some(d), _) => base64::engine::general_purpose::STANDARD.decode(d).map_err(|e| Error::Invalid(format!("Could not read {name}: {e}")))?,
+            (Some(d), _) => base64::engine::general_purpose::STANDARD.decode(d).map_err(|e| Error::Invalid(msg!("Could not read {name}: {e}", name, e)))?,
             (None, Some(p)) => {
                 // Its size first: a dropped file can be any size.
                 total += std::fs::metadata(p)?.len();
                 if total > CAP {
-                    return Err(Error::Invalid("Files sent with a comment are limited to 25 MB together".into()));
+                    return Err(Error::Invalid(msg!("Files sent with a comment are limited to 25 MB together")));
                 }
-                std::fs::read(p).map_err(|e| Error::Invalid(format!("Could not read {name}: {e}")))?
+                std::fs::read(p).map_err(|e| Error::Invalid(msg!("Could not read {name}: {e}", name, e)))?
             }
-            (None, None) => return Err(Error::Invalid(format!("{name} has no contents"))),
+            (None, None) => return Err(Error::Invalid(msg!("{name} has no contents", name))),
         };
         if f.data.is_some() {
             total += bytes.len() as u64;
         }
         if total > CAP {
-            return Err(Error::Invalid("Files sent with a comment are limited to 25 MB together".into()));
+            return Err(Error::Invalid(msg!("Files sent with a comment are limited to 25 MB together")));
         }
         out.push((name, bytes));
     }
@@ -1078,7 +1079,7 @@ async fn attachment_path(cwd: &Path, path: &str) -> Result<PathBuf> {
     // Canonical on both sides: "..", symlinks and the git dir's spelling cannot step out.
     let file = Path::new(path).canonicalize()?;
     if !file.starts_with(dir.canonicalize()?) {
-        return Err(Error::Invalid("Not a file sent to this agent".into()));
+        return Err(Error::Invalid(msg!("Not a file sent to this agent")));
     }
     Ok(file)
 }
@@ -1287,14 +1288,14 @@ const CHANGELOG: &str = "CHANGELOG.md";
 /// Refuses a file the checkout holds as a symbolic link: a branch can point one anywhere on disk, and a write follows it.
 fn not_a_link(file: &Path) -> Result<()> {
     if std::fs::symlink_metadata(file).is_ok_and(|m| m.file_type().is_symlink()) {
-        return Err(Error::Invalid(format!("{} is a symbolic link: Gitnetix does not write through it", file.display())));
+        return Err(Error::Invalid(msg!("{file} is a symbolic link: Gitnetix does not write through it", file = file.display())));
     }
     Ok(())
 }
 
 async fn clean_changelog(g: &Git, dir: &Path) -> Result<()> {
     if !g.run(&["status", "--porcelain", "--", CHANGELOG]).await?.trim().is_empty() {
-        return Err(Error::Invalid(format!("{CHANGELOG} has uncommitted changes at {}", dir.display())));
+        return Err(Error::Invalid(msg!("{changelog} has uncommitted changes at {dir}", changelog = CHANGELOG, dir = dir.display())));
     }
     Ok(())
 }
@@ -1317,12 +1318,12 @@ async fn own_commit(git: &Git, local: &str, prev: &str, branch: &str) -> Result<
     if now == prev || git.rev_parse(&format!("{now}^")).await.ok().as_deref() == Some(prev) {
         return Ok(now);
     }
-    Err(Error::Invalid(format!("{branch} got other commits while its tag was being created, so nothing was tagged or pushed. Its changelog commit may stay on it: check {branch} before trying again.")))
+    Err(Error::Invalid(msg!("{branch} got other commits while its tag was being created, so nothing was tagged or pushed. Its changelog commit may stay on it: check {branch} before trying again.", branch)))
 }
 
 async fn refuse_in_progress(g: &Git, dir: &Path, branch: &str) -> Result<()> {
     match g.in_progress().await? {
-        Some(op) => Err(Error::Invalid(format!("{branch} is in the middle of a {op} at {}. Finish or abort it first.", dir.display()))),
+        Some(op) => Err(Error::Invalid(msg!("{branch} is in the middle of a {op} at {dir}. Finish or abort it first.", branch, op, dir = dir.display()))),
         None => Ok(()),
     }
 }
@@ -1331,7 +1332,7 @@ async fn refuse_in_progress(g: &Git, dir: &Path, branch: &str) -> Result<()> {
 async fn refuse_tagged(git: &Git, version: &str) -> Result<()> {
     for t in [release_tag(true, version), release_tag(false, version)] {
         if git.ref_exists(&format!("refs/tags/{t}")).await? {
-            return Err(Error::Invalid(format!("{version} is already tagged as {t}.")));
+            return Err(Error::Invalid(msg!("{version} is already tagged as {t}.", version, t)));
         }
     }
     Ok(())
@@ -1551,14 +1552,14 @@ fn import_release_branches(p: &mut Project, branches: &[BranchInfo], remote: &[B
 fn renamed(p: &mut Project, from: &str, to: &str) -> Result<()> {
     if let Some(r) = p.releases.iter().find(|r| r.branch == from) {
         if r.shipped_at.is_some() {
-            return Err(Error::Invalid(format!("Release {} shipped: its branch keeps its name", r.version)));
+            return Err(Error::Invalid(msg!("Release {version} shipped: its branch keeps its name", version = r.version)));
         }
         let Some(v) = to.strip_prefix("release/").filter(|v| valid_version(v)) else {
-            return Err(Error::Invalid("A release branch is named release/<version>, like release/2.5.0".into()));
+            return Err(Error::Invalid(msg!("A release branch is named release/<version>, like release/2.5.0")));
         };
         // An open release already on `to` was imported from origin's copy (renamed by someone else): this one takes its place.
         if p.releases.iter().any(|x| x.version == v && x.branch != from && (x.shipped_at.is_some() || x.branch != to)) {
-            return Err(Error::Invalid(format!("Release {v} already exists")));
+            return Err(Error::Invalid(msg!("Release {v} already exists", v)));
         }
         let old = r.version.clone();
         p.releases.retain(|x| x.branch != to || x.shipped_at.is_some());
@@ -3013,7 +3014,7 @@ impl Gitnetix {
         let dir = self
             .checkout_dir(p, branch)
             .await?
-            .ok_or_else(|| Error::Invalid(format!("{branch} is not checked out. Switch to it or open it in a worktree first.")))?;
+            .ok_or_else(|| Error::Invalid(msg!("{branch} is not checked out. Switch to it or open it in a worktree first.", branch)))?;
         Self::refuse_mid_run(self.rebasing_in(&dir))?;
         self.refuse_locked(&p.id, branch)?;
         Ok(self.git_at(&dir))
@@ -3022,7 +3023,7 @@ impl Gitnetix {
     /// Nothing else touches a checkout while AI rebases `rebasing` there: it would break the rebase.
     fn refuse_mid_run(rebasing: Option<String>) -> Result<()> {
         match rebasing {
-            Some(b) => Err(Error::Invalid(format!("Rebase & conflict resolving is running: AI is rebasing {b} in that checkout. Wait for it to finish, or abort it."))),
+            Some(b) => Err(Error::Invalid(msg!("Rebase & conflict resolving is running: AI is rebasing {b} in that checkout. Wait for it to finish, or abort it.", b))),
             None => Ok(()),
         }
     }
@@ -3037,10 +3038,7 @@ impl Gitnetix {
     /// replays them onto, would change under it.
     fn refuse_locked(&self, project_id: &str, branch: &str) -> Result<()> {
         match self.run_locking(project_id, branch) {
-            Some(r) => Err(Error::Invalid(format!(
-                "Rebase & conflict resolving is running: AI is rebasing {} onto {}, and {branch} stays locked until it is done. Wait for it to finish, or abort it.",
-                r.branch, r.onto
-            ))),
+            Some(r) => Err(Error::Invalid(msg!("Rebase & conflict resolving is running: AI is rebasing {rebased} onto {onto}, and {branch} stays locked until it is done. Wait for it to finish, or abort it.", rebased = r.branch, onto = r.onto, branch))),
             None => Ok(()),
         }
     }
@@ -3250,7 +3248,7 @@ impl Gitnetix {
     fn template(&self, kind: &str, id: Option<&str>, project_id: Option<&str>) -> Result<Template> {
         self.store
             .read(|c| templates::find(&project_id.map(|p| c.account.templates_for(p)).unwrap_or_default(), &c.templates, kind, id, project_id))
-            .ok_or_else(|| Error::NotFound(format!("{kind} template")))
+            .ok_or_else(|| Error::NotFound(msg!("{kind} template", kind)))
     }
 
     /// `t`, a prompt built here rather than stored, with the global skills on for `project_id` in front: the ones its
@@ -3424,7 +3422,7 @@ impl Gitnetix {
     pub async fn project_icon(&self, path: &str) -> Result<Option<(String, String)>> {
         let known = self.store.read(|c| c.projects.iter().any(|p| p.path == path)) || self.recent_projects().iter().any(|r| r.path == path);
         if !known {
-            return Err(Error::Invalid(format!("{path} is not a saved project")));
+            return Err(Error::Invalid(msg!("{path} is not a saved project", path)));
         }
         let pathspecs = ["ls-files", "-z", "--", ":(icase)*icon*", ":(icase)*logo*", ":(icase)*pwa*", ":(icase)*android-chrome*"];
         let Ok((true, out, _)) = Git::new(path).try_run(&pathspecs).await else {
@@ -3470,7 +3468,7 @@ impl Gitnetix {
                     Git::new(&expanded).toplevel().await?
                 }
                 Err(_) if expanded.is_dir() => return Err(Error::NotRepo(expanded.display().to_string())),
-                Err(_) => return Err(Error::Invalid(format!("{} is not a Git repository", expanded.display()))),
+                Err(_) => return Err(Error::Invalid(msg!("{expanded} is not a Git repository", expanded = expanded.display()))),
             };
             let path = top.to_string_lossy().to_string();
             if let Some(id) = self.store.read(|c| c.projects.iter().find(|p| p.path == path).map(|p| p.id.clone())) {
@@ -3502,7 +3500,7 @@ impl Gitnetix {
     pub async fn clone_project(&self, url: &str, path: &str) -> Result<Vec<Project>> {
         let (url, dest) = (url.trim(), expand_home(path.trim()));
         if url.is_empty() || !dest.is_absolute() {
-            return Err(Error::Invalid("Give the repository URL and the full path of the folder to clone into".into()));
+            return Err(Error::Invalid(msg!("Give the repository URL and the full path of the folder to clone into")));
         }
         // Cloned there already (removed from the list, or cloned by hand): add that clone instead of failing on the folder.
         // The URL as written: `remote get-url` applies url.*.insteadOf, which the URL given here has not been through.
@@ -3635,7 +3633,7 @@ impl Gitnetix {
     pub fn delete_profile(&self, id: &str) -> Result<()> {
         if self.store.active() == id {
             let next = self.store.profiles().list.into_iter().find(|p| p.id != id);
-            self.switch_profile(&next.ok_or_else(|| Error::Invalid("The last profile can't be deleted".into()))?.id)?;
+            self.switch_profile(&next.ok_or_else(|| Error::Invalid(msg!("The last profile can't be deleted")))?.id)?;
         }
         let gone = self.store.remove_profile(id)?;
         secrets::forget(&secret_keys(&gone), id)?;
@@ -4178,7 +4176,7 @@ impl Gitnetix {
         // The map's tiles all ask at once after each change: a few lists at a time, else hundreds of git processes start
         // side by side and crawl (300 tiles after a ref moved: 27 s side by side, 12 s eight at a time).
         static LISTING: std::sync::LazyLock<tokio::sync::Semaphore> = std::sync::LazyLock::new(|| tokio::sync::Semaphore::new(8));
-        let _turn = LISTING.acquire().await.map_err(|e| Error::Invalid(e.to_string()))?;
+        let _turn = LISTING.acquire().await.map_err(|e| Error::Invalid(e.to_string().into()))?;
         let p = self.store.project(project_id)?;
         let git = self.git(&p);
         let default = git.default_branch().await?;
@@ -4487,7 +4485,7 @@ impl Gitnetix {
     pub async fn reset_branch(&self, project_id: &str, branch: &str, sha: &str, mode: &str, shipped: bool) -> Result<()> {
         // Keep only serves Gitnetix's own rollbacks (see `roll_back`).
         if !matches!(mode, "soft" | "mixed" | "hard") {
-            return Err(Error::Invalid(format!("unknown reset mode {mode:?}")));
+            return Err(Error::Invalid(msg!("unknown reset mode {mode}", mode = format!("{:?}", mode))));
         }
         let p = self.store.project(project_id)?;
         let git = self.require_checkout(&p, branch).await?;
@@ -4529,7 +4527,7 @@ impl Gitnetix {
         let p = self.store.project(project_id)?;
         if let Some(dir) = self.checkout_dir(&p, branch).await? {
             if dir != Path::new(&p.path) {
-                return Err(Error::Invalid(format!("{branch} is open in a worktree at {}", dir.display())));
+                return Err(Error::Invalid(msg!("{branch} is open in a worktree at {dir}", branch, dir = dir.display())));
             }
             return Ok(Vec::new());
         }
@@ -4547,7 +4545,7 @@ impl Gitnetix {
         let Some(wip) = wip else {
             return match git.switch(branch).await {
                 Err(Error::Git { stderr, .. }) if stderr.contains("would be overwritten by checkout") => {
-                    Err(Error::WouldOverwrite(format!("Uncommitted changes would be overwritten by switching to {branch}.")))
+                    Err(Error::WouldOverwrite(msg!("Uncommitted changes would be overwritten by switching to {branch}.", branch)))
                 }
                 out => {
                     out?;
@@ -4557,7 +4555,7 @@ impl Gitnetix {
             };
         };
         if !matches!(wip, "stash" | "carry") {
-            return Err(Error::Invalid(format!("wip: {wip:?}")));
+            return Err(Error::Invalid(msg!("wip: {wip}", wip = format!("{:?}", wip))));
         }
         let files = git.wip_changes().await?;
         if files.is_empty() {
@@ -4603,10 +4601,13 @@ impl Gitnetix {
             // What `add -A` leaves listed is a submodule changed inside only: its pin did not move, so the project has nothing to take.
             let inside = if all { git.wip_side(false).await? } else { Vec::new() };
             if !inside.is_empty() {
-                let (what, it) = if inside.len() == 1 { ("submodule", "it") } else { ("submodules", "each") };
-                return Err(Error::Invalid(format!("Nothing to commit here: the changes are inside the {what} {}. Select {it} in the changes list to commit them there first.", inside.join(", "))));
+                return Err(Error::Invalid(if inside.len() == 1 {
+                    msg!("Nothing to commit here: the changes are inside the submodule {submodule}. Select it in the changes list to commit them there first.", submodule = inside[0])
+                } else {
+                    msg!("Nothing to commit here: the changes are inside the submodules {submodules}. Select each in the changes list to commit them there first.", submodules = inside.join(", "))
+                }));
             }
-            return Err(Error::Invalid(if all { "Nothing to commit" } else { "Nothing staged — stage files first" }.into()));
+            return Err(Error::Invalid(if all { msg!("Nothing to commit") } else { msg!("Nothing staged — stage files first") }));
         }
         Ok(git)
     }
@@ -4674,7 +4675,7 @@ impl Gitnetix {
     pub async fn ignore(&self, project_id: &str, branch: &str, path: &str, dir: bool) -> Result<()> {
         let path = path.trim_matches('/');
         if path.is_empty() || path.contains(['\n', '\r']) {
-            return Err(Error::Invalid(format!("cannot ignore {path:?}")));
+            return Err(Error::Invalid(msg!("cannot ignore {path}", path = format!("{:?}", path))));
         }
         let p = self.store.project(project_id)?;
         let git = self.require_checkout(&p, branch).await?;
@@ -4786,7 +4787,7 @@ impl Gitnetix {
             marked = git.staged_with_conflict_markers().await?;
         }
         if !marked.is_empty() {
-            return Err(Error::Invalid(format!("Conflict markers are still in {}: resolve them before committing.", marked.join(", "))));
+            return Err(Error::Invalid(msg!("Conflict markers are still in {marked}: resolve them before committing.", marked = marked.join(", "))));
         }
         let (message, ai_written) = match message.filter(|m| !m.trim().is_empty()) {
             Some(m) => (m, false),
@@ -4809,11 +4810,11 @@ impl Gitnetix {
         let p = self.store.project(project_id)?;
         let git = self.git(&p);
         if git.ref_exists("HEAD").await? {
-            return Err(Error::Invalid(format!("{} already has a commit", p.name)));
+            return Err(Error::Invalid(msg!("{name} already has a commit", name = p.name)));
         }
         let name = name.trim();
         if name.starts_with('-') || !git.try_run(&["check-ref-format", "--branch", name]).await?.0 {
-            return Err(Error::Invalid(format!("\"{name}\" can't be a branch name: no spaces, and none of ~ ^ : ? * [ \\ or \"..\"")));
+            return Err(Error::Invalid(msg!("\"{name}\" can't be a branch name: no spaces, and none of ~ ^ : ? * [ \\ or \"..\"", name)));
         }
         git.run(&["symbolic-ref", "HEAD", &format!("refs/heads/{name}")]).await?;
         let message = "Initial commit";
@@ -4844,12 +4845,10 @@ impl Gitnetix {
             _ => None,
         };
         let out = if force {
-            let upstream = upstream.as_deref().ok_or_else(|| Error::Invalid(format!("{branch} has no upstream to force push to.")))?;
+            let upstream = upstream.as_deref().ok_or_else(|| Error::Invalid(msg!("{branch} has no upstream to force push to.", branch)))?;
             // Only its own copy: a branch made from origin/main tracks it, and would replace main.
             let Some(remote) = own else {
-                return Err(Error::Invalid(format!(
-                    "{branch} tracks {upstream}, not origin/{branch}: a force push would replace {upstream}. Push it without force to give it its own copy on origin."
-                )));
+                return Err(Error::Invalid(msg!("{branch} tracks {upstream}, not origin/{branch}: a force push would replace {upstream}. Push it without force to give it its own copy on origin.", branch, upstream)));
             };
             git.force_push_to(remote, branch).await?
         } else {
@@ -4899,7 +4898,7 @@ impl Gitnetix {
         match out {
             Ok(r) if paused => {
                 let why = if r.errors.is_empty() { String::new() } else { format!(" {}.", r.errors.join("; ")) };
-                Err(Error::Invalid(format!("Rebasing {branch} stopped on conflicts in {}.{why} It is back as it was: check it out to rebase it and resolve them.", r.conflicts.join(", "))))
+                Err(Error::Invalid(msg!("Rebasing {branch} stopped on conflicts in {conflicts}.{why} It is back as it was: check it out to rebase it and resolve them.", branch, conflicts = r.conflicts.join(", "), why)))
             }
             out => out,
         }
@@ -4940,7 +4939,7 @@ impl Gitnetix {
         let p = self.store.project(project_id)?;
         let git = self.require_checkout(&p, branch).await?;
         if !git.is_rebasing().await? {
-            return Err(Error::Invalid(format!("{branch} is not in the middle of a rebase")));
+            return Err(Error::Invalid(msg!("{branch} is not in the middle of a rebase", branch)));
         }
         let base = self.conflict_base(&p, &git, branch).await?;
         let ctl = self.start_run(&p, &git, branch, &base, true)?;
@@ -4953,7 +4952,7 @@ impl Gitnetix {
         let dir = git.cwd().to_path_buf();
         let mut runs = self.runs.lock().unwrap();
         if let Some(s) = runs.get(&dir) {
-            return Err(Error::Invalid(format!("AI is already rebasing {} there: wait for it to finish, or abort it.", s.run.branch)));
+            return Err(Error::Invalid(msg!("AI is already rebasing {branch} there: wait for it to finish, or abort it.", branch = s.run.branch)));
         }
         let (stop_tx, stop) = tokio::sync::watch::channel(false);
         let (over, over_rx) = tokio::sync::watch::channel(false);
@@ -5067,7 +5066,7 @@ impl Gitnetix {
         }
         let git = self.require_checkout(&p, branch).await?;
         let Some(op) = git.in_progress().await? else {
-            return Err(Error::Invalid(format!("{branch} is not in the middle of a rebase, merge, cherry-pick or revert")));
+            return Err(Error::Invalid(msg!("{branch} is not in the middle of a rebase, merge, cherry-pick or revert", branch)));
         };
         let out = git.abort_op(op).await;
         self.changed(project_id);
@@ -5110,7 +5109,7 @@ impl Gitnetix {
         let lines: Vec<&str> = content.lines().collect();
         let conflicts = real_conflicts(&lines, &sides_of(git, path).await);
         if conflicts.is_empty() {
-            return Err(Error::Invalid(format!("{path} has no conflict markers to resolve")));
+            return Err(Error::Invalid(msg!("{path} has no conflict markers to resolve", path)));
         }
         let mut t = self.template("conflict", None, Some(&p.id))?;
         t.body = format!("{}\n\n{}", t.body, templates::CONFLICT_EDITS);
@@ -5289,7 +5288,7 @@ impl Gitnetix {
                 None => self.propose_resolution(p, git, path, ours, theirs).await.map(Fix::Text),
             },
             [.., 2, 3] => self.pick_side(p, git, path, ours, theirs, None).await,
-            _ => Err(Error::Invalid("no conflict markers to resolve".into())),
+            _ => Err(Error::Invalid(msg!("no conflict markers to resolve"))),
         }
     }
 
@@ -5314,7 +5313,7 @@ impl Gitnetix {
         let lines: Vec<&str> = content.lines().collect();
         let conflicts = real_conflicts(&lines, &sides_of(git, path).await);
         if conflicts.is_empty() {
-            return Err(Error::Invalid(format!("{path} has no conflict markers to resolve")));
+            return Err(Error::Invalid(msg!("{path} has no conflict markers to resolve", path)));
         }
         let body = "This is the second pass on the conflicts in {path}, between {ours} and {theirs}: resolving the whole file at once failed ({first}). It goes one conflict at a time, and has to end with a resolution.\n\nIn a conflict, the lines after <<<<<<< come from {theirs} and the lines after ======= from {ours}; a ||||||| section, when there is one, holds the text both started from.\n\nThe lines before it:\n{before}\n\nConflict {n} of {count}:\n{conflict}\n\nThe lines after it:\n{after}\n\nAnswer with only the lines that take this conflict's place, from its <<<<<<< line to its >>>>>>> line: what both sides meant, with no conflict markers, code fences or explanations. When no line should stay there, answer [[NOTHING]].";
         let mut out: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
@@ -5481,7 +5480,7 @@ impl Gitnetix {
             r => {
                 let _ = git.abort_op(op).await;
                 Err(match r {
-                    Ok(r) => Error::Invalid(refusal(&r)),
+                    Ok(r) => Error::Invalid(refusal(&r).into()),
                     Err(e) => e,
                 })
             }
@@ -5520,11 +5519,11 @@ impl Gitnetix {
     pub async fn create_release(&self, project_id: &str, version: &str, kind: ReleaseKind, from: Option<String>) -> Result<Release> {
         let version = version.trim().trim_start_matches('v').to_string();
         if !valid_version(&version) {
-            return Err(Error::Invalid("Version like 2.4.0".into()));
+            return Err(Error::Invalid(msg!("Version like 2.4.0")));
         }
         let p = self.store.project(project_id)?;
         if p.releases.iter().any(|r| r.version == version && r.shipped_at.is_none()) {
-            return Err(Error::Invalid(format!("Release {version} already exists")));
+            return Err(Error::Invalid(msg!("Release {version} already exists", version)));
         }
         let git = self.git(&p);
         let default = git.default_branch().await?;
@@ -5559,25 +5558,19 @@ impl Gitnetix {
             .iter()
             .find(|r| r.version == version && r.shipped_at.is_none())
             .cloned()
-            .ok_or_else(|| Error::NotFound(format!("open release {version}")))?;
+            .ok_or_else(|| Error::NotFound(msg!("open release {version}", version)))?;
         self.refuse_locked(project_id, &r.branch)?;
         let git = self.git(&p);
         let default = git.default_branch().await?;
         if !git.is_ancestor(&default, &r.branch).await? {
-            return Err(Error::Invalid(format!(
-                "{default} has commits that are not in {}. Merge {default} into the release first.",
-                r.branch
-            )));
+            return Err(Error::Invalid(msg!("{default} has commits that are not in {branch}. Merge {default} into the release first.", default, branch = r.branch)));
         }
         // Checked before anything moves: a refused push would leave main moved and tagged here only.
         if push {
             git.fetch().await?;
             let theirs = format!("refs/remotes/origin/{default}");
             if git.ref_exists(&theirs).await? && !git.is_ancestor(&theirs, &r.branch).await? {
-                return Err(Error::Invalid(format!(
-                    "origin/{default} has commits that are not in {}. Merge origin/{default} into the release first.",
-                    r.branch
-                )));
+                return Err(Error::Invalid(msg!("origin/{default} has commits that are not in {branch}. Merge origin/{default} into the release first.", default, branch = r.branch)));
             }
         }
         refuse_tagged(&git, version).await?;
@@ -5635,21 +5628,21 @@ impl Gitnetix {
     pub async fn publish_branch(&self, project_id: &str, branch: &str, version: &str, v: Option<bool>, custom: Option<&str>, ai_changelog: bool, ai_request: &str) -> Result<Published> {
         self.refuse_locked(project_id, branch)?;
         if !self.publishing.lock().unwrap().insert(project_id.to_string()) {
-            return Err(Error::Invalid("A tag is already being created in this project. Wait for it to finish.".into()));
+            return Err(Error::Invalid(msg!("A tag is already being created in this project. Wait for it to finish.")));
         }
         let _publishing = Publishing(&self.publishing, project_id.to_string());
         let custom = custom.map(str::trim).filter(|t| !t.is_empty());
         let version = match custom {
             // Same characters as a branch name (no leading "-", read as an option); git also refuses a leading or trailing ".".
             Some(t) if !valid_branch_name(t) || t.starts_with('.') || t.ends_with('.') => {
-                return Err(Error::Invalid("Not a tag name git takes: letters, digits, dots, dashes, underscores or slashes, not starting with a dash or a dot.".into()));
+                return Err(Error::Invalid(msg!("Not a tag name git takes: letters, digits, dots, dashes, underscores or slashes, not starting with a dash or a dot.")));
             }
             Some(t) => t.strip_prefix('v').filter(|r| r.starts_with(|c: char| c.is_ascii_digit())).unwrap_or(t),
             None => {
                 let version = version.trim();
                 let version = version.strip_prefix('v').unwrap_or(version);
                 if !publishable_version(version) {
-                    return Err(Error::Invalid("Not a version git can tag: a digit first, then letters, digits, dots or dashes, like 2.4.0.".into()));
+                    return Err(Error::Invalid(msg!("Not a version git can tag: a digit first, then letters, digits, dots or dashes, like 2.4.0.")));
                 }
                 version
             }
@@ -5658,14 +5651,14 @@ impl Gitnetix {
         let git = self.git(&p);
         let local = format!("refs/heads/{branch}");
         if !git.ref_exists(&local).await? {
-            return Err(Error::NotFound(format!("local branch {branch}")));
+            return Err(Error::NotFound(msg!("local branch {branch}", branch)));
         }
         if let Some(r) = p.releases.iter().find(|r| r.version == version && r.shipped_at.is_none() && r.branch != branch) {
             // Already merged into this branch (a release merged into main, main published): publishing here
             // releases it, and it is marked shipped below.
             // Imported releases may only be on origin.
             if !release_merged_in(&git, &git.rev_of(&r.branch).await, &local).await {
-                return Err(Error::Invalid(format!("{version} is the open release of {}. Create its tag from that branch, merge it into {branch} first (a squash merge does not count), or pick another version.", r.branch)));
+                return Err(Error::Invalid(msg!("{version} is the open release of {release_branch}. Create its tag from that branch, merge it into {branch} first (a squash merge does not count), or pick another version.", version, release_branch = r.branch, branch)));
             }
         }
         if let Some(dir) = self.checkout_dir(&p, branch).await? {
@@ -5679,7 +5672,7 @@ impl Gitnetix {
             // Its own name there, whatever it tracks: a branch started from origin/main must not move main.
             let theirs = format!("refs/remotes/origin/{branch}");
             if git.ref_exists(&theirs).await? && !git.is_ancestor(&theirs, &local).await? {
-                return Err(Error::Invalid(format!("origin/{branch} has commits that are not in {branch}. Pull first.")));
+                return Err(Error::Invalid(msg!("origin/{branch} has commits that are not in {branch}. Pull first.", branch)));
             }
         }
         refuse_tagged(&git, version).await?;
@@ -5805,9 +5798,9 @@ impl Gitnetix {
             .iter()
             .find(|r| r.version == version && r.shipped_at.is_none())
             .cloned()
-            .ok_or_else(|| Error::NotFound(format!("open release {version}")))?;
+            .ok_or_else(|| Error::NotFound(msg!("open release {version}", version)))?;
         let git = self.git(&p);
-        let text = git.show_file(&r.branch, CHANGELOG).await?.ok_or_else(|| Error::Invalid(format!("{} has no {CHANGELOG}", r.branch)))?;
+        let text = git.show_file(&r.branch, CHANGELOG).await?.ok_or_else(|| Error::Invalid(msg!("{branch} has no {changelog}", branch = r.branch, changelog = CHANGELOG)))?;
         let merging = text.lines().any(|l| l.trim_start().starts_with(&format!("## [{version}]")));
         let tag = release_tag(use_v(&p, &git).await?, version);
         if !self.stamp_release_changelog(&p, &git, &r.branch, version, &format!("docs(changelog): release {tag}")).await? {
@@ -5823,8 +5816,8 @@ impl Gitnetix {
     pub async fn changelog_into_latest(&self, project_id: &str, branch: &str) -> Result<String> {
         let p = self.store.project(project_id)?;
         let git = self.git(&p);
-        let text = git.show_file(branch, CHANGELOG).await?.ok_or_else(|| Error::Invalid(format!("{branch} has no {CHANGELOG}")))?;
-        let version = latest_changelog_version(&text).ok_or_else(|| Error::Invalid(format!("{CHANGELOG} on {branch} lists no version yet")))?;
+        let text = git.show_file(branch, CHANGELOG).await?.ok_or_else(|| Error::Invalid(msg!("{branch} has no {changelog}", branch, changelog = CHANGELOG)))?;
+        let version = latest_changelog_version(&text).ok_or_else(|| Error::Invalid(msg!("{changelog} on {branch} lists no version yet", changelog = CHANGELOG, branch)))?;
         let tag = release_tag(use_v(&p, &git).await?, &version);
         if !self.stamp_release_changelog(&p, &git, branch, &version, &format!("docs(changelog): add unreleased changes to {tag}")).await? {
             return Ok(format!("Nothing under Unreleased to add to {version}"));
@@ -5951,7 +5944,7 @@ impl Gitnetix {
                     .iter()
                     .find(|r| r.version == v && r.shipped_at.is_none())
                     .cloned()
-                    .ok_or_else(|| Error::NotFound(format!("open release {v}")))?,
+                    .ok_or_else(|| Error::NotFound(msg!("open release {v}", v)))?,
             ),
         };
         // Without a release, the branch starts from (and later merges into) `from`.
@@ -5962,7 +5955,7 @@ impl Gitnetix {
                 Some(f) => match git.branch_rev(&f).await? {
                     Some(rev) => (rev.clone(), Some(rev.trim_start_matches("origin/").to_string())),
                     None if git.ref_exists(&format!("refs/tags/{f}")).await? => (format!("refs/tags/{f}"), Some(git.default_branch().await?)),
-                    None => return Err(Error::NotFound(format!("branch or tag {f}"))),
+                    None => return Err(Error::NotFound(msg!("branch or tag {f}", f))),
                 },
                 None => {
                     let d = git.default_branch().await?;
@@ -5992,7 +5985,7 @@ impl Gitnetix {
                     let wip = format!("Name it after these uncommitted changes:\n{wip}");
                     match self.suggest_branch_name(project_id, picked.as_deref(), &wip, req.ticket.as_deref()).await? {
                         (name, true) => name,
-                        _ => return Err(Error::Invalid("AI couldn't name the branch from your changes. Type a name.".into())),
+                        _ => return Err(Error::Invalid(msg!("AI couldn't name the branch from your changes. Type a name."))),
                     }
                 }
             }
@@ -6001,10 +5994,10 @@ impl Gitnetix {
         // The name's own prefix is its type: `wip/x` is a wip even when asked for as a feature.
         let kind = branch.split_once('/').and_then(|(pre, _)| type_of(pre)).unwrap_or(kind);
         if !valid_branch_name(&branch) {
-            return Err(Error::Invalid(format!("“{branch}” is not a valid branch name")));
+            return Err(Error::Invalid(msg!("“{branch}” is not a valid branch name", branch)));
         }
         if git.ref_exists(&format!("refs/heads/{branch}")).await? {
-            return Err(Error::Invalid(format!("{branch} already exists")));
+            return Err(Error::Invalid(msg!("{branch} already exists", branch)));
         }
         // The release's branch may only be on origin yet; the new branch merges into it, so it comes down first.
         if let Some(r) = &release {
@@ -6097,7 +6090,7 @@ impl Gitnetix {
     /// that release, any other branch becomes its parent.
     pub fn set_parent(&self, project_id: &str, branch: &str, parent: &str) -> Result<()> {
         if branch == parent {
-            return Err(Error::Invalid(format!("{branch} cannot merge into itself")));
+            return Err(Error::Invalid(msg!("{branch} cannot merge into itself", branch)));
         }
         self.store.with_project(project_id, |p| {
             // A release branch keeps its version: what changes is where it was cut from.
@@ -6164,10 +6157,10 @@ impl Gitnetix {
         let p = self.store.project(project_id)?;
         let git = self.git(&p);
         if branch == known.default {
-            return Err(Error::Invalid(format!("{branch} is the default branch")));
+            return Err(Error::Invalid(msg!("{branch} is the default branch", branch)));
         }
         if self.protected_branches(project_id, false).await.iter().any(|b| b == branch) {
-            return Err(Error::Invalid(format!("{branch} is protected on the git host")));
+            return Err(Error::Invalid(msg!("{branch} is protected on the git host", branch)));
         }
         // Full refs: a bare name resolves to a tag of the same name first.
         let (mine, origins) = (format!("refs/heads/{branch}"), format!("refs/remotes/origin/{branch}"));
@@ -6178,7 +6171,7 @@ impl Gitnetix {
             let only_origin = !remote && known.tips.contains_key(&origins);
             let tracked = p.branches.contains_key(branch) || p.releases.iter().any(|r| r.branch == branch);
             if only_origin || !tracked {
-                return Err(Error::Invalid(if only_origin { format!("{branch} is only on origin") } else { format!("{branch} not found") }));
+                return Err(Error::Invalid(if only_origin { msg!("{branch} is only on origin", branch) } else { msg!("{branch} not found", branch) }));
             }
         }
         // Origin's copy as the checks below see it, and the only one the delete may remove (its lease).
@@ -6206,7 +6199,7 @@ impl Gitnetix {
                 return Err(Error::Invalid(format!(
                     "{branch} has {n} commit{} not merged into {base}. Merge it first or force the delete.",
                     if n == 1 { "" } else { "s" }
-                )));
+                ).into()));
             }
             // The local branch is merged; origin's copy may still hold commits pushed from elsewhere.
             // It goes when those are in the base too, or the local branch had them (then rewrote them, e.g. a squash).
@@ -6217,13 +6210,13 @@ impl Gitnetix {
                     || git.in_reflog(&mine, theirs).await?
                     || known.squashed(&git, &self.commits, &origins, &base_rev).await;
                 if !seen {
-                    return Err(Error::Invalid(format!("origin/{branch} has commits that are neither in {base} nor in {branch}. Pull them first or force the delete.")));
+                    return Err(Error::Invalid(msg!("origin/{branch} has commits that are neither in {base} nor in {branch}. Pull them first or force the delete.", branch, base)));
                 }
             }
         }
         let dir = if local { known.checkouts.get(branch).cloned() } else { None };
         if dir.as_deref() == Some(Path::new(&p.path)) {
-            return Err(Error::Invalid(format!("{branch} is checked out. Switch away first.")));
+            return Err(Error::Invalid(msg!("{branch} is checked out. Switch away first.", branch)));
         }
         // Its worktree first: refused while it holds work, and then nothing is gone yet (deleting origin's copy closes its
         // pull request on the host).
@@ -6262,33 +6255,33 @@ impl Gitnetix {
         let p = self.store.project(project_id)?;
         let git = self.git(&p);
         if !valid_branch_name(to) || to == branch {
-            return Err(Error::Invalid(format!("{to:?} is not a new branch name")));
+            return Err(Error::Invalid(msg!("{to} is not a new branch name", to = format!("{:?}", to))));
         }
         if branch == git.default_branch().await? {
-            return Err(Error::Invalid(format!("{branch} is the default branch")));
+            return Err(Error::Invalid(msg!("{branch} is the default branch", branch)));
         }
         // Refused release renames are refused before anything moves.
         renamed(&mut p.clone(), branch, to)?;
         if git.ref_exists(&format!("refs/heads/{to}")).await? {
-            return Err(Error::Invalid(format!("{to} already exists")));
+            return Err(Error::Invalid(msg!("{to} already exists", to)));
         }
         let dir = self.checkout_dir(&p, branch).await?;
         if let Some(dir) = &dir {
             if let Some(op) = Git::new(dir).in_progress().await? {
-                return Err(Error::Invalid(format!("{branch} is in the middle of a {op}. Finish or abort it first.")));
+                return Err(Error::Invalid(msg!("{branch} is in the middle of a {op}. Finish or abort it first.", branch, op)));
             }
         }
         // Bisecting detaches HEAD, so no checkout has `branch` then (a rebase's is found above); git would refuse the local rename after origin's.
         // A folder or its `.git` deleted outside git (still listed, prunable) is skipped: it can't be rebasing anything.
         for w in git.worktrees().await?.iter().filter(|w| w.branch.is_none() && Path::new(&w.path).join(".git").exists()) {
             if Git::new(&w.path).detached_from().await?.as_deref() == Some(branch) {
-                return Err(Error::Invalid(format!("{branch} is being rebased or bisected at {}. Finish or abort it first.", w.path)));
+                return Err(Error::Invalid(msg!("{branch} is being rebased or bisected at {path}. Finish or abort it first.", branch, path = w.path)));
             }
         }
         let local = git.ref_exists(&format!("refs/heads/{branch}")).await?;
         let on_origin = remote && git.ref_exists(&format!("refs/remotes/origin/{branch}")).await?;
         if !local && !on_origin {
-            return Err(Error::Invalid(format!("{branch} is only on origin")));
+            return Err(Error::Invalid(msg!("{branch} is only on origin", branch)));
         }
         // An open release's CHANGELOG.md section follows its new version (checked by `renamed` above).
         let versions = p.releases.iter().find(|r| r.branch == branch && r.shipped_at.is_none()).map(|r| (r.version.clone(), to.trim_start_matches("release/")));
@@ -6306,10 +6299,10 @@ impl Gitnetix {
             git.fetch().await?;
             let theirs = format!("refs/remotes/origin/{branch}");
             if !git.ref_exists(&theirs).await? {
-                return Err(Error::Invalid(format!("{branch} is no longer on origin")));
+                return Err(Error::Invalid(msg!("{branch} is no longer on origin", branch)));
             }
             if git.ref_exists(&format!("refs/remotes/origin/{to}")).await? {
-                return Err(Error::Invalid(format!("origin already has {to}")));
+                return Err(Error::Invalid(msg!("origin already has {to}", to)));
             }
             let sha = git.rev_parse(&theirs).await?;
             self.rename_on_origin(&p, &git, branch, to, &sha).await?;
@@ -6352,7 +6345,7 @@ impl Gitnetix {
             // Deleting the old name would cut off its pull requests: Azure DevOps can't move them to another branch.
             let prs = azure::Azure::new(repo, azure_auth::authorization().await?).open_prs(from).await?;
             if let Some(n) = prs.first() {
-                return Err(Error::Invalid(format!("Pull request #{n} is open from or into {from}. Complete or abandon it first.")));
+                return Err(Error::Invalid(msg!("Pull request #{n} is open from or into {from}. Complete or abandon it first.", n, from)));
             }
         } else {
             // Boxed: the host lookup and listing are big futures, and every RPC future grows with them (see `Git::output`).
@@ -6369,7 +6362,7 @@ impl Gitnetix {
                 Ok(host) => {
                     let open = Box::pin(host.list()).await?.into_iter().find(|pr| matches!(pr.state.as_str(), "open" | "draft") && (pr.head == from || pr.base == from));
                     if let Some(pr) = open {
-                        return Err(Error::Invalid(format!("Pull request #{} is open from or into {from}. Merge or close it first.", pr.number)));
+                        return Err(Error::Invalid(msg!("Pull request #{number} is open from or into {from}. Merge or close it first.", number = pr.number, from)));
                     }
                 }
                 // Not a pull request host: plain git below.
@@ -6538,10 +6531,10 @@ impl Gitnetix {
         let git = self.require_checkout(&p, branch).await?;
         let files = git.wip_changes().await?;
         if files.is_empty() {
-            return Err(Error::Invalid(format!("{branch} has no uncommitted changes to stash.")));
+            return Err(Error::Invalid(msg!("{branch} has no uncommitted changes to stash.", branch)));
         }
         if git.stash(&stash_message(&files)).await?.is_none() {
-            return Err(Error::Invalid(format!("Nothing to stash: git does not set aside changes made inside a submodule of {branch}.")));
+            return Err(Error::Invalid(msg!("Nothing to stash: git does not set aside changes made inside a submodule of {branch}.", branch)));
         }
         self.changed(project_id);
         Ok(())
@@ -6607,7 +6600,7 @@ impl Gitnetix {
     pub async fn tag_branch(&self, project_id: &str, branch: &str, name: &str, message: Option<&str>) -> Result<()> {
         let p = self.store.project(project_id)?;
         let git = self.git(&p);
-        let rev = git.branch_rev(branch).await?.ok_or_else(|| Error::NotFound(format!("branch {branch}")))?;
+        let rev = git.branch_rev(branch).await?.ok_or_else(|| Error::NotFound(msg!("branch {branch}", branch)))?;
         self.tag_commit(project_id, &git.rev_parse(&rev).await?, name, message).await
     }
 
@@ -6615,13 +6608,13 @@ impl Gitnetix {
     pub async fn tag_commit(&self, project_id: &str, sha: &str, name: &str, message: Option<&str>) -> Result<()> {
         let name = name.trim();
         if name.is_empty() {
-            return Err(Error::Invalid("Name the tag.".into()));
+            return Err(Error::Invalid(msg!("Name the tag.")));
         }
         let rev = check_sha(sha)?;
         let p = self.store.project(project_id)?;
         let git = self.git(&p);
         if git.ref_exists(&format!("refs/tags/{name}")).await? {
-            return Err(Error::Invalid(format!("Tag {name} already exists.")));
+            return Err(Error::Invalid(msg!("Tag {name} already exists.", name)));
         }
         let message = message.map(str::trim).filter(|m| !m.is_empty()).unwrap_or(name);
         git.tag(name, rev, message).await?;
@@ -6635,7 +6628,7 @@ impl Gitnetix {
         let p = self.store.project(project_id)?;
         let git = self.git(&p);
         if !git.ref_exists(&format!("refs/tags/{name}")).await? {
-            return Err(Error::NotFound(format!("tag {name}")));
+            return Err(Error::NotFound(msg!("tag {name}", name)));
         }
         git.switch_detach(&format!("refs/tags/{name}^{{commit}}")).await?;
         self.changed(project_id);
@@ -6651,7 +6644,7 @@ impl Gitnetix {
         if local {
             git.delete_tag(name).await?;
         } else if !remote {
-            return Err(Error::NotFound(format!("tag {name}")));
+            return Err(Error::NotFound(msg!("tag {name}", name)));
         }
         self.store.with_project(project_id, |p| {
             // Its release never went out after all: back to open.
@@ -6674,7 +6667,7 @@ impl Gitnetix {
     pub async fn pull_branch(&self, project_id: &str, branch: &str, wip: Option<&str>) -> Result<(String, Vec<String>)> {
         self.refuse_locked(project_id, branch)?;
         if wip.is_some_and(|w| !matches!(w, "stash" | "carry")) {
-            return Err(Error::Invalid(format!("wip: {wip:?}")));
+            return Err(Error::Invalid(msg!("wip: {wip}", wip = format!("{:?}", wip))));
         }
         let p = self.store.project(project_id)?;
         let upstream = self
@@ -6683,9 +6676,9 @@ impl Gitnetix {
             .await?
             .into_iter()
             .find(|b| b.name == branch)
-            .ok_or_else(|| Error::NotFound(format!("branch {branch}")))?
+            .ok_or_else(|| Error::NotFound(msg!("branch {branch}", branch)))?
             .upstream
-            .ok_or_else(|| Error::Invalid(format!("{branch} has no upstream. Push it first.")))?;
+            .ok_or_else(|| Error::Invalid(msg!("{branch} has no upstream. Push it first.", branch)))?;
         let dir = self.checkout_dir(&p, branch).await?;
         let stashed = match (wip, &dir) {
             (Some(_), Some(dir)) => {
@@ -6730,7 +6723,7 @@ impl Gitnetix {
         };
         Ok(match pulled {
             Err(Error::Git { stderr, .. }) if stderr.contains("would be overwritten by merge") => {
-                return Err(Error::WouldOverwrite(format!("Uncommitted changes on {branch} would be overwritten by pulling {upstream}.")));
+                return Err(Error::WouldOverwrite(msg!("Uncommitted changes on {branch} would be overwritten by pulling {upstream}.", branch, upstream)));
             }
             // Diverged; the pull above fetched origin's side. Only commits origin never had get rewritten, and
             // not merges: rebasing those would rewrite the branches they took in, so they'd look unmerged.
@@ -6779,9 +6772,9 @@ impl Gitnetix {
             .await?
             .into_iter()
             .find(|b| b.name == branch)
-            .ok_or_else(|| Error::NotFound(format!("branch {branch}")))?
+            .ok_or_else(|| Error::NotFound(msg!("branch {branch}", branch)))?
             .upstream
-            .ok_or_else(|| Error::Invalid(format!("{branch} has no upstream to reset to.")))?;
+            .ok_or_else(|| Error::Invalid(msg!("{branch} has no upstream to reset to.", branch)))?;
         let sha = git.rev_parse(&upstream).await?;
         let dir = self.checkout_dir(&p, branch).await?;
         if let Some(d) = &dir {
@@ -6795,7 +6788,7 @@ impl Gitnetix {
             let own = git.run(&["rev-list", "--count", &format!("{upstream}..{local}")]).await?.trim() != "0"
                 && !git.in_reflog(&format!("refs/remotes/{upstream}"), &git.rev_parse(&local).await?).await?;
             if own {
-                return Err(Error::Invalid(format!("{branch} now has commits origin never had: not reset. Look at it again before resetting.")));
+                return Err(Error::Invalid(msg!("{branch} now has commits origin never had: not reset. Look at it again before resetting.", branch)));
             }
             if let Some(d) = &dir {
                 let g = self.git_at(d);
@@ -6838,7 +6831,7 @@ impl Gitnetix {
             None => self.base_of(&p, branch, &default).await,
         };
         if into == branch {
-            return Err(Error::Invalid(format!("{branch} has no other branch to merge into")));
+            return Err(Error::Invalid(msg!("{branch} has no other branch to merge into", branch)));
         }
         self.refuse_locked(project_id, branch)?;
         self.refuse_locked(project_id, &into)?;
@@ -6855,10 +6848,7 @@ impl Gitnetix {
         let into_dir = self.checkout_dir(&p, &into).await?;
         if must_switch {
             if let Some(dir) = &into_dir {
-                return Err(Error::Invalid(format!(
-                    "{into} is open in a worktree at {}, so this checkout can't switch to it. Merge without deleting, or close that worktree first.",
-                    dir.display()
-                )));
+                return Err(Error::Invalid(msg!("{into} is open in a worktree at {dir}, so this checkout can't switch to it. Merge without deleting, or close that worktree first.", into, dir = dir.display())));
             }
         }
         // A shipped release merged into the default branch again: note its own tip, where its tag moves,
@@ -6918,7 +6908,7 @@ impl Gitnetix {
             None if opts.stay && !must_switch => false,
             None => match git.switch(&into).await {
                 Ok(()) => true,
-                Err(e) if must_switch => return Err(Error::Invalid(format!("Merged into {into}, but switching to it failed, so {branch} was kept: {e}"))),
+                Err(e) if must_switch => return Err(Error::Invalid(msg!("Merged into {into}, but switching to it failed, so {branch} was kept: {e}", into, branch, e))),
                 Err(e) => {
                     stayed = Some(format!("switching to {into} failed: {e}"));
                     false
@@ -6987,12 +6977,12 @@ impl Gitnetix {
         let git = self.git(p);
         for b in [from, into] {
             if !git.ref_exists(&format!("refs/heads/{b}")).await? {
-                return Err(Error::NotFound(format!("local branch {b}")));
+                return Err(Error::NotFound(msg!("local branch {b}", b)));
             }
         }
         if let Err(files) = git.merge_tree(into, from).await? {
             if !self.resolves_conflicts(p) {
-                return Err(Error::Invalid(format!("Merging {from} into {into} conflicts in {}. Rebase onto the base and resolve first.", files.join(", "))));
+                return Err(Error::Invalid(msg!("Merging {from} into {into} conflicts in {files}. Rebase onto the base and resolve first.", from, into, files = files.join(", "))));
             }
         }
         if let Some(dir) = self.checkout_dir(p, into).await? {
@@ -7002,7 +6992,7 @@ impl Gitnetix {
         if let (true, Some(dir)) = (rebase, self.checkout_dir(p, from).await?) {
             let g = self.git_at(&dir);
             if g.is_rebasing().await? || !g.wip_changes().await?.is_empty() {
-                return Err(Error::Invalid(format!("{from} has uncommitted changes at {}", dir.display())));
+                return Err(Error::Invalid(msg!("{from} has uncommitted changes at {dir}", from, dir = dir.display())));
             }
         }
         Ok(())
@@ -7013,7 +7003,7 @@ impl Gitnetix {
     async fn check_wip_clear(&self, dir: &Path, from: &str, into: &str) -> Result<()> {
         let g = self.git_at(dir);
         if g.is_rebasing().await? {
-            return Err(Error::Invalid(format!("{into} is in the middle of a rebase at {}", dir.display())));
+            return Err(Error::Invalid(msg!("{into} is in the middle of a rebase at {dir}", into, dir = dir.display())));
         }
         let wip = g.wip_changes().await?;
         if wip.is_empty() {
@@ -7024,7 +7014,7 @@ impl Gitnetix {
         if hit.is_empty() {
             return Ok(());
         }
-        Err(Error::WouldOverwrite(format!("{into} has uncommitted changes at {} to files {from} changes: {}. Commit or stash them first.", dir.display(), hit.join(", "))))
+        Err(Error::WouldOverwrite(msg!("{into} has uncommitted changes at {dir} to files {from} changes: {hit}. Commit or stash them first.", into, dir = dir.display(), from, hit = hit.join(", "))))
     }
 
     /// Collapse `branch`'s commits since it left `onto` into one, its files unchanged.
@@ -7083,7 +7073,7 @@ impl Gitnetix {
             Some(dir) => self.git_at(&dir).merge_ff_only(from).await?,
             None => {
                 if git.update_ref_from(&format!("refs/heads/{into}"), &tip, &before).await.is_err() {
-                    return Err(Error::Invalid(format!("{into} moved while {from} was rebased onto it: nothing was merged. Merge again to take its new commits.")));
+                    return Err(Error::Invalid(msg!("{into} moved while {from} was rebased onto it: nothing was merged. Merge again to take its new commits.", into, from)));
                 }
             }
         }
@@ -7133,7 +7123,7 @@ impl Gitnetix {
         let default = git.default_branch().await?;
         let from = self.base_of(&p, branch, &default).await;
         if from == branch {
-            return Err(Error::Invalid(format!("{branch} has no base to update from")));
+            return Err(Error::Invalid(msg!("{branch} has no base to update from", branch)));
         }
         let (sha, already_merged) = self.merge_refs(&p, &from, branch).await?;
         self.changed(project_id);
@@ -7144,10 +7134,10 @@ impl Gitnetix {
     async fn merge_refs(&self, p: &Project, from: &str, into: &str) -> Result<(String, bool)> {
         let git = self.git(p);
         if !git.ref_exists(&format!("refs/heads/{from}")).await? && !git.ref_exists(&format!("refs/remotes/{from}")).await? {
-            return Err(Error::NotFound(format!("branch {from}")));
+            return Err(Error::NotFound(msg!("branch {from}", from)));
         }
         if !git.ref_exists(&format!("refs/heads/{into}")).await? {
-            return Err(Error::NotFound(format!("local branch {into}")));
+            return Err(Error::NotFound(msg!("local branch {into}", into)));
         }
         if git.is_ancestor(from, into).await? {
             return Ok((git.rev_parse(into).await?, true));
@@ -7156,7 +7146,7 @@ impl Gitnetix {
         let tree = match git.merge_tree(into, from).await? {
             Ok(tree) => Some(tree),
             Err(_) if self.resolves_conflicts(p) => None,
-            Err(files) => return Err(Error::Invalid(format!("Merging {from} into {into} conflicts in {}. Rebase onto the base and resolve first.", files.join(", ")))),
+            Err(files) => return Err(Error::Invalid(msg!("Merging {from} into {into} conflicts in {files}. Rebase onto the base and resolve first.", from, into, files = files.join(", ")))),
         };
         let message = format!("Merge branch '{from}' into {into}");
         let sha = match (self.checkout_dir(p, into).await?, tree) {
@@ -7165,7 +7155,7 @@ impl Gitnetix {
                 let g = self.git_at(&dir);
                 // Git won't start a merge commit over staged changes.
                 if g.has_staged().await? {
-                    return Err(Error::Invalid(format!("{into} has staged changes at {}. Commit or unstage them first.", dir.display())));
+                    return Err(Error::Invalid(msg!("{into} has staged changes at {dir}. Commit or unstage them first.", into, dir = dir.display())));
                 }
                 match tree {
                     Some(_) => g.merge_no_ff(from, &message).await?,
@@ -7252,7 +7242,7 @@ impl Gitnetix {
                 Err(e) => {
                     let why = match &e {
                         Error::Invalid(m) => m.clone(),
-                        e => e.to_string(),
+                        e => e.to_string().into(),
                     };
                     let text = format!("{branch} was deleted on origin, and kept here: {}.", why.trim_end_matches('.'));
                     crate::log::info(&text);
@@ -7283,21 +7273,21 @@ impl Gitnetix {
         }
         let parent = self.base_of(p, branch, &default).await;
         let Some(theirs) = refs.local(&parent).filter(|_| parent != branch).map(|b| b.upstream.clone()) else {
-            return Err(Error::Invalid(format!("{parent}, the branch it merges into, is not here")));
+            return Err(Error::Invalid(msg!("{parent}, the branch it merges into, is not here", parent)));
         };
         self.refuse_locked(&p.id, branch)?;
         // Waiting too: its next turn would work on the parent.
         if self.agents.list().iter().any(|a| a.project_id == p.id && a.branch == branch && matches!(a.status, AgentStatus::Running | AgentStatus::Waiting)) {
-            return Err(Error::Invalid("an agent is working on it or waiting for you".into()));
+            return Err(Error::Invalid(msg!("an agent is working on it or waiting for you")));
         }
         let main = Path::new(&p.path);
         let dir = self.checkout_dir(p, branch).await?;
         match dir.as_deref() {
-            Some(d) if d != main => return Err(Error::Invalid(format!("it is open in a worktree at {}", d.display()))),
+            Some(d) if d != main => return Err(Error::Invalid(msg!("it is open in a worktree at {dir}", dir = d.display()))),
             Some(_) => {
                 Self::refuse_mid_run(self.rebasing_in(main))?;
                 if let Some(op) = git.in_progress().await? {
-                    return Err(Error::Invalid(format!("its checkout is in the middle of a {op}")));
+                    return Err(Error::Invalid(msg!("its checkout is in the middle of a {op}", op)));
                 }
             }
             None => {}
@@ -7309,7 +7299,7 @@ impl Gitnetix {
         if dir.is_some() || unpushed > 0 {
             self.refuse_locked(&p.id, &parent)?;
             if let Some(d) = parent_dir.as_deref().filter(|d| *d != main) {
-                return Err(Error::Invalid(format!("{parent}, the branch it merges into, is open in a worktree at {}", d.display())));
+                return Err(Error::Invalid(msg!("{parent}, the branch it merges into, is open in a worktree at {dir}", parent, dir = d.display())));
             }
             // The parent takes the merge from origin first, when it only lags behind there.
             if let Some(up) = theirs.filter(|_| parent_dir.is_none()) {
@@ -7383,7 +7373,7 @@ impl Gitnetix {
         let git = git.unattended(own_ssh);
         let tips = match tokio::time::timeout(TIPS_TIMEOUT, git.remote_tips()).await {
             Ok(tips) => tips,
-            Err(_) => Err(Error::Invalid(format!("origin did not answer within {} s", TIPS_TIMEOUT.as_secs()))),
+            Err(_) => Err(Error::Invalid(msg!("origin did not answer within {seconds} s", seconds = TIPS_TIMEOUT.as_secs()))),
         };
         s.asked = Some(Instant::now());
         s.own_ssh = tips.is_ok().then_some(own_ssh);
@@ -7391,7 +7381,7 @@ impl Gitnetix {
         if s.tips.as_ref() != Some(&tips) {
             let gone = tokio::time::timeout(FETCH_TIMEOUT, self.fetch_with(project_id, &git))
                 .await
-                .map_err(|_| Error::Invalid(format!("the fetch from origin took over {} minutes", FETCH_TIMEOUT.as_secs() / 60)))??;
+                .map_err(|_| Error::Invalid(msg!("the fetch from origin took over {minutes} minutes", minutes = FETCH_TIMEOUT.as_secs() / 60)))??;
             s.tips = Some(tips);
             s.moved = Some(Instant::now());
             s.hosted = Some(Instant::now());
@@ -7504,7 +7494,7 @@ impl Gitnetix {
         let git = self.git(&p);
         let default = git.default_branch().await?;
         if branch == default {
-            return Err(Error::Invalid(format!("{default} is reserved: create a new branch for the worktree.")));
+            return Err(Error::Invalid(msg!("{default} is reserved: create a new branch for the worktree.", default)));
         }
         let path = worktree_path(&p, branch);
         // A branch only on origin is checked out tracking it (git's DWIM).
@@ -7562,7 +7552,7 @@ impl Gitnetix {
     pub async fn remove_worktree(&self, project_id: &str, path: &str, force: bool) -> Result<()> {
         let p = self.store.project(project_id)?;
         if Path::new(path) == Path::new(&p.path) {
-            return Err(Error::Invalid("That is the main checkout".into()));
+            return Err(Error::Invalid(msg!("That is the main checkout")));
         }
         // One of the project's worktrees, or a folder already gone: any other folder is neither stopped nor deleted.
         if Path::new(path).exists() {
@@ -7572,7 +7562,7 @@ impl Gitnetix {
         // A folder without its `.git` is no checkout anymore: git can read nothing there, and its files go.
         let checkout = Path::new(path).join(".git").exists();
         if !force && checkout && Git::new(path).wip_count().await? > 0 {
-            return Err(Error::Invalid(format!("{path} has uncommitted or untracked files. Commit or discard them first.")));
+            return Err(Error::Invalid(msg!("{path} has uncommitted or untracked files. Commit or discard them first.", path)));
         }
         // Removing also deletes the worktree's submodule clones: keep commits that exist nowhere else.
         if !force && checkout {
@@ -7581,7 +7571,7 @@ impl Gitnetix {
             let (_, unpushed, _) = Git::new(path).try_run(&["submodule", "foreach", "--recursive", "--quiet", each]).await?;
             let subs: Vec<&str> = unpushed.lines().filter(|l| !l.is_empty()).collect();
             if !subs.is_empty() {
-                return Err(Error::Invalid(format!("Deleting the worktree would delete commits that are not pushed, in its copy of {}. Push them first.", subs.join(", "))));
+                return Err(Error::Invalid(msg!("Deleting the worktree would delete commits that are not pushed, in its copy of {subs}. Push them first.", subs = subs.join(", "))));
             }
         }
         // The one hook waited for: it runs in the worktree while its files are still there (to copy some out), and when
@@ -7628,7 +7618,7 @@ impl Gitnetix {
         let ours = crate::shell::key(&p.path) == want
             || self.git(p).worktrees().await?.iter().any(|w| crate::shell::key(&w.path) == want);
         if !ours {
-            return Err(Error::Invalid("Not a checkout of this project".into()));
+            return Err(Error::Invalid(msg!("Not a checkout of this project")));
         }
         Ok(())
     }
@@ -7793,11 +7783,11 @@ impl Gitnetix {
     /// projects. The Gitnetix MCP server it loaded calls this every 15 s.
     pub async fn attach_terminal(&self, cli: &str, cwd: &str, session: &str, dir: &str, since: i64) -> Result<Option<String>> {
         if !["claude", "copilot", "codex", "agy"].contains(&cli) {
-            return Err(Error::Unsupported(format!("terminal sessions of {cli}")));
+            return Err(Error::Unsupported(msg!("terminal sessions of {cli}", cli)));
         }
         // It names a file read here.
         if session.is_empty() || !session.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
-            return Err(Error::Invalid(format!("Not a session id: {session}")));
+            return Err(Error::Invalid(msg!("Not a session id: {session}", session)));
         }
         if self.agents.terminal_beat(session) {
             return Ok(Some(session.into()));
@@ -7826,16 +7816,14 @@ impl Gitnetix {
         let default = git.default_branch().await?;
         // Checked before the main checkout gets switched off it below; create_worktree refuses it too.
         if branch == default {
-            return Err(Error::Invalid(format!("{default} is reserved: create a new branch for the agent.")));
+            return Err(Error::Invalid(msg!("{default} is reserved: create a new branch for the agent.", default)));
         }
         match self.checkout_dir(p, branch).await? {
             Some(dir) if dir != top => return Ok(dir),
             Some(_) => {
                 // Checked out in the main checkout: move the main checkout off it first.
                 if git.has_uncommitted().await? {
-                    return Err(Error::Invalid(format!(
-                        "{branch} has uncommitted changes in the main checkout. Commit or stash them first: the agent gets its own worktree."
-                    )));
+                    return Err(Error::Invalid(msg!("{branch} has uncommitted changes in the main checkout. Commit or stash them first: the agent gets its own worktree.", branch)));
                 }
                 let base = self.base_of(p, branch, &default).await;
                 if base == branch || git.switch(&base).await.is_err() {
@@ -8007,14 +7995,11 @@ impl Gitnetix {
 
     pub async fn github(&self, project_id: &str) -> Result<GitHub> {
         let p = self.store.project(project_id)?;
-        let url = self.git(&p).remote_url("origin").await?.ok_or_else(|| Error::NotConnected("This repository has no origin remote".into()))?;
-        let repo = parse_remote(&url).ok_or_else(|| Error::Unsupported(format!("remote {url}")))?;
+        let url = self.git(&p).remote_url("origin").await?.ok_or_else(|| Error::NotConnected(msg!("This repository has no origin remote")))?;
+        let repo = parse_remote(&url).ok_or_else(|| Error::Unsupported(msg!("remote {url}", url)))?;
         let api =self.store.read(|c| c.integrations.github_api.clone()).filter(|s| !s.is_empty());
         if !github_host_ok(&repo.host, api.is_some()) {
-            return Err(Error::Unsupported(format!(
-                "{} remotes need a GitHub Enterprise API URL in the menu, under Git providers — github.com only otherwise",
-                repo.host
-            )));
+            return Err(Error::Unsupported(msg!("{host} remotes need a GitHub Enterprise API URL in the menu, under Git providers — github.com only otherwise", host = repo.host)));
         }
         let token = providers::github_auth::token(None).await?;
         Ok(GitHub::new(repo, token, api))
@@ -8162,11 +8147,11 @@ impl Gitnetix {
         let git = self.git(p);
         let from = self.pr_source(p).await?;
         let refs = providers::head_refs(self.pr_kind(p).await?, number, &pr.head);
-        let head = fetched_commit(&git, &from, &pr.head_sha, &refs).await?.ok_or_else(|| Error::NotFound(format!("the commits of #{number} on origin")))?;
+        let head = fetched_commit(&git, &from, &pr.head_sha, &refs).await?.ok_or_else(|| Error::NotFound(msg!("the commits of #{number} on origin", number)))?;
         let base_refs: Vec<String> = providers::plain_branch(&pr.base).then(|| format!("refs/heads/{}", pr.base)).into_iter().collect();
         let base = match fetched_commit(&git, &from, &pr.base_sha, &base_refs).await? {
             Some(b) => b,
-            None => git.branch_rev(&pr.base).await?.ok_or_else(|| Error::NotFound(format!("{} on origin", pr.base)))?,
+            None => git.branch_rev(&pr.base).await?.ok_or_else(|| Error::NotFound(msg!("{base} on origin", base = pr.base)))?,
         };
         Ok(format!("{base}...{head}"))
     }
@@ -8242,9 +8227,9 @@ impl Gitnetix {
                     // Only the repository origin was forked from: a pull request goes nowhere else.
                     let parent = g.info().await?.parent;
                     if !parent.as_deref().is_some_and(|p| p.eq_ignore_ascii_case(&to)) {
-                        return Err(Error::Invalid(format!("{to} is neither origin nor the repository it was forked from")));
+                        return Err(Error::Invalid(msg!("{to} is neither origin nor the repository it was forked from", to)));
                     }
-                    let (owner, name) = to.split_once('/').ok_or_else(|| Error::Invalid(format!("{to} is not owner/repo")))?;
+                    let (owner, name) = to.split_once('/').ok_or_else(|| Error::Invalid(msg!("{to} is not owner/repo", to)))?;
                     let repo = RepoRef { owner: owner.into(), repo: name.into(), ..g.repo.clone() };
                     PrHost::GitHub(g.retarget(repo))
                 }
@@ -8280,7 +8265,7 @@ impl Gitnetix {
                 if git.ref_exists(&format!("refs/heads/{branch}")).await? {
                     if let Some(u) = git.upstream(branch).await? {
                         if git.ref_exists(&format!("refs/remotes/{u}")).await? && !git.is_ancestor(&u, branch).await? {
-                            return Err(Error::Invalid(format!("{branch} was rewritten since it was pushed (rebased?). Force push it to {u} first, then open the pull request.")));
+                            return Err(Error::Invalid(msg!("{branch} was rewritten since it was pushed (rebased?). Force push it to {u} first, then open the pull request.", branch, u)));
                         }
                     }
                     self.push(project_id, branch, false).await?;
@@ -8302,7 +8287,7 @@ impl Gitnetix {
     pub async fn draft_reply(&self, project_id: &str, number: u64, thread_id: &str, draft: Option<&str>, editing: Option<&str>) -> Result<String> {
         let gh = self.prs_host(project_id).await?;
         let d = gh.detail(number).await?;
-        let th = d.threads.iter().find(|t| t.id == thread_id).ok_or_else(|| Error::NotFound("thread".into()))?;
+        let th = d.threads.iter().find(|t| t.id == thread_id).ok_or_else(|| Error::NotFound(msg!("thread")))?;
         let mut convo = String::new();
         if let Some(path) = &th.path {
             convo.push_str(&format!("File: {path}:{}\n{}\n\n", th.line.unwrap_or(0), th.snippet.join("\n")));
@@ -8649,10 +8634,10 @@ impl Gitnetix {
     pub async fn create_ticket(&self, project_id: &str, t: &tickets::NewTicket, branch: Option<&str>, study: Option<&str>) -> Result<tickets::Created> {
         self.store.project(project_id)?;
         if t.title.trim().is_empty() {
-            return Err(Error::Invalid("A ticket needs a title".into()));
+            return Err(Error::Invalid(msg!("A ticket needs a title")));
         }
         let integ = self.store.read(|c| c.integrations.clone());
-        let missing = || Error::NotConnected(t.source.clone());
+        let missing = || Error::NotConnected(t.source.clone().into());
         let created = match t.source.as_str() {
             "jira" => {
                 let j = integ.jira.iter().find(|j| j.id == t.conn).ok_or_else(missing)?;
@@ -8671,12 +8656,12 @@ impl Gitnetix {
                 tickets::asana_create(a, &tickets::asana_token(a).await?, t).await?
             }
             "github" => {
-                let (owner, repo) = tickets::github_conn(&t.conn).ok_or_else(|| Error::Invalid(format!("“{}” is not a GitHub repository", t.conn)))?;
+                let (owner, repo) = tickets::github_conn(&t.conn).ok_or_else(|| Error::Invalid(msg!("“{conn}” is not a GitHub repository", conn = t.conn)))?;
                 let api = integ.github_api.clone().filter(|s| !s.is_empty());
                 let gh = GitHub::new(RepoRef { owner: owner.into(), repo: repo.into(), ..Default::default() }, providers::github_auth::token(None).await?, api);
                 tickets::github_create(&gh, t).await?
             }
-            other => return Err(Error::Invalid(format!("Gitnetix can't create tickets in {other}"))),
+            other => return Err(Error::Invalid(msg!("Gitnetix can't create tickets in {other}", other))),
         };
         crate::log::info(format!("Created ticket {} in {}", created.key, t.source));
         if let Some(b) = branch.filter(|b| !b.is_empty()) {
@@ -8702,7 +8687,7 @@ impl Gitnetix {
         // A ticket it rewrites says what it is about when the request says nothing.
         let request = if request.trim().is_empty() { to.old_title.clone() } else { request.to_string() };
         if request.trim().is_empty() {
-            return Err(Error::Invalid("Describe what the ticket is about".into()));
+            return Err(Error::Invalid(msg!("Describe what the ticket is about")));
         }
         let t = self.template("ticket", template.filter(|t| !t.is_empty()), Some(&p.id))?;
         let r = self.agent_ai(&t, Route::default())?;
@@ -8851,8 +8836,8 @@ impl Gitnetix {
                 }
             }
             "github" => {
-                let (owner, repo) = tickets::github_conn(conn).ok_or_else(|| Error::Invalid(format!("“{conn}” is not a GitHub repository")))?;
-                let number: u64 = id.parse().map_err(|_| Error::Invalid(format!("“{id}” is not a GitHub issue number")))?;
+                let (owner, repo) = tickets::github_conn(conn).ok_or_else(|| Error::Invalid(msg!("“{conn}” is not a GitHub repository", conn)))?;
+                let number: u64 = id.parse().map_err(|_| Error::Invalid(msg!("“{id}” is not a GitHub issue number", id)))?;
                 let api = integ.github_api.clone().filter(|s| !s.is_empty());
                 let token = providers::github_auth::token(None).await?;
                 let gh = GitHub::new(RepoRef { owner: owner.into(), repo: repo.into(), ..Default::default() }, token, api);
@@ -8861,7 +8846,7 @@ impl Gitnetix {
                     None => tickets::github_statuses(&gh, number).await,
                 }
             }
-            other => Err(Error::Invalid(format!("unknown tracker {other}"))),
+            other => Err(Error::Invalid(msg!("unknown tracker {other}", other))),
         }
     }
 
@@ -8910,7 +8895,7 @@ impl Gitnetix {
                     None => tickets::github_assignees(&gh).await,
                 }
             }
-            other => Err(Error::Invalid(format!("unknown tracker {other}"))),
+            other => Err(Error::Invalid(msg!("unknown tracker {other}", other))),
         }
     }
 
@@ -8937,7 +8922,7 @@ impl Gitnetix {
                 }
             }
             _ if edit.is_none() => Ok(Default::default()),
-            other => Err(Error::Invalid(format!("{other} tickets have no priority, type or labels to set here"))),
+            other => Err(Error::Invalid(msg!("{other} tickets have no priority, type or labels to set here", other))),
         }
     }
 
@@ -8956,7 +8941,7 @@ impl Gitnetix {
                 let tok = tickets::linear_token(l).await?;
                 if parents { tickets::linear_parent_choices(&tok, id).await } else { tickets::linear_cycle_choices(&tok, id).await }
             }
-            other => Err(Error::Invalid(format!("{other} tickets have no sprint or parent to set here"))),
+            other => Err(Error::Invalid(msg!("{other} tickets have no sprint or parent to set here", other))),
         }
     }
 
@@ -8985,7 +8970,7 @@ impl Gitnetix {
                 let (gh, number) = self.ticket_github(conn, id).await?;
                 tickets::github_comments(&gh, number).await
             }
-            other => Err(Error::Invalid(format!("unknown tracker {other}"))),
+            other => Err(Error::Invalid(msg!("unknown tracker {other}", other))),
         }
     }
 
@@ -9014,7 +8999,7 @@ impl Gitnetix {
                 let (gh, number) = self.ticket_github(conn, id).await?;
                 tickets::github_activity(&gh, number).await
             }
-            other => Err(Error::Invalid(format!("unknown tracker {other}"))),
+            other => Err(Error::Invalid(msg!("unknown tracker {other}", other))),
         }
     }
 
@@ -9023,10 +9008,10 @@ impl Gitnetix {
     /// it (a picture shown in Linear), else by name and address. GitHub's API takes no files.
     pub async fn ticket_add_comment(&self, source: &str, conn: &str, id: &str, body: &str, parent: Option<&str>, files: &[Attachment]) -> Result<()> {
         if body.trim().is_empty() && files.is_empty() {
-            return Err(Error::Invalid("The comment is empty".into()));
+            return Err(Error::Invalid(msg!("The comment is empty")));
         }
         if parent.is_some() && source != "linear" {
-            return Err(Error::Invalid(format!("{source} comments have no threads to reply in")));
+            return Err(Error::Invalid(msg!("{source} comments have no threads to reply in", source)));
         }
         let files = comment_files(files)?;
         let integ = self.store.read(|c| c.integrations.clone());
@@ -9074,12 +9059,12 @@ impl Gitnetix {
             }
             "github" => {
                 if !files.is_empty() {
-                    return Err(Error::Unsupported("GitHub's API takes no files in comments".into()));
+                    return Err(Error::Unsupported(msg!("GitHub's API takes no files in comments")));
                 }
                 let (gh, number) = self.ticket_github(conn, id).await?;
                 gh.comment(number, body.trim()).await
             }
-            other => Err(Error::Invalid(format!("unknown tracker {other}"))),
+            other => Err(Error::Invalid(msg!("unknown tracker {other}", other))),
         }
     }
 
@@ -9098,7 +9083,7 @@ impl Gitnetix {
                 tickets::trello_react(t, &tickets::trello_token(t).await?, comment, emoji, add).await
             }
             "github" => tickets::github_react(&self.ticket_github(conn, id).await?.0, comment, emoji, add).await,
-            other => Err(Error::Unsupported(format!("{other}'s API can't change reactions"))),
+            other => Err(Error::Unsupported(msg!("{other}'s API can't change reactions", other))),
         }
     }
 
@@ -9125,7 +9110,7 @@ impl Gitnetix {
     /// pushed, or without the file there), for a comment to point at.
     pub async fn permalink(&self, project_id: &str, branch: &str, path: &str, lines: Option<(u32, u32)>) -> Result<Permalink> {
         let p = self.store.project(project_id)?;
-        let (kind, root) = self.web_repo(&p).await?.ok_or_else(|| Error::NotConnected("This repository has no origin remote to link to".into()))?;
+        let (kind, root) = self.web_repo(&p).await?.ok_or_else(|| Error::NotConnected(msg!("This repository has no origin remote to link to")))?;
         let git = self.git(&p);
         let default = git.default_branch().await?;
         for b in [branch, default.as_str()].into_iter().filter(|b| !b.is_empty()) {
@@ -9135,7 +9120,7 @@ impl Gitnetix {
                 return Ok(Permalink { url: providers::file_link(kind, &root, sha, path, lines)?, sha: sha.chars().take(7).collect(), branch: b.into() });
             }
         }
-        Err(Error::Invalid(format!("{path} isn't on origin yet: push {branch} first")))
+        Err(Error::Invalid(msg!("{path} isn't on origin yet: push {branch} first", path, branch)))
     }
 
     /// The lines a link into the project's origin points at (a [`Self::permalink`], or the host's own link to a file at
@@ -9179,7 +9164,7 @@ impl Gitnetix {
                 tickets::linear_picture(&tickets::linear_token(l).await?, src).await
             }
             "github" => self.ticket_github(conn, id).await?.0.picture(src).await,
-            other => Err(Error::Invalid(format!("{other} pictures can't load here"))),
+            other => Err(Error::Invalid(msg!("{other} pictures can't load here", other))),
         }
     }
 
@@ -9208,7 +9193,7 @@ impl Gitnetix {
                 let (gh, number) = self.ticket_github(conn, id).await?;
                 tickets::github_files(&gh, number).await
             }
-            other => Err(Error::Invalid(format!("unknown tracker {other}"))),
+            other => Err(Error::Invalid(msg!("unknown tracker {other}", other))),
         }
     }
 
@@ -9234,14 +9219,14 @@ impl Gitnetix {
                 tickets::linear_file(&tickets::linear_token(l).await?, file).await
             }
             "github" => self.ticket_github(conn, id).await?.0.file(file).await,
-            other => Err(Error::Invalid(format!("unknown tracker {other}"))),
+            other => Err(Error::Invalid(msg!("unknown tracker {other}", other))),
         }
     }
 
     /// The GitHub client and issue number of GitHub ticket `id` in repository `conn`.
     async fn ticket_github(&self, conn: &str, id: &str) -> Result<(GitHub, u64)> {
-        let (owner, repo) = tickets::github_conn(conn).ok_or_else(|| Error::Invalid(format!("“{conn}” is not a GitHub repository")))?;
-        let number: u64 = id.parse().map_err(|_| Error::Invalid(format!("“{id}” is not a GitHub issue number")))?;
+        let (owner, repo) = tickets::github_conn(conn).ok_or_else(|| Error::Invalid(msg!("“{conn}” is not a GitHub repository", conn)))?;
+        let number: u64 = id.parse().map_err(|_| Error::Invalid(msg!("“{id}” is not a GitHub issue number", id)))?;
         let api = self.store.read(|c| c.integrations.github_api.clone()).filter(|s| !s.is_empty());
         let token = providers::github_auth::token(None).await?;
         Ok((GitHub::new(RepoRef { owner: owner.into(), repo: repo.into(), ..Default::default() }, token, api), number))
@@ -9268,7 +9253,7 @@ impl Gitnetix {
     async fn ticket_work(&self, project_id: &str, key: &str, branch_project: Option<&str>, branch: &str) -> Result<(Ticket, Project, (String, String, String))> {
         let p = self.store.project(branch_project.filter(|b| !b.is_empty()).unwrap_or(project_id))?;
         let (t, work) = tokio::join!(self.ticket(project_id, key), self.branch_work(&p, branch, None));
-        let t = t?.ok_or_else(|| Error::NotFound(format!("ticket {key}")))?;
+        let t = t?.ok_or_else(|| Error::NotFound(msg!("ticket {key}", key)))?;
         Ok((t, p, work?))
     }
 
@@ -9319,7 +9304,7 @@ impl Gitnetix {
     /// Ticket `key`'s title and description as Markdown (Jira's converted, its pictures and files as `[[Picture]]` and
     /// `[[Files]]` lines): what [`Self::set_ticket_text`] takes as the old text.
     pub async fn ticket_text(&self, project_id: &str, key: &str) -> Result<(String, String)> {
-        let t = self.ticket(project_id, key).await?.ok_or_else(|| Error::NotFound(format!("ticket {key}")))?;
+        let t = self.ticket(project_id, key).await?.ok_or_else(|| Error::NotFound(msg!("ticket {key}", key)))?;
         let body = ticket_markdown(&t);
         Ok((t.title, body))
     }
@@ -9329,15 +9314,15 @@ impl Gitnetix {
     /// someone's change.
     pub async fn set_ticket_text(&self, project_id: &str, key: &str, title: &str, body: &str, old_title: &str, old_body: &str, study: Option<&str>) -> Result<()> {
         if title.trim().is_empty() {
-            return Err(Error::Invalid("A ticket needs a title".into()));
+            return Err(Error::Invalid(msg!("A ticket needs a title")));
         }
-        let t = self.ticket(project_id, key).await?.ok_or_else(|| Error::NotFound(format!("ticket {key}")))?;
+        let t = self.ticket(project_id, key).await?.ok_or_else(|| Error::NotFound(msg!("ticket {key}", key)))?;
         let same = |a: &str, b: &str| a.replace('\r', "").trim() == b.replace('\r', "").trim();
         if !same(&t.title, old_title) || !same(&ticket_markdown(&t), old_body) {
-            return Err(Error::Invalid(format!("Someone changed {key} since AI read it. Ask AI again to start from what it says now.")));
+            return Err(Error::Invalid(msg!("Someone changed {key} since AI read it. Ask AI again to start from what it says now.", key)));
         }
         let integ = self.store.read(|c| c.integrations.clone());
-        let missing = || Error::NotConnected(t.source.clone());
+        let missing = || Error::NotConnected(t.source.clone().into());
         match t.source.as_str() {
             "jira" => {
                 let j = integ.jira.iter().find(|j| j.id == t.conn).ok_or_else(missing)?;
@@ -9359,7 +9344,7 @@ impl Gitnetix {
                 let (gh, n) = self.ticket_github(&t.conn, &t.id).await?;
                 gh.set_issue_text(n, title, body).await?
             }
-            other => return Err(Error::Invalid(format!("Gitnetix can't change {other} tickets"))),
+            other => return Err(Error::Invalid(msg!("Gitnetix can't change {other} tickets", other))),
         }
         crate::log::info(format!("Updated the title and description of ticket {key}"));
         // Saved: a cleanup that fails must not read as a failed save.
@@ -9385,7 +9370,7 @@ impl Gitnetix {
             .map(|r| format!("{} ({})", r.version, if r.kind == ReleaseKind::Hotfix { "hotfix: small, urgent fixes only" } else { "next feature release" }))
             .collect();
         if open.is_empty() {
-            return Err(Error::Invalid("Create a release first".into()));
+            return Err(Error::Invalid(msg!("Create a release first")));
         }
         let items: Vec<String> = unplanned
             .iter()
@@ -9460,7 +9445,7 @@ impl Gitnetix {
             })
             .collect();
         if kept.is_empty() {
-            return Err(Error::Invalid("No commits in this range match the filters".into()));
+            return Err(Error::Invalid(msg!("No commits in this range match the filters")));
         }
         let mut t = self.template("release", template_id, Some(&p.id))?;
         templates::prepare_release(&mut t);
@@ -9498,7 +9483,7 @@ impl Gitnetix {
     pub async fn update_changelog(&self, project_id: &str, branch: &str, request: &str) -> Result<String> {
         let p = self.store.project(project_id)?;
         let git = self.git(&p);
-        let text = git.show_file(branch, CHANGELOG).await?.ok_or_else(|| Error::Invalid(format!("{branch} has no {CHANGELOG}")))?;
+        let text = git.show_file(branch, CHANGELOG).await?.ok_or_else(|| Error::Invalid(msg!("{branch} has no {changelog}", branch, changelog = CHANGELOG)))?;
         let default = git.default_branch().await?;
         let mut base = self.base_of(&p, branch, &default).await;
         let rev = git.rev_of(branch).await;
@@ -9512,7 +9497,7 @@ impl Gitnetix {
             base = tag.unwrap_or_else(|| "the start of its history".into());
         }
         if commits.is_empty() {
-            return Err(Error::Invalid(format!("{branch} has no commits since {base}")));
+            return Err(Error::Invalid(msg!("{branch} has no commits since {base}", branch, base)));
         }
         let mut t = self.template("changelog", None, Some(&p.id))?;
         let (note, projects) = commit_projects(&git, &commits, &rev).await;
@@ -9562,20 +9547,20 @@ impl Gitnetix {
     /// The submodule at `path`, so actions only ever touch a declared one.
     async fn submodule(&self, git: &Git, path: &str) -> Result<Submodule> {
         let path = submodules::check_path(path)?;
-        submodules::list(git).await?.into_iter().find(|s| s.path == path).ok_or_else(|| Error::NotFound(format!("submodule {path}")))
+        submodules::list(git).await?.into_iter().find(|s| s.path == path).ok_or_else(|| Error::NotFound(msg!("submodule {path}", path)))
     }
 
     /// Add a submodule; `path` defaults to the URL's last segment.
     pub async fn add_submodule(&self, project_id: &str, url: &str, path: Option<&str>, branch: Option<&str>) -> Result<String> {
         let url = url.trim();
         if url.is_empty() {
-            return Err(Error::Invalid("Give the repository URL.".into()));
+            return Err(Error::Invalid(msg!("Give the repository URL.")));
         }
         let fallback = submodules::default_path(url);
         let path = submodules::check_path(path.map(str::trim).filter(|p| !p.is_empty()).unwrap_or(&fallback))?;
         let git = self.git(&self.store.project(project_id)?);
         if git.cwd().join(path).exists() {
-            return Err(Error::Invalid(format!("{path} already exists in the project. Pick another folder.")));
+            return Err(Error::Invalid(msg!("{path} already exists in the project. Pick another folder.", path)));
         }
         let out = submodules::add(&git, url, path, branch.map(str::trim).filter(|b| !b.is_empty())).await;
         self.changed(project_id);
@@ -9623,11 +9608,11 @@ impl Gitnetix {
     /// Uncommitted files inside the submodule at `path` of `branch`'s checkout, and the branch checked out there (None = detached).
     pub async fn submodule_files(&self, project_id: &str, branch: &str, path: &str) -> Result<(Option<String>, Vec<FileChange>)> {
         let p = self.store.project(project_id)?;
-        let dir = self.checkout_dir(&p, branch).await?.ok_or_else(|| Error::Invalid(format!("{branch} is not checked out.")))?;
+        let dir = self.checkout_dir(&p, branch).await?.ok_or_else(|| Error::Invalid(msg!("{branch} is not checked out.", branch)))?;
         let dir = dir.join(submodules::check_path(path)?);
         // Without a `.git` of its own, git would read the project around it.
         if !dir.join(".git").exists() {
-            return Err(Error::NotFound(format!("submodule {path}")));
+            return Err(Error::NotFound(msg!("submodule {path}", path)));
         }
         let sub = Git::new(dir);
         Ok(tokio::try_join!(sub.current_branch(), sub.wip_changes())?)
@@ -9639,13 +9624,13 @@ impl Gitnetix {
     pub async fn commit_submodule(&self, project_id: &str, branch: &str, path: &str, message: &str) -> Result<(String, String)> {
         let message = message.trim();
         if message.is_empty() {
-            return Err(Error::Invalid("Write a commit message.".into()));
+            return Err(Error::Invalid(msg!("Write a commit message.")));
         }
         let p = self.store.project(project_id)?;
         let git = self.require_checkout(&p, branch).await?;
         let s = self.submodule(&git, path).await?;
         let Some(head) = s.head.as_deref() else {
-            return Err(Error::Invalid(format!("{} is not cloned.", s.path)));
+            return Err(Error::Invalid(msg!("{path} is not cloned.", path = s.path)));
         };
         let sub = self.git_at(&git.cwd().join(&s.path));
         // Settled before anything moves, so a refusal leaves the submodule as it was. Some(true): the branch is made.
@@ -9654,14 +9639,14 @@ impl Gitnetix {
             None => {
                 let (exists, tip, _) = sub.try_run(&["rev-parse", "--verify", "-q", &format!("refs/heads/{branch}")]).await?;
                 if exists && tip.trim() != head {
-                    return Err(Error::Invalid(format!("{} already has a branch {branch} at another commit. Check out the branch to commit on in {} first.", s.path, s.path)));
+                    return Err(Error::Invalid(msg!("{path} already has a branch {branch} at another commit. Check out the branch to commit on in {path} first.", path = s.path, branch)));
                 }
                 Some(!exists)
             }
         };
         sub.add_all().await?;
         if !sub.has_staged().await? {
-            return Err(Error::Invalid(format!("Nothing to commit in {}.", s.path)));
+            return Err(Error::Invalid(msg!("Nothing to commit in {path}.", path = s.path)));
         }
         match make {
             Some(true) => sub.switch_create(branch, "HEAD").await?,
@@ -9924,7 +9909,7 @@ impl Gitnetix {
     pub async fn ask_tickets(&self, question: &str, data: &str, history: &[(String, String)]) -> Result<String> {
         let question = question.trim();
         if question.is_empty() {
-            return Err(Error::Invalid("Type a question first".into()));
+            return Err(Error::Invalid(msg!("Type a question first")));
         }
         let r = self.route("analytics", None)?;
         let mut data = data.to_string();
@@ -10189,13 +10174,13 @@ fn check_sha(sha: &str) -> Result<&str> {
     if (4..=64).contains(&sha.len()) && sha.chars().all(|c| c.is_ascii_hexdigit()) {
         Ok(sha)
     } else {
-        Err(Error::Invalid(format!("not a commit id: {sha:?}")))
+        Err(Error::Invalid(msg!("not a commit id: {sha}", sha = format!("{:?}", sha))))
     }
 }
 
 /// A branch from the UI goes to `git log` or `git blame` as a revision, so it must not read as an option.
 fn check_rev(rev: String) -> Result<String> {
-    if rev.starts_with('-') { Err(Error::Invalid(format!("not a branch: {rev:?}"))) } else { Ok(rev) }
+    if rev.starts_with('-') { Err(Error::Invalid(msg!("not a branch: {rev}", rev = format!("{:?}", rev)))) } else { Ok(rev) }
 }
 
 fn commit_lines(commits: &[crate::git::Commit]) -> String {

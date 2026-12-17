@@ -1,3 +1,5 @@
+import { num, t } from "../i18n";
+
 /** What the server counts from the installs' anonymous events (the back-end's GET /v1/usage/stats). */
 export interface Top {
   name: string;
@@ -121,13 +123,13 @@ export function findGroups(gs: ErrorGroup[], q: string) {
   return s ? gs.filter((g) => (g.error ?? "").toLowerCase().includes(s) || g.views.some((v) => v.name.toLowerCase().includes(s))) : gs;
 }
 
-/** A figure against the period before: "+25 % vs previous 30 d", and whether that is good news. */
+/** A figure against the period before: "+25% vs previous 30 d", and whether that is good news. A no-break space keeps "30 d" on one line. */
 export function change(now: number, before: number, days: number, upGood = true): { sub: string; good?: boolean } {
-  // No-break spaces: "30 d" and "25 %" never split over two lines.
-  const vs = `previous ${days === 365 ? "year" : `${days}\u00a0d`}`;
+  const year = days === 365;
   const d = now - before;
-  if (!d) return { sub: `Same as the ${vs}` };
+  if (!d) return { sub: year ? t("Same as the previous year") : t("Same as the previous {n}\u00a0d", { n: days }) };
   const good = d > 0 === upGood;
-  if (!before) return { sub: `+${now} vs none the ${vs}`, good };
-  return { sub: `${d > 0 ? "+" : "−"}${Math.round((Math.abs(d) / before) * 100)}\u00a0% vs ${vs}`, good };
+  if (!before) return { sub: year ? t("+{count} vs none the previous year", { count: num(now) }) : t("+{count} vs none the previous {n}\u00a0d", { count: num(now), n: days }), good };
+  const pct = num(d / before, { style: "percent", signDisplay: "exceptZero" });
+  return { sub: year ? t("{pct} vs previous year", { pct }) : t("{pct} vs previous {n}\u00a0d", { pct, n: days }), good };
 }

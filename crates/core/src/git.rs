@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use tokio::process::Command;
 
 use crate::error::{Error, Result};
+use crate::msg;
 
 /// Git's empty tree: the base to diff a root commit (or a stash's untracked files) against.
 const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
@@ -301,7 +302,7 @@ pub fn saved_logins() -> std::collections::BTreeMap<String, Login> {
 pub fn save_login(host: &str, login: Login) -> Result<()> {
     let bad = |s: &str| s.is_empty() || s.chars().any(char::is_control);
     if !valid_host(host) || bad(&login.username) || bad(&login.token) {
-        return Err(Error::Invalid("a host, a username and a token, each on one line".into()));
+        return Err(Error::Invalid(msg!("a host, a username and a token, each on one line")));
     }
     let mut all = saved_logins();
     all.insert(host.into(), login);
@@ -1336,7 +1337,7 @@ impl Git {
         let listed = |list: Vec<WorktreeInfo>| list.iter().any(|w| std::fs::canonicalize(&w.path).is_ok_and(|w| w == real));
         // Only a folder git lists as a worktree may be deleted below: never another repository or any other folder.
         if !listed(self.worktrees().await?) {
-            return Err(Error::Invalid(format!("{} is not a worktree of this repository", path.display())));
+            return Err(Error::Invalid(msg!("{path} is not a worktree of this repository", path = path.display())));
         }
         // Its `.git` deleted outside git (a folder deleted halfway, a locked file on Windows stopping the rest): git
         // refuses to remove it ("validation failed") but prunes its record. Then the files left go.
@@ -1364,9 +1365,9 @@ impl Git {
         // Git forgot the worktree all the same: it leaves the app's lists, and removing it again is refused.
         let left = path.display();
         Err(Error::Invalid(if cfg!(windows) {
-            format!("Could not delete all of {left}: a program still has a file open in it (an editor, a terminal, a dev server). Close it, then delete the folder by hand: Git no longer lists the worktree. ({e})")
+            msg!("Could not delete all of {left}: a program still has a file open in it (an editor, a terminal, a dev server). Close it, then delete the folder by hand: Git no longer lists the worktree. ({error})", left, error = e)
         } else {
-            format!("Could not delete all of {left}. Delete the folder by hand: Git no longer lists the worktree. ({e})")
+            msg!("Could not delete all of {left}. Delete the folder by hand: Git no longer lists the worktree. ({error})", left, error = e)
         }))
     }
 
@@ -1434,7 +1435,7 @@ impl Git {
             .await?
             .iter()
             .position(|s| s.sha == sha)
-            .ok_or_else(|| Error::Invalid("That stash no longer exists.".into()))?;
+            .ok_or_else(|| Error::Invalid(msg!("That stash no longer exists.")))?;
         Ok(format!("stash@{{{i}}}"))
     }
 
@@ -1471,7 +1472,7 @@ impl Git {
         if dropped != sha {
             let message = self.run(&["log", "-1", "--format=%s", dropped]).await?;
             self.run(&["stash", "store", "-m", message.trim(), dropped]).await?;
-            return Err(Error::Invalid("The stashes changed meanwhile: nothing was dropped. Try again.".into()));
+            return Err(Error::Invalid(msg!("The stashes changed meanwhile: nothing was dropped. Try again.")));
         }
         Ok(())
     }
@@ -1751,7 +1752,7 @@ impl Git {
             // A paused rebase, merge, cherry-pick or revert settles its conflicts by resolving or aborting it. Refuse up
             // front: checkout-index would restore the other files and only then fail on the conflict.
             if self.in_progress().await?.is_some() {
-                return Err(Error::Invalid(format!("{p} has conflicts: resolve them first")));
+                return Err(Error::Invalid(msg!("{p} has conflicts: resolve them first", p)));
             }
             // Nothing to resolve or abort (a stash apply keeps its stash): back to HEAD, as before the apply.
             let (_, gone) = self.index_to_head(&conflicted).await?;
@@ -1789,7 +1790,7 @@ impl Git {
                     if code.starts_with('R') && picked.contains(new) {
                         // A file made there since would be overwritten by the one brought back.
                         if self.cwd.join(old).symlink_metadata().is_ok() {
-                            return Err(Error::Invalid(format!("{old} is there again as a new file: discarding the rename would overwrite it with the old one. Move it away first.")));
+                            return Err(Error::Invalid(msg!("{old} is there again as a new file: discarding the rename would overwrite it with the old one. Move it away first.", old)));
                         }
                         targets.push(old.to_string());
                     }
@@ -1966,9 +1967,7 @@ impl Git {
     /// (`--force-if-includes`), even if a background fetch already saw them.
     pub async fn force_push_to(&self, remote: &str, branch: &str) -> Result<String> {
         match self.push_with(&["push", "--force-with-lease", "--force-if-includes", remote, &format!("{branch}:refs/heads/{branch}")]).await {
-            Err(Error::Git { stderr, .. }) if stderr.contains(REMOTE_UPDATED) => Err(Error::Refused(format!(
-                "{remote}/{branch} has commits {branch} never had: someone else may have pushed them. Git refuses to replace them, so pull or reset {branch} first."
-            ))),
+            Err(Error::Git { stderr, .. }) if stderr.contains(REMOTE_UPDATED) => Err(Error::Refused(msg!("{remote}/{branch} has commits {branch} never had: someone else may have pushed them. Git refuses to replace them, so pull or reset {branch} first.", remote, branch))),
             r => r,
         }
     }
@@ -2002,7 +2001,7 @@ impl Git {
     async fn push_with(&self, args: &[&str]) -> Result<String> {
         if let Some(by) = &self.protected {
             if let Some(to) = self.protected_target(args).await {
-                return Err(Error::Invalid(format!("{by}'s policy: changes reach {to} through a pull request, not a direct push")));
+                return Err(Error::Invalid(msg!("{by}'s policy: changes reach {to} through a pull request, not a direct push", by, to)));
             }
         }
         self.push_pinned(args).await?;
@@ -2146,12 +2145,12 @@ impl Git {
             // shortcut: one level, the pushed submodule's own submodule pins are not checked; recurse here if someone nests them.
             let (ok, _, err) = sub.try_run(&["push", "origin", branch]).await?;
             if !ok {
-                return Err(Error::Invalid(format!("{name} points {path} at {short}, a commit no remote has, and pushing {path}'s branch {branch} failed: {}", err.trim())));
+                return Err(Error::Invalid(msg!("{name} points {path} at {short}, a commit no remote has, and pushing {path}'s branch {branch} failed: {err}", name, path, short, branch, err = err.trim())));
             }
             return Ok(());
         }
         if branchless {
-            return Err(Error::Invalid(format!("{name} points {path} at {short}, a commit no remote has and no branch in {path} holds. Put it on a branch there and push that first.")));
+            return Err(Error::Invalid(msg!("{name} points {path} at {short}, a commit no remote has and no branch in {path} holds. Put it on a branch there and push that first.", name, path, short)));
         }
         // No clone has it, so nothing can push it: git's own check lets such a pin through too.
         Ok(())
@@ -2325,7 +2324,7 @@ impl Git {
     /// overwrite an uncommitted change).
     pub async fn reset(&self, sha: &str, mode: &str) -> Result<()> {
         if !matches!(mode, "soft" | "mixed" | "hard" | "keep") {
-            return Err(Error::Invalid(format!("unknown reset mode {mode:?}")));
+            return Err(Error::Invalid(msg!("unknown reset mode {mode}", mode = format!("{:?}", mode))));
         }
         self.run(&["reset", &format!("--{mode}"), sha]).await.map(|_| ())
     }
@@ -2488,7 +2487,7 @@ impl Git {
             Side::Worktree => self.run(&["blame", "--porcelain", "--", path]).await,
             Side::Index => match self.blob(Side::Index, path).await? {
                 Some(bytes) => self.run_stdin(&["blame", "--porcelain", "--contents", "-", "--", path], bytes).await,
-                None => return Err(Error::Invalid(format!("{path} is not in the index"))),
+                None => return Err(Error::Invalid(msg!("{path} is not in the index", path))),
             },
         };
         match out {
@@ -2761,17 +2760,17 @@ pub fn parse_unified(s: &str) -> Vec<Hunk> {
 /// built to be applied with `-R` when `reverse`. Unpicked changes stay as they are: a line the patch's
 /// base has (the old side, or the new one in reverse) turns to context, any other is left out.
 fn pick_patch(diff: &[u8], path: &str, picked: &[LinePick], reverse: bool) -> Result<Vec<u8>> {
-    let stale = || Error::Invalid(format!("{path} changed since its diff was shown: pick the lines again"));
-    let unreadable = || Error::Invalid(format!("Could not read the diff of {path}"));
+    let stale = || Error::Invalid(msg!("{path} changed since its diff was shown: pick the lines again", path));
+    let unreadable = || Error::Invalid(msg!("Could not read the diff of {path}", path));
     let mut want: HashMap<(u8, u32), &str> = HashMap::new();
     for p in picked {
         if p.kind != '+' && p.kind != '-' {
-            return Err(Error::Invalid(format!("Not a changed line: {:?}", p.kind)));
+            return Err(Error::Invalid(msg!("Not a changed line: {kind}", kind = format!("{:?}", p.kind))));
         }
         want.insert((p.kind as u8, p.n), &p.text);
     }
     if want.is_empty() {
-        return Err(Error::Invalid("No lines picked".into()));
+        return Err(Error::Invalid(msg!("No lines picked")));
     }
     let lines: Vec<&[u8]> = diff.split(|&b| b == b'\n').collect();
     let (mut created, mut deleted, mut mode) = (false, false, String::from("100644"));
@@ -2779,10 +2778,10 @@ fn pick_patch(diff: &[u8], path: &str, picked: &[LinePick], reverse: bool) -> Re
     while i < lines.len() && !lines[i].starts_with(b"@@ ") {
         let l = lines[i];
         if l.starts_with(b"diff --cc ") {
-            return Err(Error::Invalid(format!("{path} has conflicts: resolve them first")));
+            return Err(Error::Invalid(msg!("{path} has conflicts: resolve them first", path)));
         }
         if (l.starts_with(b"index ") && l.ends_with(b" 160000")) || l.ends_with(b"mode 160000") {
-            return Err(Error::Invalid(format!("{path} is a submodule: stage it whole")));
+            return Err(Error::Invalid(msg!("{path} is a submodule: stage it whole", path)));
         }
         if let Some(m) = l.strip_prefix(b"new file mode ") {
             (created, mode) = (true, String::from_utf8_lossy(m).into());
@@ -2798,7 +2797,7 @@ fn pick_patch(diff: &[u8], path: &str, picked: &[LinePick], reverse: bool) -> Re
     while i < lines.len() {
         let Some(range) = lines[i].strip_prefix(b"@@ ") else {
             if lines[i].starts_with(b"diff ") {
-                return Err(Error::Invalid("Pick lines of one file at a time".into()));
+                return Err(Error::Invalid(msg!("Pick lines of one file at a time")));
             }
             i += 1;
             continue;
@@ -2859,7 +2858,7 @@ fn pick_patch(diff: &[u8], path: &str, picked: &[LinePick], reverse: bool) -> Re
         // A line missing its final newline must stay the last of its side (of both, as context): a picked line after one
         // left as context would be glued onto it, a line neither version has.
         if out.iter().enumerate().any(|(i, (kind, _, no_eol))| *no_eol && out[i + 1..].iter().any(|(k, ..)| *kind == b' ' || *k == b' ' || k == kind)) {
-            return Err(Error::Invalid("The file's last line has no newline at its end, so it changes too: pick that line's change as well.".into()));
+            return Err(Error::Invalid(msg!("The file's last line has no newline at its end, so it changes too: pick that line's change as well.")));
         }
         let old_count = out.iter().filter(|l| l.0 != b'+').count() as u32;
         let new_count = out.iter().filter(|l| l.0 != b'-').count() as u32;

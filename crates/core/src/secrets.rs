@@ -700,7 +700,7 @@ pub fn forget(keys: &[String], id: &str) -> Result<()> {
 }
 
 pub fn require(key: &str, what: &str) -> Result<String> {
-    get(key)?.filter(|s| !s.is_empty()).ok_or_else(|| Error::NotConnected(what.to_string()))
+    get(key)?.filter(|s| !s.is_empty()).ok_or_else(|| Error::NotConnected(what.to_string().into()))
 }
 
 /// Keychain key names, one per provider or integration.

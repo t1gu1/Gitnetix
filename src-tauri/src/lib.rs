@@ -242,7 +242,7 @@ mod desktop {
     #[tauri::command]
     pub async fn rpc(engine: State<'_, Engine>, method: String, params: Value) -> Result<Value, ErrorBody> {
         let k = engine.0.clone();
-        rpc::call(&k, &method, params).await.map_err(|e| ErrorBody::from(&e))
+        rpc::call(&k, &method, params).await.map_err(|e| rpc::error_body(&k, &e))
     }
 
     /// The system browser fails to start with the AppImage's bundled libs, so launch it without them.

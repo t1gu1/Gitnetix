@@ -9,6 +9,7 @@ use futures_util::{stream, StreamExt};
 use serde::Serialize;
 
 use crate::error::{Error, Result};
+use crate::msg;
 use crate::git::{parse_status_z, Git};
 use crate::providers::parse_remote;
 
@@ -348,7 +349,7 @@ pub fn check_path(path: &str) -> Result<&str> {
     if ok {
         Ok(path)
     } else {
-        Err(Error::Invalid(format!("{path:?} is not a folder inside the project.")))
+        Err(Error::Invalid(msg!("{path} is not a folder inside the project.", path = format!("{:?}", path))))
     }
 }
 
@@ -419,7 +420,7 @@ pub async fn remove(git: &Git, s: &Submodule) -> Result<()> {
     if dir.join(".git").exists() {
         let (_, unpushed, _) = Git::new(&dir).try_run(&["rev-list", "-n1", "HEAD", "--branches", "--not", "--remotes"]).await?;
         if !unpushed.trim().is_empty() {
-            return Err(Error::Invalid(format!("{path} has commits that are not pushed. Push them first.")));
+            return Err(Error::Invalid(msg!("{path} has commits that are not pushed. Push them first.", path)));
         }
     }
     // Fails on a submodule that was never initialized: nothing to deinit then.

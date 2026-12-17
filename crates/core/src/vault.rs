@@ -13,17 +13,18 @@ use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256};
 
 use crate::error::{Error, Result};
+use crate::msg;
 
 pub fn b64(bytes: &[u8]) -> String {
     B64.encode(bytes)
 }
 
 pub fn unb64(s: &str) -> Result<Vec<u8>> {
-    B64.decode(s).map_err(|_| Error::Invalid("not base64url".into()))
+    B64.decode(s).map_err(|_| Error::Invalid(msg!("not base64url")))
 }
 
 fn key32(s: &str) -> Result<[u8; 32]> {
-    unb64(s)?.try_into().map_err(|_| Error::Invalid("a key is 32 bytes".into()))
+    unb64(s)?.try_into().map_err(|_| Error::Invalid(msg!("a key is 32 bytes")))
 }
 
 pub fn random32() -> [u8; 32] {
@@ -47,7 +48,7 @@ impl Keys {
     }
 
     pub fn from_secret(secret: &[u8]) -> Result<Keys> {
-        let bytes: [u8; 32] = secret.try_into().map_err(|_| Error::Invalid("a key is 32 bytes".into()))?;
+        let bytes: [u8; 32] = secret.try_into().map_err(|_| Error::Invalid(msg!("a key is 32 bytes")))?;
         Ok(Keys(SecretKey::from(bytes)))
     }
 
@@ -61,13 +62,13 @@ impl Keys {
 
     /// Opens what was sealed to this key pair.
     pub fn open(&self, sealed: &str) -> Result<Vec<u8>> {
-        self.0.unseal(&unb64(sealed)?).map_err(|_| Error::Invalid("this key can't open it".into()))
+        self.0.unseal(&unb64(sealed)?).map_err(|_| Error::Invalid(msg!("this key can't open it")))
     }
 }
 
 /// Seals `secret` to `public_key`: only the holder of the matching secret key opens it.
 pub fn seal(public_key: &str, secret: &[u8]) -> Result<String> {
-    let sealed = PublicKey::from(key32(public_key)?).seal(&mut OsRng, secret).map_err(|_| Error::Invalid("can't seal".into()))?;
+    let sealed = PublicKey::from(key32(public_key)?).seal(&mut OsRng, secret).map_err(|_| Error::Invalid(msg!("can't seal")))?;
     Ok(b64(&sealed))
 }
 
@@ -105,7 +106,7 @@ pub fn lock_with_recovery(recovery_key: &str, account_secret: &[u8]) -> String {
 }
 
 pub fn open_with_recovery(recovery_key: &str, locked: &str) -> Result<Vec<u8>> {
-    open_with(&recovery_cipher(recovery_key), "recovery", locked).map_err(|_| Error::Invalid("That recovery key doesn't match this account".into()))
+    open_with(&recovery_cipher(recovery_key), "recovery", locked).map_err(|_| Error::Invalid(msg!("That recovery key doesn't match this account")))
 }
 
 fn seal_with(cipher: &XChaCha20Poly1305, aad: &str, plain: &[u8]) -> String {
@@ -126,10 +127,10 @@ fn open_with(cipher: &XChaCha20Poly1305, aad: &str, data: &str) -> Result<Vec<u8
 
 fn open_raw(cipher: &XChaCha20Poly1305, aad: &str, raw: &[u8]) -> Result<Vec<u8>> {
     if raw.len() < 24 + 16 {
-        return Err(Error::Invalid("too short to be encrypted data".into()));
+        return Err(Error::Invalid(msg!("too short to be encrypted data")));
     }
     let (nonce, ct) = raw.split_at(24);
-    cipher.decrypt(XNonce::from_slice(nonce), Payload { msg: ct, aad: aad.as_bytes() }).map_err(|_| Error::Invalid("can't decrypt: another key, or the data was changed".into()))
+    cipher.decrypt(XNonce::from_slice(nonce), Payload { msg: ct, aad: aad.as_bytes() }).map_err(|_| Error::Invalid(msg!("can't decrypt: another key, or the data was changed")))
 }
 
 /// What a 32-byte root (the account's secret, or an enterprise key) opens: items, and repository keys.

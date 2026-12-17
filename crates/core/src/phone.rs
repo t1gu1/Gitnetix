@@ -20,7 +20,8 @@ use sha2::Sha256;
 use tokio::sync::{broadcast, mpsc};
 
 use crate::agents::{AgentSession, AgentStatus};
-use crate::error::{Error, ErrorBody, Result};
+use crate::error::{Error, Result};
+use crate::msg;
 use crate::events::Event;
 use crate::{account, live, rpc, secrets, Gitnetix};
 
@@ -280,7 +281,7 @@ fn piece(k: &Arc<Gitnetix>, from: Id, data: &[u8]) -> std::result::Result<Option
     if req.method == "phones.setPush" {
         open.send(&match set_push(&relay::hex(&from), &req.params) {
             Ok(()) => json!({ "id": req.id, "result": { "ok": true } }),
-            Err(e) => json!({ "id": req.id, "error": ErrorBody::from(&e) }),
+            Err(e) => json!({ "id": req.id, "error": rpc::error_body(k, &e) }),
         });
         return Ok(ack);
     }
@@ -288,7 +289,7 @@ fn piece(k: &Arc<Gitnetix>, from: Id, data: &[u8]) -> std::result::Result<Option
     tokio::spawn(async move {
         let reply = match rpc::call(&k, &req.method, req.params).await {
             Ok(v) => json!({ "id": req.id, "result": v }),
-            Err(e) => json!({ "id": req.id, "error": ErrorBody::from(&e) }),
+            Err(e) => json!({ "id": req.id, "error": rpc::error_body(&k, &e) }),
         };
         open.send(&reply);
     });
@@ -351,7 +352,7 @@ pub async fn pair(k: &Gitnetix) -> Result<Value> {
         set(k, true).await?;
     }
     let host = live::host().await?;
-    let (_, token) = live::stored_host().ok_or_else(|| Error::NotConnected("this computer as a host".into()))?;
+    let (_, token) = live::stored_host().ok_or_else(|| Error::NotConnected(msg!("this computer as a host")))?;
     let v = account::answer(crate::net::client().post(format!("{}/v1/pairing/codes", account::server())).bearer_auth(token).send().await?).await?;
     let mut s = saved()?;
     if relay::key(&s.public).is_none() {
@@ -391,10 +392,10 @@ fn set_push(phone: &str, p: &Value) -> Result<()> {
     let keys = match (key("p256dh", 65), key("auth", 16)) {
         (Some(p256dh), Some(auth)) => Some(PushKeys { p256dh, auth }),
         _ if p["p256dh"].is_null() && p["auth"].is_null() => None,
-        _ => return Err(Error::Invalid("p256dh and auth: the keys of a browser's push subscription".into())),
+        _ => return Err(Error::Invalid(msg!("p256dh and auth: the keys of a browser's push subscription"))),
     };
     let mut s = saved()?;
-    s.phones.get_mut(phone).ok_or_else(|| Error::NotFound("this phone".into()))?.push = keys;
+    s.phones.get_mut(phone).ok_or_else(|| Error::NotFound(msg!("this phone")))?.push = keys;
     keep(&s)
 }
 
@@ -471,7 +472,7 @@ async fn notify(k: &Gitnetix, s: &AgentSession, news: &str) {
 fn web_push(p256dh: &[u8], auth: &[u8], plain: &[u8]) -> Result<Vec<u8>> {
     use ring::agreement::{agree_ephemeral, EphemeralPrivateKey, UnparsedPublicKey, ECDH_P256};
     use ring::rand::SecureRandom;
-    let failed = |_: ring::error::Unspecified| Error::Invalid("the phone's notification keys".into());
+    let failed = |_: ring::error::Unspecified| Error::Invalid(msg!("the phone's notification keys"));
     let rng = ring::rand::SystemRandom::new();
     let mine = EphemeralPrivateKey::generate(&ECDH_P256, &rng).map_err(failed)?;
     let public = mine.compute_public_key().map_err(failed)?;

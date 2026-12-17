@@ -1,5 +1,6 @@
 //! The one HTTP client every host shares, so connections are pooled.
 
+use crate::msg;
 use std::sync::OnceLock;
 
 pub fn client() -> reqwest::Client {
@@ -16,7 +17,7 @@ pub fn same_origin(url: &reqwest::Url, base: &str) -> bool {
 
 /// `src` as a URL, a relative one (GitLab's `/uploads/…`, Gitea's `/attachments/…`) read from `base`.
 pub fn resolve(src: &str, base: &str) -> crate::Result<reqwest::Url> {
-    reqwest::Url::parse(base).and_then(|b| b.join(src)).map_err(|e| crate::Error::Invalid(format!("{src}: {e}")))
+    reqwest::Url::parse(base).and_then(|b| b.join(src)).map_err(|e| crate::Error::Invalid(format!("{src}: {e}").into()))
 }
 
 /// A picture as a data: URL, read with a request that carries a sign-in. Anything but an image is refused, so a
@@ -26,7 +27,7 @@ pub fn resolve(src: &str, base: &str) -> crate::Result<reqwest::Url> {
 pub async fn picture(req: reqwest::RequestBuilder) -> crate::Result<String> {
     // As a browser asks: Jira's attachment link answers 406 to image/* alone.
     let (header, bytes) = fetch(req.header("accept", "image/*,*/*;q=0.8"), "picture").await?;
-    let mime = if header.starts_with("image/") { header.as_str() } else { sniff(&bytes).ok_or_else(|| crate::Error::Invalid(format!("not a picture ({header})")))? };
+    let mime = if header.starts_with("image/") { header.as_str() } else { sniff(&bytes).ok_or_else(|| crate::Error::Invalid(msg!("not a picture ({header})", header)))? };
     Ok(data_url(mime, &bytes))
 }
 
@@ -53,11 +54,11 @@ async fn fetch(req: reqwest::RequestBuilder, what: &str) -> crate::Result<(Strin
     }
     let header = res.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("").split(';').next().unwrap_or("").trim().to_string();
     if res.content_length().is_some_and(|n| n as usize > CAP) {
-        return Err(crate::Error::Invalid(format!("the {what} is over 25 MB")));
+        return Err(crate::Error::Invalid(if what == "picture" { msg!("the picture is over 25 MB") } else { msg!("the file is over 25 MB") }));
     }
     let bytes = res.bytes().await?;
     if bytes.len() > CAP {
-        return Err(crate::Error::Invalid(format!("the {what} is over 25 MB")));
+        return Err(crate::Error::Invalid(if what == "picture" { msg!("the picture is over 25 MB") } else { msg!("the file is over 25 MB") }));
     }
     Ok((header, bytes.to_vec()))
 }

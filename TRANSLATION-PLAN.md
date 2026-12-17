@@ -185,7 +185,15 @@ Batch 11, the Submodules and Docs pages (done 2026-12-15): the Submodules page w
 
 Left for later batches:
 
-- Usage stats (`src/screens/UsageStats.tsx`, `src/lib/usageStats.ts`), which only the app's creator sees.
+- Usage stats (`src/screens/UsageStats.tsx`, `src/lib/usageStats.ts`), which only the app's creator sees: done in batch 12.
+
+Batch 12, Usage stats (done 2026-12-17): the Stats and Errors tabs with their figures, charts, ranked lists, latest events, error groups and their breakdowns, and the CSV exports; with the protected branch texts main brought (the branch map's lock tag and note, the base picker's reason). 113 texts in each catalog, 4,308 in all. Step 2 is done: every screen goes through `t()`.
+
+- A figure against the period before ("+25% vs previous 30 d") takes its percentage from `Intl`, so English now writes "+25%" and "-9%". A no-break space keeps "30 d" on one line in English, German and Spanish.
+- The chart's buttons keep their width and the title's hint wraps instead: French cut "Nouvelles". The errors table's headings stay on one line: Japanese and Chinese broke 回数 after each character.
+- Stays English: the copied error report, which is for an AI; the screen and action names the events recorded (the owner chose on 2026-12-12 to record them as shown); the error messages themselves.
+- New contexts: `chart|returning`, `chart|new`, `chart|starts`, `chart|errors`, `installs|New`, `installs|Returning`, `noun|Install`, `sort|Latest`, `error|New`, `rows|All {n}`, `screen|Where` (the settings' "Where" is a notification's place in Chinese), `branch|Protected`.
+- 289 German texts are more than 1.5 times the English (277 before this batch); four of the new ones are screen reader labels.
 
 ### Step 3. Engine messages
 
@@ -195,6 +203,24 @@ Left for later batches:
 - Templates: the kinds with their variable hints and rules, the built-in templates' names and bodies, and the preview's source line (`crates/core/src/templates.rs`, `app.rs`). The sync conflict's "Gitnetix settings" (`crates/core/src/account.rs`). The native phone app's relay errors (`crates/relay/src/phone.rs`).
 - Analytics: the Commits tab's key figures (`crates/core/src/analytics.rs`: label, value and comparison), the "Unassigned" person of the sprint and weekly reports (`crates/core/src/tickets/mod.rs`), and the trackers' sync errors (`SprintReport.errors`, `WeeklyReport.errors`).
 - Back-end errors: the app and the site map known codes to their own text. An unknown code shows the server's English message.
+
+Part 1, the engine's errors (done 2026-12-17):
+
+- `Msg` and `msg!` in `crates/core/src/i18n.rs`. `Invalid`, `NotFound`, `Refused`, `NotConnected`, `Unsupported`, `WouldOverwrite` and `Upgrade` hold a `Msg` instead of a `String`; text from elsewhere (git, a server, a path) comes in through `From<String>` and stays as written. `Msg` derefs to its English, so code that reads the message is unchanged.
+- `rpc::error_body()` builds the error for the window, the companion API and the phone in the interface language (`ui.language`). `ErrorBody::from` stays English, for tests and anything without the engine. The MCP bridge sends `x-gitnetix-lang: en`, so AI agents read the errors in English.
+- The window read no engine message's English to decide anything, except the sprint and weekly reports' sign-in fix (`signInFixes()` in `src/components/Charts.tsx`), which now also takes the `not_connected` code. Git's own output inside an error stays English, so the Git login dialog still finds "Authentication failed".
+- In another language the window shows an `Invalid`, `Refused`, `WouldOverwrite` or `Upgrade` message alone, without English's "invalid input: " prefix, and a `NotFound`, `NotConnected` or `Unsupported` one after the translated "not found: ", "not connected: " or "unsupported: ". Git's error frame ("git {cmd} failed: {stderr}"), `NoPushAccess` and `NotRepo` take templates too. A message with no catalog entry shows the English, as before.
+- A script turned 406 `format!` and string sites into `msg!`, with named values. Two messages whose values held English words got one template per case ("the submodule {submodule}… Select it" and "the submodules {submodules}… Select each"; "the picture" and "the file is over 25 MB").
+- `bun run check:i18n` reads the `msg!` templates of `crates/` and `src-tauri/src` (outside tests and comments) against `crates/core/i18n/*.json`, with the same rules as the window's catalogs.
+- 353 templates, the three prefixes included, translated in all five languages. Bare `Invalid` fragments ("device token", "wip: {wip}", "Keep what: {keep}") read as errors once translated ("Jeton d'appareil non valide").
+- Two templates used `{branch}` for two branches after the script (the rebase lock and the open release refusal). They now say `{rebased}` and `{release_branch}`: each value needs its own name, so check names in a template that mixes inline and named values.
+
+Left for the next parts:
+
+- Messages that count with English tricks ("{n} commit{s}", `if n == 1`) stay `format!`: they need plurals in `msg!`. So do `Other`, `Http` and `Ai` errors, messages built from several pieces, and the engine's events and toasts (the agent's log lines are matched in the window, batch 3).
+- The rest of the list above: phone push text, templates, analytics, the sync conflict, the relay's phone errors, back-end codes.
+- Placeholders that still hold English words: the hook moment ("The {moment} hook failed", "branch created"), `{list}` as "none" in the agents policy, `{base}` as "the start of its history", `{why}` and `{error}` falling back to "session expired" or "sign-in failed", `{op}` ("rebase", lowercase), and the ticket source ids ("jira", "linear"). They need one template per case, or the words as their own `msg!`.
+- Translated reasons pasted into English text: the branch follow reasons (`app.rs`, around `follow_one`) go into an English `format!` toast, so they show in English until the toast moves to `msg!`.
 
 ### Step 4. System and packaging
 

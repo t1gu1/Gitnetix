@@ -16,6 +16,7 @@ use tokio::io::AsyncWriteExt;
 use transcribe_cpp::{CancelToken, RunOptions, SessionOptions};
 
 use crate::error::{Error, Result};
+use crate::msg;
 use crate::store::Store;
 
 struct Model {
@@ -151,14 +152,14 @@ async fn download(path: &Path, model: &Model, progress: impl Fn(u64, u64)) -> Re
 
 /// The recording as mono samples at the model's 16 kHz.
 fn decode(audio: Vec<u8>, mime: &str) -> Result<Vec<f32>> {
-    let bad = |e: symphonia::core::errors::Error| Error::Invalid(format!("can't read the recording ({mime}): {e}"));
+    let bad = |e: symphonia::core::errors::Error| Error::Invalid(msg!("can't read the recording ({mime}): {e}", mime, e));
     let mut hint = Hint::new();
     hint.mime_type(mime);
     let source = MediaSourceStream::new(Box::new(Cursor::new(audio)), Default::default());
     let mut format = symphonia::default::get_probe().probe(&hint, source, FormatOptions::default(), MetadataOptions::default()).map_err(bad)?;
-    let track = format.default_track(TrackType::Audio).ok_or_else(|| Error::Invalid("no sound in the recording".into()))?;
+    let track = format.default_track(TrackType::Audio).ok_or_else(|| Error::Invalid(msg!("no sound in the recording")))?;
     let (id, Some(CodecParameters::Audio(params))) = (track.id, track.codec_params.clone()) else {
-        return Err(Error::Invalid("no sound in the recording".into()));
+        return Err(Error::Invalid(msg!("no sound in the recording")));
     };
     let mut decoder = symphonia::default::get_codecs().make_audio_decoder(&params, &AudioDecoderOptions::default()).map_err(bad)?;
     let (mut mono, mut rate, mut frame) = (Vec::new(), RATE, Vec::<f32>::new());

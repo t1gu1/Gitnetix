@@ -131,8 +131,10 @@ export function NoteLayout({ rail, children }: { rail?: string; children: ReactN
   );
 }
 
-/** An error a tracker or Git gave, read for whether signing in again would fix it. */
-export const signInFixes = (e: unknown) => /401|403|unauthori[sz]ed|forbidden|expired|sign in|token/i.test(e instanceof Error ? e.message : String(e ?? ""));
+/** An error a tracker or Git gave, read for whether signing in again would fix it. The engine's `not_connected`
+ * ("Jira (sign in again: …)") comes in the interface language, so its code says it; a server's own text stays English. */
+export const signInFixes = (e: unknown) =>
+  (e as { code?: string } | null)?.code === "not_connected" || /401|403|unauthori[sz]ed|forbidden|expired|sign in|token/i.test(e instanceof Error ? e.message : String(e ?? ""));
 
 /** A rail and its page in grey blocks while the first answer loads, so nothing jumps when it lands. */
 export function RailSkeleton() {

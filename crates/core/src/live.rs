@@ -16,6 +16,7 @@ use tokio::sync::{broadcast, Notify};
 use tokio_tungstenite::tungstenite::{self, client::IntoClientRequest, Message};
 
 use crate::error::{Error, Result};
+use crate::msg;
 use crate::events::Event;
 use crate::providers::github::GitHub;
 use crate::providers::{PrHost, RepoRef};
@@ -381,12 +382,12 @@ fn start(k: &Gitnetix) {
 /// another Gitnetix on this computer connected as it. `NotConnected` only when the relay refused the token.
 async fn session(k: &std::sync::Arc<Gitnetix>, token: &str) -> Result<bool> {
     let url = format!("{}/v1/relay", account::server().replacen("http", "ws", 1));
-    let mut req = url.into_client_request().map_err(|e| Error::Invalid(e.to_string()))?;
-    req.headers_mut().insert("authorization", format!("Bearer {token}").parse().map_err(|_| Error::Invalid("device token".into()))?);
+    let mut req = url.into_client_request().map_err(|e| Error::Invalid(e.to_string().into()))?;
+    req.headers_mut().insert("authorization", format!("Bearer {token}").parse().map_err(|_| Error::Invalid(msg!("device token")))?);
     let opened = tokio::time::timeout(Duration::from_secs(15), tokio_tungstenite::connect_async(req)).await.map_err(|_| Error::Http("the relay didn't answer".into()))?;
     let (ws, _) = match opened {
         Ok(c) => c,
-        Err(tungstenite::Error::Http(r)) if r.status() == 401 => return Err(Error::NotConnected("the relay refused this computer's device token".into())),
+        Err(tungstenite::Error::Http(r)) if r.status() == 401 => return Err(Error::NotConnected(msg!("the relay refused this computer's device token"))),
         Err(tungstenite::Error::Http(r)) if matches!(r.status().as_u16(), 502..=504) => return Err(Error::Http(format!("{UNAVAILABLE}: {}", r.status()))),
         Err(e) => return Err(Error::Http(format!("the relay: {e}"))),
     };
