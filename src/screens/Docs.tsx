@@ -4,8 +4,8 @@ import { useBlobs, useDiff, useFiles } from "../api/hooks";
 import { decodeText } from "../components/ImageDiff";
 import { Icon } from "../components/Icon";
 import { Empty, ErrorBox, Loading } from "../components/ui";
+import { num, t, tn } from "../i18n";
 import { docGroups, outline } from "../lib/docs";
-import { plural } from "../lib/format";
 import { useStored } from "../lib/stored";
 import { copyToClipboard } from "../lib/toast";
 import { MarkdownPreview, RevealFile, useCheckoutPath } from "./Workspace";
@@ -17,6 +17,8 @@ const parseZoom = (s: string) => {
   const z = Number(s);
   return z >= ZOOM_MIN && z <= ZOOM_MAX ? z : 1;
 };
+/** A group's heading: the two named groups translated, a folder's path as it is. */
+const groupName = (name: string) => (name === "READMEs" ? t("READMEs") : name === "Project" ? t("Project") : name);
 
 /** Every Markdown file of `branch` as it is there (with the uncommitted changes when it is checked out): the list on the
  * left, READMEs first; the open file rendered in the middle; its headings and what the branch changed in it on the right. */
@@ -37,6 +39,7 @@ export function Docs({ pid, branch, onClose }: { pid: string; branch: string; on
   const hunks = useDiff(pid, branch, "project", path).data;
   const text = useMemo(() => decodeText(blobs.data?.new ?? blobs.data?.old), [blobs.data]);
   const heads = useMemo(() => (typeof text === "string" ? outline(text) : []), [text]);
+  const lines = typeof text === "string" ? text.replace(/\n$/, "").split("\n").length : 0;
   const diffOf = (p: string) => changed?.find((f) => f.path === p && f.additions + f.deletions > 0);
   const diff = path ? diffOf(path) : undefined;
   const reader = useRef<HTMLElement>(null);
@@ -68,21 +71,21 @@ export function Docs({ pid, branch, onClose }: { pid: string; branch: string; on
     <main className="ws docs">
       <div className="ws-head">
         <div className="focus-head">
-          <button className="btn btn-sm focus-back" data-tip="Back to the branch map (Esc)" onClick={onClose}>
+          <button className="btn btn-sm focus-back" data-tip={t("Back to the branch map (Esc)")} onClick={onClose}>
             <Icon name="back" size={14} />
-            <span className="hide-narrow">Branch map</span>
+            <span className="hide-narrow">{t("Branch map")}</span>
             <kbd className="hide-narrow">Esc</kbd>
           </button>
-          <h2 className="map-title">Docs</h2>
-          <span className="docs-branch mono" data-tip="The files as they are on this branch">
+          <h2 className="map-title">{t("Docs")}</h2>
+          <span className="docs-branch mono" data-tip={t("The files as they are on this branch")}>
             <Icon name="branch" size={12} />
             {branch}
           </span>
           <input
             className="input docs-find"
             type="search"
-            placeholder={`Filter ${plural(count, "doc")}`}
-            aria-label="Filter the docs by path"
+            placeholder={tn(count, "Filter {n} doc", "Filter {n} docs")}
+            aria-label={t("Filter the docs by path")}
             value={find}
             onChange={(e) => setFind(e.target.value)}
             onKeyDown={(e) => e.key === "Escape" && find && (e.preventDefault(), setFind(""))}
@@ -90,15 +93,15 @@ export function Docs({ pid, branch, onClose }: { pid: string; branch: string; on
         </div>
       </div>
       <div className="ws-body docs-body">
-        <nav className="docs-list" aria-label="Docs">
+        <nav className="docs-list" aria-label={t("Docs")}>
           {files.isLoading && <Loading />}
           <ErrorBox error={files.error} />
-          {files.data && count === 0 && <Empty>No Markdown files on {branch}.</Empty>}
-          {count > 0 && groups.length === 0 && <Empty>No doc path has "{find.trim()}".</Empty>}
+          {files.data && count === 0 && <Empty>{t("No Markdown files on {branch}.", { branch })}</Empty>}
+          {count > 0 && groups.length === 0 && <Empty>{t("No doc path has \"{text}\".", { text: find.trim() })}</Empty>}
           {groups.map((g) => (
-            <section key={g.name} aria-label={g.name}>
+            <section key={g.name} aria-label={groupName(g.name)}>
               <h3 className={`docs-lab${g.name.endsWith("/") ? " mono" : ""}`}>
-                {g.name}
+                {groupName(g.name)}
                 <span className="mono">{g.paths.length}</span>
               </h3>
               {g.paths.map((p) => {
@@ -112,7 +115,7 @@ export function Docs({ pid, branch, onClose }: { pid: string; branch: string; on
                       {cut > 0 && <span className="mono">{p.slice(0, cut + 1)}</span>}
                     </span>
                     {d && (
-                      <span className="docs-nums mono" data-tip="Lines this branch added and removed">
+                      <span className="docs-nums mono" data-tip={t("Lines this branch added and removed")}>
                         <Nums f={d} />
                       </span>
                     )}
@@ -123,40 +126,40 @@ export function Docs({ pid, branch, onClose }: { pid: string; branch: string; on
           ))}
         </nav>
         {/* Keyed: another file opens at its top. */}
-        <section key={path} ref={reader} className="docs-read" aria-label={path ?? "Doc"}>
+        <section key={path} ref={reader} className="docs-read" aria-label={path ?? t("Doc")}>
           {path && (
             <div className="docs-crumb">
               <span className="mono">{path}</span>
-              {typeof text === "string" && <span className="faint">{plural(text.replace(/\n$/, "").split("\n").length, "line")}</span>}
+              {typeof text === "string" && <span className="faint">{tn(lines, "{n} line", "{n} lines")}</span>}
               <span className="grow" />
-              <div className="map-group map-zoom" role="group" aria-label="Text size">
-                <button className="btn btn-ghost btn-sm btn-icon" aria-label="Smaller text" data-tip="Smaller text" disabled={zoom <= ZOOM_MIN} onClick={() => zoomBy(-0.1)}>
+              <div className="map-group map-zoom" role="group" aria-label={t("Text size")}>
+                <button className="btn btn-ghost btn-sm btn-icon" aria-label={t("Smaller text")} data-tip={t("Smaller text")} disabled={zoom <= ZOOM_MIN} onClick={() => zoomBy(-0.1)}>
                   <Icon name="minus" size={13} />
                 </button>
-                <span aria-live="polite">{Math.round(zoom * 100)}%</span>
-                <button className="btn btn-ghost btn-sm btn-icon" aria-label="Larger text" data-tip="Larger text" disabled={zoom >= ZOOM_MAX} onClick={() => zoomBy(0.1)}>
+                <span aria-live="polite">{num(zoom, { style: "percent" })}</span>
+                <button className="btn btn-ghost btn-sm btn-icon" aria-label={t("Larger text")} data-tip={t("Larger text")} disabled={zoom >= ZOOM_MAX} onClick={() => zoomBy(0.1)}>
                   <Icon name="plus" size={13} />
                 </button>
               </div>
               <RevealFile root={root} path={path} />
-              <button className="btn btn-sm btn-icon" aria-label="Copy path" data-tip="Copy path" onClick={() => copyToClipboard(path)}>
+              <button className="btn btn-sm btn-icon" aria-label={t("Copy path")} data-tip={t("Copy path")} onClick={() => copyToClipboard(path)}>
                 <Icon name="copy" size={12} />
               </button>
             </div>
           )}
           {path && blobs.isLoading && <Loading />}
           <ErrorBox error={blobs.error} />
-          {text === null && <Empty>Not a text file.</Empty>}
+          {text === null && <Empty>{t("Not a text file.")}</Empty>}
           {path && typeof text === "string" && (
             <div style={{ zoom }}>
               <MarkdownPreview pid={pid} branch={branch} mode="project" path={path} text={text} hunks={hunks} />
             </div>
           )}
         </section>
-        <aside className="docs-toc" aria-label="On this page">
+        <aside className="docs-toc" aria-label={t("On this page")}>
           {heads.length > 0 && (
             <>
-              <h3 className="docs-lab">On this page</h3>
+              <h3 className="docs-lab">{t("On this page")}</h3>
               {heads.map((h, i) => (
                 <button key={i} className={h.depth === 3 ? "sub" : undefined} onClick={() => goTo(h.text)}>
                   {h.text}
@@ -166,9 +169,9 @@ export function Docs({ pid, branch, onClose }: { pid: string; branch: string; on
           )}
           {diff && (
             <>
-              <h3 className="docs-lab">On this branch</h3>
+              <h3 className="docs-lab">{t("On this branch")}</h3>
               <div className="docs-kv">
-                <span>Changed</span>
+                <span>{t("lines|Changed")}</span>
                 <span className="mono">
                   <Nums f={diff} />
                 </span>

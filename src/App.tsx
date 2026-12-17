@@ -15,7 +15,7 @@ import { TooltipLayer } from "./components/Tooltip";
 import { isPageRoute, TopBar } from "./components/TopBar";
 import { UpdatePrompt, useComputerNewer } from "./components/UpdatePrompt";
 import { Loading, useThumb } from "./components/ui";
-import { chosen, setLang, t, useLang } from "./i18n";
+import { browserLang, chosen, setLang, t, useLang } from "./i18n";
 import { Dictation } from "./lib/dictation";
 import { useAppKeys } from "./lib/keys";
 import { useApplyAnimations, usePauseWhenIdle } from "./lib/motion";
@@ -43,6 +43,13 @@ import { MakeRoom, useAccountSync } from "./screens/Account";
 export function App() {
   // Opened from a QR code, it pairs with that computer, even when this page shows another one: Back returns to it.
   const [paired, setPaired] = useState((isLocal || !!currentRemote() || currentRelay() !== null) && !openedWith);
+  // Before pairing, no computer's language is known: the browser's, when the app has it.
+  const [langLoaded, setLangLoaded] = useState(paired);
+  useEffect(() => {
+    if (!paired) void setLang(chosen(browserLang())).catch(() => {}).finally(() => setLangLoaded(true));
+  }, [paired]);
+  useLang();
+  if (!paired && !langLoaded) return <Loading />;
   if (!paired) return <Pair link={openedWith ?? undefined} onBack={openedWith && currentRelay() !== null ? () => setPaired(true) : undefined} onPaired={() => setPaired(true)} />;
   return <Engine onUnpair={() => setPaired(false)} />;
 }
@@ -54,8 +61,9 @@ function Engine({ onUnpair }: { onUnpair: () => void }) {
   usePauseWhenIdle();
   useZoomKeys();
   useAccountSync();
-  // The interface language, loaded before the first screen. English stays if its catalog fails to load.
-  const language = cfg.data?.ui.language;
+  // The interface language, loaded before the first screen. English stays if its catalog fails to load. A phone that
+  // can't reach its computer shows the pairing screen in the browser's language.
+  const language = cfg.error && !isLocal ? browserLang() : cfg.data?.ui.language;
   const [langLoaded, setLangLoaded] = useState(false);
   useEffect(() => {
     if (!cfg.isLoading) void setLang(chosen(language)).catch(() => {}).finally(() => setLangLoaded(true));

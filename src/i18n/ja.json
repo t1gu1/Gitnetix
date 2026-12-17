@@ -4642,5 +4642,218 @@
   "Delete profile": "プロフィールを削除",
   "Gitnetix forgets its project list, connections and saved tokens, AI setup and settings. The repositories stay on disk. You go on with {name}.": "Gitnetix は、このプロフィールのプロジェクトリスト、接続と保存済みのトークン、AI の設定、各種設定を削除します。リポジトリはディスクに残ります。以降は {name} を使います。",
   "Gitnetix forgets its project list, connections and saved tokens, AI setup and settings. The repositories stay on disk.": "Gitnetix は、このプロフィールのプロジェクトリスト、接続と保存済みのトークン、AI の設定、各種設定を削除します。リポジトリはディスクに残ります。",
-  "Profile switched": "プロフィールを切り替えました"
+  "Profile switched": "プロフィールを切り替えました",
+  "submodule|Not cloned": "未クローン",
+  "submodule|Conflict": "競合",
+  "Not in index": "インデックスに未登録",
+  "Off its pin": "固定コミットと不一致",
+  "URL out of sync": "URL が未同期",
+  "New pin staged": "新しい固定コミットをステージ済み",
+  "submodule|Up to date": "最新",
+  "URLs synced": "URL を同期しました",
+  "Every submodule moved to its remote's latest": "すべてのサブモジュールをリモートの最新に移動しました",
+  "Every submodule checked out at its pin": "すべてのサブモジュールを固定コミットでチェックアウトしました",
+  "Pull latest, all": "最新をプル（すべて）",
+  "Update all": "すべて更新",
+  "Remotes not checked yet": "リモートは未確認",
+  "Remotes checked {ago}": "前回のリモート確認：{ago}",
+  "Update all to their pins": "すべて固定コミットに更新",
+  "Pull latest for all": "すべて最新をプル",
+  "then pin them": "その後に固定",
+  "Sync all URLs": "すべての URL を同期",
+  "from .gitmodules": ".gitmodules から",
+  "Check remotes for updates": "リモートの更新を確認",
+  "Clone missing submodules and check each out at the commit the project pins, nested ones included": "未クローンのサブモジュールをクローンし、それぞれをプロジェクトが固定したコミットでチェックアウトします（ネストされたサブモジュールも含む）",
+  "More bulk actions": "その他の一括操作",
+  "Add a submodule": "サブモジュールを追加",
+  "submodules|All": "すべて",
+  "Check remotes for updates (fetch)": "リモートの更新を確認（フェッチ）",
+  "nothing new as of the last check": "前回の確認時点で新着なし",
+  "Add submodule": "サブモジュールを追加",
+  "Bulk submodule actions": "サブモジュールの一括操作",
+  "Added {path}": "{path} を追加",
+  "Pinned": "固定コミット",
+  "commit|Checked out": "チェックアウト中",
+  "Remote": "リモート",
+  "No submodules in {project}": "{project} にサブモジュールはありません",
+  "No submodules in this project": "このプロジェクトにサブモジュールはありません",
+  "A submodule is another repository checked out inside this one. The project pins it to one commit, and this page shows how far your copy and its remote have moved from that pin.": "サブモジュールは、このリポジトリの中にチェックアウトされた別のリポジトリです。プロジェクトはサブモジュールを 1 つのコミットに固定します。このページでは、手元のコピーとそのリモートが固定コミットからどれだけ離れたかを確認できます。",
+  "Reading .gitmodules…": ".gitmodules を読み込んでいます…",
+  "Could not read the submodules.": "サブモジュールを読み取れませんでした。",
+  "Fix the cause, then try again.": "原因を解消してから、もう一度お試しください。",
+  "Nothing needs you": "対応が必要なものはありません",
+  "Resize submodule list": "サブモジュールの一覧のサイズを変更",
+  "Command output": "コマンドの出力",
+  "Checking out every submodule at its pin": "すべてのサブモジュールを固定コミットでチェックアウトしています",
+  "Last command": "直前のコマンド",
+  "Updating": "更新中",
+  "Uncommitted files inside": "サブモジュール内の未コミットのファイル",
+  "URL synced": "URL を同期しました",
+  "New pin staged: commit it from the workspace": "新しい固定コミットをステージしました。ワークスペースからコミットしてください",
+  "{path} moved to the latest of {upstream}": "{path} を {upstream} の最新に移動しました",
+  "{path} moved to the latest of its remote": "{path} をリモートの最新に移動しました",
+  "{path} checked out at its pin": "{path} を固定コミットでチェックアウトしました",
+  "{path} cloned": "{path} をクローンしました",
+  "Pull latest": "最新をプル",
+  "Update to its pin": "固定コミットに更新",
+  "nested ones too": "ネストされたものも含む",
+  "Edit URL or branch": "URL またはブランチを編集",
+  "Sync URL": "URL を同期",
+  "Clone it first": "先にクローンしてください",
+  "Copy URL": "URL をコピー",
+  "Named {name}": "名前：{name}",
+  "Tracks {branch}": "{branch} を追跡",
+  "Tracks {branch}, the remote's default": "リモートのデフォルトブランチ {branch} を追跡",
+  "Tracks the remote's default branch": "リモートのデフォルトブランチを追跡",
+  "View repository": "リポジトリを表示",
+  "Work on it in its own tab": "専用のタブで作業します",
+  "Open as project": "プロジェクトとして開く",
+  "More submodule actions": "サブモジュールのその他の操作",
+  "Update, edit, sync or copy the URL, remove": "更新、編集、URL の同期・コピー、削除",
+  "Where it stands": "現在の状態",
+  "Remote as of {ago}": "前回のリモート確認：{ago}",
+  "The local clone fetches from {local}, but .gitmodules says {url}.": "ローカルのクローンは {local} からフェッチしていますが、.gitmodules には {url} と書かれています。",
+  "Repository": "リポジトリ",
+  "Open {url}": "{url} を開く",
+  "submodule|Tracks": "追跡ブランチ",
+  "Remote default ({branch})": "リモートのデフォルト（{branch}）",
+  "Remote default": "リモートのデフォルト",
+  "Pinned at": "固定コミット",
+  "detached": "切り離された HEAD",
+  "Working tree": "作業ディレクトリ",
+  "working tree|Clean": "変更なし",
+  "Last commit checked out": "チェックアウト中のコミット",
+  "Submodule actions": "サブモジュールの操作",
+  "On {branch}": "{branch} 上",
+  "Detached": "切り離された HEAD",
+  "working tree|clean": "変更なし",
+  "No pointer": "ポインターなし",
+  "no pin": "固定なし",
+  "Listed in .gitmodules, but the project holds no pointer for it. Re-add it, or remove the entry.": ".gitmodules に記載されていますが、プロジェクトにはそのポインターがありません。もう一度追加するか、エントリを削除してください。",
+  "Remove entry": "エントリを削除",
+  "Declared but not cloned. Its folder is empty.": "宣言されていますが、クローンされていません。フォルダーは空です。",
+  "Clone it and check out its pin": "クローンして固定コミットをチェックアウトします",
+  "Pointer conflicted": "ポインターが競合",
+  "Check out the commit you want inside it, then pin it.": "サブモジュール内で目的のコミットをチェックアウトしてから、固定してください。",
+  "Pin checked-out commit": "チェックアウト中のコミットを固定",
+  "Record the checked-out commit as the new pin (staged)": "チェックアウト中のコミットを新しい固定コミットとして記録し、ステージします",
+  "Pinned · checked out": "固定コミット · チェックアウト中",
+  "New pin staged, not committed yet": "新しい固定コミットはステージ済みで、まだコミットされていません",
+  "Go commit": "コミットへ",
+  "Commit the new pin from the workspace so everyone gets this version": "全員がこのバージョンを使えるように、ワークスペースから新しい固定コミットをコミットします",
+  "What the project records": "プロジェクトが記録しているコミット",
+  "Back to pin": "固定コミットに戻す",
+  "Check out the commit the project pins": "プロジェクトが固定したコミットをチェックアウトします",
+  "Pin this commit": "このコミットに固定",
+  "{ahead} ahead, {behind} behind the pin": "固定コミットより {ahead} 件先行、{behind} 件遅れ",
+  "nothing newer": "より新しいものなし",
+  "nothing new": "新着なし",
+  "Nothing newer": "これより新しいコミットはありません",
+  "Check out the tip of {upstream}; then pin it to keep it": "{upstream} の先端をチェックアウトします。残すには、その後で固定してください",
+  "remote branch|none": "なし",
+  "No remote branch to compare with": "比較するリモートブランチがありません",
+  "Pinned, checked out and remote commits": "固定コミット、チェックアウト中のコミット、リモートのコミット",
+  "Added {path}: commit it from the workspace": "{path} を追加しました。ワークスペースからコミットしてください",
+  "Clones the repository into the project and stages it": "リポジトリをプロジェクト内にクローンし、ステージします",
+  "Folder in the project": "プロジェクト内のフォルダー",
+  "Already a submodule": "すでにサブモジュールです",
+  "Branch to track": "追跡するブランチ",
+  "“Pull latest” follows this branch. Leave it empty to follow the remote's default branch.": "「最新をプル」はこのブランチに従います。空欄にすると、リモートのデフォルトブランチに従います。",
+  "Clones into {path} and pins the tip of {branch}.": "{path} にクローンし、{branch} の先端に固定します。",
+  "Clones into {path} and pins the tip of the remote's default branch.": "{path} にクローンし、リモートのデフォルトブランチの先端に固定します。",
+  "Leave the folder empty to use {path}.": "フォルダーを空欄にすると {path} を使います。",
+  "Submodule updated: commit .gitmodules to share it": "サブモジュールを更新しました。共有するには .gitmodules をコミットしてください",
+  "Edit submodule": "サブモジュールを編集",
+  "Written to .gitmodules and synced into the local clone.": ".gitmodules に書き込まれ、ローカルのクローンに同期されます。",
+  "Was {branch}.": "変更前は {branch} でした。",
+  "Was the remote's default.": "変更前はリモートのデフォルトでした。",
+  "“Pull latest” will follow {branch}.": "「最新をプル」は {branch} に従います。",
+  "“Pull latest” will follow the remote's default branch.": "「最新をプル」はリモートのデフォルトブランチに従います。",
+  "Removed {path}: commit the removal from the workspace": "{path} を削除しました。ワークスペースから削除をコミットしてください",
+  "Remove {path}?": "{path} を削除しますか？",
+  "The removal is staged. Commit it to share it.": "削除はステージされます。共有するにはコミットしてください。",
+  "Remove, losing local changes": "ローカルの変更ごと削除",
+  "Deletes the folder {path}, its local clone and its entry in {file}. The repository at {url} is untouched.": "フォルダー {path}、そのローカルのクローン、{file} 内のエントリを削除します。{url} のリポジトリには影響しません。",
+  "{n} new on remote": {
+    "other": "リモートに新着 {n} 件"
+  },
+  "{n} changed files": {
+    "other": "変更されたファイル {n} 件"
+  },
+  "Checked {n} remotes": {
+    "other": "{n} 件のリモートを確認しました"
+  },
+  "{n} remotes not checked": {
+    "other": "未確認のリモート {n} 件"
+  },
+  "{n} in .gitmodules": {
+    "other": ".gitmodules に {n} 件"
+  },
+  "{n} with new commits on their remote": {
+    "other": "リモートに新しいコミットあり：{n} 件"
+  },
+  "Could not reach {n} remotes.": {
+    "other": "{n} 件のリモートに接続できませんでした。"
+  },
+  "{remotes} did not answer, so their new commit counts are from the check before.": {
+    "other": "{remotes} から応答がなかったため、新しいコミットの件数は前回の確認時のものです。"
+  },
+  "All {n} submodules sit at their pins with nothing new on their remotes as of {ago}.": {
+    "other": "{n} 件のサブモジュールが固定コミットのままで、{ago}の時点でリモートに新着はありません。"
+  },
+  "All {n} submodules sit at their pins with nothing new on their remotes.": {
+    "other": "{n} 件のサブモジュールが固定コミットのままで、リモートに新着はありません。"
+  },
+  "submodules|Show all {n}": {
+    "other": "{n} 件を表示"
+  },
+  "{n} uncommitted files inside. Commit or stash them in the submodule before you move it.": {
+    "other": "内部に未コミットのファイルが {n} 件あります。移動する前に、サブモジュール内でコミットするかスタッシュしてください。"
+  },
+  "{n} uncommitted files": {
+    "other": "未コミットのファイル {n} 件"
+  },
+  "{n} ahead of the pin": {
+    "other": "固定コミットより {n} 件先行"
+  },
+  "{n} behind the pin": {
+    "other": "固定コミットより {n} 件遅れ"
+  },
+  "{n} new on {upstream}": {
+    "other": "{upstream} に新着 {n} 件"
+  },
+  "{n} commits newer than checked out. Pin it afterwards to keep it.": {
+    "other": "チェックアウト中より新しいコミットが {n} 件あります。最新をプルした後、残すには固定してください。"
+  },
+  "{n} uncommitted files inside the submodule will be lost.": {
+    "other": "サブモジュール内の未コミットのファイル {n} 件が失われます。"
+  },
+  "Committed in {path} on {branch}: {subject}": "{path} の {branch} にコミットしました：{subject}",
+  "Changes inside {path}": "{path} 内の変更",
+  "Changed inside the submodule {path}. Commit these files in the submodule first, then commit its new pin here.": "サブモジュール {path} 内で変更されています。まずサブモジュールでこれらのファイルをコミットし、その後ここで新しい固定コミットをコミットしてください。",
+  "Reading the submodule…": "サブモジュールを読み込んでいます…",
+  "Commit message for {path}": "{path} のコミットメッセージ",
+  "Commit in {path}": "{path} でコミット",
+  "On branch {branch}.": "現在のブランチは {branch} です。",
+  "Detached, so the commit goes on branch {branch}.": "HEAD が切り離されているため、コミットは {branch} ブランチに作成されます。",
+  "READMEs": "README",
+  "The files as they are on this branch": "このブランチでのファイルの内容",
+  "Filter the docs by path": "ドキュメントをパスで絞り込み",
+  "No Markdown files on {branch}.": "{branch} に Markdown ファイルはありません。",
+  "No doc path has \"{text}\".": "「{text}」を含むドキュメントのパスはありません。",
+  "Lines this branch added and removed": "このブランチで追加・削除された行",
+  "Doc": "ドキュメント",
+  "Text size": "文字サイズ",
+  "Smaller text": "文字を小さく",
+  "Larger text": "文字を大きく",
+  "Not a text file.": "テキストファイルではありません。",
+  "On this page": "このページの内容",
+  "On this branch": "このブランチ",
+  "lines|Changed": "変更行",
+  "Filter {n} docs": {
+    "other": "{n} 件のドキュメントを絞り込み"
+  },
+  "{n} lines": {
+    "other": "{n} 行"
+  }
 }

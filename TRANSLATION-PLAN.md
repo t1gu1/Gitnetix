@@ -64,7 +64,7 @@ Moved out of step 1:
 
 ### Step 2. Interface text, screen by screen
 
-Most seen first: onboarding and welcome, workspace (branch map, branch card and its dialogs), agent panel, menu and settings, pull requests, tickets, release notes, analytics with sprints and weekly, worktrees, stash, file history, templates, account, update prompt, logs page, desktop notifications (`src/api/hooks.ts`), then the submodules page, the docs page and usage stats.
+Most seen first: onboarding and welcome, workspace (branch map, branch card and its dialogs), agent panel, menu and settings, pull requests, tickets, release notes, analytics with sprints and weekly, worktrees, stash, file history, templates, account, update prompt, logs page, desktop notifications (`src/api/hooks.ts`), the submodules page and the docs page, then usage stats.
 
 Each batch is one change. Wrap the texts in `t()`, translate them into the five catalogs following the skill, run `check:i18n`, and screenshot the batch in each language and in the pseudo-language with the headless setup of `scripts/ui-branch-check.mjs`. The owner reads the French screenshots.
 
@@ -171,8 +171,21 @@ Batch 10, the screens left (done 2026-12-14): the stash list with its menu and d
 
 Left for later batches:
 
-- The phone's first pairing screen (`src/App.tsx:46` and `:66`) shows before any computer's language is known, so it stays English.
-- Not wrapped yet: the Submodules page (`src/screens/Submodules.tsx`) with the submodule commit box (`SubmoduleCommit` in `src/screens/Workspace.tsx`), the Docs page (`src/screens/Docs.tsx`), and Usage stats, which only the app's creator sees (`src/screens/UsageStats.tsx`, `src/lib/usageStats.ts`).
+- The phone's first pairing screen (`src/App.tsx:46` and `:66`) shows before any computer's language is known: done in batch 11, it takes the browser's language.
+- Not wrapped yet: the Submodules page with the submodule commit box and the Docs page, done in batch 11; Usage stats, which only the app's creator sees (`src/screens/UsageStats.tsx`, `src/lib/usageStats.ts`).
+
+Batch 11, the Submodules and Docs pages (done 2026-12-15): the Submodules page with its menus and add dialog, the box that commits changes made inside a submodule (`SubmoduleCommit` in `src/screens/Workspace.tsx`), and the Docs page. 173 texts in each catalog, 4,195 in all.
+
+- The phone's pairing screen, shown before any computer's language is known, takes the browser's first language the app has (`browserLang()` in `src/i18n/index.ts`), as the owner chose on 2026-12-15. A phone that can't reach its computer shows it in that language too.
+- New contexts: `submodule|Not cloned`, `submodule|Conflict`, `submodule|Up to date`, `submodule|Tracks`, `commit|Checked out`, `working tree|Clean`, `working tree|clean`, `remote branch|none`, `submodules|All`, `submodules|Show it`, `submodules|Show all {n}`, `lines|Changed`.
+- A submodule's row no longer compares its status text to know it shows the changed files, and a missing commit is greyed by a field, not by comparing its text.
+- The screenshots cut the Submodules menus' rows in French, German and Spanish, so those rows got shorter wording ("Tout au dernier commit", "Auf den Pin setzen", "Hacer pull en todos"). The French "Pull latest" is "Passer au dernier commit": the action checks out the remote's latest commit, it does not pull.
+- Stays English: the engine's errors and command output on the Submodules page (step 3).
+- 277 German texts are more than 1.5 times the English (266 before this batch).
+
+Left for later batches:
+
+- Usage stats (`src/screens/UsageStats.tsx`, `src/lib/usageStats.ts`), which only the app's creator sees.
 
 ### Step 3. Engine messages
 

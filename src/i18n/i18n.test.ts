@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { pseudo, shown, translate, translatePlural, tx, type Catalog } from "./index";
+import { browserLang, pseudo, shown, translate, translatePlural, tx, type Catalog } from "./index";
 import { check } from "../../scripts/i18n-check.mjs";
 
 const fr: Catalog = {
@@ -77,4 +77,11 @@ test("tx() puts React nodes in the placeholders", () => {
   expect(out[0]).toBe("Install ");
   expect((out[1] as { props: { children: string } }).props.children).toBe("BIN");
   expect(out[2]).toBe(" to use it");
+});
+
+test("the browser's first language the app has", () => {
+  expect(browserLang(["de-AT", "fr"])).toBe("de");
+  expect(browserLang(["zh-TW", "zh-CN"])).toBe("zh-Hans");
+  expect(browserLang(["en-US", "fr"])).toBe("en");
+  expect(browserLang(["it", "pt-BR"])).toBeUndefined();
 });

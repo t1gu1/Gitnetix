@@ -80,6 +80,17 @@ export function shown(code: string | undefined): UiLang {
   return code && code in NAMES && (DEV || READY.includes(code as Lang)) ? (code as Lang) : "en";
 }
 
+/** The first of the browser's languages the app has, for screens shown before any computer's setting is known: "fr-CA"
+ *  is French, "zh-CN" Simplified Chinese, "zh-TW" none of them. */
+export function browserLang(tags: readonly string[] = navigator.languages): Lang | undefined {
+  for (const tag of tags) {
+    const l = new Intl.Locale(tag).maximize();
+    const code = l.language === "zh" ? (l.script === "Hans" ? "zh-Hans" : "") : l.language;
+    if (code in NAMES) return code as Lang;
+  }
+  return undefined;
+}
+
 let lang: UiLang = "en";
 let catalog: Catalog = {};
 let asked = 0;

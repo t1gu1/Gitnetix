@@ -4642,5 +4642,218 @@
   "template|default": "默认",
   "Its code: an enterprise's admin compares it before giving you that enterprise's key": "它的代码：企业的管理员在向你授予该企业的密钥之前会比对它",
   "Gitnetix forgets its project list, connections and saved tokens, AI setup and settings. The repositories stay on disk. You go on with {name}.": "Gitnetix 会清除它的项目列表、连接和已保存的令牌、AI 设置及其他设置。仓库仍保留在磁盘上。随后你将切换到 {name}。",
-  "Gitnetix forgets its project list, connections and saved tokens, AI setup and settings. The repositories stay on disk.": "Gitnetix 会清除它的项目列表、连接和已保存的令牌、AI 设置及其他设置。仓库仍保留在磁盘上。"
+  "Gitnetix forgets its project list, connections and saved tokens, AI setup and settings. The repositories stay on disk.": "Gitnetix 会清除它的项目列表、连接和已保存的令牌、AI 设置及其他设置。仓库仍保留在磁盘上。",
+  "submodule|Not cloned": "未克隆",
+  "submodule|Conflict": "冲突",
+  "Not in index": "不在索引中",
+  "Off its pin": "偏离固定提交",
+  "URL out of sync": "URL 未同步",
+  "New pin staged": "新固定提交已暂存",
+  "submodule|Up to date": "已是最新",
+  "URLs synced": "所有 URL 已同步",
+  "Every submodule moved to its remote's latest": "所有子模块都已移到其远程仓库的最新提交",
+  "Every submodule checked out at its pin": "所有子模块都已检出到其固定提交",
+  "Pull latest, all": "拉取最新（全部）",
+  "Update all": "全部更新",
+  "Remotes not checked yet": "尚未检查远程仓库",
+  "Remotes checked {ago}": "上次检查远程仓库：{ago}",
+  "Update all to their pins": "全部更新到固定提交",
+  "Pull latest for all": "全部拉取最新",
+  "then pin them": "然后固定",
+  "Sync all URLs": "同步所有 URL",
+  "from .gitmodules": "依据 .gitmodules",
+  "Check remotes for updates": "检查远程仓库更新",
+  "Clone missing submodules and check each out at the commit the project pins, nested ones included": "克隆缺失的子模块，并将每个子模块检出到项目固定的提交，包括嵌套的子模块",
+  "More bulk actions": "更多批量操作",
+  "Add a submodule": "添加子模块",
+  "submodules|All": "全部",
+  "Check remotes for updates (fetch)": "检查远程仓库更新（获取）",
+  "nothing new as of the last check": "上次检查时没有新内容",
+  "Add submodule": "添加子模块",
+  "Bulk submodule actions": "子模块批量操作",
+  "Added {path}": "已添加 {path}",
+  "Pinned": "已固定",
+  "commit|Checked out": "已检出",
+  "Remote": "远程仓库",
+  "No submodules in {project}": "{project} 中没有子模块",
+  "No submodules in this project": "此项目中没有子模块",
+  "A submodule is another repository checked out inside this one. The project pins it to one commit, and this page shows how far your copy and its remote have moved from that pin.": "子模块是检出在此仓库内的另一个仓库。项目将它固定到某个提交，此页面显示你的副本及其远程仓库已偏离该固定提交多远。",
+  "Reading .gitmodules…": "正在读取 .gitmodules…",
+  "Could not read the submodules.": "无法读取子模块。",
+  "Fix the cause, then try again.": "请排除问题后重试。",
+  "Nothing needs you": "没有需要你处理的事项",
+  "Resize submodule list": "调整子模块列表大小",
+  "Command output": "命令输出",
+  "Checking out every submodule at its pin": "正在将每个子模块检出到其固定提交",
+  "Last command": "上一条命令",
+  "Updating": "正在更新",
+  "Uncommitted files inside": "内部有未提交的文件",
+  "URL synced": "URL 已同步",
+  "New pin staged: commit it from the workspace": "新固定提交已暂存：请在工作区中提交",
+  "{path} moved to the latest of {upstream}": "{path} 已移到 {upstream} 的最新提交",
+  "{path} moved to the latest of its remote": "{path} 已移到其远程仓库的最新提交",
+  "{path} checked out at its pin": "{path} 已检出到其固定提交",
+  "{path} cloned": "{path} 已克隆",
+  "Pull latest": "拉取最新",
+  "Update to its pin": "更新到固定提交",
+  "nested ones too": "包括嵌套的子模块",
+  "Edit URL or branch": "编辑 URL 或分支",
+  "Sync URL": "同步 URL",
+  "Clone it first": "请先克隆",
+  "Copy URL": "复制 URL",
+  "Named {name}": "名为 {name}",
+  "Tracks {branch}": "跟踪 {branch}",
+  "Tracks {branch}, the remote's default": "跟踪 {branch}（远程仓库的默认分支）",
+  "Tracks the remote's default branch": "跟踪远程仓库的默认分支",
+  "View repository": "查看仓库",
+  "Work on it in its own tab": "在单独的标签页中处理它",
+  "Open as project": "作为项目打开",
+  "More submodule actions": "更多子模块操作",
+  "Update, edit, sync or copy the URL, remove": "更新，编辑、同步或复制 URL，移除",
+  "Where it stands": "当前状态",
+  "Remote as of {ago}": "上次获取远程仓库：{ago}",
+  "The local clone fetches from {local}, but .gitmodules says {url}.": "本地克隆从 {local} 获取，但 .gitmodules 中写的是 {url}。",
+  "Repository": "仓库",
+  "Open {url}": "打开 {url}",
+  "submodule|Tracks": "跟踪分支",
+  "Remote default ({branch})": "远程仓库默认分支（{branch}）",
+  "Remote default": "远程仓库默认分支",
+  "Pinned at": "固定于",
+  "detached": "分离头指针",
+  "Working tree": "工作目录",
+  "working tree|Clean": "干净",
+  "Last commit checked out": "已检出的最新提交",
+  "Submodule actions": "子模块操作",
+  "On {branch}": "在 {branch} 上",
+  "Detached": "分离头指针",
+  "working tree|clean": "工作目录干净",
+  "No pointer": "无指针",
+  "no pin": "无固定提交",
+  "Listed in .gitmodules, but the project holds no pointer for it. Re-add it, or remove the entry.": "已在 .gitmodules 中列出，但项目中没有它的指针。请重新添加，或移除该条目。",
+  "Remove entry": "移除条目",
+  "Declared but not cloned. Its folder is empty.": "已声明但未克隆。其文件夹为空。",
+  "Clone it and check out its pin": "克隆并检出其固定提交",
+  "Pointer conflicted": "指针冲突",
+  "Check out the commit you want inside it, then pin it.": "在其中检出你想要的提交，然后固定它。",
+  "Pin checked-out commit": "固定已检出的提交",
+  "Record the checked-out commit as the new pin (staged)": "将已检出的提交记录为新的固定提交并暂存",
+  "Pinned · checked out": "已固定 · 已检出",
+  "New pin staged, not committed yet": "新固定提交已暂存，尚未提交",
+  "Go commit": "去提交",
+  "Commit the new pin from the workspace so everyone gets this version": "在工作区中提交新的固定提交，让所有人都用上这个提交",
+  "What the project records": "项目记录的提交",
+  "Back to pin": "回到固定提交",
+  "Check out the commit the project pins": "检出项目固定的提交",
+  "Pin this commit": "固定此提交",
+  "{ahead} ahead, {behind} behind the pin": "比固定提交领先 {ahead} 个、落后 {behind} 个",
+  "nothing newer": "没有更新的提交",
+  "nothing new": "没有新提交",
+  "Nothing newer": "没有更新的提交",
+  "Check out the tip of {upstream}; then pin it to keep it": "检出 {upstream} 的最新提交；之后需固定才能保留",
+  "remote branch|none": "无",
+  "No remote branch to compare with": "没有可比较的远程分支",
+  "Pinned, checked out and remote commits": "已固定、已检出和远程仓库的提交",
+  "Added {path}: commit it from the workspace": "已添加 {path}：请在工作区中提交",
+  "Clones the repository into the project and stages it": "将仓库克隆到项目中并暂存",
+  "Folder in the project": "项目中的文件夹",
+  "Already a submodule": "已是子模块",
+  "Branch to track": "要跟踪的分支",
+  "“Pull latest” follows this branch. Leave it empty to follow the remote's default branch.": "“拉取最新”会跟随此分支。留空则跟随远程仓库的默认分支。",
+  "Clones into {path} and pins the tip of {branch}.": "克隆到 {path}，并固定 {branch} 的最新提交。",
+  "Clones into {path} and pins the tip of the remote's default branch.": "克隆到 {path}，并固定远程仓库默认分支的最新提交。",
+  "Leave the folder empty to use {path}.": "文件夹留空则使用 {path}。",
+  "Submodule updated: commit .gitmodules to share it": "子模块已更新：提交 .gitmodules 即可共享",
+  "Edit submodule": "编辑子模块",
+  "Written to .gitmodules and synced into the local clone.": "写入 .gitmodules，并同步到本地克隆。",
+  "Was {branch}.": "原为 {branch}。",
+  "Was the remote's default.": "原为远程仓库的默认分支。",
+  "“Pull latest” will follow {branch}.": "“拉取最新”将跟随 {branch}。",
+  "“Pull latest” will follow the remote's default branch.": "“拉取最新”将跟随远程仓库的默认分支。",
+  "Removed {path}: commit the removal from the workspace": "已移除 {path}：请在工作区中提交此次移除",
+  "Remove {path}?": "要移除 {path} 吗？",
+  "The removal is staged. Commit it to share it.": "移除会被暂存，提交后即可共享。",
+  "Remove, losing local changes": "移除并丢弃本地更改",
+  "Deletes the folder {path}, its local clone and its entry in {file}. The repository at {url} is untouched.": "删除文件夹 {path}、其本地克隆及其在 {file} 中的条目。{url} 上的仓库不受影响。",
+  "{n} new on remote": {
+    "other": "远程仓库有 {n} 个新提交"
+  },
+  "{n} changed files": {
+    "other": "{n} 个文件已更改"
+  },
+  "Checked {n} remotes": {
+    "other": "已检查 {n} 个远程仓库"
+  },
+  "{n} remotes not checked": {
+    "other": "{n} 个远程仓库未检查"
+  },
+  "{n} in .gitmodules": {
+    "other": ".gitmodules 中有 {n} 个"
+  },
+  "{n} with new commits on their remote": {
+    "other": "{n} 个子模块的远程仓库有新提交"
+  },
+  "Could not reach {n} remotes.": {
+    "other": "无法连接 {n} 个远程仓库。"
+  },
+  "{remotes} did not answer, so their new commit counts are from the check before.": {
+    "other": "{remotes} 没有响应，因此其新提交数来自上一次检查。"
+  },
+  "All {n} submodules sit at their pins with nothing new on their remotes as of {ago}.": {
+    "other": "{n} 个子模块位于其固定提交，远程仓库也没有新内容（上次检查：{ago}）。"
+  },
+  "All {n} submodules sit at their pins with nothing new on their remotes.": {
+    "other": "{n} 个子模块位于其固定提交，远程仓库也没有新内容。"
+  },
+  "submodules|Show all {n}": {
+    "other": "显示 {n} 个子模块"
+  },
+  "{n} uncommitted files inside. Commit or stash them in the submodule before you move it.": {
+    "other": "内部有 {n} 个未提交的文件。移动子模块之前，请先在其中提交或储藏这些文件。"
+  },
+  "{n} uncommitted files": {
+    "other": "{n} 个未提交的文件"
+  },
+  "{n} ahead of the pin": {
+    "other": "比固定提交领先 {n} 个"
+  },
+  "{n} behind the pin": {
+    "other": "比固定提交落后 {n} 个"
+  },
+  "{n} new on {upstream}": {
+    "other": "{upstream} 上有 {n} 个新提交"
+  },
+  "{n} commits newer than checked out. Pin it afterwards to keep it.": {
+    "other": "比已检出的提交新 {n} 个提交。之后需固定才能保留。"
+  },
+  "{n} uncommitted files inside the submodule will be lost.": {
+    "other": "子模块中 {n} 个未提交的文件将会丢失。"
+  },
+  "Committed in {path} on {branch}: {subject}": "已在 {path} 的 {branch} 上提交：{subject}",
+  "Changes inside {path}": "{path} 内的更改",
+  "Changed inside the submodule {path}. Commit these files in the submodule first, then commit its new pin here.": "子模块 {path} 内有更改。请先在子模块中提交这些文件，再在这里提交它的新固定提交。",
+  "Reading the submodule…": "正在读取子模块…",
+  "Commit message for {path}": "{path} 的提交信息",
+  "Commit in {path}": "在 {path} 中提交",
+  "On branch {branch}.": "位于分支 {branch} 上。",
+  "Detached, so the commit goes on branch {branch}.": "处于分离头指针状态，因此提交会放到分支 {branch} 上。",
+  "READMEs": "README 文件",
+  "The files as they are on this branch": "此分支上的文件内容",
+  "Filter the docs by path": "按路径筛选文档",
+  "No Markdown files on {branch}.": "{branch} 上没有 Markdown 文件。",
+  "No doc path has \"{text}\".": "没有文档路径包含“{text}”。",
+  "Lines this branch added and removed": "此分支添加和删除的行数",
+  "Doc": "文档",
+  "Text size": "文字大小",
+  "Smaller text": "缩小文字",
+  "Larger text": "放大文字",
+  "Not a text file.": "不是文本文件。",
+  "On this page": "本页内容",
+  "On this branch": "在此分支上",
+  "lines|Changed": "更改行数",
+  "Filter {n} docs": {
+    "other": "筛选 {n} 个文档"
+  },
+  "{n} lines": {
+    "other": "{n} 行"
+  }
 }

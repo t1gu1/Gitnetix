@@ -113,6 +113,9 @@ One form per term, used everywhere. † marks a choice a native reviewer still h
 | changelog | le journal des modifications | das Changelog | el registro de cambios | 変更履歴 | 更新日志 |
 | hotfix | le hotfix | der Hotfix | el hotfix | ホットフィックス | 热修复 |
 | submodule | le sous-module | das Submodul | el submódulo | サブモジュール | 子模块 |
+| pin (a submodule's commit) | épingler, le commit épinglé | pinnen, der Pin | fijar, el commit fijado | 固定する、固定コミット | 固定、固定提交 |
+| track (a branch) | suivre, la branche suivie | verfolgen | seguir, la rama seguida | 追跡 | 跟踪 |
+| docs (the page) | Docs, la doc | Docs, das Dokument | Docs, el documento | ドキュメント | 文档 |
 | sync | synchroniser | synchronisieren | sincronizar | 同期 | 同步 |
 | publish (a branch) | publier | veröffentlichen | publicar | 公開 † | 发布 |
 | Workspace (the tab) | Espace de travail | Arbeitsbereich | área de trabajo | ワークスペース | 工作区 |

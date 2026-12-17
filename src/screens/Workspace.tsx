@@ -2008,25 +2008,23 @@ function SubmoduleCommit({ pid, branch, path }: { pid: string; branch: string; p
   const [message, setMessage] = useState("");
   const commit = useAction<{ sha: string; branch: string }, { projectId: string; branch: string; path: string; message: string }>("submodules.commit", {
     invalidate: [["overview", pid], ["files", pid], ["diff", pid], ["submoduleFiles", pid]],
-    success: (r, v) => `Committed in ${v.path} on ${r.branch}: ${v.message.split("\n")[0]}`,
+    success: (r, v) => t("Committed in {path} on {branch}: {subject}", { path: v.path, branch: r.branch, subject: v.message.split("\n")[0] }),
   });
   const files = inside.data?.files ?? [];
   const on = inside.data?.branch;
   const canCommit = !!message.trim() && files.length > 0 && !commit.isPending;
   const run = () => canCommit && commit.mutate({ projectId: pid, branch, path, message: message.trim() }, { onSuccess: () => setMessage("") });
   return (
-    <section className="sm-notes sub-commit" aria-label={`Changes inside ${path}`}>
+    <section className="sm-notes sub-commit" aria-label={t("Changes inside {path}", { path })}>
       <div className="sm-note">
         <Icon name="alert" size={14} className="c-warn" />
-        <span>
-          Changed inside the submodule <span className="mono">{path}</span>. Commit these files in the submodule first, then commit its new pin here.
-        </span>
+        <span>{tx("Changed inside the submodule {path}. Commit these files in the submodule first, then commit its new pin here.", { path: <span className="mono">{path}</span> })}</span>
       </div>
       {inside.error ? (
         <div className="sm-note"><ErrorBox error={inside.error} /></div>
       ) : (
         <ul className="sm-note sub-files">
-          {inside.isLoading && <li className="faint">Reading the submodule…</li>}
+          {inside.isLoading && <li className="faint">{t("Reading the submodule…")}</li>}
           {files.map((f) => (
             <li key={f.path}>
               <span className={`file-st ${{ A: "c-add", D: "c-del", C: "c-acc", M: "c-mod", R: "c-mod", " ": "faint" }[f.status] ?? "faint"}`}>{f.status}</span>
@@ -2042,19 +2040,19 @@ function SubmoduleCommit({ pid, branch, path }: { pid: string; branch: string; p
       <div className="sm-note">
         <input
           className="input"
-          placeholder="Commit message"
-          aria-label={`Commit message for ${path}`}
+          placeholder={t("Commit message")}
+          aria-label={t("Commit message for {path}", { path })}
           value={message}
           onChange={(e) => setMessage(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && run()}
         />
         <button className="btn btn-sm btn-primary" disabled={!canCommit} onClick={run}>
-          <Busy on={commit.isPending}>Commit in {path}</Busy>
+          <Busy on={commit.isPending}>{t("Commit in {path}", { path })}</Busy>
         </button>
       </div>
       {inside.data && (
         <div className="sm-note faint">
-          {on ? <span>On branch <span className="mono">{on}</span>.</span> : <span>Detached, so the commit goes on branch <span className="mono">{branch}</span>.</span>}
+          {on ? <span>{tx("On branch {branch}.", { branch: <span className="mono">{on}</span> })}</span> : <span>{tx("Detached, so the commit goes on branch {branch}.", { branch: <span className="mono">{branch}</span> })}</span>}
         </div>
       )}
     </section>
