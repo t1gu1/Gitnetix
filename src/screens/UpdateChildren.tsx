@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useAiOn } from "../api/hooks";
 import type { BranchView, RebaseResult } from "../api/types";
 import { Modal } from "../components/ui";
+import { useStored } from "../lib/stored";
 import { call, runTask } from "../lib/tasks";
 
 /** A branch under the one that moved, `depth` levels down (1: its own child). */
@@ -101,7 +102,7 @@ function updateChildren(pid: string, root: BranchView, picked: Child[], push: bo
 export function UpdateChildrenModal({ pid, branch, branches, defaultBranch, labelOf, onClose }: { pid: string; branch: string; branches: BranchView[]; defaultBranch: string; labelOf: (b: string) => string; onClose: () => void }) {
   const [kids] = useState(() => childrenOf(branches, branch, defaultBranch));
   const [picked, setPicked] = useState(() => new Set(kids.map((c) => c.view.name)));
-  const [push, setPush] = useState(true);
+  const [push, setPush] = useStored(`gnx.children.push.${pid}`, true);
   const ai = useAiOn("conflict");
   const root = branches.find((b) => b.name === branch);
   const from = labelOf(branch);
