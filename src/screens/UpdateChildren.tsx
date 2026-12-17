@@ -38,10 +38,10 @@ export function childrenOf(branches: BranchView[], name: string, defaultBranch: 
 
 /**
  * Rebases each picked branch onto its parent, parents first, AI resolving the conflicts. A branch that fails stays as it
- * was, and so do the branches under it. With `push`, `root` and every branch rebased go to origin when they have an
- * upstream, forced when they were there already; a `root` the git host protects stays as origin has it. Runs in the background; the toast says how it went.
+ * was, and so do the branches under it. With `push`, every branch rebased goes to origin when it has an upstream, forced
+ * when it was there already, and so does `root` with `pushRoot`; a `root` the git host protects stays as origin has it. Runs in the background; the toast says how it went.
  */
-function updateChildren(pid: string, root: BranchView, picked: Child[], push: boolean, labelOf: (b: string) => string) {
+function updateChildren(pid: string, root: BranchView, picked: Child[], push: boolean, pushRoot: boolean, labelOf: (b: string) => string) {
   const from = labelOf(root.name);
   void runTask({
     label: `Updating ${count(picked.length)} under ${from}…`,
@@ -65,7 +65,7 @@ function updateChildren(pid: string, root: BranchView, picked: Child[], push: bo
         if (b.role === "branch" && b.parent && names.has(b.parent)) await call("branches.setParent", { projectId: pid, branch: b.name, parent: b.parent });
       }
       // Rebased itself, not pushed since: only a force push replaces origin's copy.
-      await send(root, root.rewritten);
+      if (pushRoot) await send(root, root.rewritten);
       for (const { view: b } of picked) {
         const parent = b.parent ?? "";
         if (failed.has(parent)) {
@@ -106,6 +106,8 @@ export function UpdateChildrenModal({ pid, branch, branches, defaultBranch, labe
   const ai = useAiOn("conflict");
   const root = branches.find((b) => b.name === branch);
   const from = labelOf(branch);
+  // No parent of its own (the default branch, even filed under prod on the map): it was only pulled, nothing of it to push.
+  const pushRoot = !!root?.parent && branch !== defaultBranch;
   const flip = (name: string) => {
     const next = new Set(picked);
     if (next.has(name)) next.delete(name);
@@ -124,7 +126,7 @@ export function UpdateChildrenModal({ pid, branch, branches, defaultBranch, labe
             className="btn btn-md btn-primary"
             disabled={!picked.size || !root}
             onClick={() => {
-              if (root) updateChildren(pid, root, kids.filter((c) => picked.has(c.view.name)), push, labelOf);
+              if (root) updateChildren(pid, root, kids.filter((c) => picked.has(c.view.name)), push, pushRoot, labelOf);
               onClose();
             }}
           >
@@ -150,9 +152,9 @@ export function UpdateChildrenModal({ pid, branch, branches, defaultBranch, labe
       </ul>
       <label className="check">
         <input type="checkbox" checked={push} onChange={() => setPush(!push)} />
-        <span>Push the ones on origin{root?.protected ? "" : `, ${from} included`}</span>
+        <span>Push the ones on origin{pushRoot && !root?.protected ? `, ${from} included` : ""}</span>
       </label>
-      {root?.protected && (
+      {pushRoot && root?.protected && (
         <label className="check" data-tip={`${from} is protected on the git host: changes reach it through a pull request`}>
           <input type="checkbox" checked={false} disabled />
           <span className="muted">Push {from} · protected</span>
