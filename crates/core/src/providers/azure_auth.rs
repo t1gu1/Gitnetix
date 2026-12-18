@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::error::{Error, Result};
-use crate::msg;
+use crate::{msg, Msg};
 use crate::secrets;
 
 pub use super::github_auth::{DeviceCode, Poll};
@@ -102,7 +102,8 @@ pub async fn authorization() -> Result<String> {
     let refresh = t.refresh_token.ok_or_else(|| Error::NotConnected(msg!("Azure DevOps")))?;
     let v = post("/token", &[("client_id", CLIENT_ID), ("grant_type", "refresh_token"), ("refresh_token", &refresh), ("scope", SCOPE)]).await?;
     if v["access_token"].as_str().is_none() {
-        return Err(Error::NotConnected(msg!("Azure DevOps (sign in again: {error})", error = v["error_description"].as_str().or(v["error"].as_str()).unwrap_or("session expired"))));
+        let error = v["error_description"].as_str().or(v["error"].as_str()).map_or_else(|| msg!("session expired"), Msg::from);
+        return Err(Error::NotConnected(msg!("Azure DevOps (sign in again: {error})").with("error", error)));
     }
     save(&v, Some(refresh)).map(|t| bearer(&t))
 }

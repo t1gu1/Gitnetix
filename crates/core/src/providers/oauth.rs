@@ -18,7 +18,7 @@ use tokio::task::{AbortHandle, JoinHandle};
 
 pub use super::github_auth::{DeviceCode, Poll};
 use crate::error::{Error, Result};
-use crate::msg;
+use crate::{msg, Msg};
 use crate::secrets;
 
 /// Stored as JSON in the keychain, under the provider's name.
@@ -103,11 +103,11 @@ pub async fn access(key: &str, what: &str, stale: Option<&str>, refresh: impl Fn
     if fresh(&t) {
         return Ok(t);
     }
-    let again = |why: &str| Error::NotConnected(msg!("{what} (sign in again: {why})", what, why));
-    let rt = t.refresh_token.clone().ok_or_else(|| again("session expired"))?;
+    let again = |why: Msg| Error::NotConnected(msg!("{what} (sign in again: {why})", what).with("why", why));
+    let rt = t.refresh_token.clone().ok_or_else(|| again(msg!("session expired")))?;
     let refused = REFUSED.lock().unwrap().get(key).filter(|(r, _)| *r == rt).map(|(_, why)| why.clone());
     if let Some(why) = refused {
-        return Err(again(&why));
+        return Err(again(why.into()));
     }
     let r = refresh()?;
     let mut form = vec![("grant_type", "refresh_token"), ("refresh_token", rt.as_str())];
@@ -122,11 +122,11 @@ pub async fn access(key: &str, what: &str, stale: Option<&str>, refresh: impl Fn
         return match load() {
             Ok(t) if t.refresh_token.as_ref() != Some(&rt) && fresh(&t) => Ok(t),
             _ => {
-                let why = v["error_description"].as_str().or(v["error"].as_str()).unwrap_or("session expired");
+                let why = v["error_description"].as_str().or(v["error"].as_str());
                 if matches!(v["error"].as_str(), Some("bad_refresh_token" | "invalid_grant")) {
-                    REFUSED.lock().unwrap().insert(key.into(), (rt, why.into()));
+                    REFUSED.lock().unwrap().insert(key.into(), (rt, why.unwrap_or_default().into()));
                 }
-                Err(again(why))
+                Err(again(why.map_or_else(|| msg!("session expired"), Msg::from)))
             }
         };
     }

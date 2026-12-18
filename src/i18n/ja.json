@@ -2796,6 +2796,7 @@
   "Its branch lives in a fork": "ブランチはフォークにあります",
   "Open on {host}": "{host} で開く",
   "Copy {host} link": "{host} のリンクをコピー",
+  "Copy {tracker} link": "{tracker} のリンクをコピー",
   "Close pull request": "プルリクエストをクローズ",
   "More actions": "その他の操作",
   "Close #{number}?": "#{number} をクローズしますか？",

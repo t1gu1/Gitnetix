@@ -163,8 +163,10 @@ pub fn check_branch_type(p: &Policies, kind: &str) -> Result<()> {
 pub fn check_agent(p: &Policies, provider: &str, permission: &str) -> Result<()> {
     if let Some(allowed) = &p.agents {
         if !allowed.iter().any(|a| a == provider) {
-            let list = if allowed.is_empty() { "none".to_string() } else { allowed.join(", ") };
-            return Err(Error::Invalid(msg!("{by}'s policy: agents on this project: {list}", by = p.by, list)));
+            if allowed.is_empty() {
+                return Err(Error::Invalid(msg!("{by}'s policy: no agents on this project", by = p.by)));
+            }
+            return Err(Error::Invalid(msg!("{by}'s policy: agents on this project: {list}", by = p.by, list = allowed.join(", "))));
         }
     }
     // Only Claude Code and Copilot have modes that ask; the other CLIs always run in Bypass.
@@ -1638,7 +1640,7 @@ mod tests {
         assert!(check_agent(&p, "claude", "").is_err(), "Bypass");
         assert!(check_agent(&p, "claude", "acceptEdits").is_ok() && check_agent(&p, "copilot", "auto").is_ok());
         let none = Policies { agents: Some(vec![]), ..Default::default() };
-        assert!(check_agent(&none, "claude", "cli").unwrap_err().to_string().contains("none"));
+        assert!(check_agent(&none, "claude", "cli").unwrap_err().to_string().contains("no agents on this project"));
         assert!(check_agent(&Policies::default(), "ollama", "").is_ok());
         let ask_only = Policies { agents_ask: true, ..Default::default() };
         assert!(check_agent(&ask_only, "ollama", "cli").is_err(), "the other CLIs can't ask");

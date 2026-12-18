@@ -16,8 +16,8 @@ use crate::ai::{self, Resolved};
 use crate::auto_resolve;
 use crate::cache::{key_of, CommitCache, LastCache, ViewCache};
 use crate::dictation::Audio;
-use crate::error::{Error, Result};
-use crate::msg;
+use crate::error::{Error, ErrorBody, Result};
+use crate::{i18n::Msg, msg, msgn};
 use crate::events::Event;
 use crate::hooks;
 use crate::git::{ticket_keys, Blame, Blobs, BranchInfo, Commit, FileChange, FileCommit, Git, Hunk, LinePick, PrSquash, Side, Identity, StashInfo, TagInfo, WorktreeInfo};
@@ -1321,9 +1321,23 @@ async fn own_commit(git: &Git, local: &str, prev: &str, branch: &str) -> Result<
     Err(Error::Invalid(msg!("{branch} got other commits while its tag was being created, so nothing was tagged or pushed. Its changelog commit may stay on it: check {branch} before trying again.", branch)))
 }
 
+/// "{branch} is in the middle of a rebase…", one template per operation: its noun's gender changes the sentence.
+fn mid_op(branch: &str, op: &str, dir: Option<&Path>) -> Msg {
+    match (op, dir.map(|d| d.display().to_string())) {
+        ("rebase", Some(dir)) => msg!("{branch} is in the middle of a rebase at {dir}. Finish or abort it first.", branch, dir),
+        ("merge", Some(dir)) => msg!("{branch} is in the middle of a merge at {dir}. Finish or abort it first.", branch, dir),
+        ("cherry-pick", Some(dir)) => msg!("{branch} is in the middle of a cherry-pick at {dir}. Finish or abort it first.", branch, dir),
+        (_, Some(dir)) => msg!("{branch} is in the middle of a revert at {dir}. Finish or abort it first.", branch, dir),
+        ("rebase", None) => msg!("{branch} is in the middle of a rebase. Finish or abort it first.", branch),
+        ("merge", None) => msg!("{branch} is in the middle of a merge. Finish or abort it first.", branch),
+        ("cherry-pick", None) => msg!("{branch} is in the middle of a cherry-pick. Finish or abort it first.", branch),
+        (_, None) => msg!("{branch} is in the middle of a revert. Finish or abort it first.", branch),
+    }
+}
+
 async fn refuse_in_progress(g: &Git, dir: &Path, branch: &str) -> Result<()> {
     match g.in_progress().await? {
-        Some(op) => Err(Error::Invalid(msg!("{branch} is in the middle of a {op} at {dir}. Finish or abort it first.", branch, op, dir = dir.display()))),
+        Some(op) => Err(Error::Invalid(mid_op(branch, op, Some(dir)))),
         None => Ok(()),
     }
 }
@@ -3263,6 +3277,11 @@ impl Gitnetix {
 
     fn route(&self, task: &str, t: Option<&Template>) -> Result<Resolved> {
         self.store.read(|c| ai::resolve(&c.ai, task, t.and_then(|t| t.model.as_deref())))
+    }
+
+    /// The interface language ("fr", "en"), for what the engine says to the window and the phone.
+    pub fn lang(&self) -> String {
+        self.store.read(|c| c.ui.language.clone())
     }
 
     /// `lang` to write in: "spoken" is the language of the last dictation, the app's language before any.
@@ -5690,7 +5709,7 @@ impl Gitnetix {
             if ai_changelog && git.show_file(branch, CHANGELOG).await?.is_some() {
                 match self.update_changelog(project_id, branch, ai_request).await {
                     // Nothing new since its base or latest tag: the entries already listed get dated.
-                    Err(Error::Invalid(m)) if m.starts_with(&format!("{branch} has no commits since ")) => {}
+                    Err(Error::Invalid(m)) if m.starts_with(&format!("{branch} has no commits")) => {}
                     r => {
                         r?;
                     }
@@ -6196,10 +6215,7 @@ impl Gitnetix {
             };
             if !landed {
                 let n = git.count(&format!("{base_rev}..{rev}")).await?;
-                return Err(Error::Invalid(format!(
-                    "{branch} has {n} commit{} not merged into {base}. Merge it first or force the delete.",
-                    if n == 1 { "" } else { "s" }
-                ).into()));
+                return Err(Error::Invalid(msgn!(n, "{branch} has {n} commit not merged into {base}. Merge it first or force the delete.", "{branch} has {n} commits not merged into {base}. Merge it first or force the delete.", branch, base)));
             }
             // The local branch is merged; origin's copy may still hold commits pushed from elsewhere.
             // It goes when those are in the base too, or the local branch had them (then rewrote them, e.g. a squash).
@@ -6268,7 +6284,7 @@ impl Gitnetix {
         let dir = self.checkout_dir(&p, branch).await?;
         if let Some(dir) = &dir {
             if let Some(op) = Git::new(dir).in_progress().await? {
-                return Err(Error::Invalid(msg!("{branch} is in the middle of a {op}. Finish or abort it first.", branch, op)));
+                return Err(Error::Invalid(mid_op(branch, op, None)));
             }
         }
         // Bisecting detaches HEAD, so no checkout has `branch` then (a rebase's is found above); git would refuse the local rename after origin's.
@@ -7234,26 +7250,33 @@ impl Gitnetix {
         // The checked-out one first: its line leads the toast.
         let current = self.git(&p).current_branch().await.ok().flatten();
         gone.sort_by_key(|(b, _)| Some(b) != current.as_ref());
+        // The toast is in the interface language, the log in English.
+        let lang = self.lang();
+        let sep = if matches!(lang.as_str(), "ja" | "zh-Hans") { "" } else { " " };
         let mut said = Vec::new();
         for (branch, last) in gone {
             match self.follow_one(project_id, &branch, &last).await {
                 Ok(None) => {}
-                Ok(Some(text)) => said.push(text),
+                Ok(Some(text)) => said.push(text.iter().map(|m| m.shown(&lang)).collect::<Vec<_>>().join(sep)),
                 Err(e) => {
-                    let why = match &e {
-                        Error::Invalid(m) => m.clone(),
-                        e => e.to_string().into(),
+                    let kept = msg!("{branch} was deleted on origin and kept here.", branch);
+                    // An Invalid one says why in a sentence of its own; the rest come as the window shows errors.
+                    let why = |l: &str| match &e {
+                        Error::Invalid(m) => m.shown(l),
+                        e => ErrorBody::new(e, l).message,
                     };
-                    let text = format!("{branch} was deleted on origin, and kept here: {}.", why.trim_end_matches('.'));
-                    crate::log::info(&text);
-                    said.push(text);
+                    crate::log::info(format!("{kept} {}", why("en")));
+                    said.push(format!("{}{sep}{}", kept.shown(&lang), why(&lang)));
                 }
             }
         }
         let message = match said.len() {
             0 => return,
             1 => said.remove(0),
-            n => format!("{} Menu › Logs says what happened to the {} other branch{} deleted on origin.", said[0], n - 1, if n == 2 { "" } else { "es" }),
+            n => {
+                let others = msgn!(n - 1, "Menu › Logs says what happened to the {n} other branch deleted on origin.", "Menu › Logs says what happened to the {n} other branches deleted on origin.");
+                format!("{}{sep}{}", said[0], others.shown(&lang))
+            }
         };
         let _ = self.events.send(Event::BranchGone { project_id: project_id.into(), message });
     }
@@ -7261,7 +7284,7 @@ impl Gitnetix {
     /// [`Self::follow_deleted`] for `branch`, whose origin copy was on `last`. Returns what moved, for the toast; None when
     /// there is nothing to do (the default branch, or renamed on origin, not deleted: the map offers to follow the rename).
     /// Err: kept as it was, and why: open in a worktree, an agent on it, mid rebase or merge, or its commits not replayed.
-    async fn follow_one(&self, project_id: &str, branch: &str, last: &str) -> Result<Option<String>> {
+    async fn follow_one(&self, project_id: &str, branch: &str, last: &str) -> Result<Option<Vec<Msg>>> {
         // Read for each branch: following the one before may have forgotten a release this one was in.
         let p = &self.store.project(project_id)?;
         let git = self.git(p);
@@ -7273,21 +7296,21 @@ impl Gitnetix {
         }
         let parent = self.base_of(p, branch, &default).await;
         let Some(theirs) = refs.local(&parent).filter(|_| parent != branch).map(|b| b.upstream.clone()) else {
-            return Err(Error::Invalid(msg!("{parent}, the branch it merges into, is not here", parent)));
+            return Err(Error::Invalid(msg!("{parent}, the branch it merges into, is not here.", parent)));
         };
         self.refuse_locked(&p.id, branch)?;
         // Waiting too: its next turn would work on the parent.
         if self.agents.list().iter().any(|a| a.project_id == p.id && a.branch == branch && matches!(a.status, AgentStatus::Running | AgentStatus::Waiting)) {
-            return Err(Error::Invalid(msg!("an agent is working on it or waiting for you")));
+            return Err(Error::Invalid(msg!("An agent is working on {branch} or waiting for you.", branch)));
         }
         let main = Path::new(&p.path);
         let dir = self.checkout_dir(p, branch).await?;
         match dir.as_deref() {
-            Some(d) if d != main => return Err(Error::Invalid(msg!("it is open in a worktree at {dir}", dir = d.display()))),
+            Some(d) if d != main => return Err(Error::Invalid(msg!("{branch} is open in a worktree at {dir}.", branch, dir = d.display()))),
             Some(_) => {
                 Self::refuse_mid_run(self.rebasing_in(main))?;
                 if let Some(op) = git.in_progress().await? {
-                    return Err(Error::Invalid(msg!("its checkout is in the middle of a {op}", op)));
+                    return Err(Error::Invalid(mid_op(branch, op, None)));
                 }
             }
             None => {}
@@ -7299,7 +7322,7 @@ impl Gitnetix {
         if dir.is_some() || unpushed > 0 {
             self.refuse_locked(&p.id, &parent)?;
             if let Some(d) = parent_dir.as_deref().filter(|d| *d != main) {
-                return Err(Error::Invalid(msg!("{parent}, the branch it merges into, is open in a worktree at {dir}", parent, dir = d.display())));
+                return Err(Error::Invalid(msg!("{parent}, the branch it merges into, is open in a worktree at {dir}.", parent, dir = d.display())));
             }
             // The parent takes the merge from origin first, when it only lags behind there.
             if let Some(up) = theirs.filter(|_| parent_dir.is_none()) {
@@ -7321,22 +7344,22 @@ impl Gitnetix {
             }
             replayed = git.count(&format!("{before}..{moved}")).await?;
         }
-        let mut text = format!("{branch} was deleted on origin, so it was deleted here too.");
+        let mut text = vec![msg!("{branch} was deleted on origin, so it was deleted here too.", branch)];
         if dir.is_some() {
             let wip = !git.wip_changes().await?.is_empty();
             let conflicts = self.switch_branch(&p.id, &parent, false, Some("carry")).await?;
-            text += &match (wip, conflicts.is_empty()) {
-                (_, false) => format!(" Switched to {parent}. Your uncommitted changes conflict there in {}.", conflicts.join(", ")),
-                (true, true) => format!(" Switched to {parent}, with your uncommitted changes."),
-                (false, true) => format!(" Switched to {parent}."),
-            };
+            text.push(match (wip, conflicts.is_empty()) {
+                (_, false) => msg!("Switched to {parent}. Your uncommitted changes conflict there in {files}.", parent, files = conflicts.join(", ")),
+                (true, true) => msg!("Switched to {parent}, with your uncommitted changes.", parent),
+                (false, true) => msg!("Switched to {parent}.", parent),
+            });
         }
         if replayed > 0 {
-            let (s, are) = if replayed == 1 { ("", "is") } else { ("s", "are") };
-            text += &format!(" {replayed} commit{s} you never pushed {are} now on {parent}, ready to push.");
+            text.push(msgn!(replayed, "{n} commit you never pushed is now on {parent}, ready to push.", "{n} commits you never pushed are now on {parent}, ready to push.", parent));
         }
         self.delete_branch(&p.id, branch, true, false).await?;
-        crate::log::info(format!("{text} It was on {tip}: `git branch {branch} {tip}` brings it back."));
+        let english = text.iter().map(|m| m.to_string()).collect::<Vec<_>>().join(" ");
+        crate::log::info(format!("{english} It was on {tip}: `git branch {branch} {tip}` brings it back."));
         Ok(Some(text))
     }
 
@@ -8661,7 +8684,7 @@ impl Gitnetix {
                 let gh = GitHub::new(RepoRef { owner: owner.into(), repo: repo.into(), ..Default::default() }, providers::github_auth::token(None).await?, api);
                 tickets::github_create(&gh, t).await?
             }
-            other => return Err(Error::Invalid(msg!("Gitnetix can't create tickets in {other}", other))),
+            other => return Err(Error::Invalid(msg!("Gitnetix can't create tickets in {other}", other = tickets::name(other)))),
         };
         crate::log::info(format!("Created ticket {} in {}", created.key, t.source));
         if let Some(b) = branch.filter(|b| !b.is_empty()) {
@@ -8922,7 +8945,7 @@ impl Gitnetix {
                 }
             }
             _ if edit.is_none() => Ok(Default::default()),
-            other => Err(Error::Invalid(msg!("{other} tickets have no priority, type or labels to set here", other))),
+            other => Err(Error::Invalid(msg!("{other} tickets have no priority, type or labels to set here", other = tickets::name(other)))),
         }
     }
 
@@ -8941,7 +8964,7 @@ impl Gitnetix {
                 let tok = tickets::linear_token(l).await?;
                 if parents { tickets::linear_parent_choices(&tok, id).await } else { tickets::linear_cycle_choices(&tok, id).await }
             }
-            other => Err(Error::Invalid(msg!("{other} tickets have no sprint or parent to set here", other))),
+            other => Err(Error::Invalid(msg!("{other} tickets have no sprint or parent to set here", other = tickets::name(other)))),
         }
     }
 
@@ -9011,7 +9034,7 @@ impl Gitnetix {
             return Err(Error::Invalid(msg!("The comment is empty")));
         }
         if parent.is_some() && source != "linear" {
-            return Err(Error::Invalid(msg!("{source} comments have no threads to reply in", source)));
+            return Err(Error::Invalid(msg!("{source} comments have no threads to reply in", source = tickets::name(source))));
         }
         let files = comment_files(files)?;
         let integ = self.store.read(|c| c.integrations.clone());
@@ -9083,7 +9106,7 @@ impl Gitnetix {
                 tickets::trello_react(t, &tickets::trello_token(t).await?, comment, emoji, add).await
             }
             "github" => tickets::github_react(&self.ticket_github(conn, id).await?.0, comment, emoji, add).await,
-            other => Err(Error::Unsupported(msg!("{other}'s API can't change reactions", other))),
+            other => Err(Error::Unsupported(msg!("{other}'s API can't change reactions", other = tickets::name(other)))),
         }
     }
 
@@ -9164,7 +9187,7 @@ impl Gitnetix {
                 tickets::linear_picture(&tickets::linear_token(l).await?, src).await
             }
             "github" => self.ticket_github(conn, id).await?.0.picture(src).await,
-            other => Err(Error::Invalid(msg!("{other} pictures can't load here", other))),
+            other => Err(Error::Invalid(msg!("{other} pictures can't load here", other = tickets::name(other)))),
         }
     }
 
@@ -9344,7 +9367,7 @@ impl Gitnetix {
                 let (gh, n) = self.ticket_github(&t.conn, &t.id).await?;
                 gh.set_issue_text(n, title, body).await?
             }
-            other => return Err(Error::Invalid(msg!("Gitnetix can't change {other} tickets", other))),
+            other => return Err(Error::Invalid(msg!("Gitnetix can't change {other} tickets", other = tickets::name(other)))),
         }
         crate::log::info(format!("Updated the title and description of ticket {key}"));
         // Saved: a cleanup that fails must not read as a failed save.
@@ -9494,6 +9517,10 @@ impl Gitnetix {
                 Some(t) => git.log(&format!("{t}..{rev}"), Some(200)).await?,
                 None => git.log(&rev, Some(100)).await?,
             };
+            if commits.is_empty() && tag.is_none() {
+                return Err(Error::Invalid(msg!("{branch} has no commits", branch)));
+            }
+            // The AI's prompt reads it too.
             base = tag.unwrap_or_else(|| "the start of its history".into());
         }
         if commits.is_empty() {

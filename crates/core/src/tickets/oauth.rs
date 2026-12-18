@@ -13,7 +13,7 @@ use tokio::net::TcpListener;
 use tokio::task::{AbortHandle, JoinHandle};
 
 use crate::error::{Error, Result};
-use crate::msg;
+use crate::{msg, Msg};
 use crate::net::client as http;
 use crate::secrets;
 
@@ -131,8 +131,8 @@ impl Provider {
         let status = res.status();
         let v: Value = res.json().await.unwrap_or(Value::Null);
         if !status.is_success() || v["access_token"].as_str().is_none() {
-            let why = v["error_description"].as_str().or(v["error"].as_str()).unwrap_or("sign-in failed");
-            return Err(Error::NotConnected(msg!("{name} (sign in again: {why})", name = self.name, why)));
+            let why = v["error_description"].as_str().or(v["error"].as_str()).map_or_else(|| msg!("sign-in failed"), Msg::from);
+            return Err(Error::NotConnected(msg!("{name} (sign in again: {why})", name = self.name).with("why", why)));
         }
         Ok(v)
     }

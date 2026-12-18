@@ -94,13 +94,14 @@ const readCatalogs = (dir) =>
       .map((f) => [f.slice(0, -5), JSON.parse(readFileSync(join(dir, f), "utf8"))]),
   );
 
-/** The engine's sources, outside their tests and comments, with each msg!("…") read as a t("…"). */
+/** The engine's sources, outside their tests and comments, with each msg!("…") read as a t("…") and msgn!(n, "…", "…") as a tn(). */
 export const asTemplates = (text) =>
   text
     .split("#[cfg(test)]\nmod tests")[0]
     .replace(/^[ \t]*\/\/.*$/gm, "")
     .replace(/(?<![\w.$])(tx?|tn)\(/g, "_$1(")
-    .replace(/(?<![\w.$])msg!\(/g, "t(");
+    .replace(/(?<![\w.$])msg!\(/g, "t(")
+    .replace(/(?<![\w.$])msgn!\(/g, "tn(");
 
 function rustFiles(root) {
   return ["crates", "src-tauri/src"].flatMap((top) =>

@@ -199,7 +199,7 @@ Batch 12, Usage stats (done 2026-12-17): the Stats and Errors tabs with their fi
 
 - `msg!("{branch} is checked out in {path}", branch = …, path = …)` keeps the English template and its values apart. `Display` stays English, so logs stay English. `rpc.rs` translates the message for the window into the interface language, from catalogs in the same format (`crates/core/i18n/*.json`, built in with `include_str!`).
 - Errors users see first: `Invalid`, `NotFound`, `Refused`, `WouldOverwrite`, `NotConnected`, `NoPushAccess`, `NotRepo`, `Upgrade`. Git's stderr inside them stays as git wrote it.
-- Phone push text in `crates/core/src/phone.rs`.
+- Phone push text in `crates/core/src/phone.rs` (done in part 2).
 - Templates: the kinds with their variable hints and rules, the built-in templates' names and bodies, and the preview's source line (`crates/core/src/templates.rs`, `app.rs`). The sync conflict's "Gitnetix settings" (`crates/core/src/account.rs`). The native phone app's relay errors (`crates/relay/src/phone.rs`).
 - Analytics: the Commits tab's key figures (`crates/core/src/analytics.rs`: label, value and comparison), the "Unassigned" person of the sprint and weekly reports (`crates/core/src/tickets/mod.rs`), and the trackers' sync errors (`SprintReport.errors`, `WeeklyReport.errors`).
 - Back-end errors: the app and the site map known codes to their own text. An unknown code shows the server's English message.
@@ -215,12 +215,19 @@ Part 1, the engine's errors (done 2026-12-17):
 - 353 templates, the three prefixes included, translated in all five languages. Bare `Invalid` fragments ("device token", "wip: {wip}", "Keep what: {keep}") read as errors once translated ("Jeton d'appareil non valide").
 - Two templates used `{branch}` for two branches after the script (the rebase lock and the open release refusal). They now say `{rebased}` and `{release_branch}`: each value needs its own name, so check names in a template that mixes inline and named values.
 
+Part 2, counts, toasts and words inside values (done 2026-12-17):
+
+- `msgn!(n, "{n} commit…", "{n} commits…", …)` counts like `tn()`: the catalog entry holds one text per plural form, keyed by the plural English, and each language takes its own form (French says "0 commit"). `check:i18n` reads it as a `tn()`.
+- `Msg::with("moment", msg!("branch created"))` fills a placeholder with another message, translated with it. For a word or phrase whose grammar doesn't change the sentence: the hook moments, "no output", "session expired" and "sign-in failed". Where it does, one template per case: "{branch} is in the middle of a rebase", "… of a merge" (French "un rebase", "une fusion"); an empty agents list has its own sentence instead of "none"; a branch with no commit at all says so instead of "since the start of its history" (which the AI's changelog prompt still reads).
+- The toast for branches deleted on origin is a list of sentences, each a `msg!`, joined in the interface language (no space in Japanese and Chinese); the log keeps the English. Its reasons are whole sentences now ("An agent is working on {branch} or waiting for you."), and an error from elsewhere shows as the window shows errors.
+- Phone push text ("Has a question for you", "Waits for your review"…) goes out in the interface language.
+- Ticket messages name the tracker (Jira) instead of its id (jira), with `tickets::name()`.
+
 Left for the next parts:
 
-- Messages that count with English tricks ("{n} commit{s}", `if n == 1`) stay `format!`: they need plurals in `msg!`. So do `Other`, `Http` and `Ai` errors, messages built from several pieces, and the engine's events and toasts (the agent's log lines are matched in the window, batch 3).
-- The rest of the list above: phone push text, templates, analytics, the sync conflict, the relay's phone errors, back-end codes.
-- Placeholders that still hold English words: the hook moment ("The {moment} hook failed", "branch created"), `{list}` as "none" in the agents policy, `{base}` as "the start of its history", `{why}` and `{error}` falling back to "session expired" or "sign-in failed", `{op}` ("rebase", lowercase), and the ticket source ids ("jira", "linear"). They need one template per case, or the words as their own `msg!`.
-- Translated reasons pasted into English text: the branch follow reasons (`app.rs`, around `follow_one`) go into an English `format!` toast, so they show in English until the toast moves to `msg!`.
+- `Other`, `Http` and `Ai` errors stay English: they carry text from elsewhere, or AI output ("No usable answer after 3 tries").
+- The rest of the list above: templates, analytics, the sync conflict, the relay's phone errors, back-end codes.
+- Errors from elsewhere inside a translated message stay English: git's stderr, a server's reason in "(sign in again: …)", the errors in "Rebasing {branch} stopped on conflicts…".
 
 ### Step 4. System and packaging
 

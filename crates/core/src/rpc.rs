@@ -520,7 +520,7 @@ fn busy_file_lives_while_any_action_runs() {
 
 /// `e` for the window, the phone or the companion API: its message in the interface language (`crate::i18n`). Logs keep the English.
 pub fn error_body(k: &Gitnetix, e: &Error) -> ErrorBody {
-    ErrorBody::new(e, &k.store.read(|c| c.ui.language.clone()))
+    ErrorBody::new(e, &k.lang())
 }
 
 /// Run `method`, logging what it will attempt and how it ended.

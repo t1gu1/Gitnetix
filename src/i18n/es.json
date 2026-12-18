@@ -2981,6 +2981,7 @@
   "Its branch lives in a fork": "Su rama está en un fork",
   "Open on {host}": "Abrir en {host}",
   "Copy {host} link": "Copiar el enlace de {host}",
+  "Copy {tracker} link": "Copiar el enlace de {tracker}",
   "Close pull request": "Cerrar la pull request",
   "More actions": "Más acciones",
   "Close #{number}?": "¿Cerrar la #{number}?",

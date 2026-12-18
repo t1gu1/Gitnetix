@@ -21,7 +21,7 @@ use tokio::sync::{broadcast, mpsc};
 
 use crate::agents::{AgentSession, AgentStatus};
 use crate::error::{Error, Result};
-use crate::msg;
+use crate::{msg, Msg};
 use crate::events::Event;
 use crate::{account, live, rpc, secrets, Gitnetix};
 
@@ -423,14 +423,14 @@ pub(crate) fn watch(k: &Arc<Gitnetix>) {
             let (was, asked) = last.insert(id, (status, s.asks.len())).unwrap_or((AgentStatus::Running, 0));
             let news = if s.asks.len() > asked {
                 s.asks.last().map(|a| match (a.form.is_null(), a.detail.is_empty()) {
-                    (false, _) => "Has a question for you".to_string(),
-                    (true, true) => format!("Asks to use {}", a.tool),
-                    (true, false) => format!("Asks to use {}: {}", a.tool, a.detail),
+                    (false, _) => msg!("Has a question for you"),
+                    (true, true) => msg!("Asks to use {tool}", tool = a.tool),
+                    (true, false) => msg!("Asks to use {tool}: {detail}", tool = a.tool, detail = a.detail),
                 })
             } else if status != was {
                 match status {
-                    AgentStatus::Waiting => Some("Waits for your review".to_string()),
-                    AgentStatus::Failed => Some("Its run failed".to_string()),
+                    AgentStatus::Waiting => Some(msg!("Waits for your review")),
+                    AgentStatus::Failed => Some(msg!("Its run failed")),
                     _ => None,
                 }
             } else {
@@ -447,12 +447,12 @@ pub(crate) fn watch(k: &Arc<Gitnetix>) {
 
 /// One notification to each paired phone that takes them and isn't connected now. A phone the server or its browser
 /// says takes none any more gets none from then on.
-async fn notify(k: &Gitnetix, s: &AgentSession, news: &str) {
+async fn notify(k: &Gitnetix, s: &AgentSession, news: &Msg) {
     let (Some((_, token)), Ok(saved)) = (live::stored_host(), saved()) else { return };
     let open: Vec<String> = PEERS.lock().unwrap().iter().filter(|(_, p)| matches!(p, Peer::Open(_))).map(|(id, _)| relay::hex(id)).collect();
     let project = k.store.project(&s.project_id).map(|p| p.name).unwrap_or_default();
     let cut = |t: &str, n: usize| t.chars().take(n).collect::<String>();
-    let text = json!({ "title": cut(&format!("{project} · {}", s.branch), 120), "body": cut(news, 300), "tag": s.id }).to_string();
+    let text = json!({ "title": cut(&format!("{project} · {}", s.branch), 120), "body": cut(&news.shown(&k.lang()), 300), "tag": s.id }).to_string();
     for (id, keys) in saved.phones.iter().filter(|(id, _)| !open.contains(id)).filter_map(|(id, p)| Some((id, p.push.as_ref()?))) {
         let (Ok(p256dh), Ok(auth)) = (B64.decode(&keys.p256dh), B64.decode(&keys.auth)) else { continue };
         let Ok(body) = web_push(&p256dh, &auth, text.as_bytes()) else { continue };

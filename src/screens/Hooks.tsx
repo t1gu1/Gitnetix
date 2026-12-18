@@ -15,7 +15,7 @@ import { composing } from "../lib/keys";
 type Moment = { id: string; group: "branch" | "worktree" | "release"; label: string; title: string; run: string; where: string; when: string; vars: string[] };
 
 /**
- * Keep in step with MOMENTS in crates/core/src/hooks.rs and the variables each call site in app.rs sets. A function, not
+ * Keep in step with `label` in crates/core/src/hooks.rs and the variables each call site in app.rs sets. A function, not
  * a constant: its texts are translated while the page renders.
  */
 const moments = (): Moment[] => [

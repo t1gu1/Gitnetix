@@ -16,6 +16,18 @@ use crate::store::{AsanaConf, Connection, JiraConf, LinearConf, TrelloConf};
 pub mod jira_auth;
 pub mod oauth;
 
+/// The product name of a ticket `source` id, for messages: "jira" is Jira. Like the UI's TRACKERS.
+pub fn name(source: &str) -> &str {
+    match source {
+        "jira" => "Jira",
+        "trello" => "Trello",
+        "asana" => "Asana",
+        "linear" => "Linear",
+        "github" => "GitHub",
+        other => other,
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Ticket {

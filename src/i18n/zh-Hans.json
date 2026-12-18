@@ -2796,6 +2796,7 @@
   "Its branch lives in a fork": "其分支位于复刻仓库中",
   "Open on {host}": "在 {host} 上打开",
   "Copy {host} link": "复制 {host} 链接",
+  "Copy {tracker} link": "复制 {tracker} 链接",
   "Close pull request": "关闭拉取请求",
   "More actions": "更多操作",
   "Close #{number}?": "关闭 #{number}？",
