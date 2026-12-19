@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerE
 
 import { useAgentFile } from "../api/hooks";
 import { Icon } from "./Icon";
+import { SaveFile } from "./SaveFile";
 
 const MIME: Record<string, string> = {
   wav: "audio/wav",
@@ -191,6 +192,7 @@ export function AudioPlayer({ session, path }: { session: string; path: string }
           {!cant && <span className="ag-audio-line" />}
         </span>
       </span>
+      <SaveFile session={session} path={path} url={url} />
       {url && (
         <audio
           ref={audio}

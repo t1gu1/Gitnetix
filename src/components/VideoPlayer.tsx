@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAgentFile } from "../api/hooks";
 import { isTauri } from "../api/transport";
 import { Icon } from "./Icon";
+import { SaveFile } from "./SaveFile";
 
 const MIME: Record<string, string> = {
   mp4: "video/mp4",
@@ -60,7 +61,16 @@ export function VideoPlayer({ session, path }: { session: string; path: string }
   }, [file.data, path]);
 
   if (file.isError) return <span className="ag-video faint">Could not load {name}</span>;
-  if (!playable || failed) return <span className="ag-video faint">Can't play {name}</span>;
+  // It can still be saved, to play it elsewhere.
+  if (!playable || failed)
+    return (
+      <span className="ag-video">
+        <span className="ag-video-bar">
+          <span className="ellipsis faint">Can't play {name}</span>
+          <SaveFile session={session} path={path} url={url} />
+        </span>
+      </span>
+    );
   return (
     // Dropping `popover` takes it out of the top layer.
     <span ref={box} className="ag-video" role="group" aria-label={name} popover={full ? "manual" : undefined}>
@@ -72,6 +82,7 @@ export function VideoPlayer({ session, path }: { session: string; path: string }
       )}
       <span className="ag-video-bar">
         <span className="ellipsis">{name}</span>
+        <SaveFile session={session} path={path} url={url} />
         {ownFull && url && (
           <button type="button" className="btn btn-ghost btn-icon btn-sm" aria-label={full ? "Exit full screen" : `Full screen ${name}`} data-tip={full ? undefined : "Full screen"} onClick={() => setFull(!full)}>
             <Icon name={full ? "minimize" : "maximize"} />
