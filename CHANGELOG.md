@@ -14,6 +14,15 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Added (App)
+
+- Add a download button to the audio and video players. The video player also shows it when the video cannot be played, so you can still save the file.
+- Add a copy link button next to the open in tracker button on tickets.
+
+### Fixed (App)
+
+- Fix grey frames after seeking in videos on Linux (WebKitGTK).
+
 ## [0.48.1] - 2026-12-17
 
 ### Fixed (App)
