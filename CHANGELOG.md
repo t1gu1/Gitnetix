@@ -14,6 +14,9 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Fixed (App)
+- Videos play in the release build on Linux again. The content security policy now allows `data:` media, so the player no longer shows "Can't play".
+
 ## [0.49.0] - 2026-12-19
 
 ### Added (App)
