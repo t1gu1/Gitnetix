@@ -14,6 +14,8 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+## [0.49.0] - 2026-12-19
+
 ### Added (App)
 
 - Add a download button to the audio and video players. The video player also shows it when the video cannot be played, so you can still save the file.
