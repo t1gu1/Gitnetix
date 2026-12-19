@@ -55,6 +55,9 @@ export function VideoPlayer({ session, path }: { session: string; path: string }
 
   useEffect(() => {
     if (!file.data) return;
+    // WebKitGTK 2.50 with the AppImage's GStreamer 1.20 reads a blob: video's first seconds back wrong after a seek there: grey
+    // frames until the next keyframe. A data: URL it reads once, in order, and seeks right.
+    if ("gtk" in document.documentElement.dataset) return setUrl(`data:${MIME[ext(path)]};base64,${file.data}`);
     const u = URL.createObjectURL(new Blob([Uint8Array.from(atob(file.data), (c) => c.charCodeAt(0))], { type: MIME[ext(path)] }));
     setUrl(u);
     return () => URL.revokeObjectURL(u);
