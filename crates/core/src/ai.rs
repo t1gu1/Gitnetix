@@ -58,7 +58,9 @@ pub fn catalog() -> Vec<ProviderInfo> {
             id: "claude", name: "Claude", mono: "CL", maker: "Anthropic", bin: Some("claude"),
             methods: vec!["cli", "api"], effort: true, local: false, needs_url: false,
             models: vec![
+                m("claude-opus-5-6", "Claude Opus 5.6"),
                 m("claude-opus-5-5", "Claude Opus 5.5"),
+                m("claude-sonnet-5-6", "Claude Sonnet 5.6"),
                 m("claude-sonnet-5-5", "Claude Sonnet 5.5"),
                 m("claude-haiku-5-5", "Claude Haiku 5.5"),
                 m("claude-fable-5-2", "Claude Fable 5.2"),
@@ -859,7 +861,7 @@ async fn anthropic(key: &str, r: &Resolved, prompt: &str) -> Result<String> {
         .header("anthropic-version", "2023-06-01")
         .header("content-type", "application/json");
     // Server-side fallback when a safety classifier declines the request.
-    if matches!(model, "claude-opus-5-5" | "claude-sonnet-5-5" | "claude-fable-5-2" | "claude-fable-5-1") {
+    if matches!(model, "claude-opus-5-6" | "claude-opus-5-5" | "claude-sonnet-5-6" | "claude-sonnet-5-5" | "claude-fable-5-2" | "claude-fable-5-1") {
         body["fallbacks"] = json!("default");
         req = req.header("anthropic-beta", "server-side-fallback-2026-07-01");
     }

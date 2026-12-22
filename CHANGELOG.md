@@ -14,6 +14,10 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Added (App)
+
+- Claude Opus 5.6 and Claude Sonnet 5.6 are in the built-in Claude model list, shown when the Claude CLI is missing or can't list its models. With an API key, requests to them fall back to another model when Claude declines, as Opus 5.5 and Sonnet 5.5 already do.
+
 ## [0.49.1] - 2026-12-19
 
 ### Fixed (App)
