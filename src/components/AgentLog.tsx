@@ -9,6 +9,7 @@ import { askFields, askReply, blocks, errText, folds, lastOwn, lastReply, output
 import { OwnMic } from "../lib/dictation";
 import { bytes, clock, plural } from "../lib/format";
 import { copyToClipboard, toast } from "../lib/toast";
+import { coarse, enterSends } from "../lib/touch";
 import { FileLink, FileRoot } from "./Adf";
 import { AudioPlayer, isAudio } from "./AudioPlayer";
 import { Avatar } from "./Avatar";
@@ -844,7 +845,7 @@ function TaskView({ v, lines, sub, task, working, held, tasks, asks, over, onClo
         aria-label="Message the subagent"
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+          if (!enterSends(e)) return;
           e.preventDefault();
           go();
         }}
@@ -2236,7 +2237,7 @@ export function RequestField({ value, onChange, files, onFiles, onSubmit, projec
 }
 
 /** The prompt box under an agent log, shared by the workspace terminal and the worktrees page.
- * Enter sends, Shift+Enter or Ctrl+Enter starts a new line. Files come from the clip, a paste, or a drop anywhere on the panel it sits in.
+ * Enter sends, Shift+Enter or Ctrl+Enter starts a new line; on a touch screen Enter starts a new line (`enterSends`). Files come from the clip, a paste, or a drop anywhere on the panel it sits in.
  * `picks` (options picked in the log) go first in the message, the text after them adds to it.
  * `onStop` (while the agent works) swaps Send for Stop until something is typed, which then queues for the run's end; Up/Down on the first or last line walk your past messages in `log`.
  * `onDone` adds Done beside Send (a worktree session's close options); `doneReady` turns it green: the agent is done, a good time to merge. */
@@ -2293,9 +2294,9 @@ export function AgentInput({ id, label, value, onChange, files, onFiles, picks, 
     if (skills.keyDown(e)) return;
     const el = e.currentTarget;
     // Shift+Enter is the textarea's own new line.
-    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+    if (enterSends(e)) {
       e.preventDefault();
-      if (e.ctrlKey || e.metaKey) {
+      if (!coarse && (e.ctrlKey || e.metaKey)) {
         el.setRangeText("\n", el.selectionStart, el.selectionEnd, "end");
         onChange(el.value);
       } else el.form?.requestSubmit();

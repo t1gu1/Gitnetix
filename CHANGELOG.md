@@ -18,6 +18,10 @@ the in-app update prompt.
 
 - Claude Opus 5.6 and Claude Sonnet 5.6 are in the built-in Claude model list, shown when the Claude CLI is missing or can't list its models. With an API key, requests to them fall back to another model when Claude declines, as Opus 5.5 and Sonnet 5.5 already do.
 
+### Fixed (App)
+
+- On a phone or tablet, Enter on the touch keyboard starts a new line in the chat boxes instead of sending the message. The Send button sends it, or Ctrl/⌘+Enter on a physical keyboard.
+
 ## [0.49.1] - 2026-12-19
 
 ### Fixed (App)

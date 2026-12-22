@@ -7,6 +7,7 @@ import { comboOf, showKeys, useKeys } from "./keys";
 import { animates } from "./motion";
 import { useNav } from "./nav";
 import { toast, writeClipboard } from "./toast";
+import { coarse } from "./touch";
 
 // Voice dictation into any text box: the shortcut (or the mic on phones) records here,
 // the desktop turns the recording into text with its local speech model, the words land at the box's caret at once,
@@ -289,9 +290,6 @@ export function Dictation() {
     </>
   );
 }
-
-/** Touch screens, with no keyboard for the shortcut. */
-const coarse = matchMedia("(pointer: coarse)").matches;
 
 /** Fits mic `b` to `field`, with room made for it on the box's right; `place` puts it inside the box's right edge. */
 function attach(field: Field, b: HTMLElement) {
