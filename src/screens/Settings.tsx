@@ -3,21 +3,22 @@ import { Fragment, useRef, useState, type CSSProperties, type ReactNode } from "
 import { useAction, useAiCatalog, useAiModels, useConfig } from "../api/hooks";
 import { isLocal } from "../api/transport";
 import { Icon } from "../components/Icon";
+import { t, tn, tx } from "../i18n";
 import { PageTools, SheetBox, SheetLink, SheetRow, SheetSwitch } from "../components/Sheet";
 import { Seg } from "../components/ui";
-import { BUILT_IN, comboOf, DEFAULTS, keyCaps, SHORTCUTS, showKeys, usedBy, useKeys, useSetKeys } from "../lib/keys";
+import { BUILT_IN, comboOf, DEFAULTS, groupNames, keyCaps, SHORTCUTS, showKeys, usedBy, useKeys, useSetKeys } from "../lib/keys";
 import { ANIMATIONS, useAnimations } from "../lib/motion";
 import { useNav } from "../lib/nav";
 import type { Notify } from "../lib/news";
 import { useNotify } from "../lib/useNews";
 import { ansi, original, otherMode, resolveTheme, THEMES, type Theme } from "../lib/themes";
 
-/** App settings by group: id, label, icon. Their labels title the pages the settings sheet opens. */
-export const GROUPS: [string, [string, string, string][]][] = [
-  ["General", [["appearance", "Appearance", "brush"], ["animations", "Animations", "play"], ["notifications", "Notifications", "alert"], ["terminal", "Terminal", "terminal"], ["worktrees", "Worktrees", "layers"], ["dictation", "Voice dictation", "mic"], ["shortcuts", "Shortcuts", "keyboard"]]],
-  ["AI", [["ai", "AI setup", "sparkle"], ["templates", "Templates", "edit"]]],
-  ["Git", [["git", "Git providers", "pr"]]],
-  ["Integrations", [["tools", "Jira, Trello, Asana, Linear", "ticket"], ["companion", "Companion & MCP", "phone"]]],
+/** App settings by group: id, label, icon. Their labels title the pages the settings sheet opens; the group names show nowhere. */
+export const settingGroups = (): [string, [string, string, string][]][] => [
+  ["General", [["appearance", t("Appearance"), "brush"], ["animations", t("Animations"), "play"], ["notifications", t("Notifications"), "alert"], ["terminal", t("Terminal"), "terminal"], ["worktrees", t("Worktrees"), "layers"], ["dictation", t("Voice dictation"), "mic"], ["shortcuts", t("Shortcuts"), "keyboard"]]],
+  ["AI", [["ai", t("AI setup"), "sparkle"], ["templates", t("Templates"), "edit"]]],
+  ["Git", [["git", t("Git providers"), "pr"]]],
+  ["Integrations", [["tools", "Jira, Trello, Asana, Linear", "ticket"], ["companion", t("Companion & MCP"), "phone"]]],
 ];
 
 /** Appearance: the theme on screen drawn large, with its name and mode, then every theme drawn as the app in its own colours. A pick applies at once. */
@@ -33,28 +34,28 @@ export function Appearance() {
   // A search hides a group with no match; the first group shown names the bar with the search.
   const groups = (
     [
-      ["Gitnetix Original themes", list.filter(original)],
-      ["Other popular themes", list.filter((t) => !original(t))],
+      [t("Gitnetix Original themes"), list.filter(original)],
+      [t("Other popular themes"), list.filter((t) => !original(t))],
     ] as const
   ).filter(([, g]) => g.length);
   return (
     <>
-      <section className="thm-hero" aria-label="Theme on screen">
+      <section className="thm-hero" aria-label={t("Theme on screen")}>
         <ThemePreview t={shown} />
         <div className="thm-now">
           <h2 className="thm-name">{shown.name}</h2>
-          <p className="hint">For every project. System follows your computer's light or dark mode, in Gitnetix Black &amp; White or its light version.</p>
+          <p className="hint">{t("For every project. System follows your computer's light or dark mode, in Gitnetix Black & White or its light version.")}</p>
           <div className="thm-mode">
-            <Seg label="Mode" value={system ? "system" : shown.light ? "light" : "dark"} onChange={setMode} options={[{ value: "system", label: "System" }, { value: "dark", label: "Dark" }, { value: "light", label: "Light" }]} />
-            <span className="hint">Dark and Light pick this theme's other version, or Black &amp; White's when it has none.</span>
+            <Seg label={t("Mode")} value={system ? "system" : shown.light ? "light" : "dark"} onChange={setMode} options={[{ value: "system", label: t("theme|System") }, { value: "dark", label: t("theme|Dark") }, { value: "light", label: t("theme|Light") }]} />
+            <span className="hint">{t("Dark and Light pick this theme's other version, or Black & White's when it has none.")}</span>
           </div>
         </div>
       </section>
       <div className="thm-bar">
-        <h3 className="label">{groups[0]?.[0] ?? "Themes"}</h3>
+        <h3 className="label">{groups[0]?.[0] ?? t("Themes")}</h3>
         <label className="thm-search">
           <Icon name="search" size={12} />
-          <input className="input" type="search" data-no-mic placeholder="Search" aria-label="Search themes" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <input className="input" type="search" data-no-mic placeholder={t("Search")} aria-label={t("Search themes")} value={search} onChange={(e) => setSearch(e.target.value)} />
         </label>
       </div>
       {groups.map(([title, g], i) => (
@@ -73,7 +74,7 @@ export function Appearance() {
           </div>
         </Fragment>
       ))}
-      {!list.length && <p className="hint">No theme matches “{search.trim()}”.</p>}
+      {!list.length && <p className="hint">{t("No theme matches “{search}”.", { search: search.trim() })}</p>}
     </>
   );
 }
@@ -121,13 +122,13 @@ export function ThemeChoices() {
   );
   const grid = { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 8 };
   return (
-    <div role="radiogroup" aria-label="Theme" className="col" style={{ gap: 20 }}>
+    <div role="radiogroup" aria-label={t("Theme")} className="col" style={{ gap: 20 }}>
       <section className="section">
-        <h2>Gitnetix Original themes</h2>
+        <h2>{t("Gitnetix Original themes")}</h2>
         <div style={grid}>
           {card(
             "system",
-            "System",
+            t("theme|System"),
             <span className="row" style={{ gap: 4, margin: 0 }}>
               {(["dark", "light"] as const).map((m) => <Swatch key={m} t={resolveTheme("system", m)} />)}
             </span>,
@@ -136,7 +137,7 @@ export function ThemeChoices() {
         </div>
       </section>
       <section className="section">
-        <h2>Other popular themes</h2>
+        <h2>{t("Other popular themes")}</h2>
         <div style={grid}>{THEMES.filter((t) => !original(t)).map((t) => card(t.id, t.name, <Swatch t={t} />))}</div>
       </section>
     </div>
@@ -156,7 +157,7 @@ function Swatch({ t }: { t: Theme }) {
 }
 
 /** Each animation acted out in small, by id: shapes standing for the part of the app that moves. */
-const DEMOS: Record<string, ReactNode> = {
+const demos = (): Record<string, ReactNode> => ({
   path: <i className="anim-d-line" />,
   shine: (
     <span className="anim-d-name">
@@ -167,19 +168,19 @@ const DEMOS: Record<string, ReactNode> = {
     <span className="anim-d-push">
       <span className="anim-d-btn">
         <Icon name="push" size={12} />
-        Push 2
+        {tn(2, "Push {n}", "Push {n}")}
       </span>
     </span>
   ),
   wip: (
     <span className="anim-d-wip">
-      <span>WIP 3</span>
+      <span>{t("WIP {n}", { n: 3 })}</span>
     </span>
   ),
   activity: (
     <span className="anim-d-act">
       <i />
-      Agent working
+      {t("Agent working")}
     </span>
   ),
   tabs: (
@@ -216,20 +217,21 @@ const DEMOS: Record<string, ReactNode> = {
   ),
   seg: (
     <span className="anim-d-hl">
-      <span>Workspace</span>
-      <span>Tickets</span>
-      <span>Releases</span>
+      <span>{t("Workspace")}</span>
+      <span>{t("Tickets")}</span>
+      <span>{t("Releases")}</span>
     </span>
   ),
   tooltips: (
     <span className="anim-d-tip">
-      <span>Copy the path</span>
+      <span>{t("Copy the path")}</span>
       <b />
     </span>
   ),
   chevrons: (
     <span className="anim-d-fold">
-      <Icon name="chevronRight" size={12} />3 commits
+      <Icon name="chevronRight" size={12} />
+      {tn(3, "{n} commit", "{n} commits")}
     </span>
   ),
   wave: (
@@ -239,17 +241,18 @@ const DEMOS: Record<string, ReactNode> = {
       ))}
     </span>
   ),
-};
+});
 
 /** Every animation playing in its own small stage, with its switch: a turned-off one stops and fades, so the page shows what you get. */
 export function Animations() {
   const { off, toggle, setAll } = useAnimations();
+  const demo = demos();
   return (
     <>
       <div className="anim-bar">
-        <p className="hint">For every project. With reduced motion on in your system settings, they all stay off.</p>
-        <button className="btn" disabled={off.length === 0} onClick={() => setAll(true)}>Turn all on</button>
-        <button className="btn" disabled={off.length === ANIMATIONS.length} onClick={() => setAll(false)}>Turn all off</button>
+        <p className="hint">{t("For every project. With reduced motion on in your system settings, they all stay off.")}</p>
+        <button className="btn" disabled={off.length === 0} onClick={() => setAll(true)}>{t("Turn all on")}</button>
+        <button className="btn" disabled={off.length === ANIMATIONS.length} onClick={() => setAll(false)}>{t("Turn all off")}</button>
       </div>
       <div className="anim-grid">
         {ANIMATIONS.map((a) => {
@@ -257,7 +260,7 @@ export function Animations() {
           return (
             <label key={a.id} className={`anim-card${on ? "" : " off"}`} data-tip={a.hint}>
               <span className="anim-stage" aria-hidden="true">
-                {DEMOS[a.id]}
+                {demo[a.id]}
               </span>
               <span className="anim-row">
                 <span className="anim-name">{a.label}</span>
@@ -278,20 +281,20 @@ export function Notifications() {
   const sw = (k: keyof Notify, label: string, tip: string) => <SheetSwitch label={label} tip={tip} on={on[k]} flip={() => set({ ...on, [k]: !on[k] })} />;
   return (
     <div className="sheet-stack">
-      <SheetBox title="Tell me about" sub="every project">
+      <SheetBox title={t("Tell me about")} sub={t("every project")}>
         <div className="sheet-col">
-          {sw("prs", "New pull requests", "A pull request someone else opens: a red dot on it and a system notification")}
-          {sw("ready", "My pull requests ready to merge", "One of yours approved, with its checks passed and no conflict: a red dot on it and a system notification")}
-          {sw("tickets", "New tickets", "A ticket new in your Tickets list, but the ones you created: a red dot on it and a system notification")}
-          {sw("comments", "Comments", "Someone else comments a ticket of your Tickets list or one of your pull requests: a red dot on it and a system notification. Asana tickets don't tell")}
-          {sw("agents", "Agents", "An agent is done, failed, hit a usage limit or waits for you: a system notification")}
-          {sw("update", "Gitnetix updates", "A newer version: a red dot on the settings gear and a prompt at launch. Check and update in Settings still works")}
+          {sw("prs", t("New pull requests"), t("A pull request someone else opens: a red dot on it and a system notification"))}
+          {sw("ready", t("My pull requests ready to merge"), t("One of yours approved, with its checks passed and no conflict: a red dot on it and a system notification"))}
+          {sw("tickets", t("New tickets"), t("A ticket new in your Tickets list, but the ones you created: a red dot on it and a system notification"))}
+          {sw("comments", t("Comments"), t("Someone else comments on a ticket of your Tickets list or on one of your pull requests: a red dot on it and a system notification. Asana doesn't say when its tickets get comments"))}
+          {sw("agents", t("Agents"), t("An agent is done, failed, hit a usage limit or waits for you: a system notification"))}
+          {sw("update", t("Gitnetix updates"), t("A newer version: a red dot on the settings gear and a prompt at launch. Check and update in Settings still works"))}
         </div>
       </SheetBox>
-      <SheetBox title="Where">
+      <SheetBox title={t("Where")}>
         <div className="sheet-col">
-          {sw("tabs", "Dots on project and page tabs", "Off, the red dots show only inside Pull requests and Tickets: on the filters and the new rows")}
-          {sw("os", "System notifications", isLocal ? "Notifications from your computer, even while Gitnetix is behind other windows. Off, only the red dots tell" : "A buzz and a message while this page is open. Off, only the red dots tell")}
+          {sw("tabs", t("Dots on project and page tabs"), t("Off, the red dots show only inside Pull requests and Tickets: on the filters and the new rows"))}
+          {sw("os", t("System notifications"), isLocal ? t("Notifications from your computer, even while Gitnetix is behind other windows. Off, only the red dots tell") : t("A buzz and a message while this page is open. Off, only the red dots tell"))}
         </div>
       </SheetBox>
     </div>
@@ -310,47 +313,47 @@ export function DictationSection({ open }: { open: (id: string) => void }) {
   const provider = ai?.providers.find((p) => p.info.id === (route?.provider || ai.defaultProvider));
   const modelId = route?.model || provider?.conf?.model;
   const model = useAiModels(provider?.conf ? provider.info.id : undefined).data?.find((m) => m.id === modelId);
-  const rewriter = provider?.conf ? (model ? `${provider.info.name} · ${model.label}` : provider.info.name) : "No AI set up";
+  const rewriter = provider?.conf ? (model ? `${provider.info.name} · ${model.label}` : provider.info.name) : t("No AI set up");
   return (
     <>
-      <p className="hint dict-lead">Speak into any text box. Press the shortcut or click the mic at the right of the box to start listening, then press either again or Stop to put the words in.</p>
+      <p className="hint dict-lead">{t("Speak into any text box. Press the shortcut or click the mic at the right of the box to start listening, then press either again or Stop to put the words in.")}</p>
       <div className="dict-grid">
-        <SheetBox title="Dictating" sub="every project">
+        <SheetBox title={t("Dictating")} sub={t("every project")}>
           <div className="sheet-col">
-            <SheetRow label="Shortcut" tip="Click it, then press the new keys. They need Ctrl, Alt or ⌘. Esc keeps the current one.">
+            <SheetRow label={t("Shortcut")} tip={t("Click it, then press the new keys. They need Ctrl, Alt or ⌘. Esc keeps the current one.")}>
               <KeysButton id="dictation" />
             </SheetRow>
             <SheetSwitch
-              label="Rewrite with AI"
-              tip="AI turns what you said into clear, structured text, and fixes misheard names with the project's files, branch, ticket and recent commits. Sends the words and that context to the AI set for “Voice dictation” in AI setup (Ollama stays on this computer). Skipped when no AI is set up."
+              label={t("Rewrite with AI")}
+              tip={t("AI turns what you said into clear, structured text, and fixes misheard names with the project's files, branch, ticket and recent commits. Sends the words and that context to the AI set for “Voice dictation” in AI setup (Ollama stays on this computer). Skipped when no AI is set up.")}
               on={polish}
               flip={() => setUi.mutate({ dictationPolish: !polish })}
             />
-            <SheetLink label="AI that rewrites" tip="The AI set for “Voice dictation” in AI setup" value={rewriter} none={!provider?.conf} onClick={() => open("ai")} />
-            <SheetRow label="Leaves the computer" tip="Without Rewrite with AI, nothing you say leaves the computer">
-              <span className="sheet-v">{polish && provider?.conf && !provider.info.local ? "Your words, to rewrite them" : "Nothing"}</span>
+            <SheetLink label={t("AI that rewrites")} tip={t("The AI set for “Voice dictation” in AI setup")} value={rewriter} none={!provider?.conf} onClick={() => open("ai")} />
+            <SheetRow label={t("Leaves the computer")} tip={t("Without Rewrite with AI, nothing you say leaves the computer")}>
+              <span className="sheet-v">{polish && provider?.conf && !provider.info.local ? t("Your words, to rewrite them") : t("Nothing")}</span>
             </SheetRow>
           </div>
         </SheetBox>
-        <SheetBox title="Speech model" sub="on this computer">
+        <SheetBox title={t("Speech model")} sub={t("on this computer")}>
           <div className="sheet-col">
-            <SheetRow label="Model">
+            <SheetRow label={t("Model")}>
               <span className="sheet-v">Parakeet Ultra</span>
             </SheetRow>
-            <SheetRow label="Languages" tip="English, French and 23 more European languages, even mixed in one sentence">
-              <span className="sheet-v">English, French + 23 more</span>
+            <SheetRow label={t("Languages")} tip={t("English, French, German, Spanish and 21 more European languages, even mixed in one sentence. Not Japanese or Chinese")}>
+              <span className="sheet-v">{t("English, French + 23 more")}</span>
             </SheetRow>
-            <SheetRow label="Download" tip="The first dictation downloads the speech model">
-              <span className="sheet-v">740 MB, the first time</span>
+            <SheetRow label={t("noun|Download")} tip={t("The first dictation downloads the speech model")}>
+              <span className="sheet-v">{t("740 MB, the first time")}</span>
             </SheetRow>
-            <SheetRow label="From">
+            <SheetRow label={t("download|From")}>
               <span className="sheet-v">Hugging Face</span>
             </SheetRow>
           </div>
         </SheetBox>
       </div>
       <p className="hint dict-credit">
-        Parakeet Ultra by Moondream, built on NVIDIA Parakeet TDT 0.6B v3, both under CC BY 4.0 (<span className="mono">creativecommons.org/licenses/by/4.0</span>), quantized to 8 bits for transcribe.cpp.
+        {tx("Parakeet Ultra by Moondream, built on NVIDIA Parakeet TDT 0.6B v3, both under CC BY 4.0 ({license}), quantized to 8 bits for transcribe.cpp.", { license: <span className="mono">creativecommons.org/licenses/by/4.0</span> })}
       </p>
     </>
   );
@@ -361,8 +364,8 @@ export function DictationKeys() {
   return (
     <li className="list-row">
       <span className="col grow" style={{ gap: 2 }}>
-        <span style={{ fontWeight: 500 }}>Shortcut</span>
-        <span className="hint">Click it, then press the new keys. They need Ctrl, Alt or ⌘. Esc keeps the current one.</span>
+        <span style={{ fontWeight: 500 }}>{t("Shortcut")}</span>
+        <span className="hint">{t("Click it, then press the new keys. They need Ctrl, Alt or ⌘. Esc keeps the current one.")}</span>
       </span>
       <KeysButton id="dictation" />
     </li>
@@ -404,13 +407,13 @@ function KeysButton({ id }: { id: string }) {
   // Another shortcut may have taken the default since: then Reset says so and listens for other keys instead.
   const reset = () => {
     const by = usedBy(DEFAULTS[id], id, keys);
-    if (by) listen(`${showKeys(DEFAULTS[id])} is ${by}`);
+    if (by) listen(t("{keys} is {shortcut}", { keys: showKeys(DEFAULTS[id]), shortcut: by }));
     else setKeys(id, "");
   };
   return (
     <>
       {keys[id] !== DEFAULTS[id] && (
-        <button className="btn btn-ghost btn-icon btn-sm keys-reset" aria-label={`Reset ${label} to ${showKeys(DEFAULTS[id])}`} data-tip={`Back to ${showKeys(DEFAULTS[id])}`} onClick={reset}>
+        <button className="btn btn-ghost btn-icon btn-sm keys-reset" aria-label={t("Reset {shortcut} to {keys}", { shortcut: label ?? "", keys: showKeys(DEFAULTS[id]) })} data-tip={t("Back to {keys}", { keys: showKeys(DEFAULTS[id]) })} onClick={reset}>
           <Icon name="undo" size={12} />
         </button>
       )}
@@ -419,7 +422,7 @@ function KeysButton({ id }: { id: string }) {
         data-keys-input
         className="keys-input"
         aria-pressed={picking}
-        aria-label={picking ? taken || `Press the new keys for ${label}` : `${label}: ${showKeys(keys[id])}. Press to change`}
+        aria-label={picking ? taken || t("Press the new keys for {shortcut}", { shortcut: label ?? "" }) : t("{shortcut}: {keys}. Press to change", { shortcut: label ?? "", keys: showKeys(keys[id]) })}
         onClick={() => listen()}
         onBlur={stop}
         onKeyDown={(e) => {
@@ -433,7 +436,7 @@ function KeysButton({ id }: { id: string }) {
           if (!combo) return;
           e.preventDefault();
           const by = usedBy(combo, id, keys);
-          if (by) return setTaken(`${showKeys(combo)} is ${by}`);
+          if (by) return setTaken(t("{keys} is {shortcut}", { keys: showKeys(combo), shortcut: by }));
           setKeys(id, combo);
           stop();
         }}
@@ -442,7 +445,7 @@ function KeysButton({ id }: { id: string }) {
           <span className={taken ? "keys-taken" : "keys-wait"}>
             {taken || (
               <>
-                Press the new keys <span className="faint">Esc keeps {showKeys(keys[id])}</span>
+                {t("Press the new keys")} <span className="faint">{t("Esc keeps {keys}", { keys: showKeys(keys[id]) })}</span>
               </>
             )}
           </span>
@@ -461,8 +464,9 @@ export function ShortcutsSection() {
   const changed = SHORTCUTS.filter((s) => keys[s.id] !== DEFAULTS[s.id]);
   // Zoom is the desktop app's: a browser has its own.
   const groups = [...new Set(SHORTCUTS.map((s) => s.group))].filter((g) => isLocal || g !== "Window");
+  const names = groupNames();
   const box = (g: string) => (
-    <SheetBox key={g} title={g}>
+    <SheetBox key={g} title={names[g]}>
       <div className="sheet-col">
         {SHORTCUTS.filter((s) => s.group === g).map((s) => (
           <SheetRow key={s.id} label={s.label} tip={s.hint} className={keys[s.id] !== DEFAULTS[s.id] ? "kbs-changed" : undefined}>
@@ -475,11 +479,11 @@ export function ShortcutsSection() {
   return (
     <>
       <div className="kbs-top">
-        <p className="hint">For every project. Click a shortcut, then press the new keys: they need Ctrl, Alt or ⌘. Esc keeps the one it has.</p>
+        <p className="hint">{t("For every project. Click a shortcut, then press the new keys: they need Ctrl, Alt or ⌘. Esc keeps the one it has.")}</p>
         <PageTools>
           <button className="btn btn-sm" disabled={!changed.length} onClick={() => changed.forEach((s) => setKeys(s.id, ""))}>
             <Icon name="undo" size={12} />
-            Reset all
+            {t("Reset all")}
           </button>
         </PageTools>
       </div>
@@ -488,12 +492,12 @@ export function ShortcutsSection() {
           {groups.slice(0, 2).map(box)}
           <p className="hint kbs-note">
             <Icon name="terminal" size={12} />
-            <span>In a terminal, Ctrl or Alt with a letter stays the shell's, like Ctrl+W to delete a word: add Shift to use such a shortcut from there. In a text box, the arrows move the caret.</span>
+            <span>{t("In a terminal, Ctrl or Alt with a letter stays the shell's, like Ctrl+W to delete a word: add Shift to use such a shortcut from there. In a text box, the arrows move the caret.")}</span>
           </p>
         </div>
         <div className="kbs-stack">
           {groups.slice(2).map(box)}
-          <SheetBox title="Built in" sub="can't be changed">
+          <SheetBox title={t("Built in")} sub={t("can't be changed")}>
             <div className="sheet-col">
               {BUILT_IN.map((b) => (
                 <SheetRow key={b.label} label={b.label} tip={b.hint} className="kbs-lock">

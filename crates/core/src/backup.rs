@@ -13,6 +13,7 @@ use sha2::{Digest, Sha256};
 
 use crate::agents::AgentStatus;
 use crate::error::{Error, Result};
+use crate::msg;
 use crate::vault::DataKey;
 use crate::{account, Gitnetix};
 
@@ -70,7 +71,7 @@ pub fn pack(dir: &Path) -> BTreeMap<String, String> {
 /// profile keeps this computer's own account state. Returns that folder.
 pub fn restore_files(dir: &Path, files: &BTreeMap<String, String>) -> Result<PathBuf> {
     if let Some(bad) = files.keys().find(|n| !allowed(n)) {
-        return Err(Error::Invalid(format!("This backup names a file Gitnetix doesn't restore: {bad}")));
+        return Err(Error::Invalid(msg!("This backup names a file Gitnetix doesn't restore: {bad}", bad)));
     }
     let kept = dir.join(format!("before-restore-{}", chrono::Utc::now().format("%Y%m%d-%H%M%S")));
     for name in files.keys() {
@@ -111,7 +112,7 @@ fn sealed(files: &BTreeMap<String, String>, user: &str, key: &DataKey) -> Result
 }
 
 fn opened(data: &[u8], user: &str, key: &DataKey) -> Result<BTreeMap<String, String>> {
-    let gz = key.open_bytes(&format!("{user}/backup"), data).map_err(|_| Error::Invalid("This backup doesn't open with this account's key".into()))?;
+    let gz = key.open_bytes(&format!("{user}/backup"), data).map_err(|_| Error::Invalid(msg!("This backup doesn't open with this account's key")))?;
     let mut plain = Vec::new();
     flate2::read::GzDecoder::new(&gz[..]).read_to_end(&mut plain)?;
     let v: Value = serde_json::from_slice(&plain)?;
@@ -155,7 +156,7 @@ pub async fn daily(k: &Gitnetix) -> Result<()> {
 pub async fn restore(k: &Gitnetix, id: &str) -> Result<Value> {
     let id = account::hex_id(id)?;
     if k.agents.list().iter().any(|s| s.status == AgentStatus::Running) {
-        return Err(Error::Invalid("Stop the running agents first: a restore replaces their sessions".into()));
+        return Err(Error::Invalid(msg!("Stop the running agents first: a restore replaces their sessions")));
     }
     let (user, account) = account::account_key().await?;
     let data = account::call_raw(Method::GET, &format!("/v1/backups/{id}"), None).await?;

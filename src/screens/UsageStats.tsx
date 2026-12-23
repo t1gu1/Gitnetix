@@ -8,6 +8,7 @@ import { PageTools } from "../components/Sheet";
 import { ErrorBox, Loading, Seg } from "../components/ui";
 import { Icon } from "../components/Icon";
 import { ago, plural } from "../lib/format";
+import { list as listOf, locale, num, t, tn, tx } from "../i18n";
 import { copyToClipboard } from "../lib/toast";
 import { change, type Count, type Day, type ErrorGroup, type ErrorSort, findGroups, type ServerStats, sortGroups, type Stats, type Top, withGroups } from "../lib/usageStats";
 
@@ -38,15 +39,15 @@ export function UsageStats() {
   return (
     <div className="spr use" data-busy={q.isPlaceholderData || undefined}>
       <PageTools>
-        <Seg label="Usage stats view" value={tab} onChange={setTab} options={[{ value: "stats", label: "Stats" }, { value: "errors", label: q.data ? `Errors · ${q.data.totals.errors.toLocaleString()}` : "Errors" }]} />
+        <Seg label={t("Usage stats view")} value={tab} onChange={setTab} options={[{ value: "stats", label: t("Stats") }, { value: "errors", label: q.data ? t("Errors · {n}", { n: num(q.data.totals.errors) }) : t("Errors") }]} />
       </PageTools>
       <div className="row use-bar">
-        <Seg label="Time range" value={days} onChange={setDays} options={RANGES.map((d) => ({ value: d, label: d === "365" ? "1 y" : `${d} d` }))} />
-        <Seg label="Count per" value={by} onChange={setBy} options={[{ value: "day", label: "Days" }, { value: "week", label: "Weeks" }]} />
-        <MenuChoice className="select menu-select use-pick" label="System" value={os} options={[{ value: "", label: "Every system" }, ...Object.entries(OS).map(([value, label]) => ({ value, label }))]} onChange={setOs} />
+        <Seg label={t("Time range")} value={days} onChange={setDays} options={RANGES.map((d) => ({ value: d, label: d === "365" ? t("1 y") : t("{n} d", { n: d }) }))} />
+        <Seg label={t("Count per")} value={by} onChange={setBy} options={[{ value: "day", label: t("Days") }, { value: "week", label: t("Weeks") }]} />
+        <MenuChoice className="select menu-select use-pick" label={t("System")} value={os} options={[{ value: "", label: t("Every system") }, ...Object.entries(OS).map(([value, label]) => ({ value, label }))]} onChange={setOs} />
         {install && (
-          <button className="btn btn-sm" data-tip="Show every install again" onClick={() => setInstall(null)}>
-            <span className="mono">{install.slice(0, 8)}</span> only
+          <button className="btn btn-sm" data-tip={t("Show every install again")} onClick={() => setInstall(null)}>
+            {tx("{id} only", { id: <span className="mono">{install.slice(0, 8)}</span> })}
             <Icon name="close" size={11} />
           </button>
         )}
@@ -65,63 +66,69 @@ interface Filters {
   setView: (v: string) => void;
 }
 
-const per = (by: By) => (by === "week" ? "week" : "day");
 /** A bucket's name: the day, or the week starting that Monday. */
-const when = (d: string, by: By) => (by === "week" ? `Week of ${dayLabel(d)}` : weekday(d));
+const when = (d: string, by: By) => (by === "week" ? t("Week of {date}", { date: dayLabel(d) }) : weekday(d));
+/** The CSV's first column: the day, or the Monday of the week. */
+const bucket = (by: By) => (by === "week" ? t("Week of") : t("Day"));
 
 function StatsTab({ s, f }: { s: Stats; f: Filters }) {
-  const t = s.totals;
+  const tot = s.totals;
   const vs = (now: number, before?: number) => (before === undefined ? {} : change(now, before, f.days));
   const [metric, setMetric] = useState<"users" | "opens" | "newUsers">("users");
   const series: Series[] = {
     users: [
-      { kind: "s2", label: "returning", n: (d: Day) => d.users - d.newUsers },
-      { kind: "s1", label: "new", n: (d: Day) => d.newUsers },
+      { kind: "s2", label: t("chart|returning"), n: (d: Day) => d.users - d.newUsers },
+      { kind: "s1", label: t("chart|new"), n: (d: Day) => d.newUsers },
     ],
-    opens: [{ kind: "s1", label: "starts", n: (d: Day) => d.opens }],
-    newUsers: [{ kind: "s1", label: "new", n: (d: Day) => d.newUsers }],
+    opens: [{ kind: "s1", label: t("chart|starts"), n: (d: Day) => d.opens }],
+    newUsers: [{ kind: "s1", label: t("chart|new"), n: (d: Day) => d.newUsers }],
   }[metric];
-  const name = { users: "Installs", opens: "App starts", newUsers: "New installs" }[metric];
+  const week = f.by === "week";
+  const title = {
+    users: week ? t("Installs per week") : t("Installs per day"),
+    opens: week ? t("App starts per week") : t("App starts per day"),
+    newUsers: week ? t("New installs per week") : t("New installs per day"),
+  }[metric];
   return (
     <>
       <FigStrip
         items={[
-          { label: `Installs, ${f.days} d`, value: String(t.window), ...vs(t.window, s.prev?.window) },
-          { label: "Today", value: String(t.today), sub: `${t.week} in the last 7 days` },
-          { label: "New", value: String(t.newUsers), ...vs(t.newUsers, s.prev?.newUsers) },
-          { label: "Returning", value: String(t.returning), ...vs(t.returning, s.prev?.returning) },
-          { label: "App starts", value: String(t.opens), ...vs(t.opens, s.prev?.opens) },
-          { label: "All time", value: String(t.allTime) },
+          { label: t("Installs, {n} d", { n: f.days }), value: num(tot.window), ...vs(tot.window, s.prev?.window) },
+          { label: t("Today"), value: num(tot.today), sub: tn(tot.week, "{n} in the last 7 days", "{n} in the last 7 days") },
+          { label: t("installs|New"), value: num(tot.newUsers), ...vs(tot.newUsers, s.prev?.newUsers) },
+          { label: t("installs|Returning"), value: num(tot.returning), ...vs(tot.returning, s.prev?.returning) },
+          { label: t("App starts"), value: num(tot.opens), ...vs(tot.opens, s.prev?.opens) },
+          { label: t("All time"), value: num(tot.allTime) },
         ]}
       />
       <Card
-        title={`${name} per ${per(f.by)}`}
-        hint={metric === "users" ? `Each install counts once a ${per(f.by)}. New ones were first seen then.` : metric === "opens" ? "Each time Gitnetix starts." : "Installs first seen then."}
-        rows={[[f.by === "week" ? "Week of" : "Day", "Installs", "New", "Returning", "Starts"], ...s.days.map((d) => [d.day, d.users, d.newUsers, d.users - d.newUsers, d.opens])]}
+        title={title}
+        hint={metric === "users" ? (week ? t("Each install counts once a week. New ones were first seen then.") : t("Each install counts once a day. New ones were first seen then.")) : metric === "opens" ? t("Each time Gitnetix starts.") : t("Installs first seen then.")}
+        rows={[[bucket(f.by), t("Installs"), t("installs|New"), t("installs|Returning"), t("Starts")], ...s.days.map((d) => [d.day, d.users, d.newUsers, d.users - d.newUsers, d.opens])]}
         file={`gitnetix-usage-${f.days}d.csv`}
         right={
           <span className="row use-keys">
             {metric === "users" && (
               <>
-                <Key kind="s2" label="Returning" />
-                <Key kind="s1" label="New" />
+                <Key kind="s2" label={t("installs|Returning")} />
+                <Key kind="s1" label={t("installs|New")} />
               </>
             )}
-            <Seg label="Chart shows" value={metric} onChange={setMetric} options={[{ value: "users", label: "Installs" }, { value: "opens", label: "Starts" }, { value: "newUsers", label: "New" }]} />
+            <Seg label={t("Chart shows")} value={metric} onChange={setMetric} options={[{ value: "users", label: t("Installs") }, { value: "opens", label: t("Starts") }, { value: "newUsers", label: t("installs|New") }]} />
           </span>
         }
       >
-        <Bars days={s.days} by={f.by} series={series} label={name} extra={metric === "users" ? (d) => <span className="muted">{plural(d.opens, "start")}</span> : undefined} />
+        <Bars days={s.days} by={f.by} series={series} label={title} extra={metric === "users" ? (d) => <span className="muted">{tn(d.opens, "{n} start", "{n} starts")}</span> : undefined} />
       </Card>
       <div className="use-grid">
-        <Rows title="Systems" hint="Installs on each" head={["System", "Installs"]} file="gitnetix-usage-systems.csv" items={s.os.map((o) => ({ name: osName(o.os), n: o.users, tip: plural(o.users, "install") }))} />
-        <Rows title="Screens" hint="Screens and dialogs opened most" head={["Where", "Opened"]} file="gitnetix-usage-screens.csv" items={s.views.map(top)} />
-        <Rows title="Actions" hint="Clicks, starts and quits" head={["Action", "Times"]} file="gitnetix-usage-actions.csv" items={s.actions.map(top)} />
+        <Rows title={t("Systems")} hint={t("Installs on each")} head={[t("System"), t("Installs")]} file="gitnetix-usage-systems.csv" items={s.os.map((o) => ({ name: osName(o.os), n: o.users, tip: tn(o.users, "{n} install", "{n} installs") }))} />
+        <Rows title={t("Screens")} hint={t("Screens and dialogs opened most")} head={[t("screen|Where"), t("Opened")]} file="gitnetix-usage-screens.csv" items={s.views.map(top)} />
+        <Rows title={t("Actions")} hint={t("Clicks, starts and quits")} head={[t("Action"), t("Times")]} file="gitnetix-usage-actions.csv" items={s.actions.map(top)} />
       </div>
       <Card
-        title="Latest events"
-        hint={f.install ? `Install ${f.install.slice(0, 8)} only` : "Every install, newest first. Pick an install for its own."}
-        rows={[["When", "Install", "System", "Version", "Action", "Where"], ...s.recent.map((e) => [e.at, e.id, osName(e.os), e.version ?? null, e.action, e.view])]}
+        title={t("Latest events")}
+        hint={f.install ? t("Install {id} only", { id: f.install.slice(0, 8) }) : t("Every install, newest first. Pick an install for its own.")}
+        rows={[[t("When"), t("noun|Install"), t("System"), t("Version"), t("Action"), t("screen|Where")], ...s.recent.map((e) => [e.at, e.id, osName(e.os), e.version ?? null, e.action, e.view])]}
         file="gitnetix-usage-events.csv"
         table={false}
       >
@@ -129,18 +136,18 @@ function StatsTab({ s, f }: { s: Stats; f: Filters }) {
           <table className="table use-events">
             <thead>
               <tr>
-                <th>When</th>
-                <th>Install</th>
-                <th>System</th>
-                <th>Version</th>
-                <th>Action</th>
-                <th>Where</th>
+                <th>{t("When")}</th>
+                <th>{t("noun|Install")}</th>
+                <th>{t("System")}</th>
+                <th>{t("Version")}</th>
+                <th>{t("Action")}</th>
+                <th>{t("screen|Where")}</th>
               </tr>
             </thead>
             <tbody>
               {s.recent.map((e, i) => (
                 <tr key={i}>
-                  <td title={new Date(e.at).toLocaleString("en-US")}>{ago(e.at)}</td>
+                  <td title={new Date(e.at).toLocaleString(locale())}>{ago(e.at)}</td>
                   <td>
                     <InstallButton id={e.id} f={f} />
                   </td>
@@ -152,24 +159,25 @@ function StatsTab({ s, f }: { s: Stats; f: Filters }) {
               ))}
             </tbody>
           </table>
-          {!s.recent.length && <p className="hint">Nothing yet.</p>}
+          {!s.recent.length && <p className="hint">{t("Nothing yet.")}</p>}
         </div>
       </Card>
     </>
   );
 }
 
-const SORTS: { value: ErrorSort; label: string }[] = [
-  { value: "events", label: "Most frequent" },
-  { value: "users", label: "Most installs" },
-  { value: "last", label: "Latest" },
+const sorts = (): { value: ErrorSort; label: string }[] => [
+  { value: "events", label: t("Most frequent") },
+  { value: "users", label: t("Most installs") },
+  { value: "last", label: t("sort|Latest") },
 ];
 
 function ErrorsTab({ s, f }: { s: Stats; f: Filters }) {
   const [find, setFind] = useState("");
   const [sort, setSort] = useState<ErrorSort>("events");
   const [open, setOpen] = useState<string | null>(null);
-  const t = s.totals;
+  const tot = s.totals;
+  const week = f.by === "week";
   const since = Date.now() - f.days * 24 * 3600_000;
   const isNew = (g: ErrorGroup) => Date.parse(g.firstEver) >= since;
   const shown = sortGroups(findGroups(s.errorGroups, find), sort);
@@ -179,40 +187,40 @@ function ErrorsTab({ s, f }: { s: Stats; f: Filters }) {
     <>
       <FigStrip
         items={[
-          { label: `Errors, ${f.days} d`, value: String(t.errors), ...(s.prev ? change(t.errors, s.prev.errors, f.days, false) : {}) },
-          { label: "Different errors", value: String(s.errorTotals.kinds), sub: s.errorGroups.length < s.errorTotals.kinds ? `The ${s.errorGroups.length} most frequent below` : undefined },
-          { label: "Installs hit", value: String(s.errorTotals.users), sub: t.window ? `${Math.round((s.errorTotals.users / t.window) * 100)} % of the ${t.window} seen` : undefined },
-          { label: "New errors", value: String(s.errorTotals.new), sub: "Never met before this range", good: s.errorTotals.new ? false : undefined },
+          { label: t("Errors, {n} d", { n: f.days }), value: num(tot.errors), ...(s.prev ? change(tot.errors, s.prev.errors, f.days, false) : {}) },
+          { label: t("Different errors"), value: num(s.errorTotals.kinds), sub: s.errorGroups.length < s.errorTotals.kinds ? tn(s.errorGroups.length, "The {n} most frequent below", "The {n} most frequent below") : undefined },
+          { label: t("Installs hit"), value: num(s.errorTotals.users), sub: tot.window ? tn(tot.window, "{pct} of the {n} seen", "{pct} of the {n} seen", { pct: num(s.errorTotals.users / tot.window, { style: "percent" }) }) : undefined },
+          { label: t("New errors"), value: num(s.errorTotals.new), sub: t("Never met before this range"), good: s.errorTotals.new ? false : undefined },
         ]}
       />
-      <Card title={`Errors per ${per(f.by)}`} hint={f.view ? `On ${f.view} only` : "Every error met, on every screen."} rows={[[f.by === "week" ? "Week of" : "Day", "Errors"], ...s.days.map((d) => [d.day, d.errors])]} file={`gitnetix-usage-errors-per-${per(f.by)}-${f.days}d.csv`}>
-        <Bars days={s.days} by={f.by} series={[{ kind: "s1", label: "errors", n: (d) => d.errors }]} label="Errors" />
+      <Card title={week ? t("Errors per week") : t("Errors per day")} hint={f.view ? t("On {screen} only", { screen: f.view }) : t("Every error met, on every screen.")} rows={[[bucket(f.by), t("Errors")], ...s.days.map((d) => [d.day, d.errors])]} file={`gitnetix-usage-errors-per-${f.by}-${f.days}d.csv`}>
+        <Bars days={s.days} by={f.by} series={[{ kind: "s1", label: t("chart|errors"), n: (d) => d.errors }]} label={week ? t("Errors per week") : t("Errors per day")} />
       </Card>
       <Card
-        title="Errors"
-        hint={`The same message counts on one row, most frequent first${f.install ? `. Install ${f.install.slice(0, 8)} only` : ""}. Without names, paths or code.`}
+        title={t("Errors")}
+        hint={f.install ? t("The same message counts on one row, most frequent first. Install {id} only. Without names, paths or code.", { id: f.install.slice(0, 8) }) : t("The same message counts on one row, most frequent first. Without names, paths or code.")}
         rows={[
-          ["Times", "Error", "Installs", "First", "Last", "First met by anyone", "Systems", "Screens", "Versions"],
-          ...shown.map((g) => [g.events, g.error, g.users, g.first, g.last, g.firstEver || null, list(g.os, osName), list(g.views), list(g.versions)]),
+          [t("Times"), t("Error"), t("Installs"), t("First"), t("Last"), t("First met by anyone"), t("Systems"), t("Screens"), t("Versions")],
+          ...shown.map((g) => [g.events, g.error, g.users, g.first, g.last, g.firstEver || null, counts(g.os, t("unknown"), osName), counts(g.views, t("unknown")), counts(g.versions, t("unknown"))]),
         ]}
         file={`gitnetix-usage-errors-${f.days}d.csv`}
         table={false}
       >
         <div className="row use-bar">
-          <input className="input use-find" type="search" data-no-mic aria-label="Find in the errors" placeholder="Find in messages and screens" value={find} onChange={(e) => setFind(e.target.value)} />
-          <MenuChoice className="select menu-select use-pick" label="Screen" value={f.view} options={[{ value: "", label: "Every screen" }, ...views.map((v) => ({ value: v.name, label: v.name, hint: String(v.n) }))]} onChange={f.setView} />
-          <Seg label="Sort" value={sort} onChange={setSort} options={SORTS} />
+          <input className="input use-find" type="search" data-no-mic aria-label={t("Find in the errors")} placeholder={t("Find in messages and screens")} value={find} onChange={(e) => setFind(e.target.value)} />
+          <MenuChoice className="select menu-select use-pick" label={t("Screen")} value={f.view} options={[{ value: "", label: t("Every screen") }, ...views.map((v) => ({ value: v.name, label: v.name, hint: String(v.n) }))]} onChange={f.setView} />
+          <Seg label={t("Sort")} value={sort} onChange={setSort} options={sorts()} />
         </div>
         <div className="spr-table-wrap">
           <table className="table use-errs">
             <thead>
               <tr>
-                <th className="num">Times</th>
-                <th>Error</th>
-                <th className="num">Installs</th>
-                <th>Last</th>
-                <th>First</th>
-                <th aria-label="Copy" />
+                <th className="num">{t("Times")}</th>
+                <th>{t("Error")}</th>
+                <th className="num">{t("Installs")}</th>
+                <th>{t("Last")}</th>
+                <th>{t("First")}</th>
+                <th aria-label={t("Copy")} />
               </tr>
             </thead>
             <tbody>
@@ -222,22 +230,22 @@ function ErrorsTab({ s, f }: { s: Stats; f: Filters }) {
                 return (
                   <Fragment key={k}>
                     <tr data-open={on || undefined}>
-                      <td className="num use-err-n">{g.events.toLocaleString()}</td>
+                      <td className="num use-err-n">{num(g.events)}</td>
                       <td className="use-err-msg">
                         <button className="use-err-open" aria-expanded={on} onClick={() => setOpen(on ? null : k)}>
                           <Icon name={on ? "chevronDown" : "chevronRight"} size={11} />
                           <span className="grow">
-                            {g.error ?? <span className="muted">(no message)</span>}
-                            {isNew(g) && <span className="tag use-new">New</span>}
+                            {g.error ?? <span className="muted">{t("(no message)")}</span>}
+                            {isNew(g) && <span className="tag use-new">{t("error|New")}</span>}
                             <span className="hint">{where(g.views)}</span>
                           </span>
                         </button>
                       </td>
                       <td className="num">{g.users}</td>
-                      <td title={new Date(g.last).toLocaleString("en-US")}>{ago(g.last)}</td>
-                      <td title={new Date(g.first).toLocaleString("en-US")}>{ago(g.first)}</td>
+                      <td title={new Date(g.last).toLocaleString(locale())}>{ago(g.last)}</td>
+                      <td title={new Date(g.first).toLocaleString(locale())}>{ago(g.first)}</td>
                       <td>
-                        <button className="btn btn-ghost btn-sm btn-icon" aria-label="Copy this error for an AI" data-tip="Copy this error for an AI" onClick={() => void copyToClipboard(errorReport(g))}>
+                        <button className="btn btn-ghost btn-sm btn-icon" aria-label={t("Copy this error for an AI")} data-tip={t("Copy this error for an AI")} onClick={() => void copyToClipboard(errorReport(g))}>
                           <Icon name="copy" size={13} />
                         </button>
                       </td>
@@ -254,7 +262,7 @@ function ErrorsTab({ s, f }: { s: Stats; f: Filters }) {
               })}
             </tbody>
           </table>
-          {!shown.length && <p className="hint">{s.errorGroups.length ? "No error matches." : "No errors."}</p>}
+          {!shown.length && <p className="hint">{s.errorGroups.length ? t("No error matches.") : t("No errors.")}</p>}
         </div>
       </Card>
     </>
@@ -264,35 +272,37 @@ function ErrorsTab({ s, f }: { s: Stats; f: Filters }) {
 /** One error's breakdown: its count per day, its systems, screens and versions, and its latest events. */
 function ErrorDetail({ g, s, f }: { g: ErrorGroup; s: Stats; f: Filters }) {
   const max = Math.max(1, ...g.days);
+  const n = s.days.length;
+  const span = f.by === "week" ? tn(n, "the last {n} week", "the last {n} weeks") : tn(n, "the last {n} day", "the last {n} days");
   return (
     <div className="use-detail">
       <div>
-        <h3>Per {per(f.by)}</h3>
-        <div className="use-spark" role="img" aria-label={`${plural(g.events, "time")} over ${plural(s.days.length, per(f.by))}`}>
-          {g.days.map((n, i) => (
-            <span key={i} data-tip={`${when(s.days[i].day, f.by)}: ${plural(n, "time")}`} style={{ height: `${(n / max) * 100}%` }} />
+        <h3>{f.by === "week" ? t("Per week") : t("Per day")}</h3>
+        <div className="use-spark" role="img" aria-label={t("{times} over {span}", { times: tn(g.events, "{n} time", "{n} times"), span })}>
+          {g.days.map((k, i) => (
+            <span key={i} data-tip={t("{when}: {times}", { when: when(s.days[i].day, f.by), times: tn(k, "{n} time", "{n} times") })} style={{ height: `${(k / max) * 100}%` }} />
           ))}
         </div>
       </div>
       <div className="use-break">
-        <Breakdown title="Systems" items={g.os} name={osName} />
-        <Breakdown title="Screens" items={g.views} />
-        <Breakdown title="Versions" items={g.versions} />
+        <Breakdown title={t("Systems")} items={g.os} name={osName} />
+        <Breakdown title={t("Screens")} items={g.views} />
+        <Breakdown title={t("Versions")} items={g.versions} />
       </div>
       <table className="table use-events">
         <thead>
           <tr>
-            <th>Latest</th>
-            <th>Install</th>
-            <th>System</th>
-            <th>Version</th>
-            <th>Where</th>
+            <th>{t("sort|Latest")}</th>
+            <th>{t("noun|Install")}</th>
+            <th>{t("System")}</th>
+            <th>{t("Version")}</th>
+            <th>{t("screen|Where")}</th>
           </tr>
         </thead>
         <tbody>
           {g.latest.map((e, i) => (
             <tr key={i}>
-              <td title={new Date(e.at).toLocaleString("en-US")}>{ago(e.at)}</td>
+              <td title={new Date(e.at).toLocaleString(locale())}>{ago(e.at)}</td>
               <td>
                 <InstallButton id={e.id} f={f} />
               </td>
@@ -315,13 +325,13 @@ function Breakdown({ title, items, name = (s) => s }: { title: string; items: Co
         <ul>
           {items.map((c) => (
             <li key={c.name}>
-              <span className="ellipsis">{c.name ? name(c.name) : <span className="muted">Unknown</span>}</span>
+              <span className="ellipsis">{c.name ? name(c.name) : <span className="muted">{t("Unknown")}</span>}</span>
               <span className="mono">{c.n}</span>
             </li>
           ))}
         </ul>
       ) : (
-        <p className="hint">Unknown</p>
+        <p className="hint">{t("Unknown")}</p>
       )}
     </div>
   );
@@ -329,35 +339,36 @@ function Breakdown({ title, items, name = (s) => s }: { title: string; items: Co
 
 function InstallButton({ id, f }: { id: string; f: Filters }) {
   return (
-    <button className="btn btn-ghost btn-sm mono" aria-pressed={f.install === id} data-tip="Only this install's events and errors" onClick={() => f.setInstall(f.install === id ? null : id)}>
+    <button className="btn btn-ghost btn-sm mono" aria-pressed={f.install === id} data-tip={t("Only this install's events and errors")} onClick={() => f.setInstall(f.install === id ? null : id)}>
       {id.slice(0, 8)}
     </button>
   );
 }
 
-/** "Systems: macOS (3), Linux (1)", unknown ones last as "unknown". */
-const list = (cs: Count[], name = (s: string) => s) => cs.map((c) => `${c.name ? name(c.name) : "unknown"} (${c.n})`).join(", ");
+/** "macOS (3), Linux (1)", a missing name as `unknown`. */
+const counts = (cs: Count[], unknown: string, name = (s: string) => s) => cs.map((c) => `${c.name ? name(c.name) : unknown} (${c.n})`).join(", ");
 /** Where an error was met: its main screen, and how many others. */
 const where = (vs: Count[]) => {
   const named = vs.filter((v) => v.name);
-  return named.length ? `${named[0].name}${named.length > 1 ? ` and ${plural(named.length - 1, "other screen")}` : ""}` : "";
+  const others = named.length - 1;
+  return !named.length ? "" : others ? tn(others, "{screen} and {n} other screen", "{screen} and {n} other screens", { screen: named[0].name }) : named[0].name;
 };
 
-/** One error as plain text an AI can read with no other context: what each field is, and what the app hid. */
+/** One error as plain text an AI can read with no other context: what each field is, and what the app hid. English, like every text for AI. */
 export const errorReport = (g: ErrorGroup) =>
   [
     "Users of Gitnetix (a desktop Git app: Tauri, a Rust engine, a React window) met this error.",
     `Error: ${g.error ?? "(no message)"}`,
     `Met ${plural(g.events, "time")} by ${plural(g.users, "install")} (anonymous random ids), from ${g.first} to ${g.last} (UTC).${g.firstEver ? ` First met by anyone: ${g.firstEver}.` : ""}`,
-    `Where in the app: ${list(g.views) || "unknown"} (the screen, then any dialogs open over it, separated by " / ")`,
-    `Systems: ${list(g.os, osName)}`,
-    `App versions: ${list(g.versions) || "unknown"} ("dev" is a build of the source)`,
+    `Where in the app: ${counts(g.views, "unknown") || "unknown"} (the screen, then any dialogs open over it, separated by " / ")`,
+    `Systems: ${counts(g.os, "unknown", osName)}`,
+    `App versions: ${counts(g.versions, "unknown") || "unknown"} ("dev" is a build of the source)`,
     "",
     'Before sending it, the app replaced the user\'s data in the message with "…": quoted names, paths, links, emails, @logins, #numbers and hashes.',
     '"<action> failed after <n>ms: <reason>" means the engine action <action> (an RPC in crates/core/src/rpc.rs) failed with <reason>. Any other message is the engine\'s own log line or an error in the window.',
   ].join("\n");
 
-const top = (x: Top) => ({ name: x.name, n: x.events, tip: `${x.name}: ${plural(x.events, "time")}, by ${plural(x.users, "install")}` });
+const top = (x: Top) => ({ name: x.name, n: x.events, tip: t("{name}: {times}, by {installs}", { name: x.name, times: tn(x.events, "{n} time", "{n} times"), installs: tn(x.users, "{n} install", "{n} installs") }) });
 
 type Series = { kind: string; label: string; n: (d: Day) => number };
 
@@ -370,19 +381,19 @@ function Bars({ days, by, series, label, extra }: { days: Day[]; by: By; series:
   const hover = hd >= 0 ? days[hd] : null;
   const labels = Math.min(n, 7);
   return (
-    <div className="chart spr-chart" role="group" aria-label={`${label} per ${per(by)} over the last ${plural(n, per(by))}`}>
+    <div className="chart spr-chart" role="group" aria-label={by === "week" ? tn(n, "{title}, the last {n} week", "{title}, the last {n} weeks", { title: label }) : tn(n, "{title}, the last {n} day", "{title}, the last {n} days", { title: label })}>
       <div className="chart-y">{ticks(max).map((t) => <span key={t.top} style={{ top: `${t.top}%` }}>{t.v}</span>)}</div>
       <div className="chart-plot spr-plot" style={{ gap: n <= 30 ? 4 : 1 }} onMouseLeave={() => setHd(-1)}>
         {ticks(max).map((t) => <div key={t.top} className="chart-grid" style={{ top: `${t.top}%` }} />)}
         {days.map((d, i) => (
-          <div key={d.day} className="use-col" role="img" aria-label={`${when(d.day, by)}: ${series.map((x) => `${x.n(d)} ${x.label}`).join(", ")}`} onMouseEnter={() => setHd(i)}>
+          <div key={d.day} className="use-col" role="img" aria-label={t("{when}: {what}", { when: when(d.day, by), what: listOf(series.map((x) => `${num(x.n(d))} ${x.label}`)) })} onMouseEnter={() => setHd(i)}>
             {series.map((x) => x.n(d) > 0 && <span key={x.label} className={x.kind} style={{ height: `${(x.n(d) / max) * 100}%` }} />)}
           </div>
         ))}
         {hover && (
           <div className="chart-tip" style={tipAt(hd, n) as CSSProperties}>
             <strong>{when(hover.day, by)}</strong>
-            {series.map((x) => <TipRow key={x.label} kind={x.kind} value={String(x.n(hover))} label={x.label} />)}
+            {series.map((x) => <TipRow key={x.label} kind={x.kind} value={num(x.n(hover))} label={x.label} />)}
             {extra?.(hover)}
           </div>
         )}
@@ -411,7 +422,7 @@ function Rows({ title, hint, head, file, items }: { title: string; hint: string;
       hint={hint}
       rows={[head, ...items.map((i) => [i.name, i.n])]}
       file={file}
-      right={items.length > 10 && <button className="btn btn-sm btn-ghost" onClick={() => setAll(!all)}>{all ? "Top 10" : `All ${items.length}`}</button>}
+      right={items.length > 10 && <button className="btn btn-sm btn-ghost" onClick={() => setAll(!all)}>{all ? t("Top 10") : tn(items.length, "rows|All {n}", "rows|All {n}")}</button>}
     >
       <div className="use-rows">
         {(all ? items : items.slice(0, 10)).map((i) => (
@@ -423,7 +434,7 @@ function Rows({ title, hint, head, file, items }: { title: string; hint: string;
             <span className="ana-n">{i.n}</span>
           </div>
         ))}
-        {!items.length && <p className="hint">Nothing yet.</p>}
+        {!items.length && <p className="hint">{t("Nothing yet.")}</p>}
       </div>
     </Card>
   );

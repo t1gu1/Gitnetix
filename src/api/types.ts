@@ -518,7 +518,7 @@ export interface Route {
   provider?: string | null;
   model?: string | null;
   effort?: string | null;
-  /** Agents only: how their actions get approved (`PERMISSIONS`). Empty = Bypass. */
+  /** Agents only: how their actions get approved (`permissions()` in AgentPicker.tsx). Empty = Bypass. */
   permission?: string | null;
   /** Claude agents only: Claude Code's ultracode. */
   ultracode?: boolean | null;
@@ -1017,7 +1017,8 @@ export interface CriteriaCheck {
 
 export interface Analytics {
   rangeDays: number;
-  kpis: { label: string; value: string; delta: string }[];
+  /** Key figures as numbers. `value` null: no release in the range (lead time); `delta` null: none in the range before. */
+  kpis: { id: "releases" | "leadTime" | "merges" | "commits"; value: number | null; delta: number | null }[];
   days: { date: string; weekend: boolean; total: number; authors: [string, number][]; subjects: string[] }[];
   releases: { project: string; version: string; shipped: string; features: number; fixes: number; leadDays: number; leadHours: number; aiPct: number; featureTitles: string[]; fixTitles: string[]; branches: string[] }[];
   /** Everyone who committed in the range and the one before, picked or not. `emails`: lowercased and sorted. */

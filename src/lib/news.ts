@@ -1,5 +1,5 @@
 import type { PrDetail, PrSummary, Ticket } from "../api/types";
-import { plural } from "./format";
+import { t, tn } from "../i18n";
 
 /** The pages whose tab shows a dot for news. */
 export type NewsPage = "prs" | "tickets";
@@ -127,20 +127,20 @@ export function step(
   const isOpen = (p: PrSummary) => p.state === "open" || p.state === "draft";
   if (now.prs) {
     const fresh = was.pr === null || !on.prs ? [] : now.prs.filter((p) => p.number > was.pr! && !p.mine && isOpen(p));
-    tell("prs", fresh.map((p) => `New pull request #${p.number}: ${p.title}`), plural(fresh.length, "new pull request"));
+    tell("prs", fresh.map((p) => t("New pull request #{number}: {title}", { number: p.number, title: p.title })), tn(fresh.length, "{n} new pull request", "{n} new pull requests"));
     prs.push(...fresh.map((p) => p.number));
     seen.pr = Math.max(was.pr ?? 0, ...now.prs.map((p) => p.number));
   }
   if (now.ready) {
     const fresh = was.ready === null || !on.ready ? [] : now.ready.filter((p) => !was.ready!.includes(p.number));
-    tell("prs", fresh.map((p) => `#${p.number} ${p.title} is ready to merge`), `${plural(fresh.length, "pull request")} ready to merge`);
+    tell("prs", fresh.map((p) => t("#{number} {title} is ready to merge", { number: p.number, title: p.title })), tn(fresh.length, "{n} pull request ready to merge", "{n} pull requests ready to merge"));
     prs.push(...fresh.map((p) => p.number));
     seen.ready = now.ready.map((p) => p.number);
   }
   if (now.talk) {
     const said = was.prComments;
     const fresh = said === null || !on.comments ? [] : now.talk.filter((x) => said[x.pr.number] !== undefined && x.at > said[x.pr.number]);
-    tell("prs", fresh.map((x) => `New comment on #${x.pr.number}: ${x.pr.title}`), `New comments on ${plural(fresh.length, "pull request")}`);
+    tell("prs", fresh.map((x) => t("New comment on #{number}: {title}", { number: x.pr.number, title: x.pr.title })), tn(fresh.length, "New comments on {n} pull request", "New comments on {n} pull requests"));
     prs.push(...fresh.map((x) => x.pr.number));
     seen.prComments = Object.fromEntries(now.talk.map((x) => [x.pr.number, x.at]));
   }
@@ -148,10 +148,10 @@ export function step(
     const quiet = was.tickets === null || was.filter !== now.filter;
     // The user's own are not news: they just made them. Someone else's comment on them is.
     const fresh = quiet || !on.tickets ? [] : now.tickets.filter((t) => !was.tickets!.includes(t.key) && !t.byMe);
-    tell("tickets", fresh.map((t) => `New ticket ${t.key}: ${t.title}`), plural(fresh.length, "new ticket"));
+    tell("tickets", fresh.map((x) => t("New ticket {key}: {title}", { key: x.key, title: x.title })), tn(fresh.length, "{n} new ticket", "{n} new tickets"));
     const said = was.ticketComments;
     const talked = quiet || said === null || !on.comments ? [] : now.tickets.filter((t) => said[t.key] !== undefined && (t.othersCommentAt ?? "") > said[t.key]);
-    tell("tickets", talked.map((t) => `New comment on ${t.key}: ${t.title}`), `New comments on ${plural(talked.length, "ticket")}`);
+    tell("tickets", talked.map((x) => t("New comment on {key}: {title}", { key: x.key, title: x.title })), tn(talked.length, "New comments on {n} ticket", "New comments on {n} tickets"));
     tickets.push(...fresh.map((t) => t.key), ...talked.map((t) => t.key));
     seen.tickets = [...new Set([...now.tickets.map((t) => t.key), ...(was.tickets ?? [])])].slice(0, KEEP);
     seen.ticketComments = Object.fromEntries(now.tickets.map((t) => [t.key, t.othersCommentAt ?? ""]));

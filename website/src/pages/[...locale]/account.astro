@@ -3,21 +3,26 @@
 // ?checkout=cancel after Checkout, nothing after the billing portal). Sign in with GitHub (the back-end's device flow), the plan,
 // Stripe's checkout and billing portal, and Team for each enterprise. Encryption, sync, backups and phones stay in the app:
 // they need keys only the account's computers hold.
-import Base from '../layouts/Base.astro';
-import { u } from '../lib/changelog';
+import Base from '../../layouts/Base.astro';
+import { localePaths } from '../../lib/i18n';
+import { to } from '../../lib/pageLang';
+import { t } from '../../lib/t';
+import source from './account.astro?raw';
+
+export const getStaticPaths = localePaths;
 
 // `bun run dev [dev|prod]` sets it (scripts/dev.mjs); the GitHub Pages build has none and gets production.
 const api = import.meta.env.GITNETIX_API_URL || 'https://api.gitnetix.app';
 ---
-<Base title="Your Gitnetix account" description="Sign in with GitHub to see your Gitnetix plan, subscribe to Pro or Team, and manage billing." noindex>
-<section id="acct" class="acct" aria-labelledby="acct-h" data-api={api} data-pricing={u('pricing/')}>
+<Base title={t("Your Gitnetix account")} description={t("Sign in with GitHub to see your Gitnetix plan, subscribe to Pro or Team, and manage billing.")} noindex texts={[source]}>
+<section id="acct" class="acct" aria-labelledby="acct-h" data-api={api} data-pricing={to('pricing/')}>
 <div>
-<p class="eyebrow">Gitnetix account</p>
-<h1 id="acct-h" class="display">Your account.</h1>
+<p class="eyebrow">{t("Gitnetix account")}</p>
+<h1 id="acct-h" class="display">{t("Your account.")}</h1>
 </div>
 <p id="acct-note" class="box acct-note" role="status" hidden></p>
-<div id="acct-body"><p class="acct-hint">Loading…</p></div>
-<noscript><p class="acct-err">This page needs JavaScript. You can also manage your account in Gitnetix, in Settings, Gitnetix account.</p></noscript>
+<div id="acct-body"><p class="acct-hint">{t("Loading…")}</p></div>
+<noscript><p class="acct-err">{t("This page needs JavaScript. You can also manage your account in Gitnetix, in Settings, Gitnetix account.")}</p></noscript>
 </section>
 </Base>
 
@@ -55,6 +60,8 @@ const api = import.meta.env.GITNETIX_API_URL || 'https://api.gitnetix.app';
 </style>
 
 <script>
+  import { locale, t, tn, usd } from '../../lib/t';
+
   type Tokens = { accessToken: string; refreshToken: string; expiresAt: number };
   type Billing = { plan: 'free' | 'pro' | 'team'; status: string | null; seats: number | null; currentPeriodEnd: string | null };
   type Role = 'owner' | 'admin' | 'member' | 'viewer';
@@ -67,6 +74,8 @@ const api = import.meta.env.GITNETIX_API_URL || 'https://api.gitnetix.app';
   const API = root.dataset.api!.replace(/\/+$/, '');
   // Per tab: a closed tab signs the page out, and the session never sits in the browser for weeks.
   const KEY = 'gnx-account';
+  // The page left for Stripe, which always comes back to the English one.
+  const LEFT = 'gnx-account-left';
 
   class Failed extends Error {
     constructor(public status: number, message: string) { super(message); }
@@ -74,11 +83,11 @@ const api = import.meta.env.GITNETIX_API_URL || 'https://api.gitnetix.app';
 
   let tokens: Tokens | null = null;
   try { tokens = JSON.parse(sessionStorage.getItem(KEY) ?? 'null'); } catch {}
-  const save = (t: Tokens | null) => {
-    tokens = t;
-    try { t ? sessionStorage.setItem(KEY, JSON.stringify(t)) : sessionStorage.removeItem(KEY); } catch {}
+  const save = (next: Tokens | null) => {
+    tokens = next;
+    try { next ? sessionStorage.setItem(KEY, JSON.stringify(next)) : sessionStorage.removeItem(KEY); } catch {}
   };
-  const keep = (t: { accessToken: string; refreshToken: string; expiresIn: number }) => save({ accessToken: t.accessToken, refreshToken: t.refreshToken, expiresAt: Date.now() + t.expiresIn * 1000 });
+  const keep = (r: { accessToken: string; refreshToken: string; expiresIn: number }) => save({ accessToken: r.accessToken, refreshToken: r.refreshToken, expiresAt: Date.now() + r.expiresIn * 1000 });
 
   async function send(method: string, path: string, data?: unknown, token?: string) {
     let r: Response;
@@ -89,10 +98,10 @@ const api = import.meta.env.GITNETIX_API_URL || 'https://api.gitnetix.app';
         body: data === undefined ? undefined : JSON.stringify(data),
       });
     } catch {
-      throw new Failed(0, "Can't reach the Gitnetix server. Check your connection and try again.");
+      throw new Failed(0, t("Can't reach the Gitnetix server. Check your connection and try again."));
     }
     const out = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Failed(r.status, out.message ?? `The Gitnetix server answered ${r.status}`);
+    if (!r.ok) throw new Failed(r.status, out.message ?? t("The Gitnetix server answered {status}", { status: r.status }));
     return out;
   }
 
@@ -104,7 +113,7 @@ const api = import.meta.env.GITNETIX_API_URL || 'https://api.gitnetix.app';
       .finally(() => (refreshing = null)));
 
   async function call(method: string, path: string, data?: unknown) {
-    if (!tokens) throw new Failed(401, 'Signed out');
+    if (!tokens) throw new Failed(401, t("Signed out"));
     if (Date.now() > tokens.expiresAt - 30_000) await refresh();
     try {
       return await send(method, path, data, tokens!.accessToken);
@@ -142,12 +151,13 @@ const api = import.meta.env.GITNETIX_API_URL || 'https://api.gitnetix.app';
     const under = (k: Kid) => k instanceof HTMLElement && k.classList.contains('acct-hint');
     return el('div', { class: 'acct-row' }, el('dt', {}, label), el('dd', {}, ...kids.filter((k) => !under(k))), ...kids.filter(under));
   };
-  const day = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+  const day = (iso: string) => new Date(iso).toLocaleDateString(locale(), { month: 'long', day: 'numeric', year: 'numeric' });
   const admin = (r: Role) => r === 'owner' || r === 'admin';
 
   /** A Stripe page, or GitHub's: only https, whatever the server sends. */
   const go = (url: string) => {
-    if (!/^https:\/\//.test(url)) throw new Failed(0, 'The Gitnetix server sent a link that is not https');
+    if (!/^https:\/\//.test(url)) throw new Failed(0, t("The Gitnetix server sent a link that is not https"));
+    try { sessionStorage.setItem(LEFT, location.pathname); } catch {}
     location.assign(url);
   };
 
@@ -206,7 +216,7 @@ const api = import.meta.env.GITNETIX_API_URL || 'https://api.gitnetix.app';
           return load();
         }
       }
-      throw new Failed(0, 'The code ran out before GitHub was approved. Sign in again.');
+      throw new Failed(0, t("The code ran out before GitHub was approved. Sign in again."));
     } catch (e) {
       if (id !== flow) return;
       device = null;
@@ -232,21 +242,21 @@ const api = import.meta.env.GITNETIX_API_URL || 'https://api.gitnetix.app';
     if (device) {
       const d = device;
       return el('div', { class: 'box acct-sign' },
-        el('p', { class: 'acct-lead' }, 'Enter this code on GitHub:'),
-        el('p', { class: 'acct-code', 'aria-label': `Code ${d.userCode.split('').join(' ')}` }, d.userCode),
+        el('p', { class: 'acct-lead' }, t("Enter this code on GitHub:")),
+        el('p', { class: 'acct-code', 'aria-label': t("Code {code}", { code: d.userCode.split('').join(' ') }) }, d.userCode),
         el('div', { class: 'acct-acts' },
-          /^https:\/\//.test(d.verificationUri) && el('a', { class: 'btn-p', href: d.verificationUri, target: '_blank', rel: 'noopener' }, 'Open GitHub'),
-          btn('Copy code', () => navigator.clipboard?.writeText(d.userCode)),
-          btn('Cancel', cancel),
+          /^https:\/\//.test(d.verificationUri) && el('a', { class: 'btn-p', href: d.verificationUri, target: '_blank', rel: 'noopener' }, t("Open GitHub")),
+          btn(t("Copy code"), () => navigator.clipboard?.writeText(d.userCode)),
+          btn(t("Cancel"), cancel),
         ),
-        el('p', { class: 'acct-hint' }, 'Waiting for GitHub. This page signs in by itself once you approve Gitnetix there.'),
+        el('p', { class: 'acct-hint' }, t("Waiting for GitHub. This page signs in by itself once you approve Gitnetix there.")),
       );
     }
     return el('div', { class: 'acct-sign' },
-      el('p', { class: 'acct-lead' }, 'Sign in with the GitHub account you use in Gitnetix to see your plan, subscribe and manage billing. Encryption, sync, backups and your phone are in the app, in Settings, Gitnetix account.'),
+      el('p', { class: 'acct-lead' }, t("Sign in with the GitHub account you use in Gitnetix to see your plan, subscribe and manage billing. Encryption, sync, backups and your phone are in the app, in Settings, Gitnetix account.")),
       el('div', { class: 'acct-acts' },
-        btn('Sign in with GitHub', signIn, true),
-        el('a', { class: 'btn-s', href: root.dataset.pricing }, 'See the plans'),
+        btn(t("Sign in with GitHub"), signIn, true),
+        el('a', { class: 'btn-s', href: root.dataset.pricing }, t("See the plans")),
       ),
     );
   }
@@ -254,18 +264,19 @@ const api = import.meta.env.GITNETIX_API_URL || 'https://api.gitnetix.app';
   function planBox(m: Me) {
     const b = m.billing;
     const own = b.plan !== 'free';
-    const name = m.plan.id === 'free' ? 'Free' : m.plan.id === 'pro' ? 'Pro' : own ? 'Team' : 'Team, through your enterprise';
+    const trial = b.status === 'trialing';
+    const name = m.plan.id === 'free' ? t("plan|Free") : m.plan.id === 'pro' ? (trial ? t("Pro, free trial") : 'Pro') : !own ? t("Team, through your enterprise") : trial ? t("Team, free trial") : 'Team';
     return el('div', { class: 'box' },
-      el('h2', {}, 'Plan'),
+      el('h2', {}, t("Plan")),
       el('dl', { class: 'acct-rows' },
-        row('Plan', `${name}${b.status === 'trialing' ? ', free trial' : ''}`),
-        own && b.currentPeriodEnd && row(b.status === 'trialing' ? 'Trial ends' : 'Renews', day(b.currentPeriodEnd)),
-        b.status === 'past_due' && row('Payment', el('span', { class: 'acct-err' }, 'Failed. Update your card in the billing portal.')),
+        row(t("Plan"), name),
+        own && b.currentPeriodEnd && row(trial ? t("Trial ends") : t("Renews"), day(b.currentPeriodEnd)),
+        b.status === 'past_due' && row(t("Payment"), el('span', { class: 'acct-err' }, t("Failed. Update your card in the billing portal."))),
         m.plan.id === 'free'
-          ? row('Pro', btn('Subscribe', () => act(async () => go((await call('POST', '/v1/billing/checkout', { plan: 'pro' })).url)), true),
-              hint('Sync, encrypted backups and live updates. $6.99 a month, and a first subscription starts with 7 free days.'))
-          : own && row('Billing', btn('Manage billing', () => act(async () => go((await call('POST', '/v1/billing/portal', {})).url))),
-              hint("Card, invoices, plan changes and cancelling, on Stripe's billing portal.")),
+          ? row('Pro', btn(t("Subscribe"), () => act(async () => go((await call('POST', '/v1/billing/checkout', { plan: 'pro' })).url)), true),
+              hint(t("Sync, encrypted backups and live updates. {price} a month, and a first subscription starts with 7 free days.", { price: usd(6.99) })))
+          : own && row(t("Billing"), btn(t("Manage billing"), () => act(async () => go((await call('POST', '/v1/billing/portal', {})).url))),
+              hint(t("Card, invoices, plan changes and cancelling, on Stripe's billing portal."))),
       ),
     );
   }
@@ -273,15 +284,16 @@ const api = import.meta.env.GITNETIX_API_URL || 'https://api.gitnetix.app';
   function entRow(e: Ent) {
     if (e.error) return row(e.name, el('span', { class: 'acct-err' }, e.error));
     const team = e.billing?.plan === 'team';
-    const label = team ? `Team, ${e.seats} seats${e.billing?.status === 'trialing' ? ', free trial' : ''}` : 'No plan';
-    if (!admin(e.role)) return row(e.name, el('span', {}, label), hint(team ? 'Paid by the enterprise.' : 'An admin subscribes the enterprise to Team.'));
-    if (team) return row(e.name, el('span', {}, label), btn('Manage billing', () => act(async () => go((await call('POST', '/v1/billing/portal', { enterpriseId: e.id })).url))));
+    const n = e.seats ?? 0;
+    const label = !team ? t("No plan") : e.billing?.status === 'trialing' ? tn(n, "Team, {n} seat, free trial", "Team, {n} seats, free trial") : tn(n, "Team, {n} seat", "Team, {n} seats");
+    if (!admin(e.role)) return row(e.name, el('span', {}, label), hint(team ? t("Paid by the enterprise.") : t("An admin subscribes the enterprise to Team.")));
+    if (team) return row(e.name, el('span', {}, label), btn(t("Manage billing"), () => act(async () => go((await call('POST', '/v1/billing/portal', { enterpriseId: e.id })).url))));
     const min = Math.max(1, e.members ?? 1);
     seats[e.id] ??= Math.max(5, min);
     return row(e.name,
-      el('input', { type: 'number', min, max: 10000, value: seats[e.id], 'aria-label': `Seats for ${e.name}`, disabled: busy, oninput: (ev: Event) => (seats[e.id] = Number((ev.target as HTMLInputElement).value)) }),
-      btn('Subscribe to Team', () => act(async () => go((await call('POST', '/v1/billing/checkout', { plan: 'team', enterpriseId: e.id, seats: Math.max(min, Math.round(seats[e.id]) || min) })).url)), true),
-      hint(`$11.99 a month per seat, at least one per member (${min} now). A first subscription starts with 7 free days.`),
+      el('input', { type: 'number', min, max: 10000, value: seats[e.id], 'aria-label': t("Seats for {name}", { name: e.name }), disabled: busy, oninput: (ev: Event) => (seats[e.id] = Number((ev.target as HTMLInputElement).value)) }),
+      btn(t("Subscribe to Team"), () => act(async () => go((await call('POST', '/v1/billing/checkout', { plan: 'team', enterpriseId: e.id, seats: Math.max(min, Math.round(seats[e.id]) || min) })).url)), true),
+      hint(t("{price} a month per seat, at least one per member ({min} now). A first subscription starts with 7 free days.", { price: usd(11.99), min })),
     );
   }
 
@@ -290,37 +302,44 @@ const api = import.meta.env.GITNETIX_API_URL || 'https://api.gitnetix.app';
       el('div', { class: 'acct-me' },
         m.avatarUrl && el('img', { src: m.avatarUrl, alt: '', width: 56, height: 56 }),
         el('div', {}, el('b', {}, m.name || m.login), el('span', {}, `@${m.login}`)),
-        btn('Sign out', () => act(signOut)),
+        btn(t("Sign out"), () => act(signOut)),
       ),
       planBox(m),
       el('div', { class: 'box' },
-        el('div', { class: 'acct-head' }, el('h2', {}, 'Enterprises'), el('span', { class: 'acct-hint' }, 'Team plans')),
+        el('div', { class: 'acct-head' }, el('h2', {}, t("Enterprises")), el('span', { class: 'acct-hint' }, t("Team plans"))),
         ents.length
           ? el('dl', { class: 'acct-rows' }, ...ents.map(entRow))
-          : el('p', { class: 'acct-hint', style: 'margin-top:12px' }, 'None yet. Team starts in the app, which makes the enterprise\'s key: Settings, Gitnetix account, Team, Subscribe. An enterprise made there can also subscribe here.'),
+          : el('p', { class: 'acct-hint', style: 'margin-top:12px' }, t("None yet. Team starts in the app, which makes the enterprise's key: Settings, Gitnetix account, Team, Subscribe. An enterprise made there can also subscribe here.")),
       ),
-      el('p', { class: 'acct-hint' }, 'Encryption, sync, backups, live updates and your phone are in the app, in Settings, Gitnetix account. Changes made here show there within seconds.'),
+      el('p', { class: 'acct-hint' }, t("Encryption, sync, backups, live updates and your phone are in the app, in Settings, Gitnetix account. Changes made here show there within seconds.")),
     ];
   }
 
   function render() {
     // Signed in, but the account didn't load (offline, server down): retry, or sign out.
-    const stuck = () => (error ? [el('div', { class: 'acct-acts' }, btn('Try again', () => act(load), true), btn('Sign out', () => act(signOut)))] : [el('p', { class: 'acct-hint' }, 'Loading…')]);
+    const stuck = () => (error ? [el('div', { class: 'acct-acts' }, btn(t("Try again"), () => act(load), true), btn(t("Sign out"), () => act(signOut)))] : [el('p', { class: 'acct-hint' }, t("Loading…"))]);
     body.replaceChildren(...[...(me ? signedIn(me) : tokens ? stuck() : [signedOut()]), error && el('p', { class: 'acct-err', role: 'alert' }, error)].filter((n): n is HTMLElement => !!n));
   }
 
-  // Back from Stripe's checkout: say what happened, then watch for the webhook's plan for half a minute.
-  const back = new URLSearchParams(location.search).get('checkout');
-  const said = { success: ['Thanks for subscribing.', 'Your plan shows here and in Gitnetix, in Settings, Gitnetix account, once Stripe confirms it, within seconds.'], cancel: ['Checkout canceled.', 'Nothing was charged.'] }[back ?? ''];
-  if (said) {
-    const note = document.getElementById('acct-note')!;
-    note.replaceChildren(el('b', {}, said[0]), said[1]);
-    note.hidden = false;
-    history.replaceState(null, '', location.pathname);
+  let left: string | null = null;
+  try { left = sessionStorage.getItem(LEFT); sessionStorage.removeItem(LEFT); } catch {}
+  if (left && left !== location.pathname) location.replace(left + location.search);
+  else start();
+
+  function start() {
+    // Back from Stripe's checkout: say what happened, then watch for the webhook's plan for half a minute.
+    const back = new URLSearchParams(location.search).get('checkout');
+    const said = { success: [t("Thanks for subscribing."), t("Your plan shows here and in Gitnetix, in Settings, Gitnetix account, once Stripe confirms it, within seconds.")], cancel: [t("Checkout canceled."), t("Nothing was charged.")] }[back ?? ''];
+    if (said) {
+      const note = document.getElementById('acct-note')!;
+      note.replaceChildren(el('b', {}, said[0]), said[1]);
+      note.hidden = false;
+      history.replaceState(null, '', location.pathname);
+    }
+    void load().then(() => {
+      if (back !== 'success') return;
+      let tries = 10;
+      const timer = setInterval(() => (--tries <= 0 || !tokens ? clearInterval(timer) : !busy && void load()), 3000);
+    });
   }
-  void load().then(() => {
-    if (back !== 'success') return;
-    let left = 10;
-    const t = setInterval(() => (--left <= 0 || !tokens ? clearInterval(t) : !busy && void load()), 3000);
-  });
 </script>

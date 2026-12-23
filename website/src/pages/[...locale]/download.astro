@@ -1,7 +1,11 @@
 ---
-import Download from '../components/Download';
-import Base from '../layouts/Base.astro';
-import { releases, latestRelease } from '../lib/changelog';
+import Download from '../../components/Download';
+import Base from '../../layouts/Base.astro';
+import { releases, latestRelease } from '../../lib/changelog';
+import { localePaths } from '../../lib/i18n';
+import { t } from '../../lib/t';
+
+export const getStaticPaths = localePaths;
 
 const latest = await latestRelease();
 // A tag pushed without a changelog section has no notes of its own.
@@ -17,7 +21,7 @@ const jsonLd = [{
   offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
 }];
 ---
-<Base title={`Download Gitnetix ${latest.version} for macOS, Windows and Linux`} description={`Download Gitnetix ${latest.version}, the release-centric Git client: a universal .dmg for macOS, a Windows installer and a Linux AppImage. Free, with automatic updates.`} page="download" jsonLd={jsonLd}>
+<Base title={t("Download Gitnetix {version} for macOS, Windows and Linux", { version: latest.version })} description={t("Download Gitnetix {version}, the release-centric Git client: a universal .dmg for macOS, a Windows installer and a Linux AppImage. Free, with automatic updates.", { version: latest.version })} page="download" jsonLd={jsonLd}>
 <Download latest={latest} notes={notes} />
 </Base>
 
@@ -45,7 +49,7 @@ const jsonLd = [{
   document.querySelectorAll<HTMLButtonElement>('[data-copy]').forEach((b) =>
     b.addEventListener('click', async () => {
       await navigator.clipboard.writeText(b.dataset.copy!);
-      b.textContent = 'Copied';
+      b.textContent = b.dataset.copied!;
     }),
   );
 </script>

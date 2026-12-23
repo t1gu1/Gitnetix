@@ -8,7 +8,8 @@ use serde_json::{json, Value};
 
 use crate::agents::AgentStatus;
 use crate::app::{Attachment, Bump, Gitnetix, MergeOptions, NewItem, NotesInclude, PrRefs, ViewMode};
-use crate::error::{Error, Result};
+use crate::error::{Error, ErrorBody, Result};
+use crate::msg;
 use crate::git::{Git, LinePick};
 use crate::store::{upsert, BranchType, BranchTypes, ConnectMethod, Connection, GitProfile, HostConf, JiraConf, ReleaseKind, Route, TrelloConf, AsanaConf, LinearConf, UserProfile, new_id};
 use crate::templates::{self, Template};
@@ -263,7 +264,7 @@ fn s(v: &Value, k: &str) -> Result<String> {
     v.get(k)
         .and_then(Value::as_str)
         .map(String::from)
-        .ok_or_else(|| Error::Invalid(format!("missing `{k}`")))
+        .ok_or_else(|| Error::Invalid(msg!("missing `{k}`", k)))
 }
 
 /// `cur` with the fields given in `patch` replaced.
@@ -332,7 +333,7 @@ fn b(v: &Value, k: &str) -> bool {
 }
 
 fn u(v: &Value, k: &str) -> Result<u64> {
-    v.get(k).and_then(Value::as_u64).ok_or_else(|| Error::Invalid(format!("missing `{k}`")))
+    v.get(k).and_then(Value::as_u64).ok_or_else(|| Error::Invalid(msg!("missing `{k}`", k)))
 }
 
 /// A checkout's terminal number; its first one when missing.
@@ -351,27 +352,27 @@ fn to<T: serde::Serialize>(t: T) -> Result<Value> {
 /// The Jira connection named by `id` ("" = the one from before there could be several).
 fn jira_conn(k: &Gitnetix, p: &Value) -> Result<JiraConf> {
     let id = os(p, "id").unwrap_or_default();
-    k.store.read(|c| c.integrations.jira.iter().find(|j| j.id == id).cloned()).ok_or_else(|| Error::NotConnected("Jira".into()))
+    k.store.read(|c| c.integrations.jira.iter().find(|j| j.id == id).cloned()).ok_or_else(|| Error::NotConnected(msg!("Jira")))
 }
 
 fn trello_conn(k: &Gitnetix, p: &Value) -> Result<TrelloConf> {
     let id = os(p, "id").unwrap_or_default();
-    k.store.read(|c| c.integrations.trello.iter().find(|t| t.id == id).cloned()).ok_or_else(|| Error::NotConnected("Trello".into()))
+    k.store.read(|c| c.integrations.trello.iter().find(|t| t.id == id).cloned()).ok_or_else(|| Error::NotConnected(msg!("Trello")))
 }
 
 fn asana_conn(k: &Gitnetix, p: &Value) -> Result<AsanaConf> {
     let id = os(p, "id").unwrap_or_default();
-    k.store.read(|c| c.integrations.asana.iter().find(|a| a.id == id).cloned()).ok_or_else(|| Error::NotConnected("Asana".into()))
+    k.store.read(|c| c.integrations.asana.iter().find(|a| a.id == id).cloned()).ok_or_else(|| Error::NotConnected(msg!("Asana")))
 }
 
 fn linear_conn(k: &Gitnetix, p: &Value) -> Result<LinearConf> {
     let id = os(p, "id").unwrap_or_default();
-    k.store.read(|c| c.integrations.linear.iter().find(|l| l.id == id).cloned()).ok_or_else(|| Error::NotConnected("Linear".into()))
+    k.store.read(|c| c.integrations.linear.iter().find(|l| l.id == id).cloned()).ok_or_else(|| Error::NotConnected(msg!("Linear")))
 }
 
 /// The account's first workspace: tasks are listed per workspace, so a connection needs one until the user picks another.
 fn first_workspace(me: &Value) -> Result<String> {
-    me["workspaces"][0]["id"].as_str().map(String::from).ok_or_else(|| Error::Invalid("this Asana account has no workspace".into()))
+    me["workspaces"][0]["id"].as_str().map(String::from).ok_or_else(|| Error::Invalid(msg!("this Asana account has no workspace")))
 }
 
 /// The Atlassian sign-in is shared by every OAuth connection; drop it once none is left.
@@ -387,7 +388,7 @@ fn server_url(v: Option<String>) -> Result<Option<String>> {
     let Some(u) = v.map(|u| u.trim().trim_end_matches('/').to_string()).filter(|u| !u.is_empty()) else { return Ok(None) };
     match reqwest::Url::parse(&u) {
         Ok(url) if matches!(url.scheme(), "https" | "http") && url.host_str().is_some() => Ok(Some(u)),
-        _ => Err(Error::Invalid(format!("{u} is not a server address, like https://git.example.com"))),
+        _ => Err(Error::Invalid(msg!("{u} is not a server address, like https://git.example.com", u))),
     }
 }
 
@@ -397,15 +398,15 @@ fn gitlab_app(p: &Value) -> Result<(String, String)> {
     let given = os(p, "clientId").map(|i| i.trim().to_string()).filter(|i| !i.is_empty());
     match given.or_else(|| (base == gitlab::CLOUD && !gitlab::CLIENT_ID.is_empty()).then(|| gitlab::CLIENT_ID.into())) {
         Some(id) => Ok((base, id)),
-        None if base == gitlab::CLOUD => Err(Error::Unsupported("GitLab sign-in is not set up in this build; use a personal access token".into())),
-        None => Err(Error::Invalid(format!("enter the application ID of the OAuth app registered on {base}"))),
+        None if base == gitlab::CLOUD => Err(Error::Unsupported(msg!("GitLab sign-in is not set up in this build; use a personal access token"))),
+        None => Err(Error::Invalid(msg!("enter the application ID of the OAuth app registered on {base}", base))),
     }
 }
 
 /// Mark a GitLab, Bitbucket or Gitea connection signed in: the account, and the server and OAuth app (None for a pasted token) its tokens belong to.
 fn host_connected(k: &Gitnetix, kind: &str, url: Option<String>, client_id: Option<String>, user: Option<String>) -> Result<()> {
     k.store.write(|c| {
-        let h = c.integrations.host_mut(kind).ok_or_else(|| Error::Invalid(format!("unknown git provider {kind}")))?;
+        let h = c.integrations.host_mut(kind).ok_or_else(|| Error::Invalid(msg!("unknown git provider {kind}", kind)))?;
         *h = HostConf { url, client_id, connected: true, user, ..Default::default() };
         Ok(())
     })
@@ -429,7 +430,7 @@ fn git_identity(v: &Value) -> Result<Vec<GitProfile>> {
     g.email = g.email.trim().into();
     g.signing_key = g.signing_key.map(|k| k.trim().to_string()).filter(|k| !k.is_empty());
     if !g.email.is_empty() && !g.email.contains('@') {
-        return Err(Error::Invalid("That email has no @".into()));
+        return Err(Error::Invalid(msg!("That email has no @")));
     }
     Ok(if g.name.is_empty() && g.email.is_empty() && !g.sign { Vec::new() } else { vec![g] })
 }
@@ -517,6 +518,11 @@ fn busy_file_lives_while_any_action_runs() {
     assert!(!file.exists());
 }
 
+/// `e` for the window, the phone or the companion API: its message in the interface language (`crate::i18n`). Logs keep the English.
+pub fn error_body(k: &Gitnetix, e: &Error) -> ErrorBody {
+    ErrorBody::new(e, &k.lang())
+}
+
 /// Run `method`, logging what it will attempt and how it ended.
 pub async fn call(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
     let quiet = QUIET.iter().any(|q| method.ends_with(q));
@@ -592,7 +598,7 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
                         (Some("prs"), n) => json!({ "name": "prs", "number": n.and_then(|n| n.trim_start_matches('#').parse::<u64>().ok()) }),
                         (Some(page @ ("tickets" | "worktrees")), key) => json!({ "name": page, "key": key }),
                         (Some(page @ ("workspace" | "notes" | "analytics" | "submodules")), _) => json!({ "name": page }),
-                        (Some(other), _) => return Err(Error::Invalid(format!("No page {other}: workspace, worktrees, prs, tickets, notes, analytics or submodules"))),
+                        (Some(other), _) => return Err(Error::Invalid(msg!("No page {other}: workspace, worktrees, prs, tickets, notes, analytics or submodules", other))),
                     };
                     (os(&p, "projectId"), route)
                 }
@@ -612,7 +618,7 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
         "app.takeOpen" => to(OPEN.lock().unwrap().take().filter(|(at, _)| at.elapsed().as_secs() < 60).map(|(_, v)| v)),
         // Not in METHODS: a paired phone updates the desktop app it reaches, which then restarts.
         "app.update" => {
-            let update = UPDATE.get().ok_or_else(|| Error::Unsupported("only the desktop app updates itself, in a release build".into()))?;
+            let update = UPDATE.get().ok_or_else(|| Error::Unsupported(msg!("only the desktop app updates itself, in a release build")))?;
             to(update(true).await.map_err(Error::Other)?)
         }
         // Not in METHODS: the dots on a paired phone's Update computer buttons. Null from a computer that can't update itself.
@@ -653,11 +659,11 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
         "userProfiles.save" => {
             let name = s(&p, "name")?.trim().to_string();
             if name.is_empty() {
-                return Err(Error::Invalid("A profile needs a name".into()));
+                return Err(Error::Invalid(msg!("A profile needs a name")));
             }
             let avatar = os(&p, "avatar").unwrap_or_default();
             if !valid_avatar(&avatar) {
-                return Err(Error::Invalid("An avatar is an emoji, a photo or a Gravatar email".into()));
+                return Err(Error::Invalid(msg!("An avatar is an emoji, a photo or a Gravatar email")));
             }
             let hue = p.get("hue").and_then(Value::as_u64).map(|h| (h % 360) as u16);
             let git = p.get("git").map(git_identity).transpose()?;
@@ -667,7 +673,7 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
             }
             // The other profiles' settings are on disk only, unloaded.
             if git.is_some() && prof.id != k.store.active() {
-                return Err(Error::Invalid("Switch to this profile to change its Git identity".into()));
+                return Err(Error::Invalid(msg!("Switch to this profile to change its Git identity")));
             }
             k.store.update_profile(prof.clone())?;
             if let Some(g) = git {
@@ -1187,7 +1193,7 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
                 // A saved key belongs to the server it was saved for: a new base URL needs its own.
                 let saved = k.store.read(|c| c.ai.providers.get(&id).and_then(|c| c.base_url.clone()));
                 if saved.filter(|u| !u.is_empty()) != Some(url).filter(|u| !u.is_empty()) && secrets::get(&secrets::ai_key(&id))?.is_some() {
-                    return Err(Error::Invalid("Paste the API key for this base URL: the saved one is for the previous server.".into()));
+                    return Err(Error::Invalid(msg!("Paste the API key for this base URL: the saved one is for the previous server.")));
                 }
             }
             if let Some(key) = &key {
@@ -1198,7 +1204,7 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
                 if let Some(m) = os(&p, "method") {
                     let m = if m == "api" { ConnectMethod::Api } else { ConnectMethod::Cli };
                     if !info.methods.contains(&if m == ConnectMethod::Api { "api" } else { "cli" }) {
-                        return Err(Error::Invalid(format!("{} cannot connect that way", info.name)));
+                        return Err(Error::Invalid(msg!("{name} cannot connect that way", name = info.name)));
                     }
                     if conf.method != m {
                         conf.connected = false;
@@ -1247,7 +1253,7 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
         "ai.test" => k.ai_test(&s(&p, "id")?).await,
         "dictation.transcribe" => {
             use base64::Engine;
-            let audio = base64::engine::general_purpose::STANDARD.decode(s(&p, "audio")?).map_err(|e| Error::Invalid(format!("audio: {e}")))?;
+            let audio = base64::engine::general_purpose::STANDARD.decode(s(&p, "audio")?).map_err(|e| Error::Invalid(msg!("audio: {e}", e)))?;
             let events = k.events.clone();
             let progress = move |done, total| {
                 let _ = events.send(crate::events::Event::DictationModel { done, total });
@@ -1292,9 +1298,10 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
 
         // ---- templates ----
         "templates.list" => {
-            let kinds: Vec<Value> = templates::KINDS
-                .iter()
-                .map(|(id, label)| json!({ "id": id, "label": label, "globals": *id != templates::GLOBAL && !templates::NO_GLOBALS.contains(id), "variables": templates::variables(id).into_iter().map(|(n, h)| json!({"name": n, "hint": h})).collect::<Vec<_>>() }))
+            let lang = k.lang();
+            let kinds: Vec<Value> = templates::kinds()
+                .into_iter()
+                .map(|(id, label)| json!({ "id": id, "label": label.shown(&lang), "globals": id != templates::GLOBAL && !templates::NO_GLOBALS.contains(&id), "variables": templates::variables(id).into_iter().map(|(n, h)| json!({"name": n, "hint": h.shown(&lang)})).collect::<Vec<_>>() }))
                 .collect();
             // What enterprises share, shown apart: their templates come first on the projects of their lists.
             let team: Vec<Value> = k.store.read(|c| {
@@ -1305,7 +1312,7 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
         "templates.save" => {
             let mut t: Template = serde_json::from_value(p.get("template").cloned().unwrap_or_default())?;
             if t.name.trim().is_empty() {
-                return Err(Error::Invalid("Name is required".into()));
+                return Err(Error::Invalid(msg!("Name is required")));
             }
             if t.id.is_empty() {
                 t.id = new_id();
@@ -1331,7 +1338,7 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
         "templates.setDefault" => {
             let id = s(&p, "id")?;
             k.store.write(|c| {
-                let kind = c.templates.iter().find(|t| t.id == id).map(|t| t.kind.clone()).ok_or_else(|| Error::NotFound("template".into()))?;
+                let kind = c.templates.iter().find(|t| t.id == id).map(|t| t.kind.clone()).ok_or_else(|| Error::NotFound(msg!("template")))?;
                 for t in c.templates.iter_mut().filter(|t| t.kind == kind) {
                     t.is_default = t.id == id;
                 }
@@ -1570,7 +1577,7 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
                 if token.is_none() && conf.cloud_id.is_none() {
                     let saved = k.store.read(|c| c.integrations.jira.iter().find(|j| j.id == conf.id).map(|j| j.base_url.clone()));
                     if saved.is_some_and(|b| b != conf.base_url) {
-                        return Err(Error::Invalid("Paste the API token for this site: the saved one is for the previous site.".into()));
+                        return Err(Error::Invalid(msg!("Paste the API token for this site: the saved one is for the previous site.")));
                     }
                 }
                 // Sign in before saving, so "Connected" means Jira accepted the token.
@@ -1648,7 +1655,7 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
                 return to(json!({ "ok": true, "id": id, "user": user }));
             }
             if matches!(kind.as_str(), "gitlab" | "bitbucket" | "gitea") {
-                let pat = token.ok_or_else(|| Error::Invalid("missing `token`".into()))?;
+                let pat = token.ok_or_else(|| Error::Invalid(msg!("missing `token`")))?;
                 let url = server_url(os(&cfg, "url"))?;
                 let email = os(&cfg, "email").map(|e| e.trim().to_string()).filter(|e| !e.is_empty());
                 let auth = oauth::Tokens { access_token: pat.clone(), email: email.clone(), ..Default::default() }.header();
@@ -1656,7 +1663,7 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
                 let user = match kind.as_str() {
                     "gitlab" => GitLab::new(RepoRef::default(), url.as_deref().unwrap_or(gitlab::CLOUD), auth).me().await?,
                     "bitbucket" => Bitbucket::new(RepoRef::default(), auth).me().await?,
-                    _ => Gitea::new(RepoRef::default(), url.as_deref().ok_or_else(|| Error::Invalid("missing the Gitea server".into()))?, auth).me().await?,
+                    _ => Gitea::new(RepoRef::default(), url.as_deref().ok_or_else(|| Error::Invalid(msg!("missing the Gitea server")))?, auth).me().await?,
                 };
                 oauth::save_pat(&kind, &pat, email)?;
                 let user = Some(user).filter(|u| !u.is_empty());
@@ -1664,7 +1671,7 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
                 return to(json!({ "ok": true, "user": user }));
             }
             if kind == "azure" {
-                let pat = token.ok_or_else(|| Error::Invalid("missing `token`".into()))?;
+                let pat = token.ok_or_else(|| Error::Invalid(msg!("missing `token`")))?;
                 let user = Some(azure_auth::save_pat(&pat, cfg["org"].as_str().unwrap_or("")).await?).filter(|u| !u.is_empty());
                 k.store.write(|c| {
                     c.integrations.azure_connected = true;
@@ -1677,7 +1684,7 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
                 // The saved token belongs to the server it was saved for: a new API base needs its own.
                 let api = os(&cfg, "apiBase").filter(|s| !s.is_empty());
                 if api != k.store.read(|c| c.integrations.github_api.clone()) && secrets::get("github")?.is_some() {
-                    return Err(Error::Invalid("Paste a token for this server: the saved one is for the previous server.".into()));
+                    return Err(Error::Invalid(msg!("Paste a token for this server: the saved one is for the previous server.")));
                 }
             }
             if let Some(t) = &token {
@@ -1692,7 +1699,7 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
                             c.integrations.github_user = None;
                         }
                     }
-                    other => return Err(Error::Invalid(format!("unknown integration {other}"))),
+                    other => return Err(Error::Invalid(msg!("unknown integration {other}", other))),
                 }
                 Ok(())
             })?;
@@ -1970,9 +1977,9 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
             to(json!({ "url": oauth::browser_start(b).await? }))
         }
         "gitea.signInStart" => {
-            let url = server_url(os(&p, "url"))?.ok_or_else(|| Error::Invalid("missing the Gitea server".into()))?;
+            let url = server_url(os(&p, "url"))?.ok_or_else(|| Error::Invalid(msg!("missing the Gitea server")))?;
             let id = os(&p, "clientId").map(|i| i.trim().to_string()).filter(|i| !i.is_empty());
-            let id = id.ok_or_else(|| Error::Invalid(format!("enter the client ID of the OAuth app registered on {url}")))?;
+            let id = id.ok_or_else(|| Error::Invalid(msg!("enter the client ID of the OAuth app registered on {url}", url)))?;
             let b = oauth::Browser {
                 site: "Gitea",
                 authorize_url: format!("{url}/login/oauth/authorize"),
@@ -2067,7 +2074,7 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
         // ---- analytics ----
         "analytics.get" => to(k.analytics(&project_ids(&p), p.get("days").and_then(Value::as_i64).unwrap_or(30), &strings(&p, "emails")).await?),
         "analytics.day" => {
-            let date = chrono::NaiveDate::parse_from_str(&s(&p, "date")?, "%Y-%m-%d").map_err(|_| Error::Invalid("date must be YYYY-MM-DD".into()))?;
+            let date = chrono::NaiveDate::parse_from_str(&s(&p, "date")?, "%Y-%m-%d").map_err(|_| Error::Invalid(msg!("date must be YYYY-MM-DD")))?;
             to(k.analytics_day(&project_ids(&p), date, &strings(&p, "emails")).await)
         }
         "analytics.sprints" => {
@@ -2090,7 +2097,7 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
             to(k.weekly_report(&project_ids(&p), weeks).await?)
         }
 
-        other => Err(Error::NotFound(format!("method {other}"))),
+        other => Err(Error::NotFound(msg!("method {other}", other))),
     }
 }
 
@@ -2123,7 +2130,7 @@ fn open_terminal(words: &[&str]) -> Result<()> {
                 return Ok(());
             }
         }
-        Err(Error::Unsupported("no terminal found; run the CLI yourself to sign in".into()))
+        Err(Error::Unsupported(msg!("no terminal found; run the CLI yourself to sign in")))
     }
 }
 
@@ -2134,14 +2141,14 @@ fn branch_types(mut t: BranchTypes) -> Result<BranchTypes> {
     for x in t.list {
         let id = match x.id.trim() {
             id if id.eq_ignore_ascii_case("release") => "release",
-            id => crate::app::normalize_kind(id).or_else(|| crate::app::custom_type(id)).ok_or_else(|| Error::Invalid(format!("“{id}” can't start a branch name")))?,
+            id => crate::app::normalize_kind(id).or_else(|| crate::app::custom_type(id)).ok_or_else(|| Error::Invalid(msg!("“{id}” can't start a branch name", id)))?,
         };
         if !list.iter().any(|y| y.id.eq_ignore_ascii_case(id)) {
             list.push(BranchType { id: id.to_string(), ..x });
         }
     }
     if list.len() > 100 {
-        return Err(Error::Invalid("at most 100 branch types".into()));
+        return Err(Error::Invalid(msg!("at most 100 branch types")));
     }
     if !list.iter().any(|y| y.id == "release") {
         list.push(BranchType { id: "release".into(), ..Default::default() });
@@ -2154,7 +2161,7 @@ fn worktree_files(v: &Value) -> Result<Vec<String>> {
     let files: Vec<String> = serde_json::from_value(v.clone())?;
     let inside = |f: &String| Path::new(f).components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir));
     match files.iter().find(|f| !inside(f)) {
-        Some(bad) => Err(Error::Invalid(format!("“{bad}” is not a path inside the project"))),
+        Some(bad) => Err(Error::Invalid(msg!("“{bad}” is not a path inside the project", bad))),
         None => Ok(files),
     }
 }

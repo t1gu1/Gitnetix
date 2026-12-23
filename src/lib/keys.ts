@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 
 import { useConfig, useProjects, useReorderProjects } from "../api/hooks";
+import { t } from "../i18n";
 import { PAGES, useNav } from "./nav";
 import { saveView } from "./stored";
 
@@ -9,6 +10,9 @@ import { saveView } from "./stored";
 // changed (or after Reset), so each computer keeps its own default: ⌘ on macOS, Ctrl elsewhere.
 
 export const MAC = /Mac|iPhone|iPad/.test(navigator.userAgent);
+/** An input method (Japanese, Chinese) is composing: its Enter picks a word, not the action. WebKit sends that Enter with
+ * `isComposing` already false but `keyCode` 229 (WebKit bug 165004). */
+export const composing = (e: { nativeEvent: KeyboardEvent; keyCode: number }) => e.nativeEvent.isComposing || e.keyCode === 229;
 const MODS = ["Ctrl", "Alt", "Shift", "Meta"] as const;
 /** Modifiers always in this order, so a saved shortcut and a key press compare as strings. */
 const combo = (on: boolean[], code: string) => [...MODS.filter((_, i) => on[i]), code].join("+");
@@ -23,38 +27,42 @@ export interface Shortcut {
   keys: string;
 }
 
+// Labels and hints are getters: translated when a screen reads them, not when this module loads.
 export const SHORTCUTS: Shortcut[] = [
   // ⌘⌥ on macOS, where ⌃← and ⌃→ switch desktops.
-  { id: "nextProject", group: "Projects", label: "Next project", keys: MAC ? "Alt+Meta+ArrowRight" : "Ctrl+ArrowRight" },
-  { id: "prevProject", group: "Projects", label: "Previous project", keys: MAC ? "Alt+Meta+ArrowLeft" : "Ctrl+ArrowLeft" },
-  { id: "moveRight", group: "Projects", label: "Move project right", keys: MAC ? "Alt+Shift+Meta+ArrowRight" : "Ctrl+Shift+ArrowRight" },
-  { id: "moveLeft", group: "Projects", label: "Move project left", keys: MAC ? "Alt+Shift+Meta+ArrowLeft" : "Ctrl+Shift+ArrowLeft" },
+  { id: "nextProject", group: "Projects", get label() { return t("Next project"); }, keys: MAC ? "Alt+Meta+ArrowRight" : "Ctrl+ArrowRight" },
+  { id: "prevProject", group: "Projects", get label() { return t("Previous project"); }, keys: MAC ? "Alt+Meta+ArrowLeft" : "Ctrl+ArrowLeft" },
+  { id: "moveRight", group: "Projects", get label() { return t("Move project right"); }, keys: MAC ? "Alt+Shift+Meta+ArrowRight" : "Ctrl+Shift+ArrowRight" },
+  { id: "moveLeft", group: "Projects", get label() { return t("Move project left"); }, keys: MAC ? "Alt+Shift+Meta+ArrowLeft" : "Ctrl+Shift+ArrowLeft" },
   // Ctrl on macOS too, where ⌘W closes the window.
-  { id: "worktrees", group: "Projects", label: "Worktrees & agents", hint: "Again to go back to the project", keys: "Ctrl+KeyW" },
-  ...PAGES.map((p, i) => ({ id: p.route.name, group: "Pages", label: p.label, keys: mod(`Digit${i + 1}`) })),
-  { id: "newBranch", group: "Actions", label: "New branch", keys: mod("KeyN") },
-  { id: "find", group: "Actions", label: "Find", hint: "In the branches, the open diff, or the agent chat when it has the focus", keys: mod("KeyF") },
-  { id: "dictation", group: "Actions", label: "Voice dictation", hint: "Again to put the words in", keys: mod("KeyD") },
-  { id: "settings", group: "Actions", label: "Settings", keys: mod("Comma") },
-  { id: "shortcuts", group: "Actions", label: "Keyboard shortcuts", keys: mod("Slash") },
-  { id: "zoomIn", group: "Window", label: "Zoom in", keys: mod("Equal") },
-  { id: "zoomOut", group: "Window", label: "Zoom out", keys: mod("Minus") },
-  { id: "zoomReset", group: "Window", label: "Reset zoom", keys: mod("Digit0") },
+  { id: "worktrees", group: "Projects", get label() { return t("Worktrees & agents"); }, get hint() { return t("Again to go back to the project"); }, keys: "Ctrl+KeyW" },
+  ...PAGES.map((p, i) => ({ id: p.route.name, group: "Pages", get label() { return p.label; }, keys: mod(`Digit${i + 1}`) })),
+  { id: "newBranch", group: "Actions", get label() { return t("New branch"); }, keys: mod("KeyN") },
+  { id: "find", group: "Actions", get label() { return t("Find"); }, get hint() { return t("In the branches, the open diff, or the agent chat when it has the focus"); }, keys: mod("KeyF") },
+  { id: "dictation", group: "Actions", get label() { return t("Voice dictation"); }, get hint() { return t("Again to put the words in"); }, keys: mod("KeyD") },
+  { id: "settings", group: "Actions", get label() { return t("Settings"); }, keys: mod("Comma") },
+  { id: "shortcuts", group: "Actions", get label() { return t("Keyboard shortcuts"); }, keys: mod("Slash") },
+  { id: "zoomIn", group: "Window", get label() { return t("Zoom in"); }, keys: mod("Equal") },
+  { id: "zoomOut", group: "Window", get label() { return t("Zoom out"); }, keys: mod("Minus") },
+  { id: "zoomReset", group: "Window", get label() { return t("Reset zoom"); }, keys: mod("Digit0") },
 ];
 export const DEFAULTS: Record<string, string> = Object.fromEntries(SHORTCUTS.map((s) => [s.id, s.keys]));
 
+/** Each shortcut group's name, by the group's id. */
+export const groupNames = (): Record<string, string> => ({ Projects: t("Projects"), Pages: t("Pages"), Actions: t("Actions"), Window: t("Window") });
+
 /** Keys the app keeps as they are: listed under the shortcuts, and refused for them. */
 export const BUILT_IN: { label: string; hint?: string; keys: string }[] = [
-  { label: "Commit", hint: "In the commit message", keys: mod("Enter") },
+  { get label() { return t("Commit"); }, get hint() { return t("In the commit message"); }, keys: mod("Enter") },
   // On macOS they are ⌘C, ⌘V and ⌘F, as everywhere there.
   ...(MAC
     ? []
     : [
-        { label: "Copy in a terminal", keys: "Ctrl+Shift+KeyC" },
-        { label: "Paste in a terminal", keys: "Ctrl+Shift+KeyV" },
-        { label: "Find in a terminal", keys: "Ctrl+Shift+KeyF" },
+        { get label() { return t("Copy in a terminal"); }, keys: "Ctrl+Shift+KeyC" },
+        { get label() { return t("Paste in a terminal"); }, keys: "Ctrl+Shift+KeyV" },
+        { get label() { return t("Find in a terminal"); }, keys: "Ctrl+Shift+KeyF" },
       ]),
-  { label: "Close, or go back", keys: "Escape" },
+  { get label() { return t("Close, or go back"); }, keys: "Escape" },
 ];
 
 /** Dictation's keeps the name it had before this page, so keys set for it then stay. */
@@ -72,7 +80,7 @@ export function useSetKeys() {
   return (id: string, keys: string) => saveView(qc, storeKey(id), keys === DEFAULTS[id] ? "" : keys);
 }
 
-/** The name of what already has `keys`, but shortcut `id`: another shortcut or a built-in key. */
+/** The name of what already has `keys`, but shortcut `id`: another shortcut or a built-in key, in the interface language. */
 export const usedBy = (keys: string, id: string, now: Record<string, string>) =>
   SHORTCUTS.find((s) => s.id !== id && now[s.id] === keys)?.label ?? BUILT_IN.find((b) => b.keys === keys)?.label;
 
@@ -103,12 +111,16 @@ const NAMES: Record<string, string> = {
 };
 const SYMBOLS: Record<string, string> = { Ctrl: "⌃", Alt: "⌥", Shift: "⇧", Meta: "⌘" };
 
+/** The names Windows and Linux keyboards print, in the interface language: "Strg" in German, "Maj" for Shift in French. */
+const keyName = (k: string): string | undefined =>
+  ({ Ctrl: t("key|Ctrl"), Alt: t("key|Alt"), Shift: t("key|Shift"), Meta: t("key|Super"), Escape: t("key|Esc"), Enter: t("key|Enter"), Backspace: t("key|Backspace"), Delete: t("key|Delete"), Space: t("key|Space"), Tab: t("key|Tab") })[k];
+
 /** A shortcut's keys as printed on the keyboard: ["Ctrl", "→"], or ["⌥", "⌘", "→"] on macOS. */
 export function keyCaps(keys: string) {
   const parts = keys.split("+");
   const code = parts.pop()!;
-  const key = NAMES[code] ?? code.replace(/^(Key|Digit|Numpad)/, "");
-  return [...parts.map((m) => (MAC ? SYMBOLS[m] : m === "Meta" ? "Super" : m)), key];
+  const key = (!MAC && keyName(code)) || NAMES[code] || code.replace(/^(Key|Digit|Numpad)/, "");
+  return [...parts.map((m) => (MAC ? SYMBOLS[m] : (keyName(m) ?? m))), key];
 }
 
 /** How a shortcut reads on this computer: ⌘D on macOS, Ctrl+D elsewhere. */

@@ -1,5 +1,6 @@
 import type { DoneTicket, SprintStat, SprintTicket, Stage, TicketCode, WeeklyReport, Work } from '../../../../src/api/types';
-import { rank } from './charts';
+import { t } from '../../lib/t';
+import { branchWords, rank } from './charts';
 
 /**
  * Made-up tracker history for the analytics demo: a Jira board whose last sprint is running, and the tickets done
@@ -80,6 +81,77 @@ const LABEL: Record<SprintTicket['status'], string> = { todo: 'To Do', progress:
 const SPRINTS = 13;
 const GOALS = ['Ship 0.6.0: the branch tree path and stale remote cleanup', '', 'Agents stream their steps', 'Release notes from merged branches', '', 'Pull request reviews in the app'];
 
+/** The board's ticket titles and sprint goals as the page shows them. The data keeps the English: branch names and commit subjects
+ * come from it, and the pages of every language share it while the site builds. */
+const prose = (): Record<string, string> => ({
+  'Group branches by release': t("Group branches by release"),
+  'Diff scroll jumps on reload': t("Diff scroll jumps on reload"),
+  'Show stashes next to their branch': t("Show stashes next to their branch"),
+  'Bump Tauri to the latest patch': t("Bump Tauri to the latest patch"),
+  'Search the commit list': t("Search the commit list"),
+  'Ahead count wrong after a squash merge': t("Ahead count wrong after a squash merge"),
+  'Keyboard shortcuts for the branch tree': t("Keyboard shortcuts for the branch tree"),
+  'Preview images in the diff': t("Preview images in the diff"),
+  'Worktree paths with spaces fail': t("Worktree paths with spaces fail"),
+  'Pin projects on the welcome screen': t("Pin projects on the welcome screen"),
+  'Record a demo video for the site': t("Record a demo video for the site"),
+  'Export release notes as Markdown': t("Export release notes as Markdown"),
+  'Tags from other clones are missing': t("Tags from other clones are missing"),
+  'Fold runs of commits into one row': t("Fold runs of commits into one row"),
+  'Show CI checks on pull requests': t("Show CI checks on pull requests"),
+  'Commit box loses focus after amend': t("Commit box loses focus after amend"),
+  'Write release notes for 0.5.x': t("Write release notes for 0.5.x"),
+  'Draft release notes from merged branches': t("Draft release notes from merged branches"),
+  'Undo the last commit from the menu': t("Undo the last commit from the menu"),
+  'Avatar colors change between sessions': t("Avatar colors change between sessions"),
+  'Show who reviewed a pull request': t("Show who reviewed a pull request"),
+  'Remove the old settings screen': t("Remove the old settings screen"),
+  'Open a terminal in the worktree': t("Open a terminal in the worktree"),
+  'Long branch names push the actions out': t("Long branch names push the actions out"),
+  'Mark branches whose ticket is done': t("Mark branches whose ticket is done"),
+  'Suggest a branch name from the ticket': t("Suggest a branch name from the ticket"),
+  'Fetch hangs when origin is offline': t("Fetch hangs when origin is offline"),
+  'Add tests for the branch tree': t("Add tests for the branch tree"),
+  'Copy a commit link': t("Copy a commit link"),
+  'Show the agent cost per session': t("Show the agent cost per session"),
+  'Release notes skip reverted commits': t("Release notes skip reverted commits"),
+  'Filter pull requests by label': t("Filter pull requests by label"),
+  'Profile the startup time': t("Profile the startup time"),
+  'Resize the diff and file panes': t("Resize the diff and file panes"),
+  'Search misses commits on folded rows': t("Search misses commits on folded rows"),
+  'Remember the last tab per project': t("Remember the last tab per project"),
+  'Compare two branches side by side': t("Compare two branches side by side"),
+  'Agent log stops at 1,000 lines': t("Agent log stops at 1,000 lines"),
+  'Update the screenshots in the README': t("Update the screenshots in the README"),
+  'Cherry-pick a commit onto a release': t("Cherry-pick a commit onto a release"),
+  'Stash list empty after a rebase': t("Stash list empty after a rebase"),
+  'Show submodule changes in the diff': t("Show submodule changes in the diff"),
+  'Ask AI for a commit message': t("Ask AI for a commit message"),
+  'Clean up unused CSS': t("Clean up unused CSS"),
+  'Pull request reviews show twice': t("Pull request reviews show twice"),
+  'Tag a release from the tree': t("Tag a release from the tree"),
+  'Show conflicts before merging': t("Show conflicts before merging"),
+  'Window flickers when switching projects': t("Window flickers when switching projects"),
+  'Sign commits with SSH keys': t("Sign commits with SSH keys"),
+  'Move CI to a bigger runner': t("Move CI to a bigger runner"),
+  'Notify when an agent finishes': t("Notify when an agent finishes"),
+  'Ctrl+F opens the browser find bar': t("Ctrl+F opens the browser find bar"),
+  'Drag a branch onto another to rebase': t("Drag a branch onto another to rebase"),
+  'Animate the path to the checked-out branch': t("Animate the path to the checked-out branch"),
+  'Branches deleted on origin stay in the tree': t("Branches deleted on origin stay in the tree"),
+  'Stream agent steps in the workspace': t("Stream agent steps in the workspace"),
+  'Filter branches by author': t("Filter branches by author"),
+  'Commit box loses its draft when switching branch': t("Commit box loses its draft when switching branch"),
+  'Date the changelog when a release ships': t("Date the changelog when a release ships"),
+  'Ship 0.6.0: the branch tree path and stale remote cleanup': t("Ship 0.6.0: the branch tree path and stale remote cleanup"),
+  'Agents stream their steps': t("Agents stream their steps"),
+  'Release notes from merged branches': t("Release notes from merged branches"),
+  'Pull request reviews in the app': t("Pull request reviews in the app"),
+});
+/** A ticket's type and status, as its tracker names them. */
+export const kindName = (kind: string) => ({ Story: t("Story"), Bug: t("Bug"), Task: t("Task"), Card: t("Card"), Issue: t("Issue") })[kind] ?? kind;
+const statusName = (status: string) => ({ 'To Do': t("To Do"), 'In Progress': t("In Progress"), 'In Review': t("In Review"), 'Ready to merge': t("Ready to merge"), Done: t("ticket|Done"), "Won't Do": t("Won't Do") })[status] ?? status;
+
 /** A sprint ticket and what the counts need on top: the day it joined the sprint, when it was created, its label. */
 type Raw = SprintTicket & { addedOn: string | null; created: number; label: string };
 type RawSprint = Omit<SprintStat, 'committed' | 'completed' | 'scopeStart' | 'added' | 'carried' | 'leftEstimate' | 'leftRemaining' | 'bugs' | 'bugsFixed' | 'cancelled' | 'noPoints' | 'noEstimate' | 'unassigned' | 'status' | 'cycleMedian' | 'cycleP85' | 'people' | 'kinds' | 'burndown' | 'tickets'> & { tickets: Raw[] };
@@ -105,7 +177,7 @@ function stages(r: Rand, hours: number, upTo: SprintTicket['status']): Partial<R
 function code(r: Rand, t: Raw, until: number, project: string): TicketCode | undefined {
   if (!t.startedAt) return undefined;
   const from = Date.parse(t.startedAt);
-  const branch = `${t.bug ? 'fix' : t.kind === 'Task' ? 'chore' : 'feat'}/${t.key}-${t.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').split('-').slice(0, 3).join('-')}`;
+  const branch = `${t.bug ? 'fix' : t.kind === 'Task' ? 'chore' : 'feat'}/${[t.key, branchWords(t.title, 3)].filter(Boolean).join('-')}`;
   const type = t.bug ? 'fix' : t.kind === 'Task' ? 'chore' : 'feat';
   const subjects = [`${type}(${t.label}): ${t.title[0].toLowerCase()}${t.title.slice(1)}`, `test(${t.label}): cover ${t.key}`, `${type}(${t.label}): review fixes`];
   const n = 1 + Math.floor(r() * 3);
@@ -303,28 +375,29 @@ export const trackersOf = (ids: string[]) => ['Jira', 'Trello', 'Asana', 'GitHub
 export function sprints(count: number, who: string[]) {
   const all = board();
   const everyone = [...new Set(all.flatMap((x) => x.tickets.map((t) => t.assignee)))].sort((a, b) => Number(a === 'Unassigned') - Number(b === 'Unassigned') || a.localeCompare(b));
-  const list = all.slice(-count).map((x) => stat(x, who));
+  const shown = prose();
+  const list = all.slice(-count).map((x) => stat({ ...x, goal: shown[x.goal] ?? x.goal, tickets: x.tickets.map((t) => ({ ...t, title: shown[t.title], kind: kindName(t.kind), statusLabel: statusName(t.statusLabel) })) }, who));
   const tickets = list.flatMap((x) => x.tickets);
-  return { board: { id: 'acme:1', name: 'WEB board', site: 'acme.atlassian.net', sprints: list }, points: tickets.some((t) => t.points != null), hours: tickets.some((t) => t.estimate != null), assignees: everyone };
+  return { board: { id: 'acme:1', name: t("WEB board"), site: 'acme.atlassian.net', sprints: list }, points: tickets.some((t) => t.points != null), hours: tickets.some((t) => t.estimate != null), assignees: everyone };
 }
 
 /** [title, labels] of GitHub issues; a "bug" label makes the issue a bug. */
-const ISSUES: Record<string, [string, string[]][]> = {
+const ISSUES = (): Record<string, [string, string[]][]> => ({
   'acme-web': [
-    ['Crash when a branch name has an emoji', ['bug']], ['Support Windows on ARM', ['enhancement', 'windows']], ['Docs: how to pair the phone app', ['documentation']],
-    ['Blank diff for files over 1 MB', ['bug', 'diff']], ['Let me hide merged branches', ['enhancement', 'ui']], ['Typo in the settings page', ['good first issue', 'documentation']],
-    ['High CPU while an agent builds', ['bug', 'performance']], ['Open the repo on GitHub from the menu', ['enhancement']], ['Tree loses its scroll on fetch', ['bug', 'ui']],
-    ['Add a Linux tarball', ['enhancement', 'packaging']], ['Commit list slow on big repos', ['performance']], ['Translate the app into French', ['enhancement', 'i18n']],
+    [t("Crash when a branch name has an emoji"), ['bug']], [t("Support Windows on ARM"), ['enhancement', 'windows']], [t("Docs: how to pair the phone app"), ['documentation']],
+    [t("Blank diff for files over 1 MB"), ['bug', 'diff']], [t("Let me hide merged branches"), ['enhancement', 'ui']], [t("Typo in the settings page"), ['good first issue', 'documentation']],
+    [t("High CPU while an agent builds"), ['bug', 'performance']], [t("Open the repo on GitHub from the menu"), ['enhancement']], [t("Tree loses its scroll on fetch"), ['bug', 'ui']],
+    [t("Add a Linux tarball"), ['enhancement', 'packaging']], [t("Commit list slow on big repos"), ['performance']], [t("Translate the app into French"), ['enhancement', 'i18n']],
   ],
   'design-system': [
-    ['Button focus ring hidden on dark panels', ['bug', 'a11y']], ['Date picker: week numbers', ['enhancement', 'component']], ['Document the density tokens', ['documentation']],
-    ['Toast stacks over the modal', ['bug', 'component']], ['Tooltip delay token', ['enhancement']], ['Contrast of the faint text', ['a11y']],
+    [t("Button focus ring hidden on dark panels"), ['bug', 'a11y']], [t("Date picker: week numbers"), ['enhancement', 'component']], [t("Document the density tokens"), ['documentation']],
+    [t("Toast stacks over the modal"), ['bug', 'component']], [t("Tooltip delay token"), ['enhancement']], [t("Contrast of the faint text"), ['a11y']],
   ],
-};
-const CARDS: Record<string, { tracker: DoneTicket['source']; place: string; prefix: string; kind: string; team: string[]; titles: string[] }> = {
-  'acme-api': { tracker: 'trello', place: 'API roadmap', prefix: 'API', kind: 'Card', team: ['Tom Becker', 'Ana Moreau', 'Mei Lin'], titles: ['Rate limit per token', 'Webhooks retry with backoff', 'Orders export as CSV', 'Refund rounding', 'Slow cart query', 'PDF invoices on Linux', 'Pagination cursors', 'Audit log endpoint'] },
-  'design-system': { tracker: 'asana', place: 'Design system', prefix: 'DS', kind: 'Task', team: ['Mei Lin', 'Riya Kapoor'], titles: ['Dark palette review', 'Button usage guidelines', 'Date picker keyboard support', 'Icon set audit', 'Spacing scale', 'Card component'] },
-};
+});
+const CARDS = (): Record<string, { tracker: DoneTicket['source']; place: string; prefix: string; kind: string; team: string[]; titles: string[] }> => ({
+  'acme-api': { tracker: 'trello', place: t("API roadmap"), prefix: 'API', kind: 'Card', team: ['Tom Becker', 'Ana Moreau', 'Mei Lin'], titles: [t("Rate limit per token"), t("Webhooks retry with backoff"), t("Orders export as CSV"), t("Refund rounding"), t("Slow cart query"), t("PDF invoices on Linux"), t("Pagination cursors"), t("Audit log endpoint")] },
+  'design-system': { tracker: 'asana', place: t("Design system"), prefix: 'DS', kind: 'Task', team: ['Mei Lin', 'Riya Kapoor'], titles: [t("Dark palette review"), t("Button usage guidelines"), t("Date picker keyboard support"), t("Icon set audit"), t("Spacing scale"), t("Card component")] },
+});
 const TEAMS: Record<string, string[]> = { 'acme-web': ['Grace Hopper', 'Ana Moreau', 'Jules Laurent', 'Riya Kapoor', 'Unassigned'], 'design-system': ['Mei Lin', 'Riya Kapoor'] };
 const EPOCH = '2026-01-05';
 
@@ -335,11 +408,12 @@ export function weekly(ids: string[], weeks: number): WeeklyReport {
   const mondays = Array.from({ length: weeks }, (_, i) => addDays(mondayOf(today), -7 * (weeks - 1 - i)));
   const first = mondays[0];
   const tickets: DoneTicket[] = [];
+  const [shown, issues, cards] = [prose(), ISSUES(), CARDS()];
   if (ids.some((id) => TRACKERS[id].includes('Jira'))) {
     for (const t of board().flatMap((x) => x.tickets)) {
       if (!t.completed || !t.doneAt || t.doneAt < first || t.doneAt > today) continue;
       const done = ts(t.doneAt, 15);
-      tickets.push({ key: t.key, title: t.title, url: t.url, source: 'jira', place: 'WEB', kind: t.kind, labels: [t.label], assignee: t.assignee, doneAt: new Date(done).toISOString(), created: new Date(t.created).toISOString(), points: t.points, week: mondayOf(t.doneAt), leadHours: (done - t.created) / HOUR });
+      tickets.push({ key: t.key, title: shown[t.title], url: t.url, source: 'jira', place: 'WEB', kind: t.kind, labels: [t.label], assignee: t.assignee, doneAt: new Date(done).toISOString(), created: new Date(t.created).toISOString(), points: t.points, week: mondayOf(t.doneAt), leadHours: (done - t.created) / HOUR });
     }
   }
   for (const monday of mondays) {
@@ -354,14 +428,14 @@ export function weekly(ids: string[], weeks: number): WeeklyReport {
         tickets.push({ key, title, url, source, place, kind, labels, assignee: who, doneAt: new Date(done).toISOString(), created: new Date(created).toISOString(), points: null, week: monday, leadHours: (done - created) / HOUR });
       };
       if (TRACKERS[id].includes('GitHub')) {
-        const pool = ISSUES[id];
+        const pool = issues[id];
         for (let j = 0, n = Math.floor(r() * (id === 'acme-web' ? 5 : 3)); j < n; j++) {
           const num = 40 + nth * 6 + j;
           const [title, labels] = pool[(num * 5) % pool.length];
           add(`#${num}`, title, `https://github.com/acme/${id}/issues/${num}`, 'github', `acme/${id}`, labels.includes('bug') ? 'Bug' : 'Issue', labels, pick(r, TEAMS[id]), j);
         }
       }
-      const c = CARDS[id];
+      const c = cards[id];
       if (c && TRACKERS[id].some((t) => t.toLowerCase() === c.tracker)) {
         for (let j = 0, n = 1 + Math.floor(r() * 3); j < n; j++) {
           const num = 10 + nth * 3 + j;

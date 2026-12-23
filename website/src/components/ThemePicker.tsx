@@ -1,5 +1,6 @@
 import { useId } from 'react';
 import { ansi, DEFAULT_THEME, original, THEMES, type Theme } from '../../../src/lib/themes';
+import { t, tx } from '../lib/t';
 
 /** The app's theme swatch (src/screens/Settings.tsx): its panel, with dots for its text, accent and added / deleted / warning / changed colors. */
 function Swatch({ t }: { t: Theme }) {
@@ -16,8 +17,8 @@ export default function ThemePicker() {
   const id = useId();
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-      <div role="radiogroup" aria-label="Theme" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-        {([['Gitnetix Original themes', THEMES.filter(original)], ['Other popular themes', THEMES.filter((t) => !original(t))]] as const).map(([label, list], i) => (
+      <div role="radiogroup" aria-label={t("Theme")} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        {([[t("Gitnetix Original themes"), THEMES.filter(original)], [t("Other popular themes"), THEMES.filter((t) => !original(t))]] as const).map(([label, list], i) => (
           <div key={label} role="group" aria-labelledby={`${id}-${i}`} style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
             <p id={`${id}-${i}`} style={{ margin: '0', fontSize: '13px', color: 'var(--faint)' }}>{label}</p>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
@@ -27,7 +28,7 @@ export default function ThemePicker() {
           </div>
         ))}
       </div>
-      <p style={{ margin: '0', fontSize: '14px', color: 'var(--faint)' }}>Showing <strong data-pick-name style={{ color: 'var(--fg)', fontWeight: '600' }}>{THEMES.find((t) => t.id === DEFAULT_THEME)?.name}</strong></p>
+      <p style={{ margin: '0', fontSize: '14px', color: 'var(--faint)' }}>{tx("Showing {theme}", { theme: <strong data-pick-name style={{ color: 'var(--fg)', fontWeight: '600' }}>{THEMES.find((t) => t.id === DEFAULT_THEME)?.name}</strong> })}</p>
     </div>
   );
 }

@@ -3,12 +3,12 @@ import { useQuery } from "@tanstack/react-query";
 
 import { command, isLocal, isPhoneApp, isTauri, saveRelay, saveRemote, testRemote } from "../api/transport";
 import { queryClient } from "../api/hooks";
+import { t, tn, tx } from "../i18n";
 import type { Entry, MenuItem } from "../components/ContextMenu";
 import { Icon } from "../components/Icon";
 import { Logo } from "../components/Logo";
 import { ago, Busy, ErrorBox } from "../components/ui";
 import { updateComputer, useComputerNewer } from "../components/UpdatePrompt";
-import { plural } from "../lib/format";
 import { useNav } from "../lib/nav";
 import { copyToClipboard, toast, Toasts, writeClipboard } from "../lib/toast";
 import zxingWasm from "zxing-wasm/reader/zxing_reader.wasm?url";
@@ -86,8 +86,8 @@ export function useComputerItems(): Entry[] {
   const nav = useNav();
   const computers = useComputers().data ?? [];
   const newer = useComputerNewer();
-  const pcs: Entry[] = computers.length > 1 ? [{ heading: "Computers" }, ...computers.map((c, i): MenuItem => ({ id: `pc-${c.host}`, label: c.name || "Computer", icon: i ? undefined : "check", run: () => { if (i) switchComputer(c.host); } }))] : [];
-  return [...pcs, { id: "update", label: <>Update computer{newer && <span className="update-dot" aria-hidden />}</>, text: "Update computer", icon: "download", run: updateComputer }, { id: "pair", label: "Scan pairing QR code", icon: "qr", run: () => nav.go({ name: "pair" }) }];
+  const pcs: Entry[] = computers.length > 1 ? [{ heading: t("Computers") }, ...computers.map((c, i): MenuItem => ({ id: `pc-${c.host}`, label: c.name || t("Computer"), icon: i ? undefined : "check", run: () => { if (i) switchComputer(c.host); } }))] : [];
+  return [...pcs, { id: "update", label: <>{t("Update computer")}{newer && <span className="update-dot" aria-hidden />}</>, text: t("Update computer"), icon: "download", run: updateComputer }, { id: "pair", label: t("Scan pairing QR code"), icon: "qr", run: () => nav.go({ name: "pair" }) }];
 }
 
 /** Forgets the computer in use. The page starts over on the next one paired here, or on pairing once none is left. */
@@ -107,17 +107,17 @@ function Computers() {
   if (!list.length) return null;
   return (
     <div className="col" style={{ gap: 8 }}>
-      <h2 className="label">Your computers</h2>
+      <h2 className="label">{t("Your computers")}</h2>
       {list.map((c, i) => (
         <div key={c.host} className="row pair-pc">
-          <span className="grow ellipsis">{c.name || "Computer"}</span>
+          <span className="grow ellipsis">{c.name || t("Computer")}</span>
           {i === 0 ? (
             <>
-              <span className="hint">In use</span>
-              <button type="button" className="btn btn-sm btn-ghost btn-danger" onClick={forgetComputer}>Forget</button>
+              <span className="hint">{t("In use")}</span>
+              <button type="button" className="btn btn-sm btn-ghost btn-danger" onClick={forgetComputer}>{t("Forget")}</button>
             </>
           ) : (
-            <button type="button" className="btn btn-sm" onClick={() => switchComputer(c.host)}>Switch</button>
+            <button type="button" className="btn btn-sm" onClick={() => switchComputer(c.host)}>{t("Switch")}</button>
           )}
         </div>
       ))}
@@ -243,7 +243,7 @@ export function Pair({ onPaired, error, scan, link, onBack }: { onPaired: () => 
   }, [signIn]);
 
   const pairFromQr = async (content: string) => {
-    if (!isPairLink(content)) throw new Error("This is not a Gitnetix pairing code. On your computer, open Settings and scan or copy the code under Gitnetix on your phone.");
+    if (!isPairLink(content)) throw new Error(t("This is not a Gitnetix pairing code. On your computer, open Settings and scan or copy the code under Gitnetix on your phone."));
     await pairAnywhere(content);
   };
 
@@ -252,7 +252,7 @@ export function Pair({ onPaired, error, scan, link, onBack }: { onPaired: () => 
     cancelled.current = false;
     const qr = await import("@tauri-apps/plugin-barcode-scanner");
     try {
-      if ((await qr.requestPermissions()) !== "granted") throw new Error("Camera access is off. Allow it for Gitnetix in the phone's Settings.");
+      if ((await qr.requestPermissions()) !== "granted") throw new Error(t("Camera access is off. Allow it for Gitnetix in the phone's Settings."));
       setScanning(true);
       // Windowed: the full-screen scanner has no way back to the app on iOS, so this page draws the Cancel button.
       const { content } = await qr.scan({ windowed: true, formats: [qr.Format.QRCode] });
@@ -274,7 +274,7 @@ export function Pair({ onPaired, error, scan, link, onBack }: { onPaired: () => 
       const zxing = await import("zxing-wasm/reader");
       zxing.prepareZXingModule({ overrides: zxingFiles });
       const [code] = (await zxing.readBarcodes(file, { formats: ["QRCode"] })).filter((r) => r.isValid);
-      if (!code) throw new Error("No QR code found in the photo. Fill the frame with the QR code and keep it sharp.");
+      if (!code) throw new Error(t("No QR code found in the photo. Fill the frame with the QR code and keep it sharp."));
       await pairFromQr(code.text);
     } catch (e) {
       setBusy(false);
@@ -304,15 +304,15 @@ export function Pair({ onPaired, error, scan, link, onBack }: { onPaired: () => 
             <div className="welcome-hero">
               <Logo size={56} />
               <div className="col" style={{ gap: 8 }}>
-                <h1>Make room for this phone</h1>
-                <p className="muted">{full.name} has {plural(full.phones.length, "phone")}, as many as it takes. Remove one you no longer use to pair this one. The phone you remove pairs again to come back.</p>
+                <h1>{t("Make room for this phone")}</h1>
+                <p className="muted">{tn(full.phones.length, "{name} has {n} phone, as many as it takes. Remove one you no longer use to pair this one. The phone you remove pairs again to come back.", "{name} has {n} phones, as many as it takes. Remove one you no longer use to pair this one. The phone you remove pairs again to come back.", { name: full.name })}</p>
               </div>
             </div>
             <div className="col" style={{ gap: 8 }}>
               {full.phones.map((ph) => (
                 <div key={ph.id} className="row pair-pc">
                   <span className="grow ellipsis">{ph.name}</span>
-                  <span className="hint">{ph.online ? "Connected" : ph.lastSeenAt ? `Seen ${ago(ph.lastSeenAt)}` : "Not connected yet"}</span>
+                  <span className="hint">{ph.online ? t("Connected") : ph.lastSeenAt ? t("Seen {ago}", { ago: ago(ph.lastSeenAt) }) : t("Not connected yet")}</span>
                   <button
                     type="button"
                     className="btn btn-sm btn-danger"
@@ -324,12 +324,12 @@ export function Pair({ onPaired, error, scan, link, onBack }: { onPaired: () => 
                       })
                     }
                   >
-                    Remove
+                    {t("Remove")}
                   </button>
                 </div>
               ))}
             </div>
-            <button type="button" className="btn" disabled={busy} onClick={() => setFull(null)}>Cancel</button>
+            <button type="button" className="btn" disabled={busy} onClick={() => setFull(null)}>{t("Cancel")}</button>
           </div>
         </main>
       </div>
@@ -343,18 +343,18 @@ export function Pair({ onPaired, error, scan, link, onBack }: { onPaired: () => 
             <div className="welcome-hero">
               <Logo size={56} />
               <div className="col" style={{ gap: 8 }}>
-                <h1>Sign in with GitHub</h1>
-                <p className="muted">Use the GitHub account your computer is signed in to Gitnetix with. This phone pairs once you authorize it.</p>
+                <h1>{t("Sign in with GitHub")}</h1>
+                <p className="muted">{t("Use the GitHub account your computer is signed in to Gitnetix with. This phone pairs once you authorize it.")}</p>
               </div>
             </div>
             <div className="col conn-wait" style={{ gap: 8 }}>
-              <span className="hint">Enter this code on GitHub ({copied ? "copied to your clipboard" : "tap it to copy it"}), then authorize Gitnetix. Waiting…</span>
+              <span className="hint">{copied ? t("Enter this code on GitHub (copied to your clipboard), then authorize Gitnetix. Waiting…") : t("Enter this code on GitHub (tap it to copy it), then authorize Gitnetix. Waiting…")}</span>
               <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-                <button type="button" className="btn mono" style={{ fontSize: 18, letterSpacing: 2 }} title="Copy code" onClick={() => copyToClipboard(signIn.userCode).then(setCopied)}>
+                <button type="button" className="btn mono" style={{ fontSize: 18, letterSpacing: 2 }} title={t("Copy code")} onClick={() => copyToClipboard(signIn.userCode).then(setCopied)}>
                   {signIn.userCode}
                 </button>
-                <button type="button" className="btn" onClick={() => openGitHub(signIn.verificationUri)}>Open GitHub</button>
-                <button type="button" className="btn" onClick={() => wait(null)}>Cancel</button>
+                <button type="button" className="btn" onClick={() => openGitHub(signIn.verificationUri)}>{t("Open GitHub")}</button>
+                <button type="button" className="btn" onClick={() => wait(null)}>{t("Cancel")}</button>
               </div>
             </div>
           </div>
@@ -365,8 +365,8 @@ export function Pair({ onPaired, error, scan, link, onBack }: { onPaired: () => 
   if (scanning)
     return (
       <div className="scan-view">
-        <p>Point the camera at the QR code on the Gitnetix on your phone card, in Settings on your computer.</p>
-        <button type="button" className="btn btn-lg" onClick={stopScan}>Cancel</button>
+        <p>{t("Point the camera at the QR code on the Gitnetix on your phone card, in Settings on your computer.")}</p>
+        <button type="button" className="btn btn-lg" onClick={stopScan}>{t("Cancel")}</button>
       </div>
     );
 
@@ -374,14 +374,14 @@ export function Pair({ onPaired, error, scan, link, onBack }: { onPaired: () => 
     <div className="ag app">
       <header className="hdr">
         {onBack && (
-          <button className="hdr-icon" aria-label="Back" onClick={onBack}>
+          <button className="hdr-icon" aria-label={t("Back")} onClick={onBack}>
             <Icon name="back" size={16} />
           </button>
         )}
         <div className="hdr-title">
           <strong>Gitnetix</strong>
           <span className="faint">·</span>
-          <span className="muted">Connect to your desktop</span>
+          <span className="muted">{t("Connect to your desktop")}</span>
         </div>
       </header>
       <main className="scroll" style={{ flex: 1, display: "flex", justifyContent: "center", padding: "48px 16px" }}>
@@ -398,39 +398,39 @@ export function Pair({ onPaired, error, scan, link, onBack }: { onPaired: () => 
           <div className="welcome-hero">
             <Logo size={56} />
             <div className="col" style={{ gap: 8 }}>
-              <h1>Pair with Gitnetix</h1>
-              <p className="muted">Your repositories stay on the computer; from here you manage releases, agents, PRs and tickets remotely.</p>
+              <h1>{t("Pair with Gitnetix")}</h1>
+              <p className="muted">{t("Your repositories stay on the computer; from here you manage releases, agents, PRs and tickets remotely.")}</p>
             </div>
           </div>
           {onComputer ? (
             <>
-              <p className="hint">Type the companion's address, 127.0.0.1 and its port, then its pairing token. The port and the token are in Settings, Companion &amp; MCP, on this computer.</p>
+              <p className="hint">{t("Type the companion's address, 127.0.0.1 and its port, then its pairing token. The port and the token are in Settings, Companion & MCP, on this computer.")}</p>
               <div className="field">
-                <label htmlFor="pair-url">Address</label>
+                <label htmlFor="pair-url">{t("Address")}</label>
                 <input id="pair-url" className="input mono" inputMode="url" autoCapitalize="off" autoCorrect="off" placeholder="127.0.0.1:7421" value={url} onChange={(e) => setUrl(e.target.value)} />
               </div>
               <div className="field">
-                <label htmlFor="pair-token">Pairing token</label>
+                <label htmlFor="pair-token">{t("Pairing token")}</label>
                 <input id="pair-token" className="input mono" autoCapitalize="off" autoCorrect="off" value={token} onChange={(e) => setToken(e.target.value)} />
               </div>
             </>
           ) : (
             <ol className="steps">
-              <li><span>On your computer, open Settings. Under <b>Gitnetix on your phone</b>, press Turn on if it's off. It needs the Pro plan.</span></li>
-              <li><span>{isTauri ? "Scan the QR code it shows from here." : "Take a photo of the QR code it shows from here."} Or copy its pairing link there and paste it below.</span></li>
-              <li><span>Sign in with the GitHub account your computer uses.</span></li>
+              <li><span>{tx("On your computer, open Settings. Under {card}, press Turn on if it's off. It needs the Pro plan.", { card: <b>{t("Gitnetix on your phone")}</b> })}</span></li>
+              <li><span>{isTauri ? t("Scan the QR code it shows from here. Or copy its pairing link there and paste it below.") : t("Take a photo of the QR code it shows from here. Or copy its pairing link there and paste it below.")}</span></li>
+              <li><span>{t("Sign in with the GitHub account your computer uses.")}</span></li>
             </ol>
           )}
           {err && <ErrorBox error={err} />}
           {onComputer ? (
             <button type="submit" className="btn btn-primary btn-lg" disabled={busy || !url || !token}>
               <Busy on={busy}><Icon name="phone" /></Busy>
-              <span>Connect</span>
+              <span>{t("Connect")}</span>
             </button>
           ) : (
             <button type="button" className="btn btn-primary btn-lg" disabled={busy} onClick={isTauri ? scanQr : () => photo.current?.click()}>
               <Busy on={busy}><Icon name="qr" /></Busy>
-              <span>{isTauri ? "Connect by scanning QR code" : "Take a photo of the QR code"}</span>
+              <span>{isTauri ? t("Connect by scanning QR code") : t("Take a photo of the QR code")}</span>
             </button>
           )}
           <input
@@ -447,14 +447,14 @@ export function Pair({ onPaired, error, scan, link, onBack }: { onPaired: () => 
           />
           {!onComputer && (
             <div className="field">
-              <label htmlFor="pair-link">Or paste the pairing link</label>
+              <label htmlFor="pair-link">{t("Or paste the pairing link")}</label>
               <div className="row" style={{ gap: 8 }}>
                 <input id="pair-link" className="input mono grow" data-no-mic autoCapitalize="off" autoCorrect="off" spellCheck={false} placeholder="https://app.gitnetix.app/#pair&…" value={pasted} onChange={(e) => setPasted(e.target.value)} />
-                <button type="submit" className="btn" disabled={busy || !pasted.trim()}>Pair</button>
+                <button type="submit" className="btn" disabled={busy || !pasted.trim()}>{t("Pair")}</button>
               </div>
             </div>
           )}
-          {!onComputer && <p className="hint">It goes through the Gitnetix relay, encrypted end to end with a key only this phone and your computer hold.</p>}
+          {!onComputer && <p className="hint">{t("It goes through the Gitnetix relay, encrypted end to end with a key only this phone and your computer hold.")}</p>}
           {!onComputer && <Computers />}
         </form>
       </main>

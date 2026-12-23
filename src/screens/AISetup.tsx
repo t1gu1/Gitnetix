@@ -2,44 +2,47 @@ import { Fragment, useEffect, useState } from "react";
 
 import { useAction, useAiCatalog, useAiModels } from "../api/hooks";
 import type { AiCatalog, ConnectMethod } from "../api/types";
-import { effortLabel, effortsFor, fitEffort, MenuChoice, PERMISSIONS, takesPermissions, takesUltracode } from "../components/AgentPicker";
+import { effortLabel, effortsFor, effortTexts, fitEffort, MenuChoice, permissions, takesPermissions, takesUltracode } from "../components/AgentPicker";
 import { Icon } from "../components/Icon";
 import { SheetBox, SheetChoice, SheetKey, SheetLabel, SheetRow, tilde } from "../components/Sheet";
 import { Loading, Seg } from "../components/ui";
+import { num, t, tn, tx } from "../i18n";
 import { toast } from "../lib/toast";
 
-/** Each task, by what it asks of the AI: writing, thinking, or working as an agent. */
-const TASKS: [string, [string, string][]][] = [
-  [
-    "Writing",
-    [
-      ["commit", "Commit messages"],
-      ["branch", "Branch names"],
-      ["pr", "PR title & description"],
-      ["ticket", "Ticket writing"],
-      ["release", "Release notes"],
-      ["dictation", "Voice dictation"],
-    ],
-  ],
-  [
-    "Thinking",
-    [
-      ["conflict", "Conflict resolution"],
-      ["triage", "Ticket triage"],
-      ["criteria", "Acceptance criteria check"],
-      ["analytics", "Sprint questions"],
-    ],
-  ],
-  ["Agents", [["agent", "Free-form agent"]]],
+// Functions, not constants: their texts are translated while the page renders.
+
+/** Each task, by what it asks of the AI: writing, thinking, or working as an agent. Its texts: `taskTexts`. */
+const tasks = (): [string, string[]][] => [
+  [t("Writing"), ["commit", "branch", "pr", "ticket", "release", "dictation"]],
+  [t("Thinking"), ["conflict", "triage", "criteria", "analytics"]],
+  [t("Agents"), ["agent"]],
 ];
 
-const METHOD_TEXT: Record<ConnectMethod, [string, string]> = {
-  cli: ["Local CLI", "Uses the CLI installed on this computer and its own sign-in. No key stored in Gitnetix."],
-  api: ["API key", "Talks to the provider directly with your key. Billed to your API account."],
-};
+/** A task's name and the names of its model and effort menus, each a whole text. */
+function taskTexts(task: string) {
+  const texts = (label: string, model: string, effort: string) => ({ label, model, effort });
+  switch (task) {
+    case "commit": return texts(t("Commit messages"), t("Commit messages model"), t("Commit messages effort"));
+    case "branch": return texts(t("Branch names"), t("Branch names model"), t("Branch names effort"));
+    case "pr": return texts(t("PR title & description"), t("PR title & description model"), t("PR title & description effort"));
+    case "ticket": return texts(t("Ticket writing"), t("Ticket writing model"), t("Ticket writing effort"));
+    case "release": return texts(t("Release notes"), t("Release notes model"), t("Release notes effort"));
+    case "dictation": return texts(t("Voice dictation"), t("Voice dictation model"), t("Voice dictation effort"));
+    case "conflict": return texts(t("Conflict resolution"), t("Conflict resolution model"), t("Conflict resolution effort"));
+    case "triage": return texts(t("Ticket triage"), t("Ticket triage model"), t("Ticket triage effort"));
+    case "criteria": return texts(t("Acceptance criteria check"), t("Acceptance criteria check model"), t("Acceptance criteria check effort"));
+    case "analytics": return texts(t("Sprint questions"), t("Sprint questions model"), t("Sprint questions effort"));
+    default: return texts(t("Free-form agent"), t("Free-form agent model"), t("Free-form agent effort"));
+  }
+}
 
-const ROUTING_TIP = "Which AI handles each job. Each task starts on the model and effort Gitnetix recommends for the default AI. A task left on Default AI runs the default AI's own model. Agents need a CLI provider.";
-const EFFORT_TIP = "Higher effort thinks longer: better for conflicts and agent work, slower for commit messages";
+const methodTexts = (): Record<ConnectMethod, [string, string]> => ({
+  cli: [t("Local CLI"), t("Uses the CLI installed on this computer and its own sign-in. No key stored in Gitnetix.")],
+  api: [t("API key"), t("Talks to the provider directly with your key. Billed to your API account.")],
+});
+
+/** `ms` in seconds with one decimal, written the interface language's way. */
+const seconds = (ms: number) => num(ms / 1000, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 /**
  * AI setup in the settings panel: the providers (each opens its own page), the default AI, and which AI runs each task.
@@ -54,20 +57,20 @@ export function AISetupPanes({ sub, open }: { sub?: string; open: (id: string, t
   return (
     <div className="ais-grid">
       <div className="ais-stack">
-        <SheetBox title="Providers" sub={`${connected} connected`}>
+        <SheetBox title={t("Providers")} sub={tn(connected, "{n} connected", "{n} connected")}>
           <div className="sheet-col">
             {c.providers.map((p) => (
               <button key={p.info.id} type="button" className="sheet-row sheet-link ais-prow" onClick={() => open(`ai:${p.info.id}`, p.info.name)}>
                 <span className="mono-badge ais-badge" aria-hidden="true">{p.info.mono}</span>
                 <span className="sheet-k">{p.info.name}</span>
-                {c.defaultProvider === p.info.id && <span className="tag inv">Default</span>}
+                {c.defaultProvider === p.info.id && <span className="tag inv">{t("Default")}</span>}
                 <StatusText s={p.status?.status} method={p.conf?.method} local={p.info.local} />
                 <Icon name="chevronRight" size={12} />
               </button>
             ))}
           </div>
         </SheetBox>
-        <p className="hint">Connect as many as you like, then choose which one does what in Task routing.</p>
+        <p className="hint">{t("Connect as many as you like, then choose which one does what in Task routing.")}</p>
       </div>
       <div className="ais-stack">
         <DefaultBox cat={c} />
@@ -78,9 +81,9 @@ export function AISetupPanes({ sub, open }: { sub?: string; open: (id: string, t
 }
 
 function StatusText({ s, method, local }: { s?: string; method?: ConnectMethod; local: boolean }) {
-  if (s === "connected") return <span className="ais-status c-add">{local ? "Running locally" : method === "api" ? "API key" : "Local CLI"}</span>;
-  if (s === "detected") return <span className="ais-status c-warn">CLI found · not tested</span>;
-  return <span className="ais-status faint">Not connected</span>;
+  if (s === "connected") return <span className="ais-status c-add">{local ? t("Running locally") : method === "api" ? t("API key") : t("Local CLI")}</span>;
+  if (s === "detected") return <span className="ais-status c-warn">{t("CLI found · not tested")}</span>;
+  return <span className="ais-status faint">{t("Not connected")}</span>;
 }
 
 /** The default AI, and the model and effort it runs a task with when the task has none of its own. */
@@ -88,14 +91,14 @@ function DefaultBox({ cat }: { cat: AiCatalog }) {
   const setDef = useAction("ai.setDefault", { invalidate: [["ai"], ["config"]] });
   const def = cat.providers.find((p) => p.info.id === cat.defaultProvider);
   return (
-    <SheetBox title="Default" sub="every project, when a task has no AI of its own">
+    <SheetBox title={t("Default")} sub={t("every project, when a task has no AI of its own")}>
       <div className="sheet-col">
         <SheetChoice
-          label="AI"
-          tip="The AI every task runs on in every project, unless Task routing picks another. Changing it puts every task on the model and effort Gitnetix recommends for it, and resets the agent each project kept from its last pick."
+          label={t("AI")}
+          tip={t("The AI every task runs on in every project, unless Task routing picks another. Changing it puts every task on the model and effort Gitnetix recommends for it, and resets the agent each project kept from its last pick.")}
           value={cat.defaultProvider}
           options={cat.providers.map((p) => ({ value: p.info.id, label: p.info.name }))}
-          onChange={(id) => setDef.mutate({ id }, { onSuccess: () => toast(`${cat.providers.find((p) => p.info.id === id)?.info.name ?? id} is now the default AI for every project`, "ok") })}
+          onChange={(id) => setDef.mutate({ id }, { onSuccess: () => toast(t("{provider} is now the default AI for every project", { provider: cat.providers.find((p) => p.info.id === id)?.info.name ?? id }), "ok") })}
         />
         {def && <ModelRows key={def.info.id} cat={cat} id={def.info.id} />}
       </div>
@@ -133,29 +136,29 @@ function ModelRows({ cat, id }: { cat: AiCatalog; id: string }) {
   };
   return (
     <>
-      <SheetRow label="Model" tip="Used when a task has no model of its own">
+      <SheetRow label={t("Model")} tip={t("Used when a task has no model of its own")}>
         {models.length > 0 || listed.isLoading ? (
           <MenuChoice
             className="sheet-val"
             alignRight
-            label={`${info.name} model`}
+            label={t("{provider} model", { provider: info.name })}
             value={model}
             // None picked ("") runs the CLI's own default model, which a list read from the CLI may not hold.
-            options={[{ value: "", label: info.models.length ? "Default model" : `${info.name}'s default` }, ...models.map((m) => ({ value: m.id, label: m.label }))]}
+            options={[{ value: "", label: info.models.length ? t("Default model") : t("{provider}'s default", { provider: info.name }) }, ...models.map((m) => ({ value: m.id, label: m.label }))]}
             onChange={pickModel}
           />
         ) : (
-          <input aria-label={`${info.name} model`} className="input mono ais-input" placeholder={info.local ? "llama3.2" : "model id"} value={model} onChange={(e) => setModel(e.target.value)} onBlur={() => save({ model })} />
+          <input aria-label={t("{provider} model", { provider: info.name })} className="input mono ais-input" placeholder={info.local ? "llama3.2" : t("model id")} value={model} onChange={(e) => setModel(e.target.value)} onBlur={() => save({ model })} />
         )}
       </SheetRow>
-      <SheetRow label="Effort" tip={EFFORT_TIP}>
+      <SheetRow label={t("Effort")} tip={t("Higher effort thinks longer: better for conflicts and agent work, slower for commit messages")}>
         {efforts.length ? (
           <>
             <Pips steps={efforts.length} at={efforts.indexOf(effort)} />
-            <MenuChoice className="sheet-val" alignRight label={`${info.name} effort`} value={effort} options={[...(efforts.includes(effort) ? [] : [{ value: effort, label: "Default" }]), ...efforts.map((e) => ({ value: e, label: effortLabel(e) }))]} onChange={(v) => save({ effort: v })} />
+            <MenuChoice className="sheet-val" alignRight label={t("{provider} effort", { provider: info.name })} value={effort} options={[...(efforts.includes(effort) ? [] : [{ value: effort, label: t("Default") }]), ...efforts.map((e) => ({ value: e, label: effortLabel(e) }))]} onChange={(v) => save({ effort: v })} />
           </>
         ) : (
-          <span className="sheet-v none">Not available for this {info.effort || models.some((m) => m.efforts.length) ? "model" : "provider"}</span>
+          <span className="sheet-v none">{info.effort || models.some((m) => m.efforts.length) ? t("Not available for this model") : t("Not available for this provider")}</span>
         )}
       </SheetRow>
     </>
@@ -167,29 +170,29 @@ function ProviderPage({ cat, id }: { cat: AiCatalog; id: string }) {
   const { info, status, conf } = cat.providers.find((x) => x.info.id === id)!;
   const inv = [["ai"], ["config"]];
   const saveP = useAction("ai.saveProvider", { invalidate: inv });
-  const setDef = useAction("ai.setDefault", { invalidate: inv, success: `${info.name} is now the default AI for every project` });
-  const test = useAction<{ ms: number; model: string; reply: string }>("ai.test", { invalidate: inv, success: (r) => `Responded in ${(r.ms / 1000).toFixed(1)} s with ${r.model}` });
-  const signIn = useAction("ai.signIn", { success: "Opened a terminal — sign in there, then press Test" });
+  const setDef = useAction("ai.setDefault", { invalidate: inv, success: t("{provider} is now the default AI for every project", { provider: info.name }) });
+  const test = useAction<{ ms: number; model: string; reply: string }>("ai.test", { invalidate: inv, success: (r) => t("Responded in {seconds} s with {model}", { seconds: seconds(r.ms), model: r.model }) });
+  const signIn = useAction("ai.signIn", { success: t("Opened a terminal — sign in there, then press Test") });
   const method: ConnectMethod = conf?.method && info.methods.includes(conf.method) ? conf.method : info.methods[0];
   const [key, setKey] = useState("");
   const [url, setUrl] = useState(conf?.baseUrl ?? "");
   const methodText =
     method === "cli" && info.local
-      ? `Runs models on this computer through ${info.bin}. Nothing leaves your machine.`
+      ? t("Runs models on this computer through {bin}. Nothing leaves your machine.", { bin: info.bin ?? "" })
       : method === "api" && id === "gemini"
-        ? "Talks to Google's Gemini API with your Gemini API key. Billed to your API account."
-        : METHOD_TEXT[method][1];
+        ? t("Talks to Google's Gemini API with your Gemini API key. Billed to your API account.")
+        : methodTexts()[method][1];
   return (
     <div className="ais-grid">
       <SheetBox
-        title="Connection"
+        title={t("Connection")}
         sub={info.maker}
-        aside={cat.defaultProvider === id ? <span className="tag inv">Default AI for every project</span> : <button className="btn btn-sm" onClick={() => setDef.mutate({ id })}>Use as default AI</button>}
+        aside={cat.defaultProvider === id ? <span className="tag inv">{t("Default AI for every project")}</span> : <button className="btn btn-sm" onClick={() => setDef.mutate({ id })}>{t("Use as default AI")}</button>}
       >
         <div className="sheet-col">
           {info.methods.length > 1 && (
-            <SheetRow label="Connects with">
-              <Seg label="Connection method" value={method} onChange={(m) => saveP.mutate({ id, method: m })} options={info.methods.map((m) => ({ value: m, label: METHOD_TEXT[m][0] }))} />
+            <SheetRow label={t("Connects with")}>
+              <Seg label={t("Connection method")} value={method} onChange={(m) => saveP.mutate({ id, method: m })} options={info.methods.map((m) => ({ value: m, label: methodTexts()[m][0] }))} />
             </SheetRow>
           )}
           <p className="hint ais-note">{methodText}</p>
@@ -197,25 +200,25 @@ function ProviderPage({ cat, id }: { cat: AiCatalog; id: string }) {
             <>
               <SheetRow label={status?.cliBin ?? info.bin ?? "CLI"}>
                 <span className={`sheet-v${status?.cliPath ? " mono" : " none"}`} title={status?.cliPath ?? undefined}>
-                  {status?.cliPath ? tilde(status.cliPath) : "Not found on your PATH"}
+                  {status?.cliPath ? tilde(status.cliPath) : t("Not found on your PATH")}
                 </span>
               </SheetRow>
-              {!status?.cliPath && <p className="hint ais-note">Install it, then come back: Gitnetix checks again automatically.</p>}
+              {!status?.cliPath && <p className="hint ais-note">{t("Install it, then come back: Gitnetix checks again automatically.")}</p>}
               {status?.cliBin === "gemini" && (
                 <p className="hint ais-note">
-                  This is the older Gemini CLI, which works only with a paid Gemini API key. Install Antigravity (<span className="mono">agy</span>) to use your Google account.
+                  {tx("This is the older Gemini CLI, which works only with a paid Gemini API key. Install Antigravity ({bin}) to use your Google account.", { bin: <span className="mono">agy</span> })}
                 </p>
               )}
               {status?.cliPath && (
                 <div className="ais-actions">
-                  <button className="btn btn-sm" onClick={() => signIn.mutate({ id })}>Sign in with the CLI</button>
+                  <button className="btn btn-sm" onClick={() => signIn.mutate({ id })}>{t("Sign in with the CLI")}</button>
                   <button className="btn btn-sm btn-primary" disabled={test.isPending} onClick={() => test.mutate({ id })}>
                     {test.isPending && <span className="spinner" />}
-                    Test connection
+                    {t("Test connection")}
                   </button>
                 </div>
               )}
-              <p className="hint ais-note">Gitnetix runs the CLI in the background for each task and uses its own sign-in.</p>
+              <p className="hint ais-note">{t("Gitnetix runs the CLI in the background for each task and uses its own sign-in.")}</p>
             </>
           )}
           {method === "api" && (
@@ -226,27 +229,27 @@ function ProviderPage({ cat, id }: { cat: AiCatalog; id: string }) {
               }}
             >
               {info.needsUrl && (
-                <SheetRow label="Base URL">
-                  <input aria-label="Base URL" className="input mono ais-field" placeholder="https://your-endpoint/v1" value={url} onChange={(e) => setUrl(e.target.value)} />
+                <SheetRow label={t("Base URL")}>
+                  <input aria-label={t("Base URL")} className="input mono ais-field" placeholder="https://your-endpoint/v1" value={url} onChange={(e) => setUrl(e.target.value)} />
                 </SheetRow>
               )}
-              <SheetRow label="API key" tip={status?.hasKey ? "Saved in your OS keychain" : undefined}>
-                {status?.hasKey && <span className="ais-status c-add">Saved in keychain</span>}
-                <input aria-label="API key" type="password" className="input mono ais-field" placeholder={status?.hasKey ? "Paste a new key to replace it" : "Paste your key"} value={key} onChange={(e) => setKey(e.target.value)} />
+              <SheetRow label={t("API key")} tip={status?.hasKey ? t("Saved in your OS keychain") : undefined}>
+                {status?.hasKey && <span className="ais-status c-add">{t("Saved in keychain")}</span>}
+                <input aria-label={t("API key")} type="password" className="input mono ais-field" placeholder={status?.hasKey ? t("Paste a new key to replace it") : t("Paste your key")} value={key} onChange={(e) => setKey(e.target.value)} />
               </SheetRow>
               <div className="ais-actions">
-                <span className="hint grow">Encrypted in your OS keychain. Never written to disk in plain text.</span>
+                <span className="hint grow">{t("Encrypted in your OS keychain. Never written to disk in plain text.")}</span>
                 <button className="btn btn-sm btn-primary" disabled={(!key && !status?.hasKey) || saveP.isPending || test.isPending}>
                   {(saveP.isPending || test.isPending) && <span className="spinner" />}
-                  {key ? "Save & test" : "Test"}
+                  {key ? t("Save & test") : t("Test")}
                 </button>
               </div>
             </form>
           )}
-          {status?.status === "connected" && test.data && <p className="hint ais-note">Last test: “{test.data.reply}” in {(test.data.ms / 1000).toFixed(1)} s</p>}
+          {status?.status === "connected" && test.data && <p className="hint ais-note">{t("Last test: “{reply}” in {seconds} s", { reply: test.data.reply, seconds: seconds(test.data.ms) })}</p>}
         </div>
       </SheetBox>
-      <SheetBox title="Model" sub="when a task has no model of its own">
+      <SheetBox title={t("Model")} sub={t("when a task has no model of its own")}>
         <div className="sheet-col">
           <ModelRows cat={cat} id={id} />
         </div>
@@ -261,34 +264,35 @@ function Routing({ cat }: { cat: AiCatalog }) {
   const usable = cat.providers.filter((p) => p.conf || p.status?.status !== "none");
   const def = cat.defaultProvider;
   const defName = cat.providers.find((p) => p.info.id === def)?.info.name ?? def;
-  const reset = useAction("ai.setDefault", { invalidate: [["ai"], ["config"]], success: `Every task is back on what Gitnetix recommends for ${defName}` });
+  const reset = useAction("ai.setDefault", { invalidate: [["ai"], ["config"]], success: t("Every task is back on what Gitnetix recommends for {provider}", { provider: defName }) });
+  const tip = t("Which AI handles each job. Each task starts on the model and effort Gitnetix recommends for the default AI. A task left on Default AI runs the default AI's own model. Agents need a CLI provider.");
   return (
     <SheetBox
-      title="Task routing"
+      title={t("Task routing")}
       sub={
-        <span className="ais-tipped" data-tip={ROUTING_TIP} tabIndex={0}>
-          AI · model · effort
+        <span className="ais-tipped" data-tip={tip} tabIndex={0}>
+          {t("AI · model · effort")}
         </span>
       }
       aside={
         <button
           className="btn btn-sm"
           disabled={reset.isPending}
-          data-tip={`Every task back on the model and effort Gitnetix recommends for ${defName}. Also resets the agent each project kept from its last pick.`}
+          data-tip={t("Every task back on the model and effort Gitnetix recommends for {provider}. Also resets the agent each project kept from its last pick.", { provider: defName })}
           onClick={() => reset.mutate({ id: def })}
         >
           {reset.isPending && <span className="spinner" />}
-          Reset to default recommendation
+          {t("Reset to default recommendation")}
         </button>
       }
     >
       <div className="sheet-col">
-        <p className="hint sheet-lab-tip">{ROUTING_TIP}</p>
-        {TASKS.map(([group, tasks]) => (
+        <p className="hint sheet-lab-tip">{tip}</p>
+        {tasks().map(([group, ids]) => (
           <Fragment key={group}>
             <SheetLabel>{group}</SheetLabel>
-            {tasks.map(([task, label]) => (
-              <RouteRow key={task} cat={cat} task={task} label={label} usable={usable} set={(r) => set.mutate({ task, ...r })} />
+            {ids.map((task) => (
+              <RouteRow key={task} cat={cat} task={task} usable={usable} set={(r) => set.mutate({ task, ...r })} />
             ))}
           </Fragment>
         ))}
@@ -300,7 +304,8 @@ function Routing({ cat }: { cat: AiCatalog }) {
 type RouteSet = { provider: string | null; model: string | null; effort: string | null; permission: string | null; ultracode: boolean | null };
 
 /** One task's AI, model and effort, picked in place; the agent's permissions and ultracode under it. The effort menu lists what the model takes. */
-function RouteRow({ cat, task, label, usable, set }: { cat: AiCatalog; task: string; label: string; usable: AiCatalog["providers"]; set: (r: RouteSet) => void }) {
+function RouteRow({ cat, task, usable, set }: { cat: AiCatalog; task: string; usable: AiCatalog["providers"]; set: (r: RouteSet) => void }) {
+  const names = taskTexts(task);
   const r = cat.routing[task] ?? {};
   // Every change sends the whole route: one left out would be cleared.
   const put = (x: Partial<RouteSet>) => set({ provider: r.provider ?? null, model: r.model ?? null, effort: r.effort ?? null, permission: r.permission ?? null, ultracode: r.ultracode ?? null, ...x });
@@ -315,14 +320,14 @@ function RouteRow({ cat, task, label, usable, set }: { cat: AiCatalog; task: str
   const follows = !r.provider && !r.model && !r.effort;
   return (
     <>
-      <SheetRow label={label} className="ais-route">
+      <SheetRow label={names.label} className="ais-route">
         <span className="ais-route-v">
           <MenuChoice
             className={`sheet-val${r.provider ? "" : " ais-unset"}`}
             alignRight
-            label={label}
+            label={names.label}
             value={r.provider ?? ""}
-            options={[{ value: "", label: "Default AI" }, ...usable.map((p) => ({ value: p.info.id, label: p.info.name }))]}
+            options={[{ value: "", label: t("Default AI") }, ...usable.map((p) => ({ value: p.info.id, label: p.info.name }))]}
             onChange={(v) => put({ provider: v || null, model: null })}
           />
           {/* A task on Default AI with nothing of its own reads just that; picking an AI brings its model and effort. */}
@@ -330,31 +335,31 @@ function RouteRow({ cat, task, label, usable, set }: { cat: AiCatalog; task: str
             <MenuChoice
               className="sheet-val ais-sub"
               alignRight
-              label={`${label} model`}
+              label={names.model}
               value={r.model ?? ""}
-              options={[{ value: "", label: "default model" }, ...models.map((m) => ({ value: m.id, label: short(m.label) }))]}
+              options={[{ value: "", label: t("default model") }, ...models.map((m) => ({ value: m.id, label: short(m.label) }))]}
               onChange={(v) => put({ model: v || null, effort: fitEffort(fits(v), r.effort ?? "") || null })}
             />
           ) : (
-            <input aria-label={`${label} model`} className="input mono ais-input" placeholder="model id" defaultValue={r.model ?? ""} onBlur={(e) => put({ model: e.target.value || null })} />
+            <input aria-label={names.model} className="input mono ais-input" placeholder={t("model id")} defaultValue={r.model ?? ""} onBlur={(e) => put({ model: e.target.value || null })} />
           ))}
           {!follows && efforts.length > 0 && (
             <MenuChoice
               className="sheet-val ais-sub"
               alignRight
-              label={`${label} effort`}
+              label={names.effort}
               value={r.effort ?? ""}
-              options={[{ value: "", label: "default effort" }, ...efforts.map((e) => ({ value: e, label: e }))]}
+              options={[{ value: "", label: t("default effort") }, ...efforts.map((e) => ({ value: e, label: effortTexts(e).lower }))]}
               onChange={(v) => put({ effort: v || null })}
             />
           )}
         </span>
       </SheetRow>
-      {task === "agent" && takesPermissions(prov?.info.id) && <SheetChoice sub label="Permissions" value={r.permission ?? ""} options={PERMISSIONS} onChange={(v) => put({ permission: v || null })} />}
+      {task === "agent" && takesPermissions(prov?.info.id) && <SheetChoice sub label={t("Permissions")} value={r.permission ?? ""} options={permissions()} onChange={(v) => put({ permission: v || null })} />}
       {task === "agent" && takesUltracode(prov?.info.id, models, r.model || prov?.conf?.model || "") && (
         <label className="sheet-row sub">
           <SheetKey label="Ultracode" />
-          <input type="checkbox" role="switch" className="switch" aria-label={`${label} ultracode`} checked={!!r.ultracode} onChange={() => put({ ultracode: !r.ultracode || null })} />
+          <input type="checkbox" role="switch" className="switch" aria-label={t("Free-form agent ultracode")} checked={!!r.ultracode} onChange={() => put({ ultracode: !r.ultracode || null })} />
         </label>
       )}
     </>

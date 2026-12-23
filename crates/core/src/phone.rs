@@ -20,7 +20,8 @@ use sha2::Sha256;
 use tokio::sync::{broadcast, mpsc};
 
 use crate::agents::{AgentSession, AgentStatus};
-use crate::error::{Error, ErrorBody, Result};
+use crate::error::{Error, Result};
+use crate::{msg, Msg};
 use crate::events::Event;
 use crate::{account, live, rpc, secrets, Gitnetix};
 
@@ -280,7 +281,7 @@ fn piece(k: &Arc<Gitnetix>, from: Id, data: &[u8]) -> std::result::Result<Option
     if req.method == "phones.setPush" {
         open.send(&match set_push(&relay::hex(&from), &req.params) {
             Ok(()) => json!({ "id": req.id, "result": { "ok": true } }),
-            Err(e) => json!({ "id": req.id, "error": ErrorBody::from(&e) }),
+            Err(e) => json!({ "id": req.id, "error": rpc::error_body(k, &e) }),
         });
         return Ok(ack);
     }
@@ -288,7 +289,7 @@ fn piece(k: &Arc<Gitnetix>, from: Id, data: &[u8]) -> std::result::Result<Option
     tokio::spawn(async move {
         let reply = match rpc::call(&k, &req.method, req.params).await {
             Ok(v) => json!({ "id": req.id, "result": v }),
-            Err(e) => json!({ "id": req.id, "error": ErrorBody::from(&e) }),
+            Err(e) => json!({ "id": req.id, "error": rpc::error_body(&k, &e) }),
         };
         open.send(&reply);
     });
@@ -351,7 +352,7 @@ pub async fn pair(k: &Gitnetix) -> Result<Value> {
         set(k, true).await?;
     }
     let host = live::host().await?;
-    let (_, token) = live::stored_host().ok_or_else(|| Error::NotConnected("this computer as a host".into()))?;
+    let (_, token) = live::stored_host().ok_or_else(|| Error::NotConnected(msg!("this computer as a host")))?;
     let v = account::answer(crate::net::client().post(format!("{}/v1/pairing/codes", account::server())).bearer_auth(token).send().await?).await?;
     let mut s = saved()?;
     if relay::key(&s.public).is_none() {
@@ -391,10 +392,10 @@ fn set_push(phone: &str, p: &Value) -> Result<()> {
     let keys = match (key("p256dh", 65), key("auth", 16)) {
         (Some(p256dh), Some(auth)) => Some(PushKeys { p256dh, auth }),
         _ if p["p256dh"].is_null() && p["auth"].is_null() => None,
-        _ => return Err(Error::Invalid("p256dh and auth: the keys of a browser's push subscription".into())),
+        _ => return Err(Error::Invalid(msg!("p256dh and auth: the keys of a browser's push subscription"))),
     };
     let mut s = saved()?;
-    s.phones.get_mut(phone).ok_or_else(|| Error::NotFound("this phone".into()))?.push = keys;
+    s.phones.get_mut(phone).ok_or_else(|| Error::NotFound(msg!("this phone")))?.push = keys;
     keep(&s)
 }
 
@@ -422,14 +423,14 @@ pub(crate) fn watch(k: &Arc<Gitnetix>) {
             let (was, asked) = last.insert(id, (status, s.asks.len())).unwrap_or((AgentStatus::Running, 0));
             let news = if s.asks.len() > asked {
                 s.asks.last().map(|a| match (a.form.is_null(), a.detail.is_empty()) {
-                    (false, _) => "Has a question for you".to_string(),
-                    (true, true) => format!("Asks to use {}", a.tool),
-                    (true, false) => format!("Asks to use {}: {}", a.tool, a.detail),
+                    (false, _) => msg!("Has a question for you"),
+                    (true, true) => msg!("Asks to use {tool}", tool = a.tool),
+                    (true, false) => msg!("Asks to use {tool}: {detail}", tool = a.tool, detail = a.detail),
                 })
             } else if status != was {
                 match status {
-                    AgentStatus::Waiting => Some("Waits for your review".to_string()),
-                    AgentStatus::Failed => Some("Its run failed".to_string()),
+                    AgentStatus::Waiting => Some(msg!("Waits for your review")),
+                    AgentStatus::Failed => Some(msg!("Its run failed")),
                     _ => None,
                 }
             } else {
@@ -446,12 +447,12 @@ pub(crate) fn watch(k: &Arc<Gitnetix>) {
 
 /// One notification to each paired phone that takes them and isn't connected now. A phone the server or its browser
 /// says takes none any more gets none from then on.
-async fn notify(k: &Gitnetix, s: &AgentSession, news: &str) {
+async fn notify(k: &Gitnetix, s: &AgentSession, news: &Msg) {
     let (Some((_, token)), Ok(saved)) = (live::stored_host(), saved()) else { return };
     let open: Vec<String> = PEERS.lock().unwrap().iter().filter(|(_, p)| matches!(p, Peer::Open(_))).map(|(id, _)| relay::hex(id)).collect();
     let project = k.store.project(&s.project_id).map(|p| p.name).unwrap_or_default();
     let cut = |t: &str, n: usize| t.chars().take(n).collect::<String>();
-    let text = json!({ "title": cut(&format!("{project} · {}", s.branch), 120), "body": cut(news, 300), "tag": s.id }).to_string();
+    let text = json!({ "title": cut(&format!("{project} · {}", s.branch), 120), "body": cut(&news.shown(&k.lang()), 300), "tag": s.id }).to_string();
     for (id, keys) in saved.phones.iter().filter(|(id, _)| !open.contains(id)).filter_map(|(id, p)| Some((id, p.push.as_ref()?))) {
         let (Ok(p256dh), Ok(auth)) = (B64.decode(&keys.p256dh), B64.decode(&keys.auth)) else { continue };
         let Ok(body) = web_push(&p256dh, &auth, text.as_bytes()) else { continue };
@@ -471,7 +472,7 @@ async fn notify(k: &Gitnetix, s: &AgentSession, news: &str) {
 fn web_push(p256dh: &[u8], auth: &[u8], plain: &[u8]) -> Result<Vec<u8>> {
     use ring::agreement::{agree_ephemeral, EphemeralPrivateKey, UnparsedPublicKey, ECDH_P256};
     use ring::rand::SecureRandom;
-    let failed = |_: ring::error::Unspecified| Error::Invalid("the phone's notification keys".into());
+    let failed = |_: ring::error::Unspecified| Error::Invalid(msg!("the phone's notification keys"));
     let rng = ring::rand::SystemRandom::new();
     let mine = EphemeralPrivateKey::generate(&ECDH_P256, &rng).map_err(failed)?;
     let public = mine.compute_public_key().map_err(failed)?;

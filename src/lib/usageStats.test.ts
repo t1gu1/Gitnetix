@@ -72,8 +72,8 @@ describe("sortGroups and findGroups", () => {
 
 describe("change", () => {
   test("says how a figure moved since the period before, and whether that is good", () => {
-    expect(change(15, 12, 30)).toEqual({ sub: "+25\u00a0% vs previous 30\u00a0d", good: true });
-    expect(change(6, 12, 7)).toEqual({ sub: "−50\u00a0% vs previous 7\u00a0d", good: false });
+    expect(change(15, 12, 30)).toEqual({ sub: "+25% vs previous 30\u00a0d", good: true });
+    expect(change(6, 12, 7)).toEqual({ sub: "-50% vs previous 7\u00a0d", good: false });
     expect(change(3, 0, 365, false)).toEqual({ sub: "+3 vs none the previous year", good: false });
     expect(change(4, 4, 30)).toEqual({ sub: "Same as the previous 30\u00a0d" });
   });

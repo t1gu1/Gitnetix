@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 
 use super::oauth;
 use crate::error::{Error, Result};
+use crate::msg;
 use crate::secrets;
 
 /// Client ID of the Gitnetix OAuth App (Device Flow enabled). Public, not a secret.
@@ -146,8 +147,8 @@ fn parse_poll(v: &Value) -> Result<Poll> {
     match v["error"].as_str() {
         Some("authorization_pending") => Ok(Poll::Pending),
         Some("slow_down") => Ok(Poll::SlowDown(v["interval"].as_u64().unwrap_or(10))),
-        Some("expired_token") => Err(Error::Invalid("the sign-in code expired — start again".into())),
-        Some("access_denied") => Err(Error::Invalid("sign-in was cancelled on GitHub".into())),
+        Some("expired_token") => Err(Error::Invalid(msg!("the sign-in code expired — start again"))),
+        Some("access_denied") => Err(Error::Invalid(msg!("sign-in was cancelled on GitHub"))),
         Some(e) => Err(Error::Http(format!("GitHub sign-in: {}", v["error_description"].as_str().unwrap_or(e)))),
         None => Err(Error::Http("GitHub sign-in: unexpected response".into())),
     }

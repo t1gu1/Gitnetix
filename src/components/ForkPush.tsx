@@ -1,4 +1,5 @@
 import { useAction, useConfig } from "../api/hooks";
+import { t, tx } from "../i18n";
 import { endForkAsk, useForkAsk, type ForkAsk } from "../lib/forkAsk";
 import { useNav } from "../lib/nav";
 import { DeviceSignIn } from "../screens/Connections";
@@ -23,13 +24,13 @@ function ForkForm({ projectId, branch, repo }: ForkAsk) {
   if (done) {
     return (
       <Modal
-        title="Pushed to your fork"
-        sub={<>{b} is on <span className="mono">{done}</span></>}
+        title={t("Pushed to your fork")}
+        sub={tx("{branch} is on {fork}", { branch: b, fork: <span className="mono">{done}</span> })}
         onClose={close}
         width={460}
         footer={
           <>
-            <button className="btn btn-md" onClick={close}>Close</button>
+            <button className="btn btn-md" onClick={close}>{t("Close")}</button>
             {nav.projectId === projectId && (
               <button
                 className="btn btn-md btn-primary"
@@ -40,42 +41,41 @@ function ForkForm({ projectId, branch, repo }: ForkAsk) {
                   nav.go({ name: "prs" });
                 }}
               >
-                Open a pull request
+                {t("Open a pull request")}
               </button>
             )}
           </>
         }
       >
         <p style={{ margin: 0, lineHeight: 1.55 }}>
-          To propose your commits to <span className="mono">{repo}</span>, open a pull request from your fork, now or whenever you want. Later pushes of {b} go
-          to your fork.
+          {tx("To propose your commits to {repo}, open a pull request from your fork, now or whenever you want. Later pushes of {branch} go to your fork.", { repo: <span className="mono">{repo}</span>, branch: b })}
         </p>
       </Modal>
     );
   }
   return (
     <Modal
-      title={`Fork ${repo}?`}
-      sub="GitHub refused the push: you can't push to this repository"
+      title={t("Fork {repo}?", { repo })}
+      sub={t("GitHub refused the push: you can't push to this repository")}
       onClose={close}
       width={460}
       footer={
         <>
           <button className="btn btn-md btn-primary" autoFocus disabled={!signedIn || fork.isPending} onClick={() => fork.mutate({ projectId, branch })}>
             {fork.isPending && <span className="spinner" />}
-            {fork.isPending ? "Forking and pushing…" : "Fork and push"}
+            {fork.isPending ? t("Forking and pushing…") : t("Fork and push")}
           </button>
         </>
       }
     >
       <div className="col" style={{ gap: 12 }}>
         <p style={{ margin: 0, lineHeight: 1.55 }}>
-          Gitnetix can fork <span className="mono">{repo}</span> to your GitHub account and push {b} to your fork instead. A fork you already have is used as it is.
+          {tx("Gitnetix can fork {repo} to your GitHub account and push {branch} to your fork instead. A fork you already have is used as it is.", { repo: <span className="mono">{repo}</span>, branch: b })}
         </p>
-        <p className="hint" style={{ margin: 0 }}>After that, you can open a pull request to propose your commits to {repo}, if you want.</p>
+        <p className="hint" style={{ margin: 0 }}>{t("After that, you can open a pull request to propose your commits to {repo}, if you want.", { repo })}</p>
         {!signedIn && (
           <>
-            <span className="hint">Forking needs your GitHub sign-in:</span>
+            <span className="hint">{t("Forking needs your GitHub sign-in:")}</span>
             <DeviceSignIn method="github" name="GitHub" site="GitHub" />
           </>
         )}

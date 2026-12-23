@@ -1,5 +1,6 @@
 import { queryClient } from "../api/hooks";
 import { downloadAgentFile, downloadDataUrl, isLocal } from "../api/transport";
+import { t } from "../i18n";
 import { toast } from "../lib/toast";
 import { Icon } from "./Icon";
 
@@ -20,11 +21,11 @@ export function SaveFile({ session, path, url }: { session: string; path: string
         const b64 = queryClient.getQueryData<string>(["agentFile", session, path]);
         return b64 ? downloadDataUrl(name, `data:application/octet-stream;base64,${b64}`) : Promise.reject(e);
       })
-      .then((to) => toast(`Saved to ${to}`, "ok"), (e) => toast(`Could not save ${name}: ${e}`, "error"));
+      .then((to) => toast(t("Saved to {path}", { path: to }), "ok"), (e) => toast(t("Could not save {name}: {error}", { name, error: String(e) }), "error"));
   };
   if (!isLocal && !url) return null;
   return (
-    <button type="button" className="btn btn-ghost btn-icon btn-sm" aria-label={`Download ${name}`} data-tip={isLocal ? "Save to Downloads" : "Download"} onClick={save}>
+    <button type="button" className="btn btn-ghost btn-icon btn-sm" aria-label={t("Download {name}", { name })} data-tip={isLocal ? t("Save to Downloads") : t("Download")} onClick={save}>
       <Icon name="download" />
     </button>
   );

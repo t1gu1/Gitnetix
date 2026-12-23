@@ -4,7 +4,7 @@ import type { Update } from "@tauri-apps/plugin-updater";
 
 import { queryClient } from "../api/hooks";
 import { isLocal, openExternal, rpc } from "../api/transport";
-import { plural } from "../lib/format";
+import { locale, num, t, tn } from "../i18n";
 import { useIdle } from "../lib/motion";
 import { useNotify } from "../lib/useNews";
 import { notes, releasesBetween, updateRequired, type ReleaseNote } from "../lib/releaseNotes";
@@ -26,7 +26,7 @@ const EVERY = 15 * 60_000;
 const RELEASES = "https://api.github.com/repos/t1gu1/Gitnetix/releases?per_page=100";
 const ALL_RELEASES = "https://gitnetix.app/releases/";
 
-const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+const day = (iso: string) => new Date(iso).toLocaleDateString(locale(), { month: "short", day: "numeric", year: "numeric" });
 
 /** Asks GitHub for a newer release. Null when this is the latest. */
 async function newer(): Promise<Update | null> {
@@ -72,14 +72,14 @@ export function CheckAndUpdate() {
   const check = () => {
     setChecking(true);
     checkUpdate()
-      .then((u) => !u && toast("Gitnetix is up to date", "ok"))
-      .catch((e) => toast(`Could not check for updates: ${e}`, "error"))
+      .then((u) => !u && toast(t("Gitnetix is up to date"), "ok"))
+      .catch((e) => toast(t("Could not check for updates: {error}", { error: String(e) }), "error"))
       .finally(() => setChecking(false));
   };
   return (
-    <button type="button" className="btn btn-ghost btn-sm" disabled={checking} onClick={check} data-tip={newer ? `Gitnetix ${newer.version} is available` : undefined}>
+    <button type="button" className="btn btn-ghost btn-sm" disabled={checking} onClick={check} data-tip={newer ? t("Gitnetix {version} is available", { version: newer.version }) : undefined}>
       {newer && !checking && <span className="update-dot" aria-hidden />}
-      {checking ? "Checking…" : "Check and update"}
+      {checking ? t("Checking…") : t("Check and update")}
     </button>
   );
 }
@@ -104,13 +104,13 @@ export function useComputerNewer() {
 
 /** Off the desktop: updates Gitnetix on the computer this reaches (`app.update`), which restarts by itself once installed. */
 export function updateComputer() {
-  const t = progress("Checking the computer for updates…");
+  const p = progress(t("Checking the computer for updates…"));
   rpc<string | null>("app.update").then(
     (v) => {
       queryClient.setQueryData(COMPUTER_NEWER, null);
-      t.end(v ? `Updating the computer to Gitnetix ${v}. It restarts by itself.` : "Gitnetix is up to date on the computer");
+      p.end(v ? t("Updating the computer to Gitnetix {version}. It restarts by itself.", { version: v }) : t("Gitnetix is up to date on the computer"));
     },
-    (e) => t.end(`Could not update the computer: ${e instanceof Error ? e.message : e}`, "error"),
+    (e) => p.end(t("Could not update the computer: {error}", { error: e instanceof Error ? e.message : String(e) }), "error"),
   );
 }
 
@@ -190,11 +190,29 @@ export function UpdatePrompt() {
   const busy = progress !== null;
   const close = () => !busy && setUpdate(null);
   const must = required(update);
+  const v = { version: from };
+  const behind = shown.length;
+  // One whole sentence per case: a dev build or a release, past the kill switch or not, how far behind once GitHub answers.
+  const sub = devVersion
+    ? between.data
+      ? must
+        ? tn(behind, "You have a dev build of {version}, which no longer works, {n} release behind", "You have a dev build of {version}, which no longer works, {n} releases behind", v)
+        : tn(behind, "You have a dev build of {version}, {n} release behind", "You have a dev build of {version}, {n} releases behind", v)
+      : must
+        ? t("You have a dev build of {version}, which no longer works", v)
+        : t("You have a dev build of {version}", v)
+    : between.data
+      ? must
+        ? tn(behind, "You have {version}, which no longer works, {n} release behind", "You have {version}, which no longer works, {n} releases behind", v)
+        : tn(behind, "You have {version}, {n} release behind", "You have {version}, {n} releases behind", v)
+      : must
+        ? t("You have {version}, which no longer works", v)
+        : t("You have {version}", v);
 
   return (
     <Modal
-      title={must ? `Update to Gitnetix ${update.version} to keep using it` : `Gitnetix ${update.version} is available`}
-      sub={`You have ${devVersion ? `a dev build of ${devVersion}` : update.currentVersion}${must ? ", which no longer works" : ""}${between.data ? `, ${plural(shown.length, "release")} behind` : ""}`}
+      title={must ? t("Update to Gitnetix {version} to keep using it", { version: update.version }) : t("Gitnetix {version} is available", { version: update.version })}
+      sub={sub}
       // No close button, Escape or click outside: the app stays blocked until it updates.
       onClose={must ? undefined : close}
       width={920}
@@ -202,7 +220,7 @@ export function UpdatePrompt() {
       footer={
         <>
           <button className="btn btn-primary btn-md" disabled={busy} onClick={install}>
-            {busy ? `Downloading… ${progress}%` : "Update and restart"}
+            {busy ? t("Downloading… {percent}", { percent: num(progress / 100, { style: "percent" }) }) : t("Update and restart")}
           </button>
         </>
       }
@@ -216,19 +234,19 @@ export function UpdatePrompt() {
               <i className="upd-stop" data-on={i === 0 || undefined} />
               <span className="upd-ver">{r.version}</span>
               {r.date && <time dateTime={r.date}>{day(r.date)}</time>}
-              {i === 0 && <span className="tag inv">Latest</span>}
+              {i === 0 && <span className="tag inv">{t("release|Latest")}</span>}
             </div>
-            {r.body ? <Markdown text={r.body} /> : <span className="muted">No notes for this release.</span>}
+            {r.body ? <Markdown text={r.body} /> : <span className="muted">{t("No notes for this release.")}</span>}
           </li>
         ))}
         <li className="upd-yours">
           <div className="upd-meta">
             <i className="upd-stop" />
             <span className="upd-ver">{from}</span>
-            <span className="tag">Yours</span>
+            <span className="tag">{t("release|Yours")}</span>
           </div>
           <button type="button" className="btn btn-md" onClick={() => void openExternal(ALL_RELEASES)}>
-            See all releases <Icon name="external" />
+            {t("See all releases")} <Icon name="external" />
           </button>
         </li>
       </ol>

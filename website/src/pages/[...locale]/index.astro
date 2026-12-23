@@ -1,16 +1,21 @@
 ---
-import Home from '../components/Home';
-import AgentCards from '../components/AgentCards';
-import HeroDemo from '../components/HeroDemo';
-import Base from '../layouts/Base.astro';
-import faq from '../data/faq.json';
-import { REPO, releases, latestRelease, u } from '../lib/changelog';
-import { ogImage } from '../lib/og';
+import Home from '../../components/Home';
+import AgentCards from '../../components/AgentCards';
+import HeroDemo from '../../components/HeroDemo';
+import Base from '../../layouts/Base.astro';
+import { faq } from '../../data/faq';
+import { REPO, releases, latestRelease, u } from '../../lib/changelog';
+import { ogImage } from '../../lib/og';
+import { localePaths } from '../../lib/i18n';
+import { DEMO, to } from '../../lib/pageLang';
+import { t } from '../../lib/t';
+
+export const getStaticPaths = localePaths;
 
 const latest = await latestRelease();
 const first = releases[releases.length - 1];
 // Kept under ~160 characters so search results show it whole.
-const description = 'Free Git client for macOS, Windows and Linux. Run Claude Code, Codex or Copilot on every branch in its own worktree, with PRs, tickets and analytics.';
+const description = t("Free Git client for macOS, Windows and Linux. Run Claude Code, Codex or Copilot on every branch in its own worktree, with PRs, tickets and analytics.");
 const site = new URL(u(), Astro.site).href;
 const jsonLd = [
   { '@context': 'https://schema.org', '@type': 'WebSite', name: 'Gitnetix', url: site },
@@ -24,21 +29,21 @@ const jsonLd = [
     applicationSubCategory: 'Git client',
     keywords: 'git client, git gui, git desktop app, AI coding agent, parallel agents, worktrees, Claude Code, Codex, Copilot, Ollama, Antigravity, Gemini, MCP, pull requests, code review, Jira, Linear, sprint analytics, release branches, branch map',
     featureList: [
-      'An AI agent (Claude Code, Codex, Antigravity, Copilot, Ollama) per branch, each in its own worktree, run in parallel',
-      'Pull requests on GitHub, GitLab, Bitbucket, Gitea and Azure DevOps, with AI descriptions and review replies',
-      'Tickets from Jira, Linear, Trello, Asana and GitHub issues, linked to branches and agents, with AI refinement',
-      'Analytics of commits, releases, Jira sprints and the tickets done each week, with Ask AI',
-      'AI commit messages, branch names, PR descriptions, release notes and conflict resolutions',
-      'Branches on a map of releases instead of a commit graph',
-      'Create tag & Update changelog on any branch: dates the changelog, tags and pushes the branch with its tag',
-      'Phone access from any network with Pro, paired by QR code',
-      'Every action exposed as an MCP tool',
+      t("An AI agent (Claude Code, Codex, Antigravity, Copilot, Ollama) per branch, each in its own worktree, run in parallel"),
+      t("Pull requests on GitHub, GitLab, Bitbucket, Gitea and Azure DevOps, with AI descriptions and review replies"),
+      t("Tickets from Jira, Linear, Trello, Asana and GitHub issues, linked to branches and agents, with AI refinement"),
+      t("Analytics of commits, releases, Jira sprints and the tickets done each week, with Ask AI"),
+      t("AI commit messages, branch names, PR descriptions, release notes and conflict resolutions"),
+      t("Branches on a map of releases instead of a commit graph"),
+      t("Create tag & Update changelog on any branch: dates the changelog, tags and pushes the branch with its tag"),
+      t("Phone access from any network with Pro, paired by QR code"),
+      t("Every action exposed as an MCP tool"),
     ],
     operatingSystem: 'macOS, Windows, Linux',
     softwareVersion: latest.version,
     datePublished: first.date,
     dateModified: releases[0].date,
-    downloadUrl: new URL(u('download/'), Astro.site).href,
+    downloadUrl: new URL(to('download/'), Astro.site).href,
     releaseNotes: new URL(u('releases/'), Astro.site).href,
     image: new URL(u('icon-192.png'), Astro.site).href,
     screenshot: ogImage(Astro.site),
@@ -49,11 +54,11 @@ const jsonLd = [
   {
     '@context': 'https://schema.org',
     '@type': 'FAQPage',
-    mainEntity: faq.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a.replace(/<[^>]+>/g, '') } })),
+    mainEntity: faq().map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a.replace(/<[^>]+>/g, '') } })),
   },
 ];
 ---
-<Base title="Gitnetix: the Git client for running AI agents on every branch" description={description} page="home" jsonLd={jsonLd}>
+<Base title={t("Gitnetix: the Git client for running AI agents on every branch")} description={description} page="home" jsonLd={jsonLd} texts={DEMO}>
 <Home version={latest.version}><HeroDemo slot="demo" client:visible /><AgentCards slot="agents" client:visible /><HeroDemo slot="phone" phone client:visible /></Home>
 </Base>
 
@@ -62,14 +67,14 @@ const jsonLd = [
   document.querySelectorAll('.map-static').forEach((f) => new ResizeObserver(() => f.style.setProperty('--fit', String(Math.min(1, f.clientWidth / f.dataset.w)))).observe(f));
 </script>
 
-<script is:inline define:vars={{ downloads: latest.downloads, version: latest.version }}>
+<script is:inline define:vars={{ downloads: latest.downloads, version: latest.version, forOs: t("Download for {os}") }}>
   // Point the download buttons at the visitor's OS; without JS they open the download page.
   const ua = navigator.userAgent.toLowerCase();
   const os = /android|iphone|ipad/.test(ua) ? null : ua.includes('win') ? 'windows' : ua.includes('linux') ? 'linux' : ua.includes('mac') ? 'macos' : null;
   const d = downloads.find((x) => x.id === os);
   if (d) {
     document.querySelectorAll('[data-dl]').forEach((a) => (a.href = d.url));
-    document.querySelectorAll('[data-dl-label]').forEach((s) => (s.textContent = `Download for ${d.name}`));
-    document.querySelectorAll('[data-dl-note]').forEach((s) => (s.textContent = `v${version} · ${d.desc.split('.')[0]}`));
+    document.querySelectorAll('[data-dl-label]').forEach((s) => (s.textContent = forOs.replace('{os}', d.name)));
+    document.querySelectorAll('[data-dl-note]').forEach((s) => (s.textContent = `v${version} · ${d.desc.split(/[.。]/)[0]}`));
   }
 </script>

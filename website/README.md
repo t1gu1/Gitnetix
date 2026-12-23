@@ -10,6 +10,7 @@ bun run dev prod   # production back-end (.env.prod.example)
 ```
 
 - Release notes come from the repo's `CHANGELOG.md` (dated sections only), one page per version.
+- Text goes through `t()` (`src/lib/t.ts`). `src/i18n/*.json` holds the translations the app's catalogs lack. `SITE_LANGS=en,fr,de,es,ja,zh-Hans bun run build` builds the six languages; the default is English only.
 - `src/data/stories.json` adds a title, story and highlights to a version. Optional: without it the
   title is the first changelog line.
 - Download links point at the latest GitHub release, with the file names `release.yml` uploads.

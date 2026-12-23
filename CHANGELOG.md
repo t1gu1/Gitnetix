@@ -14,11 +14,25 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Added (Website)
+
+- The website speaks French, and German, Spanish, Japanese and Simplified Chinese in beta until people who speak them have reviewed the texts. The language menu in the header, and in the footer on phones, switches the page, its demo and the account page. Release notes stay in English.
+
+### Fixed (App)
+
+- Clearer texts in French, German, Spanish, Japanese and Simplified Chinese, with the Git words developers use in each language. In French, German and Spanish, the dialog that deletes the checked out branch no longer reads as if its parent were deleted.
+- In Japanese, the branch map's Clean up button stays on one line, and the phone's last tab no longer runs off the screen. In sprint and weekly statistics, the avatar of tickets nobody has shows "Unassigned" in the interface language.
+
 ## [0.49.2] - 2026-12-22
 
 ### Added (App)
 
 - Claude Opus 5.6 and Claude Sonnet 5.6 are in the built-in Claude model list, shown when the Claude CLI is missing or can't list its models. With an API key, requests to them fall back to another model when Claude declines, as Opus 5.5 and Sonnet 5.5 already do.
+- Gitnetix speaks French, and German, Spanish, Japanese and Simplified Chinese in beta until people who speak them have reviewed the texts. Menu › App › Language sets the interface language, and the app's error messages, notifications and phone notifications follow it. On a first run, the app picks the computer's language when it has it.
+- The macOS microphone prompt and the Windows installer come in French, German, Spanish, Japanese and Simplified Chinese.
+
+### Fixed (App)
+- An agent's question in Japanese that ends with 「か。」 instead of a question mark now shows its question card.
 
 ### Fixed (App)
 

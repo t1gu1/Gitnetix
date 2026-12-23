@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import stories from '../data/stories.json';
+import { locale, t } from './t';
 
 export const REPO = 'https://github.com/t1gu1/Gitnetix';
 
@@ -70,13 +71,10 @@ if (!releases.length) throw new Error('CHANGELOG.md has no dated release section
 
 export const slug = (v: string) => 'v' + v.replace(/\./g, '-');
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-export const shortDate = (d: string) => {
-  const [y, m, day] = d.split('-').map(Number);
-  return `${MONTHS[m - 1]} ${day}, ${y}`;
-};
-export const longDate = (d: string) =>
-  new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+const date = (d: string, month: 'short' | 'long') =>
+  new Date(d + 'T12:00:00Z').toLocaleDateString(locale(), { month, day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+export const shortDate = (d: string) => date(d, 'short');
+export const longDate = (d: string) => date(d, 'long');
 
 /** One-line summary of a release, for meta descriptions and feeds. */
 export const summary = (r: Release) =>
@@ -106,15 +104,17 @@ export function latestRelease() {
       // offline build: keep the changelog version
     }
     // File names match what .github/workflows/release.yml uploads.
-    const dl = (id: Download['id'], name: string, ext: string, file: string, desc: string): Download => ({
-      id, name, ext, file, desc, url: `${REPO}/releases/download/v${version}/${file}`,
+    const dl = (id: Download['id'], name: string, ext: string, file: string, desc: () => string): Download => ({
+      // Read as each page is built, in its language: this result is shared by them all.
+      get desc() { return desc(); },
+      id, name, ext, file, url: `${REPO}/releases/download/v${version}/${file}`,
     });
     return {
       version,
       downloads: [
-        dl('macos', 'macOS', '.dmg', `Gitnetix_${version}_universal.dmg`, 'One universal build for Apple Silicon and Intel Macs. Drag to Applications.'),
-        dl('windows', 'Windows', '-setup.exe', `Gitnetix_${version}_x64-setup.exe`, 'A standard installer. Run it, and Gitnetix keeps itself up to date.'),
-        dl('linux', 'Linux', '.AppImage', `Gitnetix_${version}_amd64.AppImage`, 'A single AppImage. Make it executable and run it, no install step.'),
+        dl('macos', 'macOS', '.dmg', `Gitnetix_${version}_universal.dmg`, () => t("One universal build for Apple Silicon and Intel Macs. Drag to Applications.")),
+        dl('windows', 'Windows', '-setup.exe', `Gitnetix_${version}_x64-setup.exe`, () => t("A standard installer. Run it, and Gitnetix keeps itself up to date.")),
+        dl('linux', 'Linux', '.AppImage', `Gitnetix_${version}_amd64.AppImage`, () => t("A single AppImage. Make it executable and run it, no install step.")),
       ],
     };
   })());

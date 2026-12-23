@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 
 use super::RepoRef;
 use crate::error::{Error, Result};
+use crate::msg;
 
 pub struct GitHub {
     http: reqwest::Client,
@@ -416,7 +417,7 @@ impl GitHub {
         let web = self.web();
         let url = crate::net::resolve(src, web)?;
         if !crate::net::same_origin(&url, web) {
-            return Err(Error::Invalid(format!("{src} is not on {web}")));
+            return Err(Error::Invalid(msg!("{src} is not on {web}", src, web)));
         }
         let token = self.token.lock().unwrap().clone();
         crate::net::picture(self.http.get(url).bearer_auth(token)).await
@@ -424,9 +425,9 @@ impl GitHub {
 
     /// A file uploaded to this GitHub (see [`crate::tickets::github_upload`]), as a data: URL.
     pub async fn file(&self, src: &str) -> Result<String> {
-        let url = reqwest::Url::parse(src).map_err(|e| Error::Invalid(format!("{src}: {e}")))?;
+        let url = reqwest::Url::parse(src).map_err(|e| Error::Invalid(format!("{src}: {e}").into()))?;
         if !crate::tickets::github_upload(&url, self.web()) {
-            return Err(Error::Invalid(format!("{src} is not a file uploaded to {}", self.web())));
+            return Err(Error::Invalid(msg!("{src} is not a file uploaded to {web}", src, web = self.web())));
         }
         let token = self.token.lock().unwrap().clone();
         crate::net::file(self.http.get(url).bearer_auth(token)).await
@@ -862,7 +863,7 @@ impl GitHub {
                 "mutation($id:ID!,$b:String!){updatePullRequestReviewComment(input:{pullRequestReviewCommentId:$id,body:$b}){pullRequestReviewComment{id}}}"
             }
             Some("PullRequestReview") => "mutation($id:ID!,$b:String!){updatePullRequestReview(input:{pullRequestReviewId:$id,body:$b}){pullRequestReview{id}}}",
-            _ => return Err(Error::NotFound("comment".into())),
+            _ => return Err(Error::NotFound(msg!("comment"))),
         };
         self.gql(m, json!({ "id": id, "b": body })).await.map(|_| ())
     }

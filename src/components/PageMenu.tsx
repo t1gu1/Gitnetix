@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 
+import { t } from "../i18n";
 import { copyToClipboard } from "../lib/toast";
 import { ContextMenu, type MenuItem } from "./ContextMenu";
 import { pictureMenu } from "./Picture";
@@ -15,7 +16,7 @@ export function PageMenu() {
       const pre = !img && e.target.closest("pre");
       if (!img && !pre) return;
       e.preventDefault();
-      setMenu({ x: e.clientX, y: e.clientY, items: img ? pictureMenu(img) : codeMenu(pre as HTMLElement), label: img ? "Picture" : "Code" });
+      setMenu({ x: e.clientX, y: e.clientY, items: img ? pictureMenu(img) : codeMenu(pre as HTMLElement), label: img ? t("Picture") : t("Code") });
     };
     window.addEventListener("contextmenu", open);
     return () => window.removeEventListener("contextmenu", open);
@@ -28,7 +29,7 @@ function codeMenu(pre: HTMLElement): MenuItem[] {
   const sel = window.getSelection();
   const picked = sel && !sel.isCollapsed && pre.contains(sel.anchorNode) ? sel.toString() : "";
   const items: MenuItem[] = [];
-  if (picked) items.push({ id: "copy", label: "Copy", icon: "copy", run: () => copyToClipboard(picked) });
-  items.push({ id: "all", label: "Copy all", icon: "fileCode", run: () => copyToClipboard(pre.textContent ?? "") });
+  if (picked) items.push({ id: "copy", label: t("Copy"), icon: "copy", run: () => copyToClipboard(picked) });
+  items.push({ id: "all", label: t("Copy all"), icon: "fileCode", run: () => copyToClipboard(pre.textContent ?? "") });
   return items;
 }

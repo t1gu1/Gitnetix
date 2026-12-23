@@ -13,6 +13,7 @@ use serde_json::{json, to_value, Value};
 use sha2::{Digest, Sha256};
 
 use crate::error::{Error, Result};
+use crate::{msg, Msg};
 use crate::git::Git;
 use crate::providers::github_auth::{DeviceCode, Poll};
 use crate::store::{new_id, Config, Project, ProfileSync, SyncedProfile, UserProfile, FIRST_PROFILE};
@@ -155,20 +156,22 @@ pub fn check_branch_type(p: &Policies, kind: &str) -> Result<()> {
     if kind.is_empty() || kind == "release" || p.branch_types.is_empty() || p.branch_types.iter().any(|t| t == kind) {
         return Ok(());
     }
-    Err(Error::Invalid(format!("{}'s policy: new branches are {}", p.by, p.branch_types.join(", "))))
+    Err(Error::Invalid(msg!("{by}'s policy: new branches are {branch_types}", by = p.by, branch_types = p.branch_types.join(", "))))
 }
 
 /// Refuses an agent the project's enterprise doesn't allow, or one in Bypass when it wants agents to ask.
 pub fn check_agent(p: &Policies, provider: &str, permission: &str) -> Result<()> {
     if let Some(allowed) = &p.agents {
         if !allowed.iter().any(|a| a == provider) {
-            let list = if allowed.is_empty() { "none".to_string() } else { allowed.join(", ") };
-            return Err(Error::Invalid(format!("{}'s policy: agents on this project: {list}", p.by)));
+            if allowed.is_empty() {
+                return Err(Error::Invalid(msg!("{by}'s policy: no agents on this project", by = p.by)));
+            }
+            return Err(Error::Invalid(msg!("{by}'s policy: agents on this project: {list}", by = p.by, list = allowed.join(", "))));
         }
     }
     // Only Claude Code and Copilot have modes that ask; the other CLIs always run in Bypass.
     if p.agents_ask && (!matches!(provider, "claude" | "copilot") || permission.is_empty()) {
-        return Err(Error::Invalid(format!("{}'s policy: no agent in Bypass. Pick a mode that asks, with Claude Code or Copilot", p.by)));
+        return Err(Error::Invalid(msg!("{by}'s policy: no agent in Bypass. Pick a mode that asks, with Claude Code or Copilot", by = p.by)));
     }
     Ok(())
 }
@@ -221,7 +224,44 @@ fn keep(v: &Value) -> Result<String> {
 }
 
 fn signed_out() -> Error {
-    Error::NotConnected("Gitnetix account".into())
+    Error::NotConnected(msg!("Gitnetix account"))
+}
+
+/// The server's fixed refusals that users meet, as messages the window shows in its language
+/// (`gitnetix-back-end`, `new ApiError(…)`). Any other text stays the server's English.
+pub(crate) fn server_says(text: &str) -> Msg {
+    let known = [
+        msg!("This member has the key already"),
+        msg!("Another checkout started at the same time: finish that one"),
+        msg!("This is the computer you are using. Sign out here instead"),
+        msg!("Another project has this repository key"),
+        msg!("Approve from an install that has the account key"),
+        msg!("You cannot invite above your own role"),
+        msg!("Your role cannot change this member"),
+        msg!("Your role cannot remove this member"),
+        msg!("Give a GitHub login or an email, one of the two"),
+        msg!("Wrong or expired code: make a new one on the computer"),
+        msg!("This account has keys: approve this install from another one, or use the recovery key"),
+        msg!("Sign in again and send the public key of this install"),
+        msg!("No seats left: buy the Team plan or add seats"),
+        msg!("This enterprise has no seats left"),
+        msg!("Billing is not configured on this server"),
+        msg!("GitHub sign-in is not configured on this server"),
+        msg!("The owner transfers ownership or deletes the enterprise instead"),
+        msg!("Transfer or delete the enterprises you own first"),
+        msg!("This server sends no notifications"),
+        msg!("Too many requests, try again later"),
+        msg!("Another admin is changing the key: fetch it again"),
+        msg!("Encrypt with the current enterprise key"),
+        msg!("The enterprise key changed: fetch it again"),
+        msg!("Already subscribed: change plans in the billing portal"),
+        msg!("Already subscribed: the plan shows in a moment"),
+        msg!("This enterprise needs the Team plan"),
+        msg!("This needs the Pro or Team plan"),
+        msg!("Changed elsewhere: read it again, merge, and retry"),
+        msg!("The Gitnetix server refused the request"),
+    ];
+    known.into_iter().find(|m| *m == *text).unwrap_or_else(|| text.into())
 }
 
 /// The server's answer, its refusals as the app's errors: 401 asks for a sign-in, 402 for a plan.
@@ -231,11 +271,11 @@ pub(crate) async fn answer(res: reqwest::Response) -> Result<Value> {
     if status < 300 {
         return Ok(v);
     }
-    let message = v["message"].as_str().unwrap_or("The Gitnetix server refused").to_string();
+    let message = v["message"].as_str().unwrap_or("The Gitnetix server refused the request").to_string();
     Err(match status {
         401 => signed_out(),
-        402 => Error::Upgrade(message),
-        404 => Error::NotFound(message),
+        402 => Error::Upgrade(server_says(&message)),
+        404 => Error::NotFound(server_says(&message)),
         409 => Error::Conflict { code: v["code"].as_str().unwrap_or("conflict").into(), message },
         _ => Error::Http(message),
     })
@@ -435,7 +475,7 @@ fn unlock(user: &str, keys: &Value) -> Result<&'static str> {
     let account = Keys::from_secret(&secret)?;
     // A server could hand over a key of its own: only the account's real secret matches its public key.
     if account.public() != public {
-        return Err(Error::Invalid("The account key this install was given doesn't match the account".into()));
+        return Err(Error::Invalid(msg!("The account key this install was given doesn't match the account")));
     }
     remember(user, &account)?;
     Ok("unlocked")
@@ -451,7 +491,7 @@ async fn unlocked() -> Result<(String, Keys)> {
     }
     let keys = call(Method::GET, "/v1/me/keys", None).await?;
     if unlock(&user, &keys)? != "unlocked" {
-        return Err(Error::NotConnected("the account key: approve this install from one already set up, or use the recovery key".into()));
+        return Err(Error::NotConnected(msg!("the account key: approve this install from one already set up, or use the recovery key")));
     }
     let secret = UNLOCKED.lock().unwrap().clone().map(|(_, s)| s).ok_or_else(signed_out)?;
     Ok((user, Keys::from_secret(&secret)?))
@@ -520,10 +560,10 @@ pub async fn approve(session: &str, public_key: &str) -> Result<()> {
 pub async fn recover(recovery_key: &str) -> Result<()> {
     let me = call(Method::GET, "/v1/me", None).await?;
     let keys = call(Method::GET, "/v1/me/keys", None).await?;
-    let locked = keys["recovery"].as_str().ok_or_else(|| Error::NotFound("This account has no keys yet".into()))?;
+    let locked = keys["recovery"].as_str().ok_or_else(|| Error::NotFound(msg!("This account has no keys yet")))?;
     let account = Keys::from_secret(&vault::open_with_recovery(recovery_key, locked)?)?;
     if keys["publicKey"].as_str() != Some(account.public().as_str()) {
-        return Err(Error::Invalid("That recovery key doesn't match this account".into()));
+        return Err(Error::Invalid(msg!("That recovery key doesn't match this account")));
     }
     let sessions = call(Method::GET, "/v1/me/sessions", None).await?;
     let mine = sessions.as_array().and_then(|l| l.iter().find(|s| s["current"] == true)).and_then(|s| s["id"].as_str()).ok_or_else(signed_out)?.to_string();
@@ -552,7 +592,7 @@ pub fn forget_key() {
 
 /// A 24-hex id, before it goes into a path.
 pub fn hex_id(id: &str) -> Result<&str> {
-    if id.len() == 24 && id.bytes().all(|b| b.is_ascii_hexdigit()) { Ok(id) } else { Err(Error::Invalid(format!("not an id: {id}"))) }
+    if id.len() == 24 && id.bytes().all(|b| b.is_ascii_hexdigit()) { Ok(id) } else { Err(Error::Invalid(msg!("not an id: {id}", id))) }
 }
 
 fn hash(v: &Value) -> String {
@@ -1214,13 +1254,13 @@ async fn sync_now(k: &Gitnetix) -> Result<Value> {
 /// ("here"), the account's comes in ("server"), or `mixed`, made from both (`mix`), goes to both.
 pub async fn settle(k: &Gitnetix, key: &str, keep: &str, mixed: Option<&Value>) -> Result<Value> {
     if !matches!(keep, "here" | "server" | "mixed") || (keep == "mixed") != mixed.is_some() {
-        return Err(Error::Invalid(format!("Keep what: {keep}")));
+        return Err(Error::Invalid(msg!("Keep what: {keep}", keep)));
     }
     let _turn = SYNCING.lock().await;
     let (user, account) = unlocked().await?;
     let dk = DataKey::derive(&account.secret());
     let slot = |kind: &str, name: &str| format!("{user}/{kind}/{name}");
-    let gone = || Error::NotFound("The server's copy is gone: sync again".into());
+    let gone = || Error::NotFound(msg!("The server's copy is gone: sync again"));
     let pk = active_key(k);
     let name = settings_key(&pk);
 
@@ -1249,14 +1289,14 @@ pub async fn settle(k: &Gitnetix, key: &str, keep: &str, mixed: Option<&Value>) 
     }
 
     let p = k.store.project(key)?;
-    let remote = Git::new(&p.path).remote_url("origin").await?.ok_or_else(|| Error::Invalid(format!("{} has no origin to sync by", p.name)))?;
+    let remote = Git::new(&p.path).remote_url("origin").await?.ok_or_else(|| Error::Invalid(msg!("{name} has no origin to sync by", name = p.name)))?;
     let rk = profile_repo_key(&dk, &remote, &pk);
     if keep == "server" {
         let list = call(Method::GET, "/v1/me/projects", None).await?;
         let found = list.as_array().into_iter().flatten().find(|x| x["key"].as_str() == Some(rk.as_str())).ok_or_else(gone)?;
         let r = found["data"].as_str().and_then(|d| dk.open(&slot("project", &rk), d).ok()).and_then(|b| serde_json::from_slice::<Value>(&b).ok()).ok_or_else(gone)?;
         return k.store.write(|c| {
-            let q = c.projects.iter_mut().find(|q| q.id == key).ok_or_else(|| Error::NotFound(format!("project {key}")))?;
+            let q = c.projects.iter_mut().find(|q| q.id == key).ok_or_else(|| Error::NotFound(msg!("project {key}", key)))?;
             apply_project(q, &r["settings"])?;
             let h = hash(&project_payload(q, &remote, &pk));
             c.account.projects.insert(rk.clone(), [h, hash(&r)]);
@@ -1264,7 +1304,7 @@ pub async fn settle(k: &Gitnetix, key: &str, keep: &str, mixed: Option<&Value>) 
         });
     }
     if let Some(v) = mixed {
-        k.store.write(|c| apply_project(c.projects.iter_mut().find(|q| q.id == key).ok_or_else(|| Error::NotFound(format!("project {key}")))?, v))?;
+        k.store.write(|c| apply_project(c.projects.iter_mut().find(|q| q.id == key).ok_or_else(|| Error::NotFound(msg!("project {key}", key)))?, v))?;
     }
     let local = project_payload(&k.store.project(key)?, &remote, &pk);
     let data = dk.seal(&slot("project", &rk), local.to_string().as_bytes());
@@ -1285,7 +1325,7 @@ pub async fn settle(k: &Gitnetix, key: &str, keep: &str, mixed: Option<&Value>) 
 /// settings and projects.
 pub async fn settle_profiles(k: &Gitnetix, keep: &str) -> Result<Value> {
     if !matches!(keep, "merge" | "here" | "server") {
-        return Err(Error::Invalid(format!("Keep what: {keep}")));
+        return Err(Error::Invalid(msg!("Keep what: {keep}", keep)));
     }
     let _turn = SYNCING.lock().await;
     let (user, account) = unlocked().await?;
@@ -1307,7 +1347,7 @@ pub async fn settle_profiles(k: &Gitnetix, keep: &str) -> Result<Value> {
             keys.insert(p.id, t.key.clone());
         }
         if here_only.contains(&all.active) {
-            let to = k.store.profiles().list.into_iter().find(|p| keys.contains_key(&p.id)).ok_or_else(|| Error::Invalid("The account has no profiles".into()))?;
+            let to = k.store.profiles().list.into_iter().find(|p| keys.contains_key(&p.id)).ok_or_else(|| Error::Invalid(msg!("The account has no profiles")))?;
             k.switch_profile(&to.id)?;
         }
         for id in &here_only {
@@ -1391,7 +1431,7 @@ async fn team_remotes(enterprise: &str, keys: &BTreeMap<u64, Vec<u8>>) -> Result
 async fn put_config(id: &str, name: &str, value: &impl Serialize) -> Result<()> {
     let (_, account) = unlocked().await?;
     let (epoch, keys, _) = team_keys(id, &account).await?;
-    let key = DataKey::derive(keys.get(&epoch).ok_or_else(|| Error::NotConnected("this enterprise's key: another admin shares it with you first".into()))?);
+    let key = DataKey::derive(keys.get(&epoch).ok_or_else(|| Error::NotConnected(msg!("this enterprise's key: another admin shares it with you first")))?);
     let data = key.seal(&format!("{id}/config/{name}"), serde_json::to_string(value)?.as_bytes());
     call(Method::PUT, &format!("/v1/enterprises/{id}/config/{name}"), Some(json!({ "data": data, "epoch": epoch }))).await?;
     Ok(())
@@ -1492,7 +1532,7 @@ pub async fn share_key(enterprise: &str, member: &str, public_key: &str) -> Resu
     let (enterprise, member) = (hex_id(enterprise)?, hex_id(member)?);
     let (_, account) = unlocked().await?;
     let (epoch, keys, _) = team_keys(enterprise, &account).await?;
-    let key = keys.get(&epoch).ok_or_else(|| Error::NotConnected("this enterprise's key: another admin shares it with you first".into()))?;
+    let key = keys.get(&epoch).ok_or_else(|| Error::NotConnected(msg!("this enterprise's key: another admin shares it with you first")))?;
     call(Method::PUT, &format!("/v1/enterprises/{enterprise}/keys/{member}"), Some(json!({ "epoch": epoch, "envelope": vault::seal(public_key, key)? }))).await?;
     Ok(())
 }
@@ -1539,11 +1579,11 @@ pub async fn rotate_key(enterprise: &str) -> Result<()> {
 pub async fn add_team_projects(enterprise: &str, projects: &[TeamProject]) -> Result<usize> {
     let id = hex_id(enterprise)?;
     if projects.iter().any(|p| p.name.trim().is_empty() || p.remote.trim().is_empty()) {
-        return Err(Error::Invalid("a team project needs a name and a remote".into()));
+        return Err(Error::Invalid(msg!("a team project needs a name and a remote")));
     }
     let (_, account) = unlocked().await?;
     let (epoch, keys, _) = team_keys(id, &account).await?;
-    let key = DataKey::derive(keys.get(&epoch).ok_or_else(|| Error::NotConnected("this enterprise's key: an admin shares it with you first".into()))?);
+    let key = DataKey::derive(keys.get(&epoch).ok_or_else(|| Error::NotConnected(msg!("this enterprise's key: an admin shares it with you first")))?);
     let list = call(Method::GET, &format!("/v1/enterprises/{id}/projects"), None).await?;
     let mut listed: HashSet<String> = list.as_array().into_iter().flatten().filter_map(|p| p["key"].as_str().map(String::from)).collect();
     let mut added = 0;
@@ -1637,7 +1677,7 @@ mod tests {
         assert!(check_agent(&p, "claude", "").is_err(), "Bypass");
         assert!(check_agent(&p, "claude", "acceptEdits").is_ok() && check_agent(&p, "copilot", "auto").is_ok());
         let none = Policies { agents: Some(vec![]), ..Default::default() };
-        assert!(check_agent(&none, "claude", "cli").unwrap_err().to_string().contains("none"));
+        assert!(check_agent(&none, "claude", "cli").unwrap_err().to_string().contains("no agents on this project"));
         assert!(check_agent(&Policies::default(), "ollama", "").is_ok());
         let ask_only = Policies { agents_ask: true, ..Default::default() };
         assert!(check_agent(&ask_only, "ollama", "cli").is_err(), "the other CLIs can't ask");

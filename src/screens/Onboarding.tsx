@@ -4,6 +4,7 @@ import { useAction, useAiCatalog, useConfig } from "../api/hooks";
 import { openExternal } from "../api/transport";
 import type { AiCatalog, Config, ProviderConf, UserProfile } from "../api/types";
 import { Icon } from "../components/Icon";
+import { num, t, tx } from "../i18n";
 import { Logo } from "../components/Logo";
 import { useProfileForm, useProfiles } from "../components/Profiles";
 import { Loading } from "../components/ui";
@@ -41,7 +42,7 @@ export function Onboarding() {
   const finish = useAction("ui.set", { invalidate: [["config"]] });
   return (
     <Page>
-      <div className="onboard-dots" role="img" aria-label={`Step ${at + 1} of ${steps.length}`}>
+      <div className="onboard-dots" role="img" aria-label={t("Step {n} of {total}", { n: at + 1, total: steps.length })}>
         {steps.map((_, i) => <i key={i} data-on={i <= at || undefined} />)}
       </div>
       {/* Kept while hidden: Back finds a step as it was left. */}
@@ -79,11 +80,11 @@ function Head({ title, tag, children }: { title: string; tag?: string; children:
 function Foot({ back, entered, ready = true, busy, onNext }: Steps & { entered: boolean; ready?: boolean; busy?: boolean; onNext: () => void }) {
   return (
     <div className="row onboard-foot">
-      {back && <button type="button" className="btn btn-md btn-ghost" onClick={back}>Back</button>}
+      {back && <button type="button" className="btn btn-md btn-ghost" onClick={back}>{t("Back")}</button>}
       <span className="grow" />
       <button type="button" className={`btn btn-md${entered ? " btn-primary" : ""}`} disabled={busy || (entered && !ready)} onClick={onNext}>
         {busy && <span className="spinner" />}
-        {entered ? "Continue" : "Skip"}
+        {entered ? t("Continue") : t("Skip")}
       </button>
     </div>
   );
@@ -94,7 +95,7 @@ function ThemeStep(s: Steps) {
   const [start] = useState(nav.themePref);
   return (
     <>
-      <Head title={s.name ? `Set up ${s.name}` : "Welcome to Gitnetix"}>Pick your colors first: each theme shows right away. Every choice in this setup can change later in Settings.</Head>
+      <Head title={s.name ? t("Set up {profile}", { profile: s.name }) : t("Welcome to Gitnetix")}>{t("Pick your colors first: each theme shows right away. Every choice in this setup can change later in Settings.")}</Head>
       <ThemeChoices />
       <Foot {...s} entered={nav.themePref !== start} onNext={s.next} />
     </>
@@ -111,7 +112,7 @@ function ProfileStep(s: Steps) {
   const go = () => (f.touched ? save.mutate({ id: active.id, name: f.name || active.name, git: f.git }, { onSuccess: s.next }) : s.next());
   return (
     <>
-      <Head title="Create your profile">Your commit name and email, projects, connections and settings live in it. Left empty, it stays Default; add others later, for work or a client.</Head>
+      <Head title={t("Create your profile")}>{t("Your commit name and email, projects, connections and settings live in it. Left empty, it stays Default; add others later, for work or a client.")}</Head>
       <form
         className="profile-form"
         onSubmit={(e) => {
@@ -166,20 +167,19 @@ function AgentStep(s: Steps) {
   const mainOk = cliOk(cat?.providers.find((p) => p.info.id === cat.defaultProvider)?.conf);
   return (
     <>
-      <Head title="Agent setup" tag="The only required step">
-        Gitnetix works through an AI coding agent's CLI on this computer. It writes your commits, branch names, pull requests and release notes, fixes conflicts, and builds features in their
-        own worktrees. Connect at least one to start. Everything after this step is optional.
+      <Head title={t("Agent setup")} tag={t("The only required step")}>
+        {t("Gitnetix works through an AI coding agent's CLI on this computer. It writes your commits, branch names, pull requests and release notes, fixes conflicts, and builds features in their own worktrees. Connect at least one to start. Everything after this step is optional.")}
       </Head>
       {cat ? (
         // One grid for all rows (card | Sign in | Test or Install) so every card gets the same width.
-        <div role="radiogroup" aria-label="Main agent" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto auto", alignItems: "center", rowGap: 6 }}>
+        <div role="radiogroup" aria-label={t("Main agent")} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto auto", alignItems: "center", rowGap: 6 }}>
           {clis.map((p) => {
             const main = cat.defaultProvider === p.info.id;
             const pick = () => setMain.mutate({ id: p.info.id });
             // While the main one can't run (Claude, on a first launch without it), the first agent that answers takes its place.
             return <AiRow key={p.info.id} p={p} main={main} onPick={pick} onWorks={main || mainOk ? undefined : pick} />;
           })}
-          <span className="hint" style={{ gridColumn: "1 / -1" }}>Install one, sign in with it, then press Test. API keys and a model per task: Settings › AI setup.</span>
+          <span className="hint" style={{ gridColumn: "1 / -1" }}>{t("Install one, sign in with it, then press Test. API keys and a model per task: Settings › AI setup.")}</span>
         </div>
       ) : (
         <Loading />
@@ -193,8 +193,8 @@ function AiRow({ p, main, onPick, onWorks }: { p: AiCatalog["providers"][number]
   const { id, name, mono, bin } = p.info;
   const inv = [["ai"], ["config"]];
   const setMethod = useAction("ai.saveProvider", { invalidate: inv });
-  const test = useAction<{ ms: number }>("ai.test", { invalidate: inv, success: (r) => `${name} responded in ${(r.ms / 1000).toFixed(1)} s` });
-  const signIn = useAction("ai.signIn", { success: "Opened a terminal — sign in there, then press Test" });
+  const test = useAction<{ ms: number }>("ai.test", { invalidate: inv, success: (r) => t("{name} responded in {seconds} s", { name, seconds: num(r.ms / 1000, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) }) });
+  const signIn = useAction("ai.signIn", { success: t("Opened a terminal — sign in there, then press Test") });
   const found = !!p.status?.cliPath;
   const install = INSTALL[id];
   // Agents need the CLI: a provider set up with an API key moves to it before the test, and back if the CLI fails.
@@ -213,32 +213,28 @@ function AiRow({ p, main, onPick, onWorks }: { p: AiCatalog["providers"][number]
         <span className="col" style={{ gap: 2, minWidth: 0 }}>
           <span style={{ fontWeight: 500 }}>{name}</span>
           {cliOk(p.conf) ? (
-            <span className="c-add" style={{ fontSize: 12 }}>Connected</span>
+            <span className="c-add" style={{ fontSize: 12 }}>{t("Connected")}</span>
           ) : found && p.status?.cliBin !== bin ? (
-            <span className="hint">
-              Found <span className="mono">{p.status?.cliBin}</span>, not <span className="mono">{bin}</span>
-            </span>
+            <span className="hint">{tx("Found {found}, not {wanted}", { found: <span className="mono">{p.status?.cliBin}</span>, wanted: <span className="mono">{bin}</span> })}</span>
           ) : found ? (
-            <span className="hint">Found on this computer</span>
+            <span className="hint">{t("Found on this computer")}</span>
           ) : (
-            <span className="hint">
-              Install <span className="mono">{bin}</span> to use it
-            </span>
+            <span className="hint">{tx("Install {bin} to use it", { bin: <span className="mono">{bin}</span> })}</span>
           )}
         </span>
       </button>
       {/* Margins, not column-gap: an empty column must take no space. */}
-      {test.isError && <button className="btn btn-md" style={{ gridColumn: 2, marginLeft: 8 }} onClick={() => signIn.mutate({ id })}>Sign in</button>}
+      {test.isError && <button className="btn btn-md" style={{ gridColumn: 2, marginLeft: 8 }} onClick={() => signIn.mutate({ id })}>{t("Sign in")}</button>}
       {found ? (
         <button className="btn btn-md" style={{ gridColumn: 3, marginLeft: 8 }} disabled={busy} onClick={check}>
           {busy && <span className="spinner" />}
-          Test
+          {t("Test")}
         </button>
       ) : (
         install && (
           <button className="btn btn-md" style={{ gridColumn: 3, marginLeft: 8 }} data-tip={install} onClick={() => openExternal(install)}>
             <Icon name="external" size={12} />
-            Install
+            {t("Install")}
           </button>
         )
       )}
@@ -251,7 +247,7 @@ function TicketsStep(s: Steps) {
   const i = cfg.integrations;
   return (
     <>
-      <Head title="Connect Jira, Trello, Asana or Linear">Your tickets show in Tickets, linked to their branch and release.</Head>
+      <Head title={t("Connect Jira, Trello, Asana or Linear")}>{t("Your tickets show in Tickets, linked to their branch and release.")}</Head>
       <div className="col" style={{ gap: 12 }}>
         <TicketConnections cfg={cfg} />
       </div>
@@ -264,7 +260,7 @@ function GitHostStep(s: Steps) {
   const cfg = useConfig().data!;
   return (
     <>
-      <Head title="Connect your Git provider">GitHub, Azure DevOps, GitLab, Bitbucket or Gitea, to open pull requests, read reviews and publish releases. Tokens go to your OS keychain.</Head>
+      <Head title={t("Connect your Git provider")}>{t("GitHub, Azure DevOps, GitLab, Bitbucket or Gitea, to open pull requests, read reviews and publish releases. Tokens go to your OS keychain.")}</Head>
       <GitHosts cfg={cfg} />
       <Foot {...s} entered={[cfg.integrations.githubConnected, cfg.integrations.azureConnected, cfg.integrations.gitlab.connected, cfg.integrations.bitbucket.connected, cfg.integrations.gitea.connected].some(Boolean)} onNext={s.next} />
     </>
@@ -276,11 +272,11 @@ function ExtrasStep(s: Steps) {
   const [start] = useState(keys);
   return (
     <>
-      <Head title="A few last touches">Each one optional, and all in Settings later.</Head>
+      <Head title={t("A few last touches")}>{t("Each one optional, and all in Settings later.")}</Head>
       <section className="section">
         <div className="col" style={{ gap: 2 }}>
-          <h2>Voice dictation</h2>
-          <span className="hint">Speak into any text box instead of typing. The words turn into text on this computer.</span>
+          <h2>{t("Voice dictation")}</h2>
+          <span className="hint">{t("Speak into any text box instead of typing. The words turn into text on this computer.")}</span>
         </div>
         <ul className="list">
           <DictationKeys />

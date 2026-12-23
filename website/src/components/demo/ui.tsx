@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { Icon } from '../../../../src/components/Icon';
+import { t, tn } from '../../lib/t';
 import type { Branch, Commit } from '../HeroDemo';
 import type { Ai, Agents } from './agents';
 
@@ -81,13 +82,13 @@ export function FindBar({ className, label, query, onQuery, hits, onStep, onClos
       {icon}
       <input className="input" autoFocus aria-label={label} placeholder={label} value={query} onChange={(e) => onQuery(e.target.value)} onFocus={(e) => e.currentTarget.select()} onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), onStep(e.shiftKey))} />
       <span className="faint find-count">{query ? (hits.n ? `${hits.i + 1}/${hits.n}` : '0/0') : ''}</span>
-      <button type="button" className="btn btn-sm btn-icon" aria-label="Previous match" title="Previous (Shift+Enter)" disabled={!hits.n} onClick={() => onStep(true)}>
+      <button type="button" className="btn btn-sm btn-icon" aria-label={t("Previous match")} title={t("Previous (Shift+Enter)")} disabled={!hits.n} onClick={() => onStep(true)}>
         <Icon name="chevronUp" size={12} />
       </button>
-      <button type="button" className="btn btn-sm btn-icon" aria-label="Next match" title="Next (Enter)" disabled={!hits.n} onClick={() => onStep(false)}>
+      <button type="button" className="btn btn-sm btn-icon" aria-label={t("Next match")} title={t("Next (Enter)")} disabled={!hits.n} onClick={() => onStep(false)}>
         <Icon name="chevronDown" size={12} />
       </button>
-      <button type="button" className="btn btn-sm btn-icon" aria-label="Close find" title="Close (Esc)" onClick={onClose}>
+      <button type="button" className="btn btn-sm btn-icon" aria-label={t("Close find")} title={t("Close (Esc)")} onClick={onClose}>
         <Icon name="close" size={11} />
       </button>
     </div>
@@ -141,7 +142,7 @@ export function Seg<T extends string>({ label, value, options, onChange, grid, c
   );
 }
 
-export const Busy = ({ on, children }: { on: boolean; children: ReactNode }) => (on ? <span className="spinner" aria-label="Working" /> : <>{children}</>);
+export const Busy = ({ on, children }: { on: boolean; children: ReactNode }) => (on ? <span className="spinner" aria-label={t("Working")} /> : <>{children}</>);
 
 export const Empty = ({ children }: { children: ReactNode }) => <div className="empty">{children}</div>;
 
@@ -161,7 +162,7 @@ export function PageHead({ title, sub, onBack }: { title: string; sub?: ReactNod
   return (
     <header className="hdr pg-head show-narrow">
       {onBack && (
-        <button type="button" className="hdr-icon" aria-label="Back" onClick={onBack}>
+        <button type="button" className="hdr-icon" aria-label={t("Back")} onClick={onBack}>
           <Icon name="back" size={16} />
         </button>
       )}
@@ -195,7 +196,7 @@ export function Modal({ title, sub, onClose, children, footer, actions, width }:
           </div>
           <span className="row" style={{ gap: 8, margin: '0 0 0 auto' }}>
             {actions}
-            <button className="btn btn-ghost btn-icon" aria-label="Close" onClick={onClose}><Icon name="close" /></button>
+            <button className="btn btn-ghost btn-icon" aria-label={t("Close")} onClick={onClose}><Icon name="close" /></button>
           </span>
         </div>
         <div className="modal-body">{children}</div>
@@ -349,13 +350,20 @@ export function Markdown({ text }: { text: string }) {
 /** Saved picks after `next` (null: everyone): the ones checked now, and the saved ones not in `present`, as in src/components/CheckPicker.tsx. */
 export const keepAbsent = (saved: string[], present: string[], next: string[] | null) => (next ? [...saved.filter((s) => !present.includes(s)), ...next] : []);
 
-/** src/components/CheckPicker.tsx: checkboxes over `items` (`what`: their plural), every one checked while `all`, "Only" to keep one. */
-export function CheckPicker({ what, items, all, picked, onChange }: { what: string; items: { id: string; name: string; sub?: string; avatar?: boolean }[]; all: boolean; picked: string[]; onChange: (ids: string[] | null) => void }) {
+/** The picker's words for its items, whole texts per kind as in src/components/CheckPicker.tsx. */
+const texts = (what: 'projects' | 'people') =>
+  what === 'projects'
+    ? { name: t("Projects:"), all: t("All projects"), count: (n: number) => tn(n, "{n} project", "{n} projects"), group: t("Projects to include") }
+    : { name: t("People:"), all: t("All people"), count: (n: number) => tn(n, "{n} person", "{n} people"), group: t("People to include") };
+
+/** src/components/CheckPicker.tsx: checkboxes over `items` (`what`: what they are), every one checked while `all`, "Only" to keep one. */
+export function CheckPicker({ what, items, all, picked, onChange }: { what: 'projects' | 'people'; items: { id: string; name: string; sub?: string; avatar?: boolean }[]; all: boolean; picked: string[]; onChange: (ids: string[] | null) => void }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const on = (id: string) => all || picked.includes(id);
   const checked = items.filter((it) => on(it.id));
-  const label = all ? `All ${what}` : checked.length === 1 ? checked[0].name : `${checked.length} ${what}`;
+  const w = texts(what);
+  const label = all ? w.all : checked.length === 1 ? checked[0].name : w.count(checked.length);
   const toggle = (id: string) => {
     const next = on(id) ? checked.filter((it) => it.id !== id).map((it) => it.id) : [...checked.map((it) => it.id), id];
     if (next.length) onChange(next);
@@ -371,19 +379,18 @@ export function CheckPicker({ what, items, all, picked, onChange }: { what: stri
       removeEventListener('keydown', key);
     };
   }, [open]);
-  const What = what[0].toUpperCase() + what.slice(1);
   return (
     <div ref={ref} style={{ position: 'relative' }}>
       <button className="select row" style={{ height: 32, gap: 8 }} aria-haspopup="true" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span className="sr-only">{What}: </span>
+        <span className="sr-only">{w.name} </span>
         <span className="ellipsis" style={{ maxWidth: 220 }}>{label}</span>
         <Icon name="chevronDown" size={12} />
       </button>
       {open && (
-        <div className="ctx-menu" role="group" aria-label={`${What} to include`} style={{ position: 'absolute', top: 36, left: 0, minWidth: 240, maxHeight: 360, overflowY: 'auto' }}>
+        <div className="ctx-menu" role="group" aria-label={w.group} style={{ position: 'absolute', top: 36, left: 0, minWidth: 240, maxHeight: 360, overflowY: 'auto' }}>
           <label className="check ctx-item">
             <input type="checkbox" checked={all} onChange={() => onChange(null)} />
-            <span className="grow ellipsis">All {what}</span>
+            <span className="grow ellipsis">{w.all}</span>
           </label>
           <div className="ctx-sep" role="separator" />
           {items.map((it) => (
@@ -397,7 +404,7 @@ export function CheckPicker({ what, items, all, picked, onChange }: { what: stri
                   {it.sub && <span className="faint ellipsis" style={{ fontSize: 11 }}>{it.sub}</span>}
                 </span>
               </label>
-              {items.length > 1 && <button className="ctx-only" aria-label={`Only ${it.name}`} onClick={() => onChange([it.id])}>Only</button>}
+              {items.length > 1 && <button className="ctx-only" aria-label={t("Only {name}", { name: it.name })} onClick={() => onChange([it.id])}>{t("Only")}</button>}
             </div>
           ))}
         </div>

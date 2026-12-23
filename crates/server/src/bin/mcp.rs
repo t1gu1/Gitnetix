@@ -92,6 +92,8 @@ async fn forward(http: &reqwest::Client, method: &str, params: Value) -> Result<
     let res = http
         .post(url)
         .bearer_auth(&cfg.server.token)
+        // The engine's errors in English for the agent, whatever the app's language.
+        .header("x-gitnetix-lang", "en")
         .json(&json!({ "method": method, "params": params }))
         .send()
         .await

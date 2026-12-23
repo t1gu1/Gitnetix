@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useAction, useAiOn, useOverview, usePendingBranches, usePendingMerges, useProjectPrefs, useSuggestedVersion, useTagV, withV } from "../api/hooks";
 import type { BranchView, PublishResult, ReleaseView } from "../api/types";
 import { Modal, Seg } from "../components/ui";
+import { t, tx } from "../i18n";
 
 type Bump = "major" | "minor" | "patch" | "custom";
 
@@ -13,7 +14,7 @@ const publishable = (version: string) => /^[0-9][0-9A-Za-z.-]*$/.test(version) &
 const tagName = (t: string) => /^[A-Za-z0-9_][A-Za-z0-9/_.-]*$/.test(t) && !t.includes("..") && !/(\.|\/|\.lock)$/.test(t);
 
 /** What the action reads as: it updates the changelog only when the project has one. */
-export const publishName = (hasChangelog: boolean) => (hasChangelog ? "Create tag & Update changelog" : "Create tag");
+export const publishName = (hasChangelog: boolean) => (hasChangelog ? t("Create tag & Update changelog") : t("Create tag"));
 
 /** Releases a branch where it stands: CHANGELOG.md dated, its tip tagged, both pushed to origin. No other branch moves. */
 export function PublishModal({ pid, view, onClose }: { pid: string; view: BranchView; onClose: () => void }) {
@@ -54,8 +55,12 @@ export function PublishModal({ pid, view, onClose }: { pid: string; view: Branch
     invalidate: [["overview", pid], ["commits", pid], ["projects"]],
     success: (r) =>
       r.pushed
-        ? `${r.changelog ? "Updated the changelog, created" : "Created"} ${r.tag} and pushed it with ${b}`
-        : `${r.changelog ? "Updated the changelog and created" : "Created"} ${r.tag}. It stays local: this project has no origin`,
+        ? r.changelog
+          ? t("Updated the changelog, created {tag} and pushed it with {branch}", { tag: r.tag, branch: b })
+          : t("Created {tag} and pushed it with {branch}", { tag: r.tag, branch: b })
+        : r.changelog
+          ? t("Updated the changelog and created {tag}. It stays local: this project has no origin", { tag: r.tag })
+          : t("Created {tag}. It stays local: this project has no origin", { tag: r.tag }),
   });
   // One started from another dialog on this branch, still running.
   const running = usePendingBranches("branches.publish", pid).includes(b) && !publish.isPending;
@@ -68,16 +73,16 @@ export function PublishModal({ pid, view, onClose }: { pid: string; view: Branch
     version &&
     !valid && (
       <span className="hint c-del">
-        {isCustom ? "Not a tag name git takes: letters, digits, dots, dashes, underscores or slashes, not starting with a dash." : "Not a version git can tag: a digit first, then letters, digits, dots or dashes, like 1.3.0."}
+        {isCustom ? t("Not a tag name git takes: letters, digits, dots, dashes, underscores or slashes, not starting with a dash.") : t("Not a version git can tag: a digit first, then letters, digits, dots or dashes, like 1.3.0.")}
       </span>
     );
   // The "v" choice, saved for the project: shown above the tag it shapes; a custom tag is taken as written.
   const prefix = !isCustom && (
     <div className="field">
-      <span className="flabel">Prefix</span>
+      <span className="flabel">{t("Prefix")}</span>
       <Seg
         grid
-        label="Prefix"
+        label={t("Prefix")}
         value={tagV.v ? "v" : "plain"}
         onChange={(k) => tagV.setV(k === "v")}
         options={[
@@ -100,14 +105,14 @@ export function PublishModal({ pid, view, onClose }: { pid: string; view: Branch
           onClick={() => publish.mutate({ projectId: pid, branch: b, version, v: tagV.v, tag: isCustom ? custom : undefined, aiChangelog: canChangelog && updateLog, aiRequest: canChangelog && updateLog ? aiRequest.trim() : undefined }, { onSuccess: onClose })}
         >
           {publish.isPending && <span className="spinner" />}
-          {publish.isPending ? (hasChangelog ? "Updating changelog & creating tag…" : "Creating tag…") : version ? `Create tag ${tag}` : "Create tag"}
+          {publish.isPending ? (hasChangelog ? t("Updating changelog & creating tag…") : t("Creating tag…")) : version ? t("Create tag {tag}", { tag }) : t("Create tag")}
         </button>
       }
     >
       {fixed ? (
         <>
           <div className="field">
-            <span className="flabel">Version</span>
+            <span className="flabel">{t("Version")}</span>
             <span className="mono">{fixed}</span>
             {badVersion}
           </div>
@@ -117,18 +122,18 @@ export function PublishModal({ pid, view, onClose }: { pid: string; view: Branch
         <>
           <Seg
             grid
-            label="Version"
+            label={t("Version")}
             value={bump}
             onChange={(k) => {
               // Custom starts from the tag shown, ready to edit.
               if (k === "custom" && !isCustom) setCustom(version ? tag : "");
               setBump(k);
             }}
-            options={[{ value: "major", label: "Major" }, { value: "minor", label: "Minor" }, { value: "patch", label: "Patch" }, { value: "custom", label: "Custom" }]}
+            options={[{ value: "major", label: t("Major") }, { value: "minor", label: t("Minor") }, { value: "patch", label: t("Patch") }, { value: "custom", label: t("Custom") }]}
           />
           {prefix}
           <div className="field">
-            <label htmlFor="pub-tag">Tag</label>
+            <label htmlFor="pub-tag">{t("Tag")}</label>
             <input
               id="pub-tag"
               className="input mono"
@@ -146,43 +151,50 @@ export function PublishModal({ pid, view, onClose }: { pid: string; view: Branch
         </>
       )}
       <p style={{ margin: 0, lineHeight: 1.55 }}>
-        {hasChangelog && <>The Unreleased section of CHANGELOG.md becomes {version || "the version"}, dated today, committed on <span className="mono">{b}</span>. </>}
-        The tag <span className="mono">{tag}</span> is created on the tip of <span className="mono">{b}</span>
-        {ov?.remote ? <>, then {b} and the tag are pushed to origin together.</> : <>. With no origin, both stay local.</>}
-        {base && <> <span className="mono">{base}</span> stays where it is: merge {b} into it to bring the release there.</>}
+        {hasChangelog && (
+          <>
+            {version
+              ? tx("The Unreleased section of CHANGELOG.md becomes {version}, dated today, committed on {branch}.", { version, branch: <span className="mono">{b}</span> })
+              : tx("The Unreleased section of CHANGELOG.md becomes the version, dated today, committed on {branch}.", { branch: <span className="mono">{b}</span> })}{" "}
+          </>
+        )}
+        {ov?.remote
+          ? tx("The tag {tag} is created on the tip of {branch}, then {branch} and the tag are pushed to origin together.", { tag: <span className="mono">{tag}</span>, branch: <span className="mono">{b}</span> })
+          : tx("The tag {tag} is created on the tip of {branch}. With no origin, both stay local.", { tag: <span className="mono">{tag}</span>, branch: <span className="mono">{b}</span> })}
+        {base && <> {tx("{base} stays where it is: merge {branch} into it to bring the release there.", { base: <span className="mono">{base}</span>, branch: b })}</>}
       </p>
       {merging && (
         <div className="note-box">
-          Merging <span className="mono">{merging}</span> into <span className="mono">{b}</span>. {fixed ? "The tag can be created" : "The version shows"} once it is done.
+          {tx("Merging {branch} into {into}.", { branch: <span className="mono">{merging}</span>, into: <span className="mono">{b}</span> })} {fixed ? t("The tag can be created once it is done.") : t("The version shows once it is done.")}
         </div>
       )}
       {unmerged.length > 0 && (
         <div className="note-box">
-          Make sure these are merged into <span className="mono">{b}</span>: {unmerged.map((x) => x.name).join(", ")}.
+          {tx("Make sure these are merged into {branch}: {branches}.", { branch: <span className="mono">{b}</span>, branches: unmerged.map((x) => x.name).join(", ") })}
         </div>
       )}
       {planned && (
         <div className="note-box">
-          {tagV.label(planned.version)} is planned for <span className="mono">{planned.branch}</span>: create its tag from there, merge it into <span className="mono">{b}</span> first, or pick another version.
+          {tx("{version} is planned for {release}: create its tag from there, merge it into {branch} first, or pick another version.", { version: tagV.label(planned.version), release: <span className="mono">{planned.branch}</span>, branch: <span className="mono">{b}</span> })}
         </div>
       )}
       {canChangelog && (
         <label className="check">
           <input type="checkbox" checked={updateLog} onChange={() => setUpdateLog(!updateLog)} />
-          <span>First let AI add what {b} changes to the changelog</span>
+          <span>{t("First let AI add what {branch} changes to the changelog", { branch: b })}</span>
         </label>
       )}
       {canChangelog && updateLog && (
         <div className="field">
           <label htmlFor="pub-ai">
-            <span>Notes for AI</span>
-            <span className="faint" style={{ fontWeight: 400 }}>optional</span>
+            <span>{t("Notes for AI")}</span>
+            <span className="faint" style={{ fontWeight: 400 }}>{t("optional")}</span>
           </label>
           <textarea
             id="pub-ai"
             className="textarea"
             rows={2}
-            placeholder={'Leave it empty and we will manage it. Or ask, like "Keep each entry short" or "Mention the new CSV export"'}
+            placeholder={t("Leave it empty and we will manage it. Or ask, like \"Keep each entry short\" or \"Mention the new CSV export\"")}
             value={aiRequest}
             onChange={(e) => setAiRequest(e.target.value)}
             disabled={publish.isPending}

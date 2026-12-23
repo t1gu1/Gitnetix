@@ -1,6 +1,6 @@
 import { Activity, type ReactNode, useEffect, useRef, useState } from "react";
 
-import { useConfig, useEngineEvents, useProjects } from "./api/hooks";
+import { useAction, useConfig, useEngineEvents, useProjects } from "./api/hooks";
 import { currentRelay, currentRemote, isLocal, rpc, subscribe } from "./api/transport";
 import { ContextMenu, type Entry, type MenuItem } from "./components/ContextMenu";
 import { AgentConsent } from "./components/AgentConsent";
@@ -15,6 +15,7 @@ import { TooltipLayer } from "./components/Tooltip";
 import { isPageRoute, TopBar } from "./components/TopBar";
 import { UpdatePrompt, useComputerNewer } from "./components/UpdatePrompt";
 import { Loading, useThumb } from "./components/ui";
+import { browserLang, chosen, firstRunLang, setLang, t, useLang } from "./i18n";
 import { Dictation } from "./lib/dictation";
 import { useAppKeys } from "./lib/keys";
 import { useApplyAnimations, usePauseWhenIdle } from "./lib/motion";
@@ -42,6 +43,13 @@ import { MakeRoom, useAccountSync } from "./screens/Account";
 export function App() {
   // Opened from a QR code, it pairs with that computer, even when this page shows another one: Back returns to it.
   const [paired, setPaired] = useState((isLocal || !!currentRemote() || currentRelay() !== null) && !openedWith);
+  // Before pairing, no computer's language is known: the browser's, when the app has it.
+  const [langLoaded, setLangLoaded] = useState(paired);
+  useEffect(() => {
+    if (!paired) void setLang(chosen(browserLang())).catch(() => {}).finally(() => setLangLoaded(true));
+  }, [paired]);
+  useLang();
+  if (!paired && !langLoaded) return <Loading />;
   if (!paired) return <Pair link={openedWith ?? undefined} onBack={openedWith && currentRelay() !== null ? () => setPaired(true) : undefined} onPaired={() => setPaired(true)} />;
   return <Engine onUnpair={() => setPaired(false)} />;
 }
@@ -53,7 +61,20 @@ function Engine({ onUnpair }: { onUnpair: () => void }) {
   usePauseWhenIdle();
   useZoomKeys();
   useAccountSync();
-  if (cfg.isLoading) return <Loading />;
+  // The interface language, loaded before the first screen. English stays if its catalog fails to load. A phone that
+  // can't reach its computer shows the pairing screen in the browser's language.
+  const language = cfg.error && !isLocal ? browserLang() : cfg.data?.ui.language;
+  const [langLoaded, setLangLoaded] = useState(false);
+  const setUi = useAction("ui.set", { invalidate: [["config"]] });
+  useEffect(() => {
+    if (cfg.isLoading) return;
+    // A first run follows the OS language: saved, so the engine's messages and AI's first texts follow it too.
+    const first = isLocal && cfg.data?.ui.onboarding && language === "en" ? firstRunLang() : undefined;
+    if (first) setUi.mutate({ language: first });
+    void setLang(chosen(first ?? language)).catch(() => {}).finally(() => setLangLoaded(true));
+  }, [cfg.isLoading, language]);
+  useLang();
+  if (cfg.isLoading || !langLoaded) return <Loading />;
   // Reload, not refetch: the event stream above is still open to the address that failed.
   if (cfg.error && !isLocal) return <Pair onPaired={() => location.reload()} error={cfg.error.message} />;
   const c = cfg.data;
@@ -67,11 +88,12 @@ function Engine({ onUnpair }: { onUnpair: () => void }) {
   );
 }
 
+// Labels are getters: translated when a screen reads them, not when this module loads.
 const MOBILE_TABS: { route: Route; label: string; icon: string }[] = [
-  { route: { name: "workspace" }, label: "Branch map", icon: "branch" },
-  { route: { name: "worktrees" }, label: "Agents", icon: "layers" },
-  { route: { name: "prs" }, label: "PRs", icon: "pr" },
-  { route: { name: "tickets" }, label: "Tickets", icon: "ticket" },
+  { route: { name: "workspace" }, get label() { return t("Branch map"); }, icon: "branch" },
+  { route: { name: "worktrees" }, get label() { return t("Agents"); }, icon: "layers" },
+  { route: { name: "prs" }, get label() { return t("PRs"); }, icon: "pr" },
+  { route: { name: "tickets" }, get label() { return t("Tickets"); }, icon: "ticket" },
 ];
 /** Pages without a bottom tab, listed under "More" since the page tabs are hidden on mobile. */
 const MORE_PAGES = PAGES.filter((p) => !MOBILE_TABS.some((t) => t.route.name === p.route.name));
@@ -188,11 +210,13 @@ function MobileTabs() {
   const computerNewer = useComputerNewer();
   const computerItems = useComputerItems();
   const pair: Entry[] = isLocal ? [] : ["sep", ...computerItems];
+  // Only these two pages get news (newsPages).
+  const newsLabel: Record<string, string> = { prs: t("PRs, something new"), tickets: t("Tickets, something new") };
   return (
     <nav
       ref={bar}
       className="mobile-tabs"
-      aria-label="Sections"
+      aria-label={t("Sections")}
       // Dragging across the bar opens the tab under the pointer, like Seg.
       onPointerDown={(e) => {
         const t = e.target as Element;
@@ -214,7 +238,7 @@ function MobileTabs() {
         <button
           key={t.label}
           aria-pressed={!nav.menuOpen && r.name === t.route.name}
-          aria-label={unread.includes(t.route.name) ? `${t.label}, something new` : undefined}
+          aria-label={unread.includes(t.route.name) ? newsLabel[t.route.name] : undefined}
           onClick={() => {
             // Tapped again while shown: back to the map from under the agent panel.
             if (!nav.menuOpen && r.name === "workspace" && t.route.name === "workspace") window.dispatchEvent(new Event(SHOW_MAP));
@@ -231,7 +255,7 @@ function MobileTabs() {
       <button
         aria-haspopup="menu"
         aria-pressed={!nav.menuOpen && inMore}
-        aria-label={computerNewer ? `More, Gitnetix ${computerNewer} for the computer` : undefined}
+        aria-label={computerNewer ? t("More, Gitnetix {version} for the computer", { version: computerNewer }) : undefined}
         onClick={(e) => {
           const b = e.currentTarget.getBoundingClientRect();
           // Inset from the screen edge, which the menu would otherwise hug at its 8px minimum.
@@ -242,13 +266,13 @@ function MobileTabs() {
           <Icon name="more" size={18} />
           {computerNewer && <span className="update-dot" aria-hidden />}
         </span>
-        More
+        {t("More")}
       </button>
       {more && (
         <ContextMenu
           {...more}
           alignRight
-          label="More pages"
+          label={t("More pages")}
           items={[...MORE_PAGES.map((p): MenuItem => ({ id: p.route.name, label: p.label, icon: p.icon, run: () => nav.go(p.route) })), ...pair]}
           onClose={() => setMore(null)}
         />

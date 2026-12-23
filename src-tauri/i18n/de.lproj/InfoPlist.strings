@@ -1,0 +1,3 @@
+/* The system's permission prompts in this language. The English is in Info.plist and Info.ios.plist. macOS copies this file in through bundle.macOS.files; the camera line waits for the iOS project (TRANSLATION-PLAN.md, app step 4). */
+"NSMicrophoneUsageDescription" = "Gitnetix hört zu, während du in ein Textfeld diktierst.";
+"NSCameraUsageDescription" = "Gitnetix scannt den QR-Code auf deinem Computer, um sich mit ihm zu koppeln.";

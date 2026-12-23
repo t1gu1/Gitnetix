@@ -25,9 +25,9 @@ fn artifact_url(url: &str) -> Result<Url, String> {
 }
 
 /// Opens artifact `url` in the claude.ai window, or shows it there when that window is already open.
-/// The sign-in stays in the app's web data, so it is asked for once.
+/// The sign-in stays in the app's web data, so it is asked for once. `title` comes in the interface language.
 #[tauri::command]
-pub async fn artifact_open(app: AppHandle, url: String) -> Result<(), String> {
+pub async fn artifact_open(app: AppHandle, url: String, title: String) -> Result<(), String> {
     let url = artifact_url(&url)?;
     if let Some(win) = app.get_webview_window(LABEL) {
         win.navigate(url).map_err(|e| e.to_string())?;
@@ -35,7 +35,7 @@ pub async fn artifact_open(app: AppHandle, url: String) -> Result<(), String> {
         return win.set_focus().map_err(|e| e.to_string());
     }
     WebviewWindowBuilder::new(&app, LABEL, WebviewUrl::External(url))
-        .title("claude.ai artifact: sign in, then attach it from Gitnetix")
+        .title(title)
         .inner_size(1400.0, 900.0)
         .build()
         .map(drop)

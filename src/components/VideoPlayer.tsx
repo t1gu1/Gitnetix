@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { useAgentFile } from "../api/hooks";
 import { isTauri } from "../api/transport";
+import { t } from "../i18n";
 import { Icon } from "./Icon";
 import { SaveFile } from "./SaveFile";
 
@@ -64,13 +65,13 @@ export function VideoPlayer({ session, path }: { session: string; path: string }
     return () => URL.revokeObjectURL(u);
   }, [file.data, path]);
 
-  if (file.isError) return <span className="ag-video faint">Could not load {name}</span>;
+  if (file.isError) return <span className="ag-video faint">{t("Could not load {name}", { name })}</span>;
   // It can still be saved, to play it elsewhere.
   if (!playable || failed)
     return (
       <span className="ag-video">
         <span className="ag-video-bar">
-          <span className="ellipsis faint">Can't play {name}</span>
+          <span className="ellipsis faint">{t("Can't play {name}", { name })}</span>
           <SaveFile session={session} path={path} url={url} />
         </span>
       </span>
@@ -88,7 +89,7 @@ export function VideoPlayer({ session, path }: { session: string; path: string }
         <span className="ellipsis">{name}</span>
         <SaveFile session={session} path={path} url={url} />
         {ownFull && url && (
-          <button type="button" className="btn btn-ghost btn-icon btn-sm" aria-label={full ? "Exit full screen" : `Full screen ${name}`} data-tip={full ? undefined : "Full screen"} onClick={() => setFull(!full)}>
+          <button type="button" className="btn btn-ghost btn-icon btn-sm" aria-label={full ? t("Exit full screen") : t("Full screen {name}", { name })} data-tip={full ? undefined : t("Full screen")} onClick={() => setFull(!full)}>
             <Icon name={full ? "minimize" : "maximize"} />
           </button>
         )}

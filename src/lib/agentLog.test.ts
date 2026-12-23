@@ -67,6 +67,17 @@ test("several lettered questions each get their options, in any script", () => {
   expect(questions(turn(reply)).map((q) => [q.id, q.opts.length])).toEqual([["A", 2], ["B", 2]]);
 });
 
+test("a reply in German, Spanish, Japanese or Chinese ends on its lettered questions, as the format asks", () => {
+  const ids = (reply: string) => questions(turn(reply)).map((q) => [q.id, q.opts.length]);
+  expect(ids("Ich habe den Cache repariert. Nicht geprüft: Windows.\n\nA. Welchen Branch soll ich nehmen?\n1. main\n2. develop\n\nB. Soll ich die Tests behalten?\n1. Ja\n2. Nein")).toEqual([["A", 2], ["B", 2]]);
+  expect(ids("He arreglado la caché. Sin probar: Windows.\n\nA. ¿Qué rama uso?\n1. main\n2. develop\n\nB. ¿Mantengo las pruebas?\n1. Sí\n2. No")).toEqual([["A", 2], ["B", 2]]);
+  expect(ids("キャッシュを修正しました。Windows では未確認です。\n\nA. どのブランチを使いますか？\n1. main\n2. develop\n\nB. テストは残しますか？\n1. はい\n2. いいえ")).toEqual([["A", 2], ["B", 2]]);
+  expect(ids("我修复了缓存。未在 Windows 上测试。\n\nA. 用哪个分支？\n1. main\n2. develop\n\nB. 保留测试吗？\n1. 保留\n2. 删除")).toEqual([["A", 2], ["B", 2]]);
+  // Japanese often ends a question with 「か。」 instead of a question mark; a statement ends otherwise.
+  expect(ids("どちらのデータベースにしますか。\n1. SQLite\n2. Postgres")).toEqual([["", 2]]);
+  expect(ids("3つのファイルを変更しました。\n\n1. `app.rs`：キャッシュを消すかどうか確認します。\n2. `rpc.rs`：サーバーを再起動します。")).toEqual([]);
+});
+
 test("a pick named without a question mark still asks, unless it is a statement", () => {
   expect(questions(turn("Which one should I keep:\n1. The cache.\n2. The poll."))).toHaveLength(1);
   expect(questions(turn("Choose one.\n1. The cache.\n2. The poll."))).toHaveLength(1);

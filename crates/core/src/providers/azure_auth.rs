@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::error::{Error, Result};
+use crate::{msg, Msg};
 use crate::secrets;
 
 pub use super::github_auth::{DeviceCode, Poll};
@@ -42,7 +43,7 @@ struct Tokens {
 
 async fn post(path: &str, form: &[(&str, &str)]) -> Result<Value> {
     if CLIENT_ID.is_empty() {
-        return Err(Error::Unsupported("Azure DevOps sign-in is not set up in this build".into()));
+        return Err(Error::Unsupported(msg!("Azure DevOps sign-in is not set up in this build")));
     }
     let res = crate::net::client()
         .post(format!("https://login.microsoftonline.com/{TENANT}/oauth2/v2.0{path}"))
@@ -91,20 +92,18 @@ pub async fn poll(device_code: &str) -> Result<Poll> {
 /// the stored refresh token when it is about to expire.
 pub async fn authorization() -> Result<String> {
     let raw = secrets::require(KEY, "Azure DevOps")?;
-    let t: Tokens = serde_json::from_str(&raw).map_err(|_| Error::NotConnected("Azure DevOps".into()))?;
+    let t: Tokens = serde_json::from_str(&raw).map_err(|_| Error::NotConnected(msg!("Azure DevOps")))?;
     if t.pat {
         return Ok(basic(&t.access_token));
     }
     if t.expires_at - chrono::Utc::now().timestamp() > 120 {
         return Ok(bearer(&t.access_token));
     }
-    let refresh = t.refresh_token.ok_or_else(|| Error::NotConnected("Azure DevOps".into()))?;
+    let refresh = t.refresh_token.ok_or_else(|| Error::NotConnected(msg!("Azure DevOps")))?;
     let v = post("/token", &[("client_id", CLIENT_ID), ("grant_type", "refresh_token"), ("refresh_token", &refresh), ("scope", SCOPE)]).await?;
     if v["access_token"].as_str().is_none() {
-        return Err(Error::NotConnected(format!(
-            "Azure DevOps (sign in again: {})",
-            v["error_description"].as_str().or(v["error"].as_str()).unwrap_or("session expired")
-        )));
+        let error = v["error_description"].as_str().or(v["error"].as_str()).map_or_else(|| msg!("session expired"), Msg::from);
+        return Err(Error::NotConnected(msg!("Azure DevOps (sign in again: {error})").with("error", error)));
     }
     save(&v, Some(refresh)).map(|t| bearer(&t))
 }
@@ -121,7 +120,7 @@ fn basic(pat: &str) -> String {
 /// Store a personal access token; returns the account it belongs to, checked against
 /// `org` because a token scoped to one organization is refused by the global profile API.
 pub async fn save_pat(pat: &str, org: &str) -> Result<String> {
-    let org = org_name(org).ok_or_else(|| Error::Invalid("missing Azure DevOps organization".into()))?;
+    let org = org_name(org).ok_or_else(|| Error::Invalid(msg!("missing Azure DevOps organization")))?;
     let res = crate::net::client()
         .get(format!("https://dev.azure.com/{org}/_apis/connectionData"))
         .header("authorization", basic(pat))
@@ -182,8 +181,8 @@ fn parse_poll(v: &Value) -> Result<Poll> {
     match v["error"].as_str() {
         Some("authorization_pending") => Ok(Poll::Pending),
         Some("slow_down") => Ok(Poll::SlowDown(v["interval"].as_u64().unwrap_or(10))),
-        Some("expired_token") | Some("code_expired") => Err(Error::Invalid("the sign-in code expired — start again".into())),
-        Some("authorization_declined") | Some("access_denied") => Err(Error::Invalid("sign-in was cancelled on Microsoft".into())),
+        Some("expired_token") | Some("code_expired") => Err(Error::Invalid(msg!("the sign-in code expired — start again"))),
+        Some("authorization_declined") | Some("access_denied") => Err(Error::Invalid(msg!("sign-in was cancelled on Microsoft"))),
         Some(e) => Err(Error::Http(format!("Azure DevOps sign-in: {}", v["error_description"].as_str().unwrap_or(e)))),
         None => Err(Error::Http("Azure DevOps sign-in: unexpected response".into())),
     }

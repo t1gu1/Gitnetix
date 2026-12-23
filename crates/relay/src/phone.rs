@@ -240,7 +240,7 @@ async fn call(method: Method, api: &str, path: &str, token: Option<&str>, body: 
         402 => "upgrade",
         _ => v["code"].as_str().unwrap_or("http"),
     };
-    Err(error(code, v["message"].as_str().unwrap_or("The Gitnetix server refused")))
+    Err(error(code, v["message"].as_str().unwrap_or("The Gitnetix server refused the request")))
 }
 
 fn save(file: &Path, p: &[Pairing]) -> Result<(), Error> {

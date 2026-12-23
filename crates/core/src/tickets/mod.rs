@@ -8,12 +8,25 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::error::{Error, Result};
+use crate::msg;
 use crate::net::client as http;
 use crate::providers::github::GitHub;
 use crate::store::{AsanaConf, Connection, JiraConf, LinearConf, TrelloConf};
 
 pub mod jira_auth;
 pub mod oauth;
+
+/// The product name of a ticket `source` id, for messages: "jira" is Jira. Like the UI's TRACKERS.
+pub fn name(source: &str) -> &str {
+    match source {
+        "jira" => "Jira",
+        "trello" => "Trello",
+        "asana" => "Asana",
+        "linear" => "Linear",
+        "github" => "GitHub",
+        other => other,
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -540,7 +553,7 @@ fn jira_labels(fields: &Value) -> Vec<String> {
 /// None when Jira has no such issue: branch names hold key-like words (`fix/utf-8-…`).
 pub async fn jira_issue(conf: &JiraConf, token: &str, key: &str) -> Result<Option<Ticket>> {
     if key.is_empty() || !key.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
-        return Err(Error::Invalid(format!("“{key}” is not a Jira key")));
+        return Err(Error::Invalid(msg!("“{key}” is not a Jira key", key)));
     }
     let sprint = jira_sprint_field(conf, token).await.map(|f| format!(",{f}")).unwrap_or_default();
     let path = format!("/rest/api/3/issue/{key}?fields={}{sprint}", JIRA_FIELDS.join(","));
@@ -623,8 +636,8 @@ pub async fn jira_set_fields(conf: &JiraConf, token: &str, key: &str, edit: &Fie
         fields.insert("issuetype".into(), json!({ "id": id }));
     }
     if let Some(id) = &edit.sprint {
-        let field = jira_sprint_field(conf, token).await.ok_or_else(|| Error::Invalid("This Jira site has no sprints: they come with Jira Software".into()))?;
-        let id = if id.is_empty() { Value::Null } else { json!(id.parse::<u64>().map_err(|_| Error::Invalid(format!("“{id}” is not a Jira sprint")))?) };
+        let field = jira_sprint_field(conf, token).await.ok_or_else(|| Error::Invalid(msg!("This Jira site has no sprints: they come with Jira Software")))?;
+        let id = if id.is_empty() { Value::Null } else { json!(id.parse::<u64>().map_err(|_| Error::Invalid(msg!("“{id}” is not a Jira sprint", id)))?) };
         fields.insert(field, id);
     }
     if let Some(key) = &edit.parent {
@@ -633,7 +646,7 @@ pub async fn jira_set_fields(conf: &JiraConf, token: &str, key: &str, edit: &Fie
     }
     if let Some(e) = edit.estimate.as_deref().map(str::trim) {
         if e.is_empty() {
-            return Err(Error::Invalid("An estimate needs a time, like 2d 4h".into()));
+            return Err(Error::Invalid(msg!("An estimate needs a time, like 2d 4h")));
         }
         fields.insert("timetracking".into(), json!({ "originalEstimate": e }));
     }
@@ -653,7 +666,7 @@ pub async fn jira_set_text(conf: &JiraConf, token: &str, key: &str, title: &str,
 /// The open sprints of ticket `key`'s project, active ones first, then those to come: the ones its tickets are in, and
 /// the empty ones to come of the same boards when the token reaches the boards API ("Sign in with Atlassian"'s doesn't).
 pub async fn jira_sprint_choices(conf: &JiraConf, token: &str, key: &str) -> Result<Vec<Choice>> {
-    let field = jira_sprint_field(conf, token).await.ok_or_else(|| Error::Invalid("This Jira site has no sprints: they come with Jira Software".into()))?;
+    let field = jira_sprint_field(conf, token).await.ok_or_else(|| Error::Invalid(msg!("This Jira site has no sprints: they come with Jira Software")))?;
     let project = key.split('-').next().unwrap_or(key);
     let jql = format!("project = \"{project}\" AND (sprint in openSprints() OR sprint in futureSprints())");
     let mut seen: BTreeMap<u64, Sprint> = BTreeMap::new();
@@ -834,7 +847,7 @@ const SPRINT_CAP: usize = 3000;
 /// those tickets, and the names of the boards Jira tells (the boards API is out of a "Sign in with Atlassian" token's scopes).
 pub async fn jira_sprints(conf: &JiraConf, token: &str, count: usize) -> Result<(Vec<Sprint>, Vec<SprintIssue>, HashMap<u64, String>)> {
     let fields = check(jira_req(conf, token, reqwest::Method::GET, "/rest/api/3/field").send().await?, "Jira").await?;
-    let (sprint_field, point_fields) = sprint_fields(&fields).ok_or_else(|| Error::Invalid("This Jira site has no sprints: they come with Jira Software".into()))?;
+    let (sprint_field, point_fields) = sprint_fields(&fields).ok_or_else(|| Error::Invalid(msg!("This Jira site has no sprints: they come with Jira Software")))?;
     // A sprint lasts four weeks at most: this reaches `count` of them back, and a little more.
     let weeks = count as i64 * 4 + 2;
     let since = Utc::now() - Duration::weeks(weeks);
@@ -1743,7 +1756,7 @@ fn linear_label_options(lists: &[&Value]) -> Vec<FieldOption> {
 pub async fn linear_set_fields(token: &str, issue: &str, edit: &FieldEdit) -> Result<()> {
     let mut input = serde_json::Map::new();
     if let Some(p) = &edit.priority {
-        let p: u8 = p.parse().map_err(|_| Error::Invalid(format!("“{p}” is not a Linear priority")))?;
+        let p: u8 = p.parse().map_err(|_| Error::Invalid(msg!("“{p}” is not a Linear priority", p)))?;
         input.insert("priority".into(), json!(p));
     }
     if let Some(ids) = &edit.labels {
@@ -2114,7 +2127,7 @@ pub async fn github_set_status(gh: &GitHub, number: u64, to: &str) -> Result<()>
     }
     match to.split('|').collect::<Vec<_>>()[..] {
         [project, item, field, option] => gh.set_card_field(project, item, field, option).await,
-        _ => Err(Error::Invalid(format!("unknown GitHub status {to}"))),
+        _ => Err(Error::Invalid(msg!("unknown GitHub status {to}", to))),
     }
 }
 
@@ -2383,7 +2396,7 @@ pub async fn github_comments(gh: &GitHub, number: u64) -> Result<Vec<TicketComme
 /// Leaves `emoji` (one of GitHub's eight, as a character or its name) on issue comment `comment`, or takes the user's away.
 pub async fn github_react(gh: &GitHub, comment: &str, emoji: &str, add: bool) -> Result<()> {
     let content = crate::providers::github::EMOJI.iter().find(|(c, e)| *c == emoji || *e == emoji).map(|(c, _)| *c);
-    let content = content.ok_or_else(|| Error::Invalid(format!("GitHub only takes {}", crate::providers::github::EMOJI.iter().map(|(_, e)| *e).collect::<Vec<_>>().join(" "))))?;
+    let content = content.ok_or_else(|| Error::Invalid(msg!("GitHub only takes {emoji}", emoji = crate::providers::github::EMOJI.iter().map(|(_, e)| *e).collect::<Vec<_>>().join(" "))))?;
     gh.react(comment, content, add).await
 }
 
@@ -2487,7 +2500,7 @@ pub async fn github_assignees(gh: &GitHub) -> Result<Vec<FieldOption>> {
 /// another endpoint with the user's sign-in.
 fn path_id(id: &str) -> Result<&str> {
     if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
-        return Err(Error::Invalid(format!("“{id}” is not a ticket id")));
+        return Err(Error::Invalid(msg!("“{id}” is not a ticket id", id)));
     }
     Ok(id)
 }
@@ -2606,10 +2619,10 @@ pub async fn jira_picture(conf: &JiraConf, token: &str, key: &str, src: &str) ->
     let site = conf.base_url.trim_end_matches('/');
     let path = match reqwest::Url::parse(src) {
         Ok(url) if crate::net::same_origin(&url, site) => url.query().map_or_else(|| url.path().to_string(), |q| format!("{}?{q}", url.path())),
-        Ok(_) => return Err(Error::Invalid(format!("{src} is not on {site}"))),
+        Ok(_) => return Err(Error::Invalid(msg!("{src} is not on {site}", src, site))),
         Err(_) => {
             let v = check(jira_req(conf, token, reqwest::Method::GET, &format!("/rest/api/3/issue/{key}?fields=attachment")).send().await?, "Jira").await?;
-            let a = v["fields"]["attachment"].as_array().into_iter().flatten().find(|a| a["filename"] == src).ok_or_else(|| Error::Invalid(format!("{key} has no attachment {src}")))?;
+            let a = v["fields"]["attachment"].as_array().into_iter().flatten().find(|a| a["filename"] == src).ok_or_else(|| Error::Invalid(msg!("{key} has no attachment {src}", key, src)))?;
             format!("/rest/api/3/attachment/content/{}", a["id"].as_str().unwrap_or(""))
         }
     };
@@ -2623,9 +2636,9 @@ pub async fn trello_picture(conf: &TrelloConf, token: &str, src: &str) -> Result
 
 /// The API path of a Trello attachment's download link (`https://trello.com/1/cards/…/download/a.png`).
 fn trello_path(src: &str) -> Result<String> {
-    let url = reqwest::Url::parse(src).map_err(|e| Error::Invalid(format!("{src}: {e}")))?;
+    let url = reqwest::Url::parse(src).map_err(|e| Error::Invalid(format!("{src}: {e}").into()))?;
     let path = url.path().strip_prefix("/1/").filter(|_| crate::net::same_origin(&url, "https://trello.com") || crate::net::same_origin(&url, "https://api.trello.com"));
-    path.map(|p| format!("/{p}")).ok_or_else(|| Error::Invalid(format!("{src} is not a Trello attachment")))
+    path.map(|p| format!("/{p}")).ok_or_else(|| Error::Invalid(msg!("{src} is not a Trello attachment", src)))
 }
 
 /// A picture uploaded to Linear, as a data: URL, for a link that came without its signature.
@@ -2634,9 +2647,9 @@ pub async fn linear_picture(token: &str, src: &str) -> Result<String> {
 }
 
 fn linear_upload(src: &str) -> Result<reqwest::Url> {
-    let url = reqwest::Url::parse(src).map_err(|e| Error::Invalid(format!("{src}: {e}")))?;
+    let url = reqwest::Url::parse(src).map_err(|e| Error::Invalid(format!("{src}: {e}").into()))?;
     if !crate::net::same_origin(&url, "https://uploads.linear.app") {
-        return Err(Error::Invalid(format!("{src} is not a Linear upload")));
+        return Err(Error::Invalid(msg!("{src} is not a Linear upload", src)));
     }
     Ok(url)
 }
@@ -2663,7 +2676,7 @@ pub async fn jira_files(conf: &JiraConf, token: &str, key: &str) -> Result<Vec<T
 /// Jira attachment `file` (its id), as a data: URL.
 pub async fn jira_file(conf: &JiraConf, token: &str, file: &str) -> Result<String> {
     if file.is_empty() || !file.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(Error::Invalid(format!("“{file}” is not a Jira attachment id")));
+        return Err(Error::Invalid(msg!("“{file}” is not a Jira attachment id", file)));
     }
     crate::net::file(jira_req(conf, token, reqwest::Method::GET, &format!("/rest/api/3/attachment/content/{file}"))).await
 }
@@ -2678,7 +2691,7 @@ pub async fn trello_files(conf: &TrelloConf, token: &str, card: &str) -> Result<
 pub async fn trello_file(conf: &TrelloConf, token: &str, card: &str, src: &str) -> Result<String> {
     let path = trello_path(src)?;
     if !path.starts_with(&format!("/cards/{card}/attachments/")) {
-        return Err(Error::Invalid(format!("{src} is not a file of this card")));
+        return Err(Error::Invalid(msg!("{src} is not a file of this card", src)));
     }
     crate::net::file(trello_req(conf, token, reqwest::Method::GET, &path)).await
 }
@@ -2694,10 +2707,10 @@ pub async fn asana_files(token: &str, task: &str) -> Result<Vec<TicketFile>> {
 /// Asana attachment `file` (its gid), as a data: URL: read from the short-lived signed link Asana gives for it.
 pub async fn asana_file(token: &str, file: &str) -> Result<String> {
     if file.is_empty() || !file.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(Error::Invalid(format!("“{file}” is not an Asana attachment id")));
+        return Err(Error::Invalid(msg!("“{file}” is not an Asana attachment id", file)));
     }
     let v = check(http().get(format!("https://app.asana.com/api/1.0/attachments/{file}?opt_fields=download_url")).bearer_auth(token).send().await?, "Asana").await?;
-    let url = v["data"]["download_url"].as_str().ok_or_else(|| Error::Invalid("Asana gives no download link for this file".into()))?;
+    let url = v["data"]["download_url"].as_str().ok_or_else(|| Error::Invalid(msg!("Asana gives no download link for this file")))?;
     crate::net::file(http().get(url)).await
 }
 
@@ -2939,7 +2952,7 @@ pub async fn asana_places(conf: &AsanaConf, token: &str) -> Result<Vec<Place>> {
 /// Creates `t` in Jira: in project `place`, as issue type `kind`, its description as ADF so its task items show as
 /// acceptance criteria.
 pub async fn jira_create(conf: &JiraConf, token: &str, t: &NewTicket) -> Result<Created> {
-    let kind = t.kind().ok_or_else(|| Error::Invalid("Pick an issue type for the Jira ticket".into()))?;
+    let kind = t.kind().ok_or_else(|| Error::Invalid(msg!("Pick an issue type for the Jira ticket")))?;
     let mut fields = json!({ "project": { "key": t.place }, "summary": t.title.trim(), "issuetype": { "id": kind } });
     if !t.body.trim().is_empty() {
         fields["description"] = adf_markdown(&t.body);

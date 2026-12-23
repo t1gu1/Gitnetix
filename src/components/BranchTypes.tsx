@@ -2,7 +2,8 @@ import { Fragment, useRef, useState, type PointerEvent } from "react";
 
 import { useProjectPrefs, useTagV } from "../api/hooks";
 import type { BranchType, Project } from "../api/types";
-import { KINDS, kindOf } from "../lib/kinds";
+import { t, tn, tx } from "../i18n";
+import { kindOf, kindTexts } from "../lib/kinds";
 import { Icon } from "./Icon";
 import { SheetBox, SheetLabel } from "./Sheet";
 import { moveTo } from "./TopBar";
@@ -14,7 +15,7 @@ const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const validType = (id: string) => /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,39}$/.test(id) && !id.endsWith(".lock") && !id.includes("..") && !same(id, "release");
 
 /** `feat` → Feature; a type of the user's own (`wip`) → Wip. */
-export const typeLabel = (id: string) => KINDS.find((k) => k.id === id)?.label ?? (id === "release" ? "Release" : id.charAt(0).toUpperCase() + id.slice(1));
+export const typeLabel = (id: string) => (id === "release" ? t("branch type|Release") : kindTexts(id).label);
 
 /** `list` with `id` in the first unpinned place: the unpinned ones from there move down one, past the pinned ones, which keep their places.
  * The backend's `BranchTypes::add`: keep the two in step. */
@@ -39,9 +40,9 @@ export const withType = (name: string, k: string) => (name.indexOf("/") > 0 ? `$
 /** The project's first 12 branch types (6 on one row), and `value` in the first unpinned place when it is not among them.
  * Release always gets a place too: the last one neither picked nor pinned. One not saved yet, typed as a branch name's prefix, shines: creating the branch saves it. */
 export function TypePicker({ pid, value, onChange, release = true, size }: { pid: string; value: string; onChange: (k: string) => void; release?: boolean; size?: "lg" }) {
-  const { branchTypes: t } = useProjectPrefs(pid);
-  const list = release ? t.list : t.list.filter((x) => x.id !== "release");
-  const max = t.oneRow ? 6 : 12;
+  const { branchTypes: bt } = useProjectPrefs(pid);
+  const list = release ? bt.list : bt.list.filter((x) => x.id !== "release");
+  const max = bt.oneRow ? 6 : 12;
   let shown = list.slice(0, max);
   if (!shown.some((x) => x.id === value)) {
     shown = placed(shown, value).slice(0, max);
@@ -59,21 +60,21 @@ export function TypePicker({ pid, value, onChange, release = true, size }: { pid
   const fresh = !list.some((x) => x.id === value);
   const options = shown.map((x) => ({
     value: x.id,
-    label: fresh && x.id === value ? <span className="glow-working" data-tip="New: saved with the branch"><span>{typeLabel(x.id)}</span></span> : typeLabel(x.id),
+    label: fresh && x.id === value ? <span className="glow-working" data-tip={t("New: saved with the branch")}><span>{typeLabel(x.id)}</span></span> : typeLabel(x.id),
   }));
-  return <Seg grid cols={6} size={size} label="Type" value={value} onChange={onChange} options={options} />;
+  return <Seg grid cols={6} size={size} label={t("Type")} value={value} onChange={onChange} options={options} />;
 }
 
 /** Order, pin, add and remove the project's branch types, and pick one row or two. Release opens the new release dialog: it moves but stays; its row also picks how version tags read.
  * `sheet`: the settings page's layout, the shown types in the dialog's rows, then the ones not shown and the field adding one, each in a box. */
 export function BranchTypesEditor({ pid, sheet }: { pid: string; sheet?: boolean }) {
-  const { branchTypes: t, setBranchTypes } = useProjectPrefs(pid);
+  const { branchTypes: bt, setBranchTypes } = useProjectPrefs(pid);
   const tagV = useTagV(pid);
   const [typed, setTyped] = useState("");
-  const max = t.oneRow ? 6 : 12;
+  const max = bt.oneRow ? 6 : 12;
   const save = (list: BranchType[]) => setBranchTypes({ list });
   const move = (i: number, by: number) => {
-    const l = [...t.list];
+    const l = [...bt.list];
     [l[i], l[i + by]] = [l[i + by], l[i]];
     save(l);
   };
@@ -81,10 +82,10 @@ export function BranchTypesEditor({ pid, sheet }: { pid: string; sheet?: boolean
   // The list holds the capture: the dragged row's DOM node moves as it is reordered, which would drop it.
   const [drag, setDrag] = useState<{ id: string; index: number } | null>(null);
   const rows = useRef(new Map<string, HTMLElement>());
-  const shown = drag ? moveTo(t.list, drag.id, drag.index) : t.list;
+  const shown = drag ? moveTo(bt.list, drag.id, drag.index) : bt.list;
   // Slot for the dragged row: how many other rows sit above the pointer.
   const indexAt = (id: string, y: number) =>
-    t.list.filter((x) => {
+    bt.list.filter((x) => {
       const r = x.id !== id && rows.current.get(x.id)?.getBoundingClientRect();
       return r && r.top + r.height / 2 < y;
     }).length;
@@ -96,15 +97,15 @@ export function BranchTypesEditor({ pid, sheet }: { pid: string; sheet?: boolean
     return i < 0 ? d.index : i;
   };
   const endDrag = () => {
-    if (drag && shown.map((x) => x.id).join() !== t.list.map((x) => x.id).join()) save(shown);
+    if (drag && shown.map((x) => x.id).join() !== bt.list.map((x) => x.id).join()) save(shown);
     setDrag(null);
   };
   // Spaces become dashes, as in a branch name; an alias is its type (`feature` is Feature).
   const id = kindOf(typed.trim()) ?? typed.trim().replace(/\s+/g, "-");
-  const listed = t.list.some((x) => same(x.id, id));
+  const listed = bt.list.some((x) => same(x.id, id));
   const add = () => {
     if (!validType(id) || listed) return;
-    save(placed(t.list, id));
+    save(placed(bt.list, id));
     setTyped("");
   };
   const dragging = {
@@ -125,7 +126,7 @@ export function BranchTypesEditor({ pid, sheet }: { pid: string; sheet?: boolean
         <span
           className="type-grip faint"
           aria-hidden
-          data-tip="Drag to reorder"
+          data-tip={t("Drag to reorder")}
           onPointerDown={(e) => {
             if (e.button !== 0) return;
             // The list (the sheet's boxes) holds the capture: the dragged row's DOM node moves as it is reordered, which would drop it.
@@ -144,34 +145,34 @@ export function BranchTypesEditor({ pid, sheet }: { pid: string; sheet?: boolean
           <button
             className="btn btn-ghost btn-sm type-tag"
             style={{ flexShrink: 0 }}
-            data-tip={`Version tags read ${tagV.label("x.y.z")}: click for ${tagV.v ? "x.y.z" : "vx.y.z"}. Remembered for this project`}
+            data-tip={t("Version tags read {now}: click for {other}. Remembered for this project", { now: tagV.label("x.y.z"), other: tagV.v ? "x.y.z" : "vx.y.z" })}
             disabled={!!drag}
             onClick={() => tagV.setV(!tagV.v)}
           >
-            tag <span className="mono">{tagV.label("x.y.z")}</span>
+            {tx("tag {version}", { version: <span className="mono">{tagV.label("x.y.z")}</span> })}
           </button>
         )}
         <button
           className={`btn btn-ghost btn-icon btn-sm type-pin${x.pinned ? " c-acc" : ""}`}
           aria-pressed={x.pinned}
-          aria-label={`Pin ${label}`}
-          data-tip={x.pinned ? "Pinned: keeps its place when a type is added" : "Pin: keep its place when a type is added"}
-          onClick={() => save(t.list.map((y, j) => (j === i ? { ...y, pinned: !y.pinned } : y)))}
+          aria-label={t("Pin {type}", { type: label })}
+          data-tip={x.pinned ? t("Pinned: keeps its place when a type is added") : t("Pin: keep its place when a type is added")}
+          onClick={() => save(bt.list.map((y, j) => (j === i ? { ...y, pinned: !y.pinned } : y)))}
         >
           <Icon name="pin" />
         </button>
-        <button className="btn btn-ghost btn-icon btn-sm type-act" aria-label={`Move ${label} up`} disabled={i === 0 || !!drag} onClick={() => move(i, -1)}>
+        <button className="btn btn-ghost btn-icon btn-sm type-act" aria-label={t("Move {type} up", { type: label })} disabled={i === 0 || !!drag} onClick={() => move(i, -1)}>
           <Icon name="chevronUp" />
         </button>
-        <button className="btn btn-ghost btn-icon btn-sm type-act" aria-label={`Move ${label} down`} disabled={i === t.list.length - 1 || !!drag} onClick={() => move(i, 1)}>
+        <button className="btn btn-ghost btn-icon btn-sm type-act" aria-label={t("Move {type} down", { type: label })} disabled={i === bt.list.length - 1 || !!drag} onClick={() => move(i, 1)}>
           <Icon name="chevronDown" />
         </button>
         <button
           className="btn btn-ghost btn-icon btn-sm type-act"
-          aria-label={`Remove ${label}`}
-          data-tip={x.id === "release" ? "Opens the new release dialog: it stays" : undefined}
+          aria-label={t("Remove {type}", { type: label })}
+          data-tip={x.id === "release" ? t("Opens the new release dialog: it stays") : undefined}
           disabled={x.id === "release"}
-          onClick={() => save(t.list.filter((_, j) => j !== i))}
+          onClick={() => save(bt.list.filter((_, j) => j !== i))}
         >
           <Icon name="trash" />
         </button>
@@ -188,28 +189,29 @@ export function BranchTypesEditor({ pid, sheet }: { pid: string; sheet?: boolean
           add();
         }}
       >
-        <input className="input mono grow" aria-label="New type" placeholder="A prefix, like wip" value={typed} onChange={(e) => setTyped(e.target.value)} />
+        <input className="input mono grow" aria-label={t("New type")} placeholder={t("A prefix, like wip")} value={typed} onChange={(e) => setTyped(e.target.value)} />
         <button className={sheet ? "btn btn-sm" : "btn"} disabled={!validType(id) || listed}>
           <Icon name="plus" size={12} />
-          Add
+          {t("Add")}
         </button>
       </form>
-      {typed.trim() && (listed ? <p className="hint">{typeLabel(id)} is in the list.</p> : !validType(id) && <p className="hint c-del">A type is one part of a branch name: letters, digits, dots, dashes and underscores.</p>)}
+      {typed.trim() && (listed ? <p className="hint">{t("{type} is in the list.", { type: typeLabel(id) })}</p> : !validType(id) && <p className="hint c-del">{t("A type is one part of a branch name: letters, digits, dots, dashes and underscores.")}</p>)}
     </>
   );
-  const rowsSeg = <Seg grid={!sheet} label="Types shown" value={t.oneRow ? "one" : "two"} onChange={(v) => setBranchTypes({ oneRow: v === "one" })} options={[{ value: "two", label: "Two rows · 12" }, { value: "one", label: "One row · 6" }]} />;
+  const rowsSeg = <Seg grid={!sheet} label={t("Types shown")} value={bt.oneRow ? "one" : "two"} onChange={(v) => setBranchTypes({ oneRow: v === "one" })} options={[{ value: "two", label: t("Two rows · 12") }, { value: "one", label: t("One row · 6") }]} />;
   if (sheet) {
     // The shown types as the dialog lays them out: six to a row.
-    const lines = t.oneRow ? [shown.slice(0, 6)] : [shown.slice(0, 6), shown.slice(6, 12)];
+    const lines = bt.oneRow ? [shown.slice(0, 6)] : [shown.slice(0, 6), shown.slice(6, 12)];
     const hidden = shown.slice(max);
+    const onShow = Math.min(max, shown.length);
     return (
       <div className="bty" {...dragging}>
-        <SheetBox title="Type buttons" sub={`${Math.min(max, shown.length)} shown`} aside={rowsSeg}>
-          <div className={`sheet-cols${t.oneRow ? " bty-one" : ""}`}>
+        <SheetBox title={t("Type buttons")} sub={tn(onShow, "{n} shown", "{n} shown")} aside={rowsSeg}>
+          <div className={`sheet-cols${bt.oneRow ? " bty-one" : ""}`}>
             {lines.map((line, r) => (
               <div key={r} className="sheet-col">
-                <SheetLabel>{t.oneRow ? "The row" : `Row ${r + 1}`}</SheetLabel>
-                <ul className="bty-list" aria-label={t.oneRow ? "Type buttons" : `Type buttons, row ${r + 1}`}>
+                <SheetLabel>{bt.oneRow ? t("The row") : t("Row {n}", { n: r + 1 })}</SheetLabel>
+                <ul className="bty-list" aria-label={bt.oneRow ? t("Type buttons") : t("Type buttons, row {n}", { n: r + 1 })}>
                   {line.map((x, j) => row(x, r * 6 + j))}
                 </ul>
               </div>
@@ -217,20 +219,20 @@ export function BranchTypesEditor({ pid, sheet }: { pid: string; sheet?: boolean
           </div>
         </SheetBox>
         <div className="bty-under">
-          <SheetBox title="Not shown" sub={hidden.length ? String(hidden.length) : undefined}>
+          <SheetBox title={t("Not shown")} sub={hidden.length ? String(hidden.length) : undefined}>
             <div className="sheet-col">
               {hidden.length > 0 && (
-                <ul className="bty-list" aria-label="Types not shown">
+                <ul className="bty-list" aria-label={t("Types not shown")}>
                   {hidden.map((x, j) => row(x, max + j))}
                 </ul>
               )}
-              <p className="hint bty-note">Offered when a branch name starts with one. Release always shows.</p>
+              <p className="hint bty-note">{t("Offered when a branch name starts with one. Release always shows.")}</p>
             </div>
           </SheetBox>
-          <SheetBox title="Add a type">
+          <SheetBox title={t("Add a type")}>
             <div className="sheet-col bty-add">
               {adding}
-              <p className="hint">It goes in the first place that is not pinned.</p>
+              <p className="hint">{t("It goes in the first place that is not pinned.")}</p>
             </div>
           </SheetBox>
         </div>
@@ -240,10 +242,10 @@ export function BranchTypesEditor({ pid, sheet }: { pid: string; sheet?: boolean
   return (
     <div className="col" style={{ gap: 10 }}>
       {rowsSeg}
-      <ul className="list type-list" aria-label="Branch types" {...dragging}>
+      <ul className="list type-list" aria-label={t("Branch types")} {...dragging}>
         {shown.map((x, i) => (
           <Fragment key={x.id}>
-            {i === max && <li className="type-cut hint">Not shown · offered when a branch name starts with one. Release always shows</li>}
+            {i === max && <li className="type-cut hint">{t("Not shown · offered when a branch name starts with one. Release always shows")}</li>}
             {row(x, i)}
           </Fragment>
         ))}
@@ -257,7 +259,7 @@ export function BranchTypesEditor({ pid, sheet }: { pid: string; sheet?: boolean
 export function BranchTypesPage({ project: p }: { project: Project }) {
   return (
     <>
-      <p className="hint bty-lead">For {p.name}. What the new branch dialog's Type buttons offer, in this order. A prefix typed in a branch name that is not listed joins them when the branch is created, after the pinned ones.</p>
+      <p className="hint bty-lead">{t("For {project}. What the new branch dialog's Type buttons offer, in this order. A prefix typed in a branch name that is not listed joins them when the branch is created, after the pinned ones.", { project: p.name })}</p>
       <BranchTypesEditor pid={p.id} sheet />
     </>
   );

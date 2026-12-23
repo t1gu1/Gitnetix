@@ -9,6 +9,7 @@ import "@xterm/xterm/css/xterm.css";
 
 import { isLocal, openExternal, rpc, subscribe } from "../api/transport";
 import type { GitnetixEvent, Scripts, ShellSnapshot } from "../api/types";
+import { t, tn } from "../i18n";
 import { useStored } from "../lib/stored";
 import { writeClipboard } from "../lib/toast";
 import { ansi, resolveTheme } from "../lib/themes";
@@ -147,7 +148,7 @@ export default function ShellPane({ projectId, path, tab }: { projectId: string;
         else if (e.cwd === cwd) show(e.data, e.end);
       } else if (e.cwd === cwd && !exited) {
         exited = true;
-        term.write("\r\n\x1b[2m[Shell exited. Press any key to start a new one.]\x1b[0m\r\n");
+        term.write(`\r\n\x1b[2m[${t("Shell exited. Press any key to start a new one.")}]\x1b[0m\r\n`);
       }
     });
 
@@ -223,7 +224,7 @@ export default function ShellPane({ projectId, path, tab }: { projectId: string;
     termRef.current?.focus();
   };
 
-  if (!path) return <div className="ag-empty" style={{ fontFamily: "var(--sans)" }}>Directory removed.</div>;
+  if (!path) return <div className="ag-empty" style={{ fontFamily: "var(--sans)" }}>{t("Directory removed.")}</div>;
   return (
     <div className="shell-pane">
       <div ref={host} style={{ height: "100%" }} />
@@ -232,8 +233,8 @@ export default function ShellPane({ projectId, path, tab }: { projectId: string;
           type="button"
           className="btn btn-sm btn-icon shell-scripts"
           aria-haspopup="menu"
-          aria-label="Project commands"
-          data-tip="Project commands"
+          aria-label={t("Project commands")}
+          data-tip={t("Project commands")}
           onClick={(e) => {
             const r = e.currentTarget.getBoundingClientRect();
             setMenu({ x: r.left, y: r.bottom + 2 });
@@ -247,7 +248,7 @@ export default function ShellPane({ projectId, path, tab }: { projectId: string;
         <ContextMenu
           {...menu}
           columns
-          label="Project commands"
+          label={t("Project commands")}
           onClose={() => setMenu(undefined)}
           items={[
             ...shown.flatMap((p, i) => [
@@ -259,7 +260,7 @@ export default function ShellPane({ projectId, path, tab }: { projectId: string;
                         <span className="ctx-head-row">
                           <span className="grow ellipsis">{p.title}</span>
                           {shown.length > 1 && (
-                            <button type="button" className="act" aria-label={`Hide ${p.title}`} data-tip="Hide in this project" onClick={() => setHidden([...hidden, p.title])}>
+                            <button type="button" className="act" aria-label={t("Hide {name}", { name: p.title })} data-tip={t("Hide in this project")} onClick={() => setHidden([...hidden, p.title])}>
                               <Icon name="close" size={10} />
                             </button>
                           )}
@@ -277,17 +278,17 @@ export default function ShellPane({ projectId, path, tab }: { projectId: string;
                   {
                     heading: (
                       <span className="pill faint ctx-fold" tabIndex={-1}>
-                        {off.length} hidden
+                        {tn(off.length, "{n} hidden", "{n} hidden")}
                       </span>
                     ),
                   },
-                  ...off.map((p) => ({ id: `show:${p.title}`, label: p.title, icon: "plus", hint: "Show", keep: true, run: () => setHidden(hidden.filter((t) => t !== p.title)) })),
+                  ...off.map((p) => ({ id: `show:${p.title}`, label: p.title, icon: "plus", hint: t("Show"), keep: true, run: () => setHidden(hidden.filter((t) => t !== p.title)) })),
                 ]
               : []),
           ]}
         />
       )}
-      {finding && <FindBar className="shell-find" label="Find in terminal" query={query} onQuery={setQuery} hits={hits} onStep={(back) => find(back)} onClose={closeFind} />}
+      {finding && <FindBar className="shell-find" label={t("Find in terminal")} query={query} onQuery={setQuery} hits={hits} onStep={(back) => find(back)} onClose={closeFind} />}
     </div>
   );
 }

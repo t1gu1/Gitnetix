@@ -47,6 +47,7 @@ import type {
   WeeklyReport,
   WorktreeView,
 } from "./types";
+import { list, t } from "../i18n";
 import { limitLabel, questions, shownStatus } from "../lib/agentLog";
 import { arriveAt, followEngine } from "../lib/arrive";
 import { askFork } from "../lib/forkAsk";
@@ -76,11 +77,20 @@ export function announce(title: string, body: string, kind: "info" | "error" = "
   toast(title, kind, kind === "error" ? undefined : 8000);
 }
 
-/** "Agent on feat/x is done", when a run needs the user. */
-function tell(qc: QueryClient, s: AgentSession | undefined, what: string, kind: "info" | "error" = "info") {
+/** "Agent on feat/x is done", when a run needs the user. `detail`: the usage limit it hit, or the tool it asks to allow. */
+function tell(qc: QueryClient, s: AgentSession | undefined, what: "done" | "failed" | "waiting" | "limited" | "answer" | "allow", detail = "") {
   if (!readNotify(qc.getQueryData<Config>(["config"])?.ui.view).agents) return;
   const project = qc.getQueryData<ProjectSummary[]>(["projects"])?.find((p) => p.id === s?.projectId)?.name ?? "";
-  announce(`Agent${s ? ` on ${s.branch}` : ""} ${what}`, project, kind);
+  const v = { branch: s?.branch ?? "", limit: detail, tool: detail };
+  // One whole sentence per case, without the branch when the session is unknown.
+  const title =
+    what === "done" ? (s ? t("Agent on {branch} is done", v) : t("Agent is done"))
+    : what === "failed" ? (s ? t("Agent on {branch} failed", v) : t("Agent failed"))
+    : what === "waiting" ? (s ? t("Agent on {branch} is waiting for you", v) : t("Agent is waiting for you"))
+    : what === "limited" ? (s ? t("Agent on {branch} hit a usage limit · {limit}", v) : t("Agent hit a usage limit · {limit}", v))
+    : what === "answer" ? (s ? t("Agent on {branch} is waiting for your answer", v) : t("Agent is waiting for your answer"))
+    : (s ? t("Agent on {branch} is waiting for you to allow {tool}", v) : t("Agent is waiting for you to allow {tool}", v));
+  announce(title, project, what === "failed" ? "error" : "info");
 }
 
 /** Keep the cache in sync with what the engine pushes. */
@@ -107,7 +117,7 @@ export function useEngineEvents() {
             // Its turn ended on questions while its background work goes on. Its status stays running then, so no status
             // event says it; a run that ends has no background work left by then.
             const s = e.line.kind === "wait" ? qc.getQueryData<AgentSession[]>(["agents"])?.find((x) => x.id === e.sessionId) : undefined;
-            if (s?.status === "running" && s.tasks?.length && questions(s.lines).length) tell(qc, s, "is waiting for you");
+            if (s?.status === "running" && s.tasks?.length && questions(s.lines).length) tell(qc, s, "waiting");
             break;
           }
           case "agentTasks":
@@ -127,7 +137,7 @@ export function useEngineEvents() {
             qc.invalidateQueries({ queryKey: prev ? ["overview", prev.projectId] : ["overview"] });
             qc.invalidateQueries({ queryKey: prev ? ["files", prev.projectId] : ["files"] });
             if (prev?.status !== e.status && (e.status === "waiting" || e.status === "failed")) {
-              if (e.status === "failed") tell(qc, prev, "failed", "error");
+              if (e.status === "failed") tell(qc, prev, "failed");
               else {
                 // Done when its merge options show, which takes the branch's fresh commits and WIP; held by a usage limit when the
                 // fresh session has one. After the invalidation above, so these join its refetches.
@@ -137,8 +147,8 @@ export function useEngineEvents() {
                 ]).then(([list, wts]) => {
                   const s = list.find((x) => x.id === e.sessionId) ?? (prev && { ...prev, status: e.status });
                   const shown = s && shownStatus(s, wts.find((w) => w.path === s.cwd));
-                  const what = shown === "done" ? "is done" : shown === "limited" && s?.limit ? `hit a usage limit · ${limitLabel(s.limit)}` : "is waiting for you";
-                  tell(qc, s, what);
+                  const what = shown === "done" ? "done" : shown === "limited" && s?.limit ? "limited" : "waiting";
+                  tell(qc, s, what, s?.limit ? limitLabel(s.limit) : "");
                 });
               }
             } else if (e.status === "running") {
@@ -147,7 +157,7 @@ export function useEngineEvents() {
                 const s = list.find((x) => x.id === e.sessionId);
                 const fresh = s?.asks?.filter((a) => !told.has(`${s.id}:${a.id}`)) ?? [];
                 for (const a of fresh) told.add(`${s!.id}:${a.id}`);
-                if (fresh[0]) tell(qc, s, fresh[0].form !== undefined ? "is waiting for your answer" : `is waiting for you to allow ${fresh[0].tool}`);
+                if (fresh[0]) tell(qc, s, fresh[0].form !== undefined ? "answer" : "allow", fresh[0].tool);
               }, () => {});
             }
             break;
@@ -185,7 +195,7 @@ export function useEngineEvents() {
             toast(e.message, "info", 12_000);
             break;
           case "conflictResolving": {
-            const text = `Conflicts in ${e.files.join(", ")}: resolving them with AI. This can take a few minutes; Menu › Logs shows progress.`;
+            const text = t("Conflicts in {files}: resolving them with AI. This can take a few minutes; Menu › Logs shows progress.", { files: list(e.files) });
             // A merge running in the background says it in its own toast.
             if (!sayIn(e.projectId, text)) toast(text, "info", 12_000);
             break;

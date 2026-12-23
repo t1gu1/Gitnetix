@@ -1,17 +1,19 @@
+import { t } from "../i18n";
+
 /** Branch types offered when creating a feature/fix. `id` is the branch prefix (`feat/login`). */
 export const KINDS = [
-  { id: "feat", label: "Feature", noun: "feature", aliases: ["feature", "features"] },
-  { id: "fix", label: "Fix", noun: "fix", aliases: ["bugfix", "bug", "hotfix"] },
-  { id: "refactor", label: "Refactor", noun: "refactor", aliases: ["refacto", "refractor"] },
-  { id: "perf", label: "Perf", noun: "perf change", aliases: ["performance"] },
-  { id: "style", label: "Style", noun: "style change", aliases: ["styles"] },
-  { id: "test", label: "Test", noun: "test", aliases: ["tests"] },
-  { id: "docs", label: "Docs", noun: "docs change", aliases: ["doc"] },
-  { id: "chore", label: "Chore", noun: "chore", aliases: [] },
-  { id: "ci", label: "CI", noun: "CI change", aliases: [] },
-  { id: "a11y", label: "A11y", noun: "a11y change", aliases: ["accessibility"] },
-  { id: "build", label: "Build", noun: "build change", aliases: ["deps"] },
-  { id: "poc", label: "POC", noun: "POC", aliases: ["spike"] },
+  { id: "feat", aliases: ["feature", "features"] },
+  { id: "fix", aliases: ["bugfix", "bug", "hotfix"] },
+  { id: "refactor", aliases: ["refacto", "refractor"] },
+  { id: "perf", aliases: ["performance"] },
+  { id: "style", aliases: ["styles"] },
+  { id: "test", aliases: ["tests"] },
+  { id: "docs", aliases: ["doc"] },
+  { id: "chore", aliases: [] },
+  { id: "ci", aliases: [] },
+  { id: "a11y", aliases: ["accessibility"] },
+  { id: "build", aliases: ["deps"] },
+  { id: "poc", aliases: ["spike"] },
 ] as const;
 
 export type Kind = (typeof KINDS)[number]["id"];
@@ -53,4 +55,28 @@ export function withTicket(branch: string, ticket: string): string {
   return `${branch.slice(0, i)}${t}_${rest}`;
 }
 
-export const kindNoun = (k: string) => KINDS.find((x) => x.id === k)?.noun ?? `${k} branch`;
+/**
+ * A branch type's label (`feat` → Feature) and the new-branch dialog's title and buttons for it, each a whole string:
+ * other languages change the sentence with the noun's gender. A type of the user's own (`wip`) shows its prefix.
+ */
+export function kindTexts(k: string) {
+  const texts = (label: string, title: string, create: string, createAgent: string) => ({ label, title, create, createAgent });
+  switch (k) {
+    case "feat": return texts(t("branch type|Feature"), t("New feature"), t("Create feature"), t("Create feature and start agent"));
+    case "fix": return texts(t("branch type|Fix"), t("New fix"), t("Create fix"), t("Create fix and start agent"));
+    case "refactor": return texts(t("branch type|Refactor"), t("New refactor"), t("Create refactor"), t("Create refactor and start agent"));
+    case "perf": return texts(t("branch type|Perf"), t("New perf change"), t("Create perf change"), t("Create perf change and start agent"));
+    case "style": return texts(t("branch type|Style"), t("New style change"), t("Create style change"), t("Create style change and start agent"));
+    case "test": return texts(t("branch type|Test"), t("New test"), t("Create test"), t("Create test and start agent"));
+    case "docs": return texts(t("branch type|Docs"), t("New docs change"), t("Create docs change"), t("Create docs change and start agent"));
+    case "chore": return texts(t("branch type|Chore"), t("New chore"), t("Create chore"), t("Create chore and start agent"));
+    case "ci": return texts(t("branch type|CI"), t("New CI change"), t("Create CI change"), t("Create CI change and start agent"));
+    case "a11y": return texts(t("branch type|A11y"), t("New a11y change"), t("Create a11y change"), t("Create a11y change and start agent"));
+    case "build": return texts(t("branch type|Build"), t("New build change"), t("Create build change"), t("Create build change and start agent"));
+    case "poc": return texts(t("branch type|POC"), t("New POC"), t("Create POC"), t("Create POC and start agent"));
+    default: {
+      const kind = k.charAt(0).toUpperCase() + k.slice(1);
+      return texts(kind, t("New {kind} branch", { kind: k }), t("Create {kind} branch", { kind: k }), t("Create {kind} branch and start agent", { kind: k }));
+    }
+  }
+}

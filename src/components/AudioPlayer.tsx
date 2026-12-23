@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
 import { useAgentFile } from "../api/hooks";
+import { num, t } from "../i18n";
 import { Icon } from "./Icon";
 import { SaveFile } from "./SaveFile";
 
@@ -42,9 +43,9 @@ export function peaks(channels: Float32Array[], n = BARS) {
 
 /** "1:05", or "0.7" in a clip under 10 s, where whole seconds would say little. */
 const time = (s: number, dur: number) => {
-  if (dur < 10) return s.toFixed(1);
-  const t = Math.floor(s);
-  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
+  if (dur < 10) return num(s, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const whole = Math.floor(s);
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
 };
 
 /** Audio file `path` agent `session` was sent or shares: play/pause, its wave with the played part lit, and a click or drag
@@ -59,7 +60,7 @@ export function AudioPlayer({ session, path }: { session: string; path: string }
   // undefined while decoding, null when the file could not be decoded (the bars stay flat).
   const [wave, setWave] = useState<{ bars: number[]; duration: number } | null>();
   const [meta, setMeta] = useState(0);
-  const [t, setT] = useState(0);
+  const [pos, setT] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [failed, setFailed] = useState(false);
   const audio = useRef<HTMLAudioElement>(null);
@@ -148,27 +149,27 @@ export function AudioPlayer({ session, path }: { session: string; path: string }
     else a.pause();
   };
 
-  if (file.isError) return <span className="ag-audio faint">Could not load {name}</span>;
+  if (file.isError) return <span className="ag-audio faint">{t("Could not load {name}", { name })}</span>;
   return (
     <span className="ag-audio" role="group" aria-label={name}>
-      <button type="button" className="ag-audio-play" aria-label={playing ? `Pause ${name}` : `Play ${name}`} disabled={!url || cant} onClick={toggle}>
+      <button type="button" className="ag-audio-play" aria-label={playing ? t("Pause {name}", { name }) : t("Play {name}", { name })} disabled={!url || cant} onClick={toggle}>
         {url || cant ? <Icon name={playing ? "pause" : "play"} size={14} /> : <span className="spinner" />}
       </button>
       <span className="ag-audio-body">
         <span className="ag-audio-head">
           <span className="ellipsis">{name}</span>
-          <span className="ag-audio-time">{cant ? "Can't play this file" : `${time(t, dur)} / ${time(dur, dur)}${dur < 10 ? " s" : ""}`}</span>
+          <span className="ag-audio-time">{cant ? t("Can't play this file") : dur < 10 ? t("{at} / {total} s", { at: time(pos, dur), total: time(dur, dur) }) : `${time(pos, dur)} / ${time(dur, dur)}`}</span>
         </span>
         <span
           ref={box}
           className="ag-audio-wave"
           role="slider"
           tabIndex={dur ? 0 : -1}
-          aria-label={`Position in ${name}`}
+          aria-label={t("Position in {name}", { name })}
           aria-valuemin={0}
           aria-valuemax={Math.round(dur)}
-          aria-valuenow={Math.round(t)}
-          aria-valuetext={`${time(t, dur)} of ${time(dur, dur)}${dur < 10 ? " seconds" : ""}`}
+          aria-valuenow={Math.round(pos)}
+          aria-valuetext={dur < 10 ? t("{at} of {total} seconds", { at: time(pos, dur), total: time(dur, dur) }) : t("{at} of {total}", { at: time(pos, dur), total: time(dur, dur) })}
           onKeyDown={key}
           onPointerDown={(e) => {
             if (!dur || e.button !== 0) return;

@@ -5,7 +5,8 @@ import { rpc } from "../api/transport";
 import type { RebaseResult, RebaseRun } from "../api/types";
 import { Icon } from "../components/Icon";
 import { ErrorBox, Modal, Route } from "../components/ui";
-import { plural, timeLeft } from "../lib/format";
+import { t, tn, tx } from "../i18n";
+import { timeLeft } from "../lib/format";
 import { useNav } from "../lib/nav";
 import { dismiss, heard, retrying, runKey, setMin, shownRun, startedFromHere, useRuns, type ShownRun } from "../lib/rebaseRuns";
 import { call } from "../lib/tasks";
@@ -13,17 +14,25 @@ import { toast } from "../lib/toast";
 import { AbortModal } from "./AbortModal";
 
 /** Toast for a finished or stopped rebase; none when the run's window tells it (AI could not resolve a file, aborted). */
-export const rebaseMessage = (r: RebaseResult) =>
-  r.aborted || r.errors.length
+export const rebaseMessage = (r: RebaseResult) => {
+  // Already on origin: the rewritten commits only go up forced.
+  const upstream = r.forcePushTo;
+  return r.aborted || r.errors.length
     ? undefined
     : r.stashConflicts.length
-      ? `Rebased, but your uncommitted changes conflict in ${plural(r.stashConflicts.length, "file")}. They are also in the "autostash" stash${r.forcePushTo ? `. Force push to update ${r.forcePushTo}` : ""}`
+      ? upstream
+        ? tn(r.stashConflicts.length, "Rebased, but your uncommitted changes conflict in {n} file. They are also in the \"autostash\" stash. Force push to update {upstream}", "Rebased, but your uncommitted changes conflict in {n} files. They are also in the \"autostash\" stash. Force push to update {upstream}", { upstream })
+        : tn(r.stashConflicts.length, "Rebased, but your uncommitted changes conflict in {n} file. They are also in the \"autostash\" stash", "Rebased, but your uncommitted changes conflict in {n} files. They are also in the \"autostash\" stash")
       : r.conflicts.length
-      ? `Rebase stopped on ${plural(r.conflicts.length, "conflict")}: resolve with AI, or abort`
-      : `Rebased${r.resolved ? `, AI resolved ${plural(r.resolved, "conflicted file")}` : ", no conflicts"}${
-          // Already on origin: the rewritten commits only go up forced.
-          r.forcePushTo ? `. Force push to update ${r.forcePushTo}` : ""
-        }`;
+        ? tn(r.conflicts.length, "Rebase stopped on {n} conflict: resolve with AI, or abort", "Rebase stopped on {n} conflicts: resolve with AI, or abort")
+        : r.resolved
+          ? upstream
+            ? tn(r.resolved, "Rebased, AI resolved {n} conflicted file. Force push to update {upstream}", "Rebased, AI resolved {n} conflicted files. Force push to update {upstream}", { upstream })
+            : tn(r.resolved, "Rebased, AI resolved {n} conflicted file", "Rebased, AI resolved {n} conflicted files")
+          : upstream
+            ? t("Rebased, no conflicts. Force push to update {upstream}", { upstream })
+            : t("Rebased, no conflicts");
+};
 
 /**
  * Rebase `branch` onto `onto` (none: its target), or with `resume` carry its paused rebase on. AI resolves the
@@ -123,17 +132,17 @@ function Run({ id, s }: { id: string; s: ShownRun }) {
     );
   if (min)
     return (
-      <button className={`btn start-chip run-chip${failed ? " run-chip-failed" : ""}`} data-tip={failed ? "The rebase stopped: see why" : `AI is rebasing ${run.branch} onto ${onto}: show progress`} onClick={() => setMin(id, false)}>
+      <button className={`btn start-chip run-chip${failed ? " run-chip-failed" : ""}`} data-tip={failed ? t("The rebase stopped: see why") : t("AI is rebasing {branch} onto {onto}: show progress", { branch: run.branch, onto })} onClick={() => setMin(id, false)}>
         {failed ? <Icon name="alert" size={13} /> : <span className="spinner" />}
         <span className="mono ellipsis" style={{ maxWidth: 220 }}>{run.branch}</span>
-        <span className="faint">{failed ? "stopped" : [at, duration(elapsed)].filter(Boolean).join(" · ")}</span>
+        <span className="faint">{failed ? t("stopped") : [at, duration(elapsed)].filter(Boolean).join(" · ")}</span>
       </button>
     );
   return (
     <Modal
-      title={failed ? "Rebase stopped" : "Resolving the rebase with AI"}
+      title={failed ? t("Rebase stopped") : t("Resolving the rebase with AI")}
       sub={other || undefined}
-      route={<Route from={run.branch} to={onto} label="rebase onto" />}
+      route={<Route from={run.branch} to={onto} label={t("rebase onto")} />}
       // Running, it only goes to the corner; stopped, the WIP panel still offers to try again or abort.
       minimize={!failed}
       onClose={failed ? () => dismiss(id) : () => setMin(id, true)}
@@ -141,26 +150,26 @@ function Run({ id, s }: { id: string; s: ShownRun }) {
       footer={
         <>
           <button className="btn btn-md btn-danger" onClick={() => setAborting(true)}>
-            Abort rebase
+            {t("Abort rebase")}
           </button>
           {failed ? (
             <button className="btn btn-md btn-primary" autoFocus onClick={() => void startRebase(run.projectId, run.branch, { resume: true })}>
               <Icon name="sparkle" size={13} />
-              Try again
+              {t("Try again")}
             </button>
           ) : (
             <button className="btn btn-md btn-primary" autoFocus onClick={() => setMin(id, true)}>
-              Keep working
+              {t("Keep working")}
             </button>
           )}
         </>
       }
     >
       <div className="col" style={{ gap: 14 }}>
-        {failed && <ErrorBox error={run.error ?? "The rebase stopped."} />}
+        {failed && <ErrorBox error={run.error ?? t("The rebase stopped.")} />}
         <div className="col" style={{ gap: 8 }}>
           <div className="row" style={{ justifyContent: "space-between", fontSize: 12.5 }}>
-            <span>{run.steps ? <>Commit <b>{run.step}</b> of {run.steps}</> : "Replaying commits"}</span>
+            <span>{run.steps ? tx("Commit {step} of {steps}", { step: <b>{run.step}</b>, steps: run.steps }) : t("Replaying commits")}</span>
             <span className="faint mono">
               {duration(elapsed)}
               {left && ` · ${left}`}
@@ -183,31 +192,28 @@ function Run({ id, s }: { id: string; s: ShownRun }) {
         {run.files.length > 0 && (
           <div className="col" style={{ gap: 6 }}>
             <span className="hint">
-              {failed ? "Conflicted files in this commit" : `AI resolving ${plural(run.files.length, "conflicted file")}`} · {run.resolved} done
-              {run.resolvedTotal > run.resolved && ` · ${run.resolvedTotal - run.resolved} resolved in earlier commits`}
+              {failed ? t("Conflicted files in this commit") : tn(run.files.length, "AI resolving {n} conflicted file", "AI resolving {n} conflicted files")} · {tn(run.resolved, "{n} done", "{n} done")}
+              {run.resolvedTotal > run.resolved && ` · ${tn(run.resolvedTotal - run.resolved, "{n} resolved in earlier commits", "{n} resolved in earlier commits")}`}
             </span>
             <ul className="run-files">
               {run.files.map((f) => (
                 <li key={f} className="row" title={f} style={{ gap: 8 }}>
                   <span className="mono ellipsis grow">{f}</span>
-                  {run.secondPass.includes(f) && <span className="c-warn" style={{ flex: "none" }}>second pass</span>}
+                  {run.secondPass.includes(f) && <span className="c-warn" style={{ flex: "none" }}>{t("second pass")}</span>}
                 </li>
               ))}
             </ul>
             {!failed && run.secondPass.length > 0 && (
               <span className="hint">
-                The first {run.secondPass.length === 1 ? "answer for this file" : "answers for these files"} could not be used: AI goes over{" "}
-                {run.secondPass.length === 1 ? "it" : "them"} again and has to settle {run.secondPass.length === 1 ? "it" : "them"}.
+                {tn(run.secondPass.length, "The first answer for this file could not be used: AI goes over it again and has to settle it.", "The first answers for these files could not be used: AI goes over them again and has to settle them.")}
               </span>
             )}
           </div>
         )}
         <p className="hint" style={{ margin: 0 }}>
-          {failed ? (
-            <>Nothing is lost: the commits rebased and the files resolved so far stay. Try again, or abort to put <span className="mono">{run.branch}</span> back as it was.</>
-          ) : (
-            <>Every commit goes through without you. Click outside to keep working: it carries on from the chip in the corner, and <span className="mono">{run.branch}</span> stays locked until it is done.</>
-          )}
+          {failed
+            ? tx("Nothing is lost: the commits rebased and the files resolved so far stay. Try again, or abort to put {branch} back as it was.", { branch: <span className="mono">{run.branch}</span> })
+            : tx("Every commit goes through without you. Click outside to keep working: it carries on from the chip in the corner, and {branch} stays locked until it is done.", { branch: <span className="mono">{run.branch}</span> })}
         </p>
       </div>
     </Modal>

@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 use super::github::{Check, Comment, DiffPos, LineAnchor, PrDetail, PrSummary, Reaction, Reviewer, Thread, UserRepo, EMOJI};
 use super::RepoRef;
 use crate::error::{Error, Result};
+use crate::msg;
 
 /// Application ID of the Gitnetix OAuth app on gitlab.com: not confidential (a confidential app refuses
 /// the device flow without its secret), "Device authorization grant" ticked, scope `api`. Public, not a secret.
@@ -118,7 +119,7 @@ fn position(at: &LineAnchor, v: &Value) -> Value {
 
 /// `iid/rest` → (iid, rest).
 fn split_id(id: &str) -> Result<(u64, &str)> {
-    id.split_once('/').and_then(|(n, rest)| Some((n.parse().ok()?, rest))).ok_or_else(|| Error::Invalid(format!("bad GitLab id {id}")))
+    id.split_once('/').and_then(|(n, rest)| Some((n.parse().ok()?, rest))).ok_or_else(|| Error::Invalid(msg!("bad GitLab id {id}", id)))
 }
 
 impl GitLab {
@@ -186,7 +187,7 @@ impl GitLab {
         let page = format!("{}/{}/", self.base, self.path());
         let url = crate::net::resolve(src.strip_prefix('/').filter(|s| s.starts_with("uploads/")).unwrap_or(src), &page)?;
         if !crate::net::same_origin(&url, &self.base) {
-            return Err(Error::Invalid(format!("{src} is not on {}", self.base)));
+            return Err(Error::Invalid(msg!("{src} is not on {base}", src, base = self.base)));
         }
         // Newer links name the project by id: /-/project/<id>/uploads/<secret>/<file>.
         let by_id = url.path().strip_prefix("/-/project/").and_then(|p| p.split_once("/uploads/")).filter(|(id, _)| id.bytes().all(|b| b.is_ascii_digit()));
@@ -440,7 +441,7 @@ impl GitLab {
 
     pub async fn react(&self, subject_id: &str, content: &str, add: bool) -> Result<()> {
         let (iid, note) = split_id(subject_id)?;
-        let name = REACTIONS.iter().find(|(c, _)| *c == content).map(|(_, g)| *g).ok_or_else(|| Error::Invalid(format!("reaction {content}")))?;
+        let name = REACTIONS.iter().find(|(c, _)| *c == content).map(|(_, g)| *g).ok_or_else(|| Error::Invalid(msg!("reaction {content}", content)))?;
         let awards = format!("{}/notes/{note}/award_emoji", self.mr(iid));
         if add {
             return self.send(reqwest::Method::POST, &awards, json!({ "name": name })).await;

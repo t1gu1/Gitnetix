@@ -6,6 +6,7 @@ import { rpc } from "../api/transport";
 import { MenuChoice } from "../components/AgentPicker";
 import { Icon } from "../components/Icon";
 import { Busy, EmptyState, Header, Loading, Markdown, RELEASE_LANGS, Seg } from "../components/ui";
+import { num, t, tn, tx, withNodes } from "../i18n";
 import { useNav } from "../lib/nav";
 import { copyToClipboard } from "../lib/toast";
 
@@ -14,10 +15,10 @@ type Kind = "feat" | "fix" | "internal";
 type Item = { id: string; kind: Kind; title: string; pr?: string | null; commits: number; tickets: string[] };
 type Range = { commits: number; branches: number; tickets: number; items: Item[] };
 
-const GROUPS: [Kind, string][] = [
-  ["feat", "Features"],
-  ["fix", "Fixes"],
-  ["internal", "Internal"],
+const groups = (): [Kind, string][] => [
+  ["feat", t("Features")],
+  ["fix", t("Fixes")],
+  ["internal", t("changes|Internal")],
 ];
 
 /** A checkbox that also shows "some" (indeterminate), which only the DOM property can set. */
@@ -79,16 +80,17 @@ export function ReleaseNotes() {
     setOff(new Set());
   }, [from, to]);
 
-  const templates = (cfg?.templates ?? []).filter((t) => t.kind === "release" && (t.scope === "all" || t.scope === pid));
+  const templates = (cfg?.templates ?? []).filter((tp) => tp.kind === "release" && (tp.scope === "all" || tp.scope === pid));
+  const defaultTpl = templates.find((tp) => tp.isDefault);
   const gen = useAction<{ markdown: string; model: string }>("notes.generate");
-  const changelog = useAction<{ path: string }>("notes.changelog", { success: (r) => `Added to ${r.path}` });
-  const publish = useAction<{ url: string }>("notes.publish", { success: (r) => `Published ${r.url}` });
+  const changelog = useAction<{ path: string }>("notes.changelog", { success: (r) => t("Added to {path}", { path: r.path }) });
+  const publish = useAction<{ url: string }>("notes.publish", { success: (r) => t("Published {url}", { url: r.url }) });
 
   const items = range.data?.items ?? [];
   const kept = items.filter((i) => !off.has(i.id));
   const settings = JSON.stringify([from, to, tpl, lang, tickets, [...off].sort()]);
   const stale = !!md && settings !== madeWith;
-  const refOptions = [...(refs.data?.tags ?? []).map((t) => ({ value: t, label: `${t} · tag` })), ...(refs.data?.branches ?? []).map((b) => ({ value: b, label: b })), { value: "HEAD", label: "HEAD" }];
+  const refOptions = [...(refs.data?.tags ?? []).map((name) => ({ value: name, label: t("{tag} · tag", { tag: name }) })), ...(refs.data?.branches ?? []).map((b) => ({ value: b, label: b })), { value: "HEAD", label: "HEAD" }];
   const run = () =>
     gen.mutate(
       { projectId: pid, from, to, templateId: tpl || undefined, language: lang, include: { feat: true, fix: true, internal: true, tickets }, exclude: [...off] },
@@ -112,58 +114,55 @@ export function ReleaseNotes() {
   // branch. Never one made up from another branch or HEAD, nor an unpublished version put on another commit.
   const tag = refs.data?.tags.includes(to) ? to : nextRel && to === nextRel.branch ? label(nextRel.version) : undefined;
   const toName = nextRel && to === nextRel.branch ? label(nextRel.version) : to;
-  const shipped = publish.isSuccess ? `Published ${tag}` : changelog.isSuccess ? "Added to CHANGELOG.md" : "Not shipped yet";
+  const shipped = publish.isSuccess ? t("Published {tag}", { tag: tag ?? "" }) : changelog.isSuccess ? t("Added to {path}", { path: "CHANGELOG.md" }) : t("Not shipped yet");
   const peek = md.trim().split("\n").filter((l) => l.trim()).slice(0, 3);
   const rangeOk = !!range.data && !range.error;
+  const bold = (n?: number) => ({ count: <b>{n === undefined ? "–" : num(n)}</b> });
 
   return (
     <>
-      <Header title="Release notes" sub={project?.name} hideWide />
+      <Header title={t("Release notes")} sub={project?.name} hideWide />
       <div ref={page} className="body rn" data-pane-on={pane}>
-        <nav className="rn-steps" aria-label="Steps">
+        <nav className="rn-steps" aria-label={t("Steps")}>
           <div className="rn-step" data-on={rangeOk}>
             <span className="rn-stn" aria-hidden />
-            <h2 className="label">Range</h2>
-            {from && to && (
-              <span className="rn-step-meta mono">
-                {from} <span className="faint">to</span> {to}
-              </span>
-            )}
+            <h2 className="label">{t("Range")}</h2>
+            {from && to && <span className="rn-step-meta mono">{t("{from} to {to}", { from, to })}</span>}
             <span className="rn-rl" data-on={rangeOk && kept.length > 0} />
           </div>
           <div className="rn-step" data-on={rangeOk && kept.length > 0}>
             <span className="rn-stn" aria-hidden />
-            <h2 className="label">What goes in</h2>
-            {rangeOk && <span className="rn-step-meta">{kept.length} of {items.length} changes</span>}
+            <h2 className="label">{t("What goes in")}</h2>
+            {rangeOk && <span className="rn-step-meta">{tn(items.length, "{kept} of {n} change", "{kept} of {n} changes", { kept: num(kept.length) })}</span>}
             <span className="rn-rl" data-on={!!md} />
           </div>
           <div className="rn-step" data-on={!!md}>
             <span className="rn-stn" aria-hidden />
-            <h2 className="label">Notes</h2>
+            <h2 className="label">{t("Notes")}</h2>
             {model && <span className="rn-step-meta mono">{model}</span>}
             <span className="rn-rl" data-on={changelog.isSuccess || publish.isSuccess} />
           </div>
           <div className="rn-step" data-on={changelog.isSuccess || publish.isSuccess}>
             <span className="rn-stn" aria-hidden />
-            <h2 className="label">Ship</h2>
+            <h2 className="label">{t("verb|Ship")}</h2>
             {md && <span className="rn-step-meta">{shipped}</span>}
           </div>
         </nav>
 
-        <section className="rn-col rn-range" aria-label="Range" data-pane="setup">
+        <section className="rn-col rn-range" aria-label={t("Range")} data-pane="setup">
           <div className="rn-pad">
             <div className="rn-fld">
-              <label className="label" htmlFor="rn-from">From</label>
-              <MenuChoice id="rn-from" className="select menu-select mono" style={{ fontSize: 12 }} label="From" search="Filter tags and branches" value={from} options={refOptions} onChange={setFrom} />
+              <label className="label" htmlFor="rn-from">{t("range|From")}</label>
+              <MenuChoice id="rn-from" className="select menu-select mono" style={{ fontSize: 12 }} label={t("range|From")} search={t("Filter tags and branches")} value={from} options={refOptions} onChange={setFrom} />
             </div>
             <div className="rn-swap">
-              <button className="btn btn-ghost btn-icon" aria-label="Swap From and To" data-tip="Swap" onClick={() => { setFrom(to); setTo(from); }}>
+              <button className="btn btn-ghost btn-icon" aria-label={t("Swap From and To")} data-tip={t("Swap")} onClick={() => { setFrom(to); setTo(from); }}>
                 <Icon name="swap" size={13} />
               </button>
             </div>
             <div className="rn-fld">
-              <label className="label" htmlFor="rn-to">To</label>
-              <MenuChoice id="rn-to" className="select menu-select mono" style={{ fontSize: 12 }} label="To" search="Filter tags and branches" value={to} options={refOptions} onChange={setTo} />
+              <label className="label" htmlFor="rn-to">{t("range|To")}</label>
+              <MenuChoice id="rn-to" className="select menu-select mono" style={{ fontSize: 12 }} label={t("range|To")} search={t("Filter tags and branches")} value={to} options={refOptions} onChange={setTo} />
             </div>
             <div className="rn-rail">
               {range.error ? (
@@ -181,37 +180,36 @@ export function ReleaseNotes() {
                     <span>{toName}</span>
                   </div>
                   <div className="rn-nums">
-                    <span><b>{range.data?.commits ?? "–"}</b> commits</span>
-                    <span><b>{range.data?.branches ?? "–"}</b> merges</span>
-                    <span><b>{range.data?.tickets ?? "–"}</b> tickets</span>
+                    <span>{withNodes(tn(range.data?.commits ?? 0, "{count} commit", "{count} commits"), bold(range.data?.commits))}</span>
+                    <span>{withNodes(tn(range.data?.branches ?? 0, "{count} merge", "{count} merges"), bold(range.data?.branches))}</span>
+                    <span>{withNodes(tn(range.data?.tickets ?? 0, "{count} ticket", "{count} tickets"), bold(range.data?.tickets))}</span>
                   </div>
                 </>
               )}
             </div>
             <div className="rn-fld">
-              <label className="label" htmlFor="rn-tpl">Template</label>
+              <label className="label" htmlFor="rn-tpl">{t("Template")}</label>
               <MenuChoice
                 id="rn-tpl"
                 className="select menu-select"
-                label="Template"
+                label={t("Template")}
                 value={tpl}
-                options={[{ value: "", label: `Default (${templates.find((t) => t.isDefault)?.name ?? "first"})` }, ...templates.map((t) => ({ value: t.id, label: t.name }))]}
+                options={[{ value: "", label: defaultTpl ? t("Default ({name})", { name: defaultTpl.name }) : t("Default (first)") }, ...templates.map((tp) => ({ value: tp.id, label: tp.name }))]}
                 onChange={setTpl}
               />
             </div>
             <div className="rn-fld">
-              <span className="label">Language</span>
-              {/* "Template base" does not fit a third of this column; under Language, "Template" says the same. */}
-              <Seg grid label="Language" value={lang} onChange={setLang} options={RELEASE_LANGS.map((o) => (o.value === "template" ? { ...o, label: "Template" } : o))} />
+              <label className="label" htmlFor="rn-lang">{t("Language")}</label>
+              <MenuChoice id="rn-lang" className="select menu-select" label={t("Language")} value={lang} options={RELEASE_LANGS} onChange={setLang} />
             </div>
           </div>
         </section>
 
-        <section className="rn-col rn-items" aria-label="What goes in" data-pane="setup">
+        <section className="rn-col rn-items" aria-label={t("What goes in")} data-pane="setup">
           <div className="rn-pad scroll">
             {range.isPending && <Loading />}
-            {rangeOk && items.length === 0 && <p className="muted">No changes between {from} and {to}.</p>}
-            {GROUPS.map(([kind, name]) => {
+            {rangeOk && items.length === 0 && <p className="muted">{t("No changes between {from} and {to}.", { from, to })}</p>}
+            {groups().map(([kind, name]) => {
               const group = items.filter((i) => i.kind === kind);
               if (!group.length) return null;
               const on = group.filter((i) => !off.has(i.id)).length;
@@ -219,13 +217,13 @@ export function ReleaseNotes() {
                 <div key={kind} className="rn-grp">
                   <Check className="check rn-gh" on={on === group.length} some={on > 0 && on < group.length} onChange={() => flip(group.map((i) => i.id), on < group.length)}>
                     <span className="grow">{name}</span>
-                    <span className="rn-n mono">{on === group.length ? group.length : `${on} of ${group.length}`}</span>
+                    <span className="rn-n mono">{on === group.length ? num(group.length) : t("{kept} of {total}", { kept: num(on), total: num(group.length) })}</span>
                   </Check>
                   {group.map((it) => (
                     <Check key={it.id} className="check rn-it" on={!off.has(it.id)} onChange={() => flip([it.id], off.has(it.id))}>
                       <span className="rn-it-t" title={it.title}>
                         {it.title}
-                        <span className="rn-it-ref mono">{it.pr ?? it.id.slice(0, 7)}{it.commits > 1 ? ` · ${it.commits} commits` : ""}</span>
+                        <span className="rn-it-ref mono">{it.pr ?? it.id.slice(0, 7)}{it.commits > 1 ? ` · ${tn(it.commits, "{n} commit", "{n} commits")}` : ""}</span>
                       </span>
                       {it.tickets[0] && <span className="rn-chip mono" title={it.tickets.join(", ")}>{it.tickets[0]}{it.tickets.length > 1 ? ` +${it.tickets.length - 1}` : ""}</span>}
                     </Check>
@@ -236,8 +234,8 @@ export function ReleaseNotes() {
             {rangeOk && (range.data?.tickets ?? 0) > 0 && (
               <div className="rn-grp">
                 <Check className="check rn-gh" on={tickets} onChange={() => setTickets(!tickets)}>
-                  <span className="grow">Link tickets in the notes</span>
-                  <span className="rn-n mono">{range.data?.tickets}</span>
+                  <span className="grow">{t("Link tickets in the notes")}</span>
+                  <span className="rn-n mono">{num(range.data?.tickets ?? 0)}</span>
                 </Check>
               </div>
             )}
@@ -245,24 +243,24 @@ export function ReleaseNotes() {
           <div className="rn-foot">
             <button className={`btn ${md && !stale ? "" : "btn-primary"}`} style={{ height: 40 }} disabled={!rangeOk || !kept.length || gen.isPending} onClick={run}>
               <Busy on={gen.isPending}><Icon name="sparkle" size={13} /></Busy>
-              <span>{md ? "Rewrite notes" : "Write notes"}</span>
+              <span>{md ? t("Rewrite notes") : t("Write notes")}</span>
             </button>
-            <p className="rn-hint">{!md ? "Reads the commits and linked tickets of the checked changes, using the template." : stale ? "Changed since the notes were written." : "The notes match these boxes."}</p>
+            <p className="rn-hint">{!md ? t("Reads the commits and linked tickets of the checked changes, using the template.") : stale ? t("Changed since the notes were written.") : t("The notes match these boxes.")}</p>
           </div>
         </section>
 
-        <section className="rn-col rn-notes" aria-label="Notes" data-pane="notes">
+        <section className="rn-col rn-notes" aria-label={t("Notes")} data-pane="notes">
           <div className="rn-bar">
             <button className="btn btn-sm show-narrow" onClick={() => setPane("setup")}>
               <Icon name="back" size={12} />
-              Setup
+              {t("Setup")}
             </button>
-            <Seg label="View" value={view} onChange={setView} options={[{ value: "preview", label: "Preview" }, { value: "markdown", label: "Markdown" }]} />
-            {stale && <span className="rn-hint">Changed since written</span>}
+            <Seg label={t("noun|View")} value={view} onChange={setView} options={[{ value: "preview", label: t("Preview") }, { value: "markdown", label: "Markdown" }]} />
+            {stale && <span className="rn-hint">{t("Changed since written")}</span>}
           </div>
           <div className="scroll rn-paper">
             <article>
-              {!md && !gen.isPending && <EmptyState icon="sparkle" title="No notes yet">Check what goes in and press Write notes.</EmptyState>}
+              {!md && !gen.isPending && <EmptyState icon="sparkle" title={t("No notes yet")}>{t("Check what goes in and press Write notes.")}</EmptyState>}
               {gen.isPending && <Loading />}
               {md && !gen.isPending && view === "preview" && <Markdown text={md} />}
               {md && !gen.isPending && view === "markdown" && (
@@ -275,39 +273,37 @@ export function ReleaseNotes() {
           </div>
         </section>
 
-        <section className="rn-col rn-ship" aria-label="Ship" data-pane="notes">
+        <section className="rn-col rn-ship" aria-label={t("verb|Ship")} data-pane="notes">
           <div className="rn-dest">
-            <h3 className="rn-dest-h"><Icon name="tag" size={13} />Hosted release</h3>
+            <h3 className="rn-dest-h"><Icon name="tag" size={13} />{t("Hosted release")}</h3>
             <p>
-              {tag ? (
-                <>Publishes <span className="mono" style={{ color: "var(--fg)" }}>{tag}</span> on the git host with these notes, targeting <span className="mono">{to}</span>.</>
-              ) : (
-                "Pick a tag as the range's end, or open a release: the hosted release needs a version tag."
-              )}
+              {tag
+                ? tx("Publishes {tag} on the git host with these notes, targeting {to}.", { tag: <span className="mono" style={{ color: "var(--fg)" }}>{tag}</span>, to: <span className="mono">{to}</span> })
+                : t("Pick a tag as the range's end, or open a release: the hosted release needs a version tag.")}
             </p>
             <button className="btn btn-primary" style={{ height: 40 }} disabled={!md || !tag || publish.isPending} onClick={() => tag && publish.mutate({ projectId: pid, tag, target: to, name: tag, body: md })}>
               <Busy on={publish.isPending}><Icon name="ship" size={12} /></Busy>
-              {tag ? `Publish ${tag}` : "Publish release"}
+              {tag ? t("Publish {tag}", { tag }) : t("Publish release")}
             </button>
           </div>
           <div className="rn-dest">
             <h3 className="rn-dest-h"><Icon name="file" size={13} />CHANGELOG.md</h3>
             {peek.length > 0 ? (
-              <div className="rn-peek mono" aria-label="Lines added at the top">
+              <div className="rn-peek mono" aria-label={t("Lines added at the top")}>
                 {peek.map((l, i) => <span key={i}>{l}</span>)}
               </div>
             ) : (
-              <p>Adds the notes above the latest section.</p>
+              <p>{t("Adds the notes above the latest section.")}</p>
             )}
             <button className="btn" disabled={!md || changelog.isPending} onClick={() => changelog.mutate({ projectId: pid, markdown: md })}>
               <Busy on={changelog.isPending}><Icon name="plus" size={12} /></Busy>
-              Add to changelog
+              {t("Add to changelog")}
             </button>
           </div>
           <div className="rn-dest">
-            <h3 className="rn-dest-h"><Icon name="copy" size={13} />Clipboard</h3>
-            <p>Markdown, for a chat or an email.</p>
-            <button className="btn" disabled={!md} onClick={() => copyToClipboard(md)}>Copy Markdown</button>
+            <h3 className="rn-dest-h"><Icon name="copy" size={13} />{t("Clipboard")}</h3>
+            <p>{t("Markdown, for a chat or an email.")}</p>
+            <button className="btn" disabled={!md} onClick={() => copyToClipboard(md)}>{t("Copy Markdown")}</button>
           </div>
         </section>
       </div>

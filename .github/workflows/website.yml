@@ -65,6 +65,7 @@ jobs:
           # Reads the latest release tag without hitting the anonymous API rate limit.
           GITHUB_TOKEN: ${{ github.token }}
           RELEASED: ${{ inputs.released }}
+          SITE_LANGS: en,fr,de,es,ja,zh-Hans
         run: bun run build
 
       - uses: actions/configure-pages@v6

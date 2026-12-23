@@ -1,21 +1,23 @@
 use serde::Serialize;
 
+use crate::{i18n::Msg, msg};
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("git {cmd} failed: {stderr}")]
     Git { cmd: String, stderr: String },
     #[error("not found: {0}")]
-    NotFound(String),
+    NotFound(Msg),
     #[error("invalid input: {0}")]
-    Invalid(String),
+    Invalid(Msg),
     /// Git refused because origin moved (a force push over commits the branch never had): the user syncs first.
     /// Logged as info: nothing in the app went wrong. The window gets it as `invalid`.
     #[error("{0}")]
-    Refused(String),
+    Refused(Msg),
     #[error("not connected: {0}")]
-    NotConnected(String),
+    NotConnected(Msg),
     #[error("unsupported: {0}")]
-    Unsupported(String),
+    Unsupported(Msg),
     #[error("http error: {0}")]
     Http(String),
     #[error("ai error: {0}")]
@@ -32,10 +34,10 @@ pub enum Error {
     NotRepo(String),
     /// Uncommitted changes a checkout would overwrite: git refused to switch.
     #[error("{0}")]
-    WouldOverwrite(String),
+    WouldOverwrite(Msg),
     /// The Gitnetix server wants a plan (Pro or Team) for this: the app offers to subscribe.
     #[error("{0}")]
-    Upgrade(String),
+    Upgrade(Msg),
     /// The Gitnetix server refused a write made on top of something that changed since (`code`: version_conflict, stale_key...).
     #[error("{message}")]
     Conflict { code: String, message: String },
@@ -112,6 +114,13 @@ pub struct ErrorBody {
 
 impl From<&Error> for ErrorBody {
     fn from(e: &Error) -> Self {
+        ErrorBody::new(e, "en")
+    }
+}
+
+impl ErrorBody {
+    /// `e` for the window, its message in the interface language `lang` when the engine's catalog has it. Logs keep the English.
+    pub fn new(e: &Error, lang: &str) -> Self {
         let host = match e {
             Error::Git { stderr, .. } => crate::git::login_host(stderr),
             _ => None,
@@ -124,7 +133,22 @@ impl From<&Error> for ErrorBody {
             Error::NotRepo(path) => Some(path.clone()),
             _ => None,
         };
-        ErrorBody { code: e.code(), message: e.to_string(), host, repo, path }
+        // The prefix that says what went wrong is translated even when the message after it isn't (a path, a server's text).
+        let inner = |m: &Msg| m.in_lang(lang).unwrap_or_else(|| m.to_string());
+        let own = match e {
+            Error::Git { cmd, stderr } => msg!("git {cmd} failed: {stderr}", cmd, stderr).in_lang(lang),
+            Error::NotFound(m) => msg!("not found: {what}", what = inner(m)).in_lang(lang),
+            Error::NotConnected(m) => msg!("not connected: {what}", what = inner(m)).in_lang(lang),
+            Error::Unsupported(m) => msg!("unsupported: {what}", what = inner(m)).in_lang(lang),
+            // Alone: "invalid input: " adds nothing to a sentence that says what to do.
+            Error::Invalid(m) | Error::Refused(m) | Error::WouldOverwrite(m) | Error::Upgrade(m) => m.in_lang(lang),
+            Error::NoPushAccess { repo } => msg!("You can't push to {repo} on GitHub. Fork it to push your commits to your own copy.", repo).in_lang(lang),
+            Error::NotRepo(path) => msg!("{path} is not a Git repository", path).in_lang(lang),
+            // A refusal of the Gitnetix server, when it is one of the texts the app knows.
+            Error::Http(m) | Error::Conflict { message: m, .. } => crate::account::server_says(m).in_lang(lang),
+            _ => None,
+        };
+        ErrorBody { code: e.code(), message: own.unwrap_or_else(|| e.to_string()), host, repo, path }
     }
 }
 
@@ -132,6 +156,26 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 #[cfg(test)]
 mod tests {
+    use crate::msg;
+
+    #[test]
+    fn the_window_gets_the_message_in_its_language() {
+        let e = super::Error::Invalid(msg!("{to} already exists", to = "main"));
+        let fr = super::ErrorBody::new(&e, "fr").message;
+        assert!(fr.contains("main") && !fr.contains("already exists") && !fr.starts_with("invalid input"), "{fr}");
+        // A path from elsewhere keeps its text, after the translated prefix.
+        let fr = super::ErrorBody::new(&super::Error::NotFound("/tmp/x".into()), "fr").message;
+        assert!(fr.ends_with("/tmp/x") && !fr.starts_with("not found"), "{fr}");
+        assert_eq!(e.to_string(), "invalid input: main already exists", "logs keep the English");
+    }
+
+    #[test]
+    fn the_window_gets_english_when_a_catalog_lacks_the_message() {
+        let e = super::Error::NotFound(msg!("{branch} not found", branch = "feat/x"));
+        assert_eq!(super::ErrorBody::new(&e, "en").message, "not found: feat/x not found");
+        assert_eq!(super::ErrorBody::from(&super::Error::Invalid("plain".into())).message, "invalid input: plain");
+    }
+
     #[tokio::test]
     async fn http_error_keeps_its_cause() {
         let client = reqwest::Client::builder().no_proxy().build().unwrap();

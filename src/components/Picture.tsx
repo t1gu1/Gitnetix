@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { type KeyboardEvent, type MouseEvent, createContext, useContext, useState } from "react";
 import { copyAgentFile, copyImage, downloadAgentFile, downloadDataUrl, isLocal, revealAgentFile, revealPath } from "../api/transport";
+import { t } from "../i18n";
 import { copyToClipboard, toast } from "../lib/toast";
 import type { MenuItem } from "./ContextMenu";
 import { Zoom } from "./Zoom";
@@ -45,7 +46,7 @@ export function Picture({ src, alt, ...rest }: { src: string; alt?: string; [att
     className: "zoomable",
     role: "button",
     tabIndex: 0,
-    "aria-label": `Zoom into ${alt || "the picture"}`,
+    "aria-label": alt ? t("Zoom into {name}", { name: alt }) : t("Zoom into the picture"),
     onClick: open,
     onKeyDown: (e: KeyboardEvent<HTMLImageElement>) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), open(e)),
   };
@@ -59,7 +60,7 @@ export function Picture({ src, alt, ...rest }: { src: string; alt?: string; [att
       {viaApp ? <img {...rest} {...zoomable} ref={loader} data-src={src} alt={alt} src={q.data} /> : <img {...rest} {...zoomable} ref={loader} data-src={src} alt={alt} src={src} referrerPolicy="no-referrer" onError={() => setFailed(true)} />}
       {shown && (
         <Zoom
-          name={shown.alt || "Picture"}
+          name={shown.alt || t("Picture")}
           onStep={zoom.pics.length > 1 ? (d) => setZoom({ ...zoom, at: (zoom.at + d + zoom.pics.length) % zoom.pics.length }) : undefined}
           onDownload={() => save(shown, source?.load)}
           onClose={() => {
@@ -86,7 +87,7 @@ async function contents(url: string, load?: (src: string) => Promise<string>) {
     }
   }
   const r = await fetch(url, { referrerPolicy: "no-referrer" });
-  if (!r.ok) throw new Error(`its host answered ${r.status}`);
+  if (!r.ok) throw new Error(t("its host answered {status}", { status: r.status }));
   const blob = await r.blob();
   return new Promise<string>((ok, no) => {
     const f = new FileReader();
@@ -116,13 +117,14 @@ async function save(img: HTMLImageElement, load?: (src: string) => Promise<strin
   try {
     const data = await contents(img.currentSrc || img.src, load);
     const name = fileName(src, img.alt, data);
-    if (isLocal) return toast(`Saved to ${await downloadDataUrl(name, data)}`, "ok");
+    if (isLocal) return toast(t("Saved to {path}", { path: await downloadDataUrl(name, data) }), "ok");
     const a = document.createElement("a");
     a.href = data;
     a.download = name;
     a.click();
   } catch (e) {
-    toast(`Could not download ${img.alt || "the picture"}: ${e instanceof Error ? e.message : e}`, "error");
+    const vars = { name: img.alt, error: e instanceof Error ? e.message : String(e) };
+    toast(img.alt ? t("Could not download {name}: {error}", vars) : t("Could not download the picture: {error}", vars), "error");
   }
 }
 
@@ -152,21 +154,27 @@ async function copyPicture(img: HTMLImageElement) {
  * file on this computer. */
 export function pictureMenu(img: HTMLImageElement): MenuItem[] {
   const { src, agent, path } = img.dataset;
-  const name = img.alt || "the picture";
-  const fail = (what: string) => (e: unknown) => toast(`Could not ${what} ${name}: ${e instanceof Error ? e.message : e}`, "error");
+  const name = img.alt;
+  const fail = (what: "copy" | "save" | "show") => (e: unknown) => {
+    const vars = { name, error: e instanceof Error ? e.message : String(e) };
+    const said = name
+      ? { copy: t("Could not copy {name}: {error}", vars), save: t("Could not save {name}: {error}", vars), show: t("Could not show {name}: {error}", vars) }
+      : { copy: t("Could not copy the picture: {error}", vars), save: t("Could not save the picture: {error}", vars), show: t("Could not show the picture: {error}", vars) };
+    toast(said[what], "error");
+  };
   const file = isLocal && agent ? src : undefined;
   // A click opens it full screen: itself, or the button it sits in.
   const opener = img.closest<HTMLElement>(".zoomable, .ag-shot-open");
-  const items: MenuItem[] = [{ id: "copy", label: "Copy image", icon: "copy", run: () => copyPicture(img).then(() => toast("Copied", "ok"), fail("copy")) }];
-  if (file) items.push({ id: "file", label: "Copy file", icon: "file", run: () => copyAgentFile(agent!, file).then(() => toast("Copied", "ok"), fail("copy")) });
-  if (src && /^https?:\/\//i.test(src)) items.push({ id: "link", label: "Copy image link", icon: "link", run: () => copyToClipboard(src) });
+  const items: MenuItem[] = [{ id: "copy", label: t("Copy image"), icon: "copy", run: () => copyPicture(img).then(() => toast(t("Copied"), "ok"), fail("copy")) }];
+  if (file) items.push({ id: "file", label: t("Copy file"), icon: "file", run: () => copyAgentFile(agent!, file).then(() => toast(t("Copied"), "ok"), fail("copy")) });
+  if (src && /^https?:\/\//i.test(src)) items.push({ id: "link", label: t("Copy image link"), icon: "link", run: () => copyToClipboard(src) });
   items.push({
     id: "download",
-    label: "Download",
+    label: t("Download"),
     icon: "download",
-    run: () => (file ? downloadAgentFile(agent!, file).then((to) => toast(`Saved to ${to}`, "ok"), fail("save")) : save(img, loaders.get(img))),
+    run: () => (file ? downloadAgentFile(agent!, file).then((to) => toast(t("Saved to {path}", { path: to }), "ok"), fail("save")) : save(img, loaders.get(img))),
   });
-  if (file || (isLocal && path)) items.push({ id: "reveal", label: "Open in file explorer", icon: "folder", run: () => (file ? revealAgentFile(agent!, file) : revealPath(path!)).catch(fail("show")) });
-  if (opener) items.push("sep", { id: "zoom", label: "Open full screen", icon: "maximize", run: () => opener.click() });
+  if (file || (isLocal && path)) items.push({ id: "reveal", label: t("Open in file explorer"), icon: "folder", run: () => (file ? revealAgentFile(agent!, file) : revealPath(path!)).catch(fail("show")) });
+  if (opener) items.push("sep", { id: "zoom", label: t("Open full screen"), icon: "maximize", run: () => opener.click() });
   return items;
 }

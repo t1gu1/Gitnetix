@@ -5,6 +5,7 @@ use serde_json::Value;
 
 use super::oauth::{self, JIRA};
 use crate::error::{Error, Result};
+use crate::msg;
 use crate::net::client as http;
 use crate::secrets;
 use crate::store::JiraConf;
@@ -34,7 +35,7 @@ pub async fn finish() -> Result<Site> {
         .into_iter()
         .flatten()
         .find(|s| s["scopes"].as_array().is_some_and(|sc| sc.iter().any(|x| x.as_str().is_some_and(|x| x.contains("jira")))))
-        .ok_or_else(|| Error::Invalid("this Atlassian account has no Jira site".into()))?;
+        .ok_or_else(|| Error::Invalid(msg!("this Atlassian account has no Jira site")))?;
     Ok(Site { cloud_id: site["id"].as_str().unwrap_or("").into(), url: site["url"].as_str().unwrap_or("").into() })
 }
 

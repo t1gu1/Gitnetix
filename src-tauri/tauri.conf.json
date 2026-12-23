@@ -38,7 +38,10 @@
     "shortDescription": "Release-centric Git client with AI agents",
     "createUpdaterArtifacts": true,
     "windows": {
-      "bundleVCRuntime": true
+      "bundleVCRuntime": true,
+      "nsis": {
+        "languages": ["English", "French", "German", "Spanish", "Japanese", "SimpChinese"]
+      }
     },
     "linux": {
       "appimage": {
@@ -48,6 +51,13 @@
     "macOS": {
       "signingIdentity": "-",
       "entitlements": "./Entitlements.plist",
+      "files": {
+        "Resources/fr.lproj/InfoPlist.strings": "./i18n/fr.lproj/InfoPlist.strings",
+        "Resources/de.lproj/InfoPlist.strings": "./i18n/de.lproj/InfoPlist.strings",
+        "Resources/es.lproj/InfoPlist.strings": "./i18n/es.lproj/InfoPlist.strings",
+        "Resources/ja.lproj/InfoPlist.strings": "./i18n/ja.lproj/InfoPlist.strings",
+        "Resources/zh-Hans.lproj/InfoPlist.strings": "./i18n/zh-Hans.lproj/InfoPlist.strings"
+      },
       "minimumSystemVersion": "10.15"
     }
   },

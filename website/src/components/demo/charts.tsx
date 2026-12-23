@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import { Icon } from '../../../../src/components/Icon';
 import { downloadCsv } from '../../../../src/lib/format';
+import { locale, num, t } from '../../lib/t';
 import { Busy, Markdown, Modal, useLater } from './ui';
 
 /** src/components/Charts.tsx: the frames, keys and helpers the sprint and weekly charts share. Ask answers from a script. */
@@ -14,11 +15,19 @@ export const r1 = (v: number) => Math.round(v * 10) / 10;
 export const r2 = (v: number) => Math.round(v * 100) / 100;
 export const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 100) : 0);
 export const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'data';
+/** A text's first words for a branch name, without accents. Empty when it has no Latin letter, as in Japanese or Chinese. */
+export const branchWords = (s: string, n = 4) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/[^a-z0-9]+/g, '-').split('-').filter(Boolean).slice(0, n).join('-');
 /** A YYYY-MM-DD day, read at noon so no time zone moves it to the day before. */
-export const day = (iso: string, o: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' }) => new Date(`${iso.slice(0, 10)}T12:00:00`).toLocaleDateString('en-US', o);
+export const day = (iso: string, o: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' }) => new Date(`${iso.slice(0, 10)}T12:00:00`).toLocaleDateString(locale(), o);
 export const weekday = (iso: string) => day(iso, { weekday: 'short', month: 'short', day: 'numeric' });
+/** The days `from` to `to`: "Nov 2 – 8", "Oct 26 – Nov 1"; "2–8 nov." in French. */
+export function dayRange(from: Date, to: Date) {
+  const f = new Intl.DateTimeFormat(locale(), { month: 'short', day: 'numeric' });
+  // Across New Year Intl adds both years, which a rail row has no room for.
+  return from.getFullYear() === to.getFullYear() ? f.formatRange(from, to) : `${f.format(from)} – ${f.format(to)}`;
+}
 /** "6 h" under a day, "2.5 d" from there. */
-export const span = (hours: number) => (hours < 24 ? `${Math.max(0, Math.round(hours))} h` : `${r1(hours / 24)} d`);
+export const span = (hours: number) => (hours < 24 ? t("{n} h", { n: num(Math.max(0, Math.round(hours))) }) : t("{n} d", { n: num(r1(hours / 24)) }));
 
 /** The value at least `share` of the sorted `v` are at or below (nearest rank). */
 export function rank(v: number[], share: number) {
@@ -48,9 +57,10 @@ export type Fig = { label: string; value: string; sub?: ReactNode; good?: boolea
 /** The headline figures in one row split by hairlines: the number in the display face, its unit smaller. */
 export function FigStrip({ items }: { items: Fig[] }) {
   return (
-    <section aria-label="Key figures" className="ana-figs">
+    <section aria-label={t("Key figures")} className="ana-figs">
       {items.map((f) => {
-        const [, n, unit] = /^([−+-]?[\d.,]+)\s*(.*)$/.exec(f.value) ?? [null, f.value, ''];
+        // French groups thousands with a narrow no-break space: "1 234,5" is one number.
+        const [, n, unit] = /^([−+-]?\d+(?:[.,\u00a0\u202f]\d+)*)\s*(.*)$/.exec(f.value) ?? [null, f.value, ''];
         return (
           <div key={f.label} className="ana-fig">
             <span className="ana-fig-l">{f.label}</span>
@@ -91,7 +101,7 @@ export function NoteLayout({ rail, children }: { rail?: string; children: ReactN
       {rail && (
         <section className="master ana-rail hide-narrow" aria-label={rail}>
           <div className="ana-rh"><h3>{rail}</h3></div>
-          <p className="ana-rail-none">Nothing loaded</p>
+          <p className="ana-rail-none">{t("Nothing loaded")}</p>
         </section>
       )}
       <main className="detail ana-det" data-pane data-active>{children}</main>
@@ -111,11 +121,11 @@ export function Card({ title, hint, rows, file, right, table = true, children }:
         </div>
         {right}
         {table && (
-          <button className="btn btn-ghost btn-icon btn-sm" aria-pressed={asTable} aria-label={asTable ? 'Show the chart' : 'Show as a table'} title={asTable ? 'Show the chart' : 'Show as a table'} onClick={() => setAsTable(!asTable)}>
+          <button className="btn btn-ghost btn-icon btn-sm" aria-pressed={asTable} aria-label={asTable ? t("Show the chart") : t("Show as a table")} title={asTable ? t("Show the chart") : t("Show as a table")} onClick={() => setAsTable(!asTable)}>
             <Icon name={asTable ? 'chart' : 'table'} size={13} />
           </button>
         )}
-        <button className="btn btn-ghost btn-sm" title="Download these rows as CSV" onClick={() => downloadCsv(file, rows)}>
+        <button className="btn btn-ghost btn-sm" title={t("Download these rows as CSV")} onClick={() => downloadCsv(file, rows)}>
           <Icon name="download" size={12} />
           CSV
         </button>
@@ -136,7 +146,7 @@ export function DataTable({ rows }: { rows: Cell[][] }) {
         </thead>
         <tbody>
           {body.map((r, i) => (
-            <tr key={i}>{r.map((c, j) => <td key={j} className={numeric[j] ? 'num' : undefined}>{typeof c === 'number' ? r2(c).toLocaleString('en-US') : c}</td>)}</tr>
+            <tr key={i}>{r.map((c, j) => <td key={j} className={numeric[j] ? 'num' : undefined}>{typeof c === 'number' ? num(r2(c)) : c}</td>)}</tr>
           ))}
         </tbody>
       </table>
@@ -208,14 +218,14 @@ export function Ask({ title, sub, intro, suggestions, answer, chat, setChat, onC
       sub={sub}
       onClose={onClose}
       width={720}
-      actions={chat.length > 0 && <button className="btn btn-ghost btn-sm" disabled={pending} onClick={() => setChat([])}>Clear</button>}
+      actions={chat.length > 0 && <button className="btn btn-ghost btn-sm" disabled={pending} onClick={() => setChat([])}>{t("Clear")}</button>}
       footer={
         <div className="row grow" style={{ gap: 8, margin: 0, alignItems: 'flex-end' }}>
           <textarea
             className="textarea grow"
             rows={2}
-            aria-label="Question"
-            placeholder="Ask about velocity, workload, risks…"
+            aria-label={t("Question")}
+            placeholder={t("Ask about velocity, workload, risks…")}
             value={text}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
@@ -227,7 +237,7 @@ export function Ask({ title, sub, intro, suggestions, answer, chat, setChat, onC
           />
           <button className="btn btn-primary btn-md" disabled={!text.trim() || pending} onClick={() => send(text)}>
             <Busy on={pending}><Icon name="send" size={13} /></Busy>
-            Ask
+            {t("Ask")}
           </button>
         </div>
       }
@@ -249,7 +259,7 @@ export function Ask({ title, sub, intro, suggestions, answer, chat, setChat, onC
       {pending && (
         <div className="spr-qa">
           <div className="spr-q">{asked}</div>
-          <div className="spr-a row muted" style={{ gap: 8, margin: 0 }}><span className="spinner" />Reading the data on screen…</div>
+          <div className="spr-a row muted" style={{ gap: 8, margin: 0 }}><span className="spinner" />{t("Reading the data on screen…")}</div>
         </div>
       )}
       <div ref={end} />

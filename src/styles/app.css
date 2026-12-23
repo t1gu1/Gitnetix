@@ -48,6 +48,29 @@
   --display: "Antonio", "Inter Variable", sans-serif;
   color-scheme: dark;
 }
+/* Japanese and Chinese: Inter has no CJK glyphs, so each gets its system fonts after it (macOS, Windows, then Linux and
+   Android), no letter-spacing, and Japanese line-break rules. `html[lang]` follows the interface language. */
+:root:lang(ja),
+.ag:lang(ja) {
+  --sans: "Inter Variable", "Inter", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", "Noto Sans CJK JP", system-ui, sans-serif;
+  --display: "Antonio", "Inter Variable", "Hiragino Sans", "Yu Gothic UI", "Noto Sans CJK JP", sans-serif;
+  line-break: strict;
+}
+:root:lang(zh-Hans),
+.ag:lang(zh-Hans) {
+  --sans: "Inter Variable", "Inter", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
+  --display: "Antonio", "Inter Variable", "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif;
+}
+:lang(ja) *,
+:lang(zh-Hans) * {
+  letter-spacing: 0 !important;
+}
+/* Their glyphs need 12px at least: the 11px section labels go up a pixel. */
+:lang(ja) .label,
+:lang(zh-Hans) .label {
+  font-size: 12px;
+  line-height: 15px;
+}
 :root {
   --r-sm: 2px;
   --r: 3px;
@@ -2201,6 +2224,7 @@ body.resizing .term {
   font-weight: 500;
   letter-spacing: 0;
   text-transform: none;
+  white-space: nowrap;
 }
 .map-clean:hover:not(:disabled) {
   color: var(--fg);
@@ -3248,6 +3272,10 @@ button.map-line-chip[aria-disabled] {
   flex: 1 1 auto;
   min-width: 0;
 }
+/* The panel is narrow: three labels as long as プロジェクト only fit with less padding. */
+.map-files-head > .seg.grid > button {
+  padding-inline: 5px;
+}
 .map-files-list {
   flex: 1 1 auto;
   margin: 0;
@@ -4154,6 +4182,10 @@ button.map-card-key:hover {
   /* Grows out of the corner nearest the pointer or button (set by ContextMenu). */
   transform-origin: var(--origin, top left);
   animation: pop-in 0.16s var(--ease);
+}
+/* The longest actions take twice the room in French, German or Spanish: whole, not cut. */
+.ctx-menu:where(:not(:lang(en), .ctx-cols, .ctx-two)) {
+  max-width: min(480px, calc(100vw - 16px));
 }
 /* A menu taller than the screen scrolls instead of squeezing its rows: squeezed, a two-line row (an author) spilled over the next one, which took its clicks. */
 .ctx-menu > * {
@@ -9094,7 +9126,7 @@ main.detail.tk-detail {
 }
 .sm-kv {
   display: grid;
-  grid-template-columns: 120px minmax(0, 1fr);
+  grid-template-columns: minmax(120px, max-content) minmax(0, 1fr);
   margin: 0;
   border-top: 1px solid var(--line);
 }
@@ -9107,6 +9139,7 @@ main.detail.tk-detail {
   line-height: 20px;
 }
 .sm-kv > dt {
+  padding-right: 12px;
   color: var(--muted);
 }
 .sm-kv > dd {
@@ -10040,6 +10073,9 @@ button.pr-status-row:hover > .grow {
   gap: 10px;
   min-height: 28px;
 }
+.pr-sec-head > .seg {
+  flex: none;
+}
 .detail .pr-sec-head > h2 {
   margin: 0;
   font-size: 11px;
@@ -10190,6 +10226,10 @@ button.pr-status-row:hover > .grow {
 }
 .code-file.pr-code-bar {
   padding-left: 14px;
+}
+/* The hint gives way before the file's name: in French it is twice the English. */
+.pr-code-bar > .hint {
+  flex-shrink: 100;
 }
 /* Conversations of the file that no drawn line holds: outdated, or on code out of the diff's hunks. */
 .pr-elsewhere {
@@ -12641,18 +12681,18 @@ label.sheet-row {
 /* Each figure has its divider on the left; the strip clips the one starting each row, so a wrapped row lines up with the first. */
 .ana-figs {
   flex: none; /* clipped strips lose their auto min height: a long page would squash this one to nothing */
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   row-gap: 16px;
   margin-left: -24px;
   overflow: hidden;
 }
+/* Label, number and note share the row's three lines, so the numbers line up when one label wraps. */
 .ana-fig {
-  flex: 1 1 0;
-  min-width: 150px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  display: grid;
+  grid-row: span 3;
+  grid-template-rows: subgrid;
+  row-gap: 8px;
   margin-left: -1px;
   padding: 0 24px;
   border-left: 1px solid var(--line);
@@ -13156,7 +13196,8 @@ label.sheet-row {
   gap: 16px;
 }
 .use-keys {
-  /* The buttons' height, so the legend centers on their line. */
+  /* The buttons' height, so the legend centers on their line. The title's hint wraps instead of the buttons shrinking. */
+  flex: none;
   min-height: 28px;
   gap: 12px;
   margin: 0;
@@ -13222,6 +13263,10 @@ label.sheet-row {
 /* An error per row: its count first, large enough to rank by eye. */
 .use-errs td {
   vertical-align: top;
+}
+/* The count column is 1% wide: Japanese and Chinese would break its heading after each character. */
+.use-errs th {
+  white-space: nowrap;
 }
 .use-err-n {
   width: 1%;
@@ -13940,7 +13985,7 @@ label.sheet-row {
 }
 .spr-hbar {
   display: grid;
-  grid-template-columns: 96px minmax(0, 1fr) auto;
+  grid-template-columns: 128px minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px;
   font-size: 12px;
@@ -14445,7 +14490,7 @@ label.sheet-row {
     font-size: 26px;
   }
   .ana-fig {
-    gap: 4px;
+    row-gap: 4px;
   }
   .ana-fig-v small {
     font-size: 16px;
@@ -14544,6 +14589,7 @@ label.sheet-row {
   }
   .mobile-tabs button {
     flex: 1 1 0;
+    padding: 0 2px;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -14554,7 +14600,7 @@ label.sheet-row {
     background: transparent;
     color: var(--faint);
     font-size: 11px;
-    /* "Branch map" stays on one line on 320px phones, spilling into the button's padding. */
+    /* A long label ("ブランチマップ") stays on one line on 320px phones and takes its room from the shorter tabs. */
     white-space: nowrap;
   }
   .mobile-tabs button[aria-pressed="true"] {
@@ -15284,7 +15330,9 @@ label.sheet-row {
 }
 .rn-nums {
   display: flex;
-  gap: 20px;
+  /* Longer words ("Commits", "Tickets") push the last count to a second line rather than out of the box. */
+  flex-wrap: wrap;
+  gap: 6px 20px;
   margin-top: 4px;
   color: var(--muted);
 }

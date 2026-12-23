@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useTicketFile, useTicketFiles } from "../api/hooks";
 import { downloadDataUrl, isLocal } from "../api/transport";
 import type { Ticket, TicketFile } from "../api/types";
+import { t } from "../i18n";
 import { bytes } from "../lib/format";
 import { toast } from "../lib/toast";
 import { Arrows, peek, Preview, TEXT_CAP, useArrows } from "./AgentLog";
@@ -12,24 +13,24 @@ import { ErrorBox, Modal } from "./ui";
 
 /** The ticket's files, one chip each as in an agent's log; none, no section. A click opens one full size, to download.
  * `pictures`: the project shows pictures, so a picture's chip has its thumbnail and previews on hover or focus. */
-export function TicketFiles({ t, pictures }: { t: Ticket; pictures: boolean }) {
-  const q = useTicketFiles(t);
+export function TicketFiles({ t: tk, pictures }: { t: Ticket; pictures: boolean }) {
+  const q = useTicketFiles(tk);
   const [open, setOpen] = useState<number>();
   const files = q.data ?? [];
   if (!q.error && !files.length) return null;
   return (
     <section className="section">
-      <h2>Files {files.length > 0 && <span className="faint" style={{ fontWeight: 400 }}>{files.length}</span>}</h2>
+      <h2>{t("Files")} {files.length > 0 && <span className="faint" style={{ fontWeight: 400 }}>{files.length}</span>}</h2>
       {q.error ? (
         <ErrorBox error={q.error} />
       ) : (
         <span className="ag-files">
           {files.map((f, i) => (
-            <Chip key={f.id} t={t} f={f} pictures={pictures} onOpen={() => setOpen(i)} />
+            <Chip key={f.id} t={tk} f={f} pictures={pictures} onOpen={() => setOpen(i)} />
           ))}
         </span>
       )}
-      {open !== undefined && open < files.length && <Peek t={t} files={files} at={open} onStep={setOpen} onClose={() => setOpen(undefined)} />}
+      {open !== undefined && open < files.length && <Peek t={tk} files={files} at={open} onStep={setOpen} onClose={() => setOpen(undefined)} />}
     </section>
   );
 }
@@ -79,13 +80,13 @@ async function save(name: string, data: string) {
   const base = name.replace(/[\\/:*?"<>|\x00-\x1f]/g, "_") || "file";
   const file = /\.\w{1,5}$/.test(base) || !ext ? base : `${base}.${ext}`;
   try {
-    if (isLocal) return toast(`Saved to ${await downloadDataUrl(file, data)}`, "ok");
+    if (isLocal) return toast(t("Saved to {path}", { path: await downloadDataUrl(file, data) }), "ok");
     const a = document.createElement("a");
     a.href = data;
     a.download = file;
     a.click();
   } catch (e) {
-    toast(`Could not save ${name}: ${e}`, "error");
+    toast(t("Could not save {name}: {error}", { name, error: String(e) }), "error");
   }
 }
 
@@ -93,10 +94,10 @@ type Peeked = Awaited<ReturnType<typeof peek>>;
 
 /** The ticket's `files` full size from the `at`th: pictures, text files' text, else "No preview". The arrows and ←/→
  * `onStep` through them, round; Download saves the one shown. */
-function Peek({ t, files, at, onStep, onClose }: { t: Ticket; files: TicketFile[]; at: number; onStep: (i: number) => void; onClose: () => void }) {
+function Peek({ t: tk, files, at, onStep, onClose }: { t: Ticket; files: TicketFile[]; at: number; onStep: (i: number) => void; onClose: () => void }) {
   const f = files[at];
   const n = files.length;
-  const q = useTicketFile(t, f);
+  const q = useTicketFile(tk, f);
   const [shown, setShown] = useState<{ id: string; p: Peeked }>();
   useEffect(() => {
     if (!q.data) return;
@@ -108,24 +109,24 @@ function Peek({ t, files, at, onStep, onClose }: { t: Ticket; files: TicketFile[
         if (live) setShown({ id: f.id, p });
         else if (url) URL.revokeObjectURL(url);
       },
-      (e) => live && setShown({ id: f.id, p: { none: `Could not read ${f.name}: ${e}` } }),
+      (e) => live && setShown({ id: f.id, p: { none: t("Could not read {name}: {error}", { name: f.name, error: String(e) }) } }),
     );
     return () => {
       live = false;
       if (url) URL.revokeObjectURL(url);
     };
   }, [q.data, f.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  const p = shown?.id === f.id ? shown.p : q.error ? { none: `Could not load ${f.name}: ${q.error.message}` } : undefined;
+  const p = shown?.id === f.id ? shown.p : q.error ? { none: t("Could not load {name}: {error}", { name: f.name, error: q.error.message }) } : undefined;
   const step = (d: number) => onStep((at + d + n) % n);
   useArrows(n, step);
-  const sub = [n > 1 && `${at + 1} / ${n}`, f.size !== undefined && bytes(f.size), p && "cut" in p && p.cut && `First ${bytes(TEXT_CAP)} shown`].filter(Boolean).join(" · ");
+  const sub = [n > 1 && `${at + 1} / ${n}`, f.size !== undefined && bytes(f.size), p && "cut" in p && p.cut && t("First {size} shown", { size: bytes(TEXT_CAP) })].filter(Boolean).join(" · ");
   return (
     <Modal
       title={f.name}
       sub={sub}
       onClose={onClose}
       actions={
-        <button type="button" className="btn btn-ghost btn-icon" aria-label={`Download ${f.name}`} data-tip={isLocal ? "Save to Downloads" : "Download"} disabled={!q.data} onClick={() => q.data && save(f.name, q.data)}>
+        <button type="button" className="btn btn-ghost btn-icon" aria-label={t("Download {name}", { name: f.name })} data-tip={isLocal ? t("Save to Downloads") : t("Download")} disabled={!q.data} onClick={() => q.data && save(f.name, q.data)}>
           <Icon name="download" />
         </button>
       }
@@ -134,7 +135,7 @@ function Peek({ t, files, at, onStep, onClose }: { t: Ticket; files: TicketFile[
         {!p ? (
           <span className="spinner" />
         ) : "url" in p ? (
-          <img src={p.url} alt={f.name} onError={() => setShown({ id: f.id, p: { none: `Could not show ${f.name}` } })} />
+          <img src={p.url} alt={f.name} onError={() => setShown({ id: f.id, p: { none: t("Could not show {name}", { name: f.name }) } })} />
         ) : "text" in p ? (
           <pre className="ag-peek-text">{p.text}</pre>
         ) : (

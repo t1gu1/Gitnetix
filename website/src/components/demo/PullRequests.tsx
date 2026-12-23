@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNo
 import { Icon } from '../../../../src/components/Icon';
 import { plural } from '../../../../src/lib/format';
 import { prTone } from '../../../../src/lib/prStatus';
+import { list as names, locale, num, t, tn, tx, when } from '../../lib/t';
 import { Avatar, Busy, Choice, Empty, EmptyState, Markdown, Menu, Modal, PageHead, Seg, useDemo, useLater, useMenu, type MenuItem } from './ui';
 
 /** src/screens/PullRequests.tsx on a made-up GitHub repo: merge, close, review, comment, react, resolve; checks finish as you watch. */
@@ -22,32 +23,33 @@ const LOGIN = 'grace-hopper';
 const HOST = 'GitHub';
 const REPO = 'acme/acme-web';
 const GROUPS: Pr['state'][] = ['open', 'draft', 'merged', 'closed'];
-const GROUP_LABEL: Record<Pr['state'], string> = { open: 'Open', draft: 'Draft', merged: 'Merged', closed: 'Closed' };
-const EMOJI: [string, string, string][] = [
-  ['THUMBS_UP', '👍', 'Thumbs up'],
-  ['THUMBS_DOWN', '👎', 'Thumbs down'],
-  ['LAUGH', '😄', 'Laugh'],
-  ['HOORAY', '🎉', 'Hooray'],
-  ['HEART', '❤️', 'Heart'],
-  ['ROCKET', '🚀', 'Rocket'],
+const groupLabel = (s: Pr['state']) => ({ open: t("prs|Open"), draft: t("prs|Draft"), merged: t("prs|Merged"), closed: t("prs|Closed") })[s];
+const emojis = (): [string, string, string][] => [
+  ['THUMBS_UP', '👍', t("Thumbs up")],
+  ['THUMBS_DOWN', '👎', t("Thumbs down")],
+  ['LAUGH', '😄', t("Laugh")],
+  ['HOORAY', '🎉', t("Hooray")],
+  ['HEART', '❤️', t("Heart")],
+  ['ROCKET', '🚀', t("Rocket")],
 ];
-const emojiOf = (content: string) => EMOJI.find((e) => e[0] === content)?.[1];
+const emojiOf = (content: string) => emojis().find((e) => e[0] === content)?.[1];
 const pass = (...names: string[]): Check[] => names.map((name) => ({ name, status: 'pass' }));
 const say = (id: string, author: string, body: string, ago: string, reactions: Reaction[] = []): Comment => ({ id, author, body, ago, reactions });
 const file = (path: string, start: number, lines: string[], s: PrFile['s'] = 'M'): PrFile => ({ path, s, start, lines });
 
-const PRS: Pr[] = [
+/** The pull requests the page starts with. Their titles stay English, like commit subjects. */
+const seed = (): Pr[] => [
   {
     number: 148, title: 'Branch tree: keyboard navigation', author: LOGIN, mine: true, state: 'open', head: 'feat/tree-keys', base: 'release/0.6.0', ago: '2 h ago',
-    body: 'Arrow keys move through the branch tree, like a file list.\n\n- **↑ / ↓** move between rows, **← / →** fold and unfold child branches\n- **Enter** checks the branch out\n- Focus stays on the row after a checkout\n\nCloses WEB-189',
+    body: t("Arrow keys move through the branch tree, like a file list.\n\n- **↑ / ↓** move between rows, **← / →** fold and unfold child branches\n- **Enter** checks the branch out\n- Focus stays on the row after a checkout\n\nCloses WEB-189"),
     checks: [...pass('lint', 'typecheck'), { name: 'test (ubuntu-latest)', status: 'run' }, { name: 'test (windows-latest)', status: 'wait' }],
     reviewers: [{ login: 'ana-moreau', vote: 'approve' }, { login: 'jules-laurent', vote: 'pending' }],
     threads: [
-      { id: 't1', review: 'approve', resolvable: false, resolved: false, comments: [say('c1', 'ana-moreau', 'Feels right with the arrows. One nit inline, approving anyway.', '1 h ago', [{ content: 'HOORAY', count: 1, mine: false }])] },
+      { id: 't1', review: 'approve', resolvable: false, resolved: false, comments: [say('c1', 'ana-moreau', t("Feels right with the arrows. One nit inline, approving anyway."), '1 h ago', [{ content: 'HOORAY', count: 1, mine: false }])] },
       {
         id: 't2', path: 'src/screens/BranchTree.tsx', line: 217, resolvable: true, resolved: false,
         snippet: ['     case "ArrowDown":', '+      focusRow(rows[i + 1]);', '+      break;', '+    case "Home":'],
-        comments: [say('c2', 'ana-moreau', 'Could `Home` and `End` jump to the trunk and to the last release?', '1 h ago', [{ content: 'THUMBS_UP', count: 2, mine: false }])],
+        comments: [say('c2', 'ana-moreau', t("Could `Home` and `End` jump to the trunk and to the last release?"), '1 h ago', [{ content: 'THUMBS_UP', count: 2, mine: false }])],
       },
     ],
     files: [
@@ -58,7 +60,7 @@ const PRS: Pr[] = [
   },
   {
     number: 144, title: 'Diff view: theme tokens for added and removed lines', author: LOGIN, mine: true, state: 'draft', head: 'feat/diff-tokens', base: 'release/0.6.0', ago: 'yesterday',
-    body: 'Moves the diff colors to theme tokens, so every theme paints its own added and removed lines.\n\nStill to do: the light themes.',
+    body: t("Moves the diff colors to theme tokens, so every theme paints its own added and removed lines.\n\nStill to do: the light themes."),
     checks: pass('lint', 'typecheck', 'test (ubuntu-latest)'), reviewers: [], threads: [],
     files: [
       file('src/styles/app.css', 120, [' :root {', '-  --diff-add: #1f3b2a;', '-  --diff-del: #3b1f22;', '+  --diff-add: var(--add-bg);', '+  --diff-del: var(--del-bg);', ' }']),
@@ -67,7 +69,7 @@ const PRS: Pr[] = [
   },
   {
     number: 147, title: 'Prune branches deleted on origin', author: 'jules-laurent', review: true, state: 'open', head: 'fix/stale-remote', base: 'release/0.6.0', ago: '35 min ago',
-    body: 'Branches deleted on origin stayed in the tree until a full refresh.\n\n- The background fetch passes `--prune`\n- The branch cache drops refs that left origin\n\nFixes WEB-218',
+    body: t("Branches deleted on origin stayed in the tree until a full refresh.\n\n- The background fetch passes `--prune`\n- The branch cache drops refs that left origin\n\nFixes WEB-218"),
     checks: [...pass('lint', 'typecheck'), { name: 'test (ubuntu-latest)', status: 'fail' }],
     reviewers: [{ login: LOGIN, vote: 'pending' }, { login: 'riya-kapoor', vote: 'comment' }],
     threads: [
@@ -75,8 +77,8 @@ const PRS: Pr[] = [
         id: 't3', path: 'crates/core/src/git.rs', line: 87, resolvable: true, resolved: false,
         snippet: ['-    self.run(&["fetch", "origin"]).await?;', '+    self.run(&["fetch", "--prune", "origin"]).await?;'],
         comments: [
-          say('c3', 'riya-kapoor', 'Does `--prune` drop tags too? Some people still check out old tags.', '30 min ago'),
-          say('c4', 'jules-laurent', 'Only branches: tags need `--prune-tags`. Adding a test for it.', '22 min ago', [{ content: 'THUMBS_UP', count: 1, mine: false }]),
+          say('c3', 'riya-kapoor', t("Does `--prune` drop tags too? Some people still check out old tags."), '30 min ago'),
+          say('c4', 'jules-laurent', t("Only branches: tags need `--prune-tags`. Adding a test for it."), '22 min ago', [{ content: 'THUMBS_UP', count: 1, mine: false }]),
         ],
       },
     ],
@@ -87,18 +89,18 @@ const PRS: Pr[] = [
   },
   {
     number: 151, title: 'Agent pane: stream steps as they happen', author: 'riya-kapoor', review: true, state: 'open', conflict: true, head: 'feat/agent-pane', base: 'main', ago: '3 h ago',
-    body: 'Steps show up in the agent pane while the agent works, instead of all at once at the end.\n\n- Steps stream over the event channel\n- The newest group stays open\n\nCloses WEB-221',
+    body: t("Steps show up in the agent pane while the agent works, instead of all at once at the end.\n\n- Steps stream over the event channel\n- The newest group stays open\n\nCloses WEB-221"),
     checks: pass('lint', 'typecheck', 'test (ubuntu-latest)'),
     reviewers: [{ login: LOGIN, vote: 'pending' }],
-    threads: [{ id: 't4', resolvable: false, resolved: false, comments: [say('c5', 'riya-kapoor', 'Grace, this one touches the terminal too. Could you have a look?', '3 h ago')] }],
+    threads: [{ id: 't4', resolvable: false, resolved: false, comments: [say('c5', 'riya-kapoor', t("Grace, this one touches the terminal too. Could you have a look?"), '3 h ago')] }],
     files: [
       file('src/components/AgentLog.tsx', 60, ['   const steps = useSteps(session);', '-  return <Steps list={steps} />;', '+  return <Steps list={steps} open={steps.length - 1} live />;']),
       file('src/api/events.ts', 14, ['   switch (e.kind) {', '+    case "step":', '+      return push(e.session, e.step);']),
     ],
   },
-  { number: 141, title: 'Release 0.5.2', author: 'ana-moreau', state: 'merged', head: 'release/0.5.2', base: 'main', ago: '6 days ago', body: 'Hotfix release: worktrees in folders with spaces open again on Windows.', checks: pass('lint', 'test (ubuntu-latest)'), reviewers: [{ login: LOGIN, vote: 'approve' }], threads: [], files: [file('CHANGELOG.md', 1, [' # Changelog', ' ', '+## 0.5.2', '+', '+- Worktrees in folders with spaces open again on Windows.'])] },
-  { number: 139, title: 'Squash merge detection', author: LOGIN, mine: true, state: 'merged', head: 'feat/squash-detect', base: 'release/0.5.0', ago: '3 weeks ago', body: 'Branches whose ticket key shows up in a later squash commit count as merged.', checks: pass('lint', 'test (ubuntu-latest)'), reviewers: [{ login: 'ana-moreau', vote: 'approve' }], threads: [], files: [file('src/lib/merged.ts', 30, ['   if (b.mergedInto) return true;', '+  if (squashed(b.ticket, log)) return true;', '   return false;'])] },
-  { number: 137, title: 'Experiment: commit graph view', author: LOGIN, mine: true, state: 'closed', head: 'poc/graph', base: 'main', ago: 'Sep 12, 2026', body: 'A classic commit graph next to the tree, to compare. Closed: the tree reads better.', checks: [], reviewers: [], threads: [], files: [file('src/screens/Graph.tsx', 1, ['+export function Graph() {', '+  return <canvas className="graph" />;', '+}'], 'A')] },
+  { number: 141, title: 'Release 0.5.2', author: 'ana-moreau', state: 'merged', head: 'release/0.5.2', base: 'main', ago: '6 days ago', body: t("Hotfix release: worktrees in folders with spaces open again on Windows."), checks: pass('lint', 'test (ubuntu-latest)'), reviewers: [{ login: LOGIN, vote: 'approve' }], threads: [], files: [file('CHANGELOG.md', 1, [' # Changelog', ' ', '+## 0.5.2', '+', '+- Worktrees in folders with spaces open again on Windows.'])] },
+  { number: 139, title: 'Squash merge detection', author: LOGIN, mine: true, state: 'merged', head: 'feat/squash-detect', base: 'release/0.5.0', ago: '3 weeks ago', body: t("Branches whose ticket key shows up in a later squash commit count as merged."), checks: pass('lint', 'test (ubuntu-latest)'), reviewers: [{ login: 'ana-moreau', vote: 'approve' }], threads: [], files: [file('src/lib/merged.ts', 30, ['   if (b.mergedInto) return true;', '+  if (squashed(b.ticket, log)) return true;', '   return false;'])] },
+  { number: 137, title: 'Experiment: commit graph view', author: LOGIN, mine: true, state: 'closed', head: 'poc/graph', base: 'main', ago: 'Sep 12, 2026', body: t("A classic commit graph next to the tree, to compare. Closed: the tree reads better."), checks: [], reviewers: [], threads: [], files: [file('src/screens/Graph.tsx', 1, ['+export function Graph() {', '+  return <canvas className="graph" />;', '+}'], 'A')] },
 ];
 
 const COMMITS_SHOWN = 6;
@@ -113,7 +115,7 @@ const HUNKS: Record<string, PrFile> = Object.fromEntries([
  *  checks, reviewers and threads have the app's shape, so prTone reads them as they are.
  *  shortcut: reads the seed list, not the page's state, so a PR merged or closed on the page keeps its dot on the map; lift the PR state into HeroDemo if that matters. */
 export function openPrOf(head: string) {
-  const p = PRS.find((x) => x.head === head && (x.state === 'open' || x.state === 'draft'));
+  const p = seed().find((x) => x.head === head && (x.state === 'open' || x.state === 'draft'));
   return p && { number: p.number, tone: prTone(p as never, p as never) };
 }
 
@@ -129,10 +131,13 @@ function rewrite(body: string) {
   const lines = body.split('\n').filter((l) => l.trim());
   const points = lines.filter((l) => l.startsWith('- '));
   const ref = lines.find((l) => /^(Closes|Fixes) /.test(l));
-  return ['## Summary', lines.find((l) => !l.startsWith('- ') && l !== ref) ?? '', ...(points.length ? ['', '## Changes', ...points] : []), '', '## Testing', '- Unit tests pass', '- Tried by hand on macOS and Linux', ...(ref ? ['', ref] : [])].join('\n');
+  return [`## ${t("Summary")}`, lines.find((l) => !l.startsWith('- ') && l !== ref) ?? '', ...(points.length ? ['', `## ${t("Changes")}`, ...points] : []), '', `## ${t("Testing")}`, `- ${t("Unit tests pass")}`, `- ${t("Tried by hand on macOS and Linux")}`, ...(ref ? ['', ref] : [])].join('\n');
 }
-/** "Improve": a capital, a full stop, and "I" for "i". */
-const tidy = (s: string) => s.trim().replace(/^./, (c) => c.toUpperCase()).replace(/\bi\b/g, 'I').replace(/([^.!?])$/, '$1.');
+/** "Improve": a capital, a full stop, and in English "I" for "i". */
+const tidy = (s: string) => {
+  const out = s.trim().replace(/^./, (c) => c.toUpperCase()).replace(/[^.!?。！？]$/u, (c) => c + (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(c) ? '。' : '.'));
+  return locale() === 'en' ? out.replace(/\bi\b/g, 'I') : out;
+};
 const nums = (f: PrFile) => [f.lines.filter((l) => l[0] === '+').length, f.lines.filter((l) => l[0] === '-').length];
 /** Branches to pick as a base or head: every one but `not` (branchOptions in the app). */
 const branchOptions = (branches: Record<string, { name: string; merged?: boolean }>, not: string | null) =>
@@ -141,7 +146,7 @@ const branchOptions = (branches: Record<string, { name: string; merged?: boolean
 export default function PullRequests() {
   const { flash, sel: branch, branches, prPick } = useDemo();
   const later = useLater();
-  const [prs, setPrs] = useState(PRS);
+  const [prs, setPrs] = useState(seed);
   const [tab, setTab] = useState<Tab>('open');
   const [who, setWho] = useState<Who>('mine');
   const [search, setSearch] = useState('');
@@ -186,8 +191,8 @@ export default function PullRequests() {
           number, author: LOGIN, mine: true, state: 'open', head: from, base: to, ago: 'just now', reviewers: [], threads: [],
           title: ours ? 'Animate the path to the checked-out branch' : titleOf(from),
           body: ours
-            ? 'A light runs along the branch path, from `main` to the branch you have checked out.\n\n- Restarts when you switch branch\n- Stays still when the system asks for reduced motion\n\nCloses WEB-212'
-            : `${titleOf(from)}, as described in its commits.\n\n- ${plural(b?.ahead ?? 1, 'commit')} on top of ${to}`,
+            ? t("A light runs along the branch path, from `main` to the branch you have checked out.\n\n- Restarts when you switch branch\n- Stays still when the system asks for reduced motion\n\nCloses WEB-212")
+            : tn(b?.ahead ?? 1, "{title}, as described in its commits.\n\n- {n} commit on top of {base}", "{title}, as described in its commits.\n\n- {n} commits on top of {base}", { title: titleOf(from), base: to }),
           checks: [{ name: 'lint', status: 'run' }, { name: 'typecheck', status: 'wait' }, { name: 'test (ubuntu-latest)', status: 'wait' }],
           files: (b?.files ?? []).map((f) => (ours && HUNKS[f.path]) || file(f.path, 1, [` // ${f.path.slice(f.path.lastIndexOf('/') + 1)}`, `+// ${plural(f.add, 'line')} added on ${from}`], f.s === 'A' ? 'A' : f.s === 'D' ? 'D' : 'M')),
         },
@@ -197,50 +202,50 @@ export default function PullRequests() {
       setTab('open');
       setWho('mine');
       opened(number);
-      flash(`Opened #${number}`);
+      flash(t("Opened #{number}", { number }));
     });
   };
 
   return (
     <>
-      <PageHead title="Pull requests" sub={`acme-web · ${HOST} ${REPO}`} onBack={pane === 'detail' ? () => setPane('list') : undefined} />
+      <PageHead title={t("Pull requests")} sub={`acme-web · ${HOST} ${REPO}`} onBack={pane === 'detail' ? () => setPane('list') : undefined} />
       {/* The branch map's toolbar: the title, the filters, then search, sync and the new pull request. On a phone the detail pane goes without it. */}
       <div className="map-bar pr-bar" data-detail={pane === 'detail' || undefined}>
-        <h2 className="map-title hide-narrow">Pull requests</h2>
+        <h2 className="map-title hide-narrow">{t("Pull requests")}</h2>
         <span className="pr-where mono ellipsis hide-narrow">{HOST} · {REPO}</span>
         <Seg
-          label="Filter"
+          label={t("Filter")}
           value={tab}
           onChange={(t) => { setTab(t); setSel(undefined); }}
-          options={(['open', 'review', 'closed'] as Tab[]).map((t) => [t, <>{{ open: 'Open', review: 'To review', closed: 'Closed' }[t]} <span className="faint">{items.filter((p) => inTab(p, t, who)).length}</span></>])}
+          options={(['open', 'review', 'closed'] as Tab[]).map((v) => [v, <>{v === 'open' ? t("prs|Open") : v === 'review' ? t("To review") : t("prs|Closed")} <span className="faint">{num(items.filter((p) => inTab(p, v, who)).length)}</span></>])}
         />
-        {tab !== 'review' && <Seg label="Author" value={who} onChange={(w) => { setWho(w); setSel(undefined); }} options={[['mine', 'Mine'], ['others', 'Others'], ['all', 'All']]} />}
+        {tab !== 'review' && <Seg label={t("Author")} value={who} onChange={(w) => { setWho(w); setSel(undefined); }} options={[['mine', t("Mine")], ['others', t("Others")], ['all', t("prs|All")]]} />}
         <span className="grow" />
         <div className="pr-search">
           <Icon name="search" size={13} className="faint" />
-          <label htmlFor="pr-q" className="sr-only">Search pull requests</label>
-          <input id="pr-q" className="input" placeholder="Search by number, title, branch or author" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <label htmlFor="pr-q" className="sr-only">{t("Search pull requests")}</label>
+          <input id="pr-q" className="input" placeholder={t("Search by number, title, branch or author")} value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
-        <button className="btn btn-sm btn-icon" aria-label="Sync now" title="Sync now" onClick={() => { setSyncing(true); later(700, () => { setSyncing(false); flash(`Synced with ${HOST}`); }); }}>
+        <button className="btn btn-sm btn-icon" aria-label={t("Sync now")} title={t("Sync now")} onClick={() => { setSyncing(true); later(700, () => { setSyncing(false); flash(t("Synced with {host}", { host: HOST })); }); }}>
           <Busy on={syncing}><Icon name="refresh" size={14} /></Busy>
         </button>
-        <button className="btn btn-sm btn-primary pr-new-btn" aria-disabled={creating || undefined} title={creating ? undefined : 'Pick its branches; AI writes its title and description'} onClick={() => !creating && setAsking(true)}>
+        <button className="btn btn-sm btn-primary pr-new-btn" aria-disabled={creating || undefined} title={creating ? undefined : t("Pick its branches; AI writes its title and description")} onClick={() => !creating && setAsking(true)}>
           <Busy on={creating}><Icon name="sparkle" size={13} /></Busy>
-          <span>{creating ? 'Opening pull request…' : 'New pull request'}</span>
+          <span>{creating ? t("Opening pull request…") : t("New pull request")}</span>
           {!creating && <span className="pr-new-from mono ellipsis">{branch}</span>}
         </button>
       </div>
       {asking && <NewPrModal start={branch} prs={prs} onClose={() => setAsking(false)} onShow={(n) => { setAsking(false); setTab('open'); opened(n); }} onCreate={create} />}
       <div className="body split">
-        <section aria-label="Pull request list" className="master" style={{ '--master-w': '380px' } as CSSProperties} data-pane data-active={pane === 'list'}>
+        <section aria-label={t("Pull request list")} className="master" style={{ '--master-w': '380px' } as CSSProperties} data-pane data-active={pane === 'list'}>
           <div className="scroll pr-list">
-            {list.length === 0 && <Empty>{term ? 'No pull requests match this search.' : 'Nothing here.'}</Empty>}
+            {list.length === 0 && <Empty>{term ? t("No pull requests match this search.") : t("Nothing here.")}</Empty>}
             {GROUPS.map((s) => ({ s, items: list.filter((p) => p.state === s) }))
               .filter((g) => g.items.length)
               .map(({ s, items }) => (
                 <div key={s}>
                   <div className="group-head">
-                    <span>{GROUP_LABEL[s]}</span>
+                    <span>{groupLabel(s)}</span>
                     <span className="mono">{items.length}</span>
                   </div>
                   <div className="col" style={{ gap: 2 }}>
@@ -250,16 +255,16 @@ export default function PullRequests() {
               ))}
           </div>
           <div className="pr-legend" aria-hidden="true">
-            <span className="label">Legend</span>
+            <span className="label">{t("Legend")}</span>
             <span className="pr-legend-keys">
               {(tab === 'closed' ? (['merged', 'closed'] as const) : (['open', 'draft'] as const)).map((s) => (
-                <span key={s}><span className="pr-ring" data-state={s} />{GROUP_LABEL[s]}</span>
+                <span key={s}><span className="pr-ring" data-state={s} />{groupLabel(s)}</span>
               ))}
             </span>
           </div>
         </section>
         <main className="detail" data-pane data-active={pane === 'detail'}>
-          {current ? <Detail key={current.number} p={current} set={update(current.number)} /> : <EmptyState icon="pr" title="No pull request selected">Pick one from the list to read its description, checks and reviews.</EmptyState>}
+          {current ? <Detail key={current.number} p={current} set={update(current.number)} /> : <EmptyState icon="pr" title={t("No pull request selected")}>{t("Pick one from the list to read its description, checks and reviews.")}</EmptyState>}
         </main>
       </div>
     </>
@@ -275,14 +280,14 @@ function PrRow({ p, active, onPick }: { p: Pr; active: boolean; onPick: () => vo
         <span className="pr-row-title">{p.title}</span>
         <span className="pr-row-meta">
           <span className="mono">#{p.number}</span>
-          <span>{p.mine ? 'You' : p.author}</span>
+          <span>{p.mine ? t("You") : p.author}</span>
           <span className="mono pr-row-route">
             {p.head}
             {p.base !== 'main' && <> <span className="pr-arrow">→</span> {p.base}</>}
           </span>
         </span>
       </span>
-      <span className="pr-row-age">{p.ago}</span>
+      <span className="pr-row-age">{when(p.ago)}</span>
     </button>
   );
 }
@@ -300,23 +305,23 @@ function NewPrModal({ start, prs, onClose, onShow, onCreate }: { start: string; 
   const already = prs.find((p) => p.head === from && (p.state === 'open' || p.state === 'draft'));
   const list = b ? logOf(b).slice(0, b.ahead).map((c): [string, string, string] => [c.sha, c.subject, c.when]) : [];
   const blocked = self
-    ? `${from} can't merge into itself: pick another branch to merge into.`
+    ? t("{branch} can't merge into itself: pick another branch to merge into.", { branch: from })
     : b?.push && b.ahead - b.push <= 0 && to === b.base
-      ? `Push commits to ${from} before opening a pull request.`
+      ? t("Push commits to {branch} before opening a pull request.", { branch: from })
       : !b?.ahead
-        ? `${from} has no commits that ${to} doesn't have.`
+        ? t("{branch} has no commits that {base} doesn't have.", { branch: from, base: to })
         : undefined;
   return (
     <Modal
-      title="New pull request"
-      sub="AI writes its title and description from the changes."
+      title={t("New pull request")}
+      sub={t("AI writes its title and description from the changes.")}
       onClose={onClose}
       width={580}
       footer={
         <>
           <button className="btn btn-md btn-primary" disabled={!!already || !!blocked} onClick={() => onCreate(from, to)}>
             <Icon name="sparkle" size={13} />
-            Open pull request
+            {t("Open pull request")}
           </button>
         </>
       }
@@ -324,35 +329,35 @@ function NewPrModal({ start, prs, onClose, onShow, onCreate }: { start: string; 
       <div className="pr-new">
         <div className="pr-from-to">
           <div className="field">
-            <label htmlFor="pr-from">From</label>
-            <Choice id="pr-from" className="select menu-select mono" label="From" value={from} options={branchOptions(branches, null)} onChange={(v) => { setFrom(v); setPicked(null); }} />
+            <label htmlFor="pr-from">{t("pr|From")}</label>
+            <Choice id="pr-from" className="select menu-select mono" label={t("pr|From")} value={from} options={branchOptions(branches, null)} onChange={(v) => { setFrom(v); setPicked(null); }} />
           </div>
           <span className="pr-arrow" aria-hidden="true">→</span>
           <div className="field">
-            <label htmlFor="pr-to">To</label>
-            <Choice id="pr-to" className="select menu-select mono" label="To" value={to} options={branchOptions(branches, from)} onChange={setPicked} />
+            <label htmlFor="pr-to">{t("pr|To")}</label>
+            <Choice id="pr-to" className="select menu-select mono" label={t("pr|To")} value={to} options={branchOptions(branches, from)} onChange={setPicked} />
           </div>
         </div>
         {already ? (
           <div className="pr-already">
-            <span>#{already.number} is already open from <span className="mono">{from}</span> into <span className="mono">{already.base}</span>. Commits you push to it show there.</span>
-            <button className="btn btn-sm" onClick={() => onShow(already.number)}>Show #{already.number}</button>
+            <span>{tx("#{number} is already open from {branch} into {base}. Commits you push to it show there.", { number: already.number, branch: <span className="mono">{from}</span>, base: <span className="mono">{already.base}</span> })}</span>
+            <button className="btn btn-sm" onClick={() => onShow(already.number)}>{t("Show #{number}", { number: already.number })}</button>
           </div>
         ) : blocked ? (
           <div className="err-box warn">{blocked}</div>
         ) : (
           <div className="pr-preview">
             <div className="pr-preview-head">
-              <span className="label">{plural(b.ahead, 'commit')}</span>
+              <span className="label">{tn(b.ahead, "{n} commit", "{n} commits")}</span>
             </div>
-            {list.slice(0, COMMITS_SHOWN).map(([sha, subject, when]) => (
+            {list.slice(0, COMMITS_SHOWN).map(([sha, subject, at]) => (
               <div key={sha} className="pr-preview-row">
                 <span className="mono faint">{sha}</span>
                 <span className="ellipsis">{subject}</span>
-                <span className="mono faint">{when}</span>
+                <span className="mono faint">{when(at)}</span>
               </div>
             ))}
-            {b.ahead > COMMITS_SHOWN && <span className="pr-preview-more">and {plural(b.ahead - COMMITS_SHOWN, 'more commit')}</span>}
+            {b.ahead > COMMITS_SHOWN && <span className="pr-preview-more">{tn(b.ahead - COMMITS_SHOWN, "and {n} more commit", "and {n} more commits")}</span>}
           </div>
         )}
       </div>
@@ -408,20 +413,20 @@ function Detail({ p, set }: { p: Pr; set: (f: (p: Pr) => Pr) => void }) {
           later(900, () => {
             setBusy(undefined);
             set((x) => ({ ...x, state: 'merged', ago: 'just now' }));
-            flash(`Merged #${p.number}`);
+            flash(t("Merged #{number}", { number: p.number }));
           });
         }}
       >
         {busy === 'merge' && <span className="spinner" />}
-        {busy === 'merge' ? `Merging into ${p.base}…` : `Merge into ${p.base}`}
+        {busy === 'merge' ? t("Merging into {branch}…", { branch: p.base }) : t("Merge into {branch}", { branch: p.base })}
       </button>
     ) : open && p.conflict ? (
       <button className="btn btn-primary btn-sm" onClick={() => openBranch(p.head)}>
         <Icon name="sparkle" size={12} />
-        Resolve conflicts with AI
+        {t("Resolve conflicts with AI")}
       </button>
     ) : p.state === 'closed' ? (
-      <button className="btn btn-primary btn-sm" onClick={() => { set((x) => ({ ...x, state: 'open' })); flash(`Reopened #${p.number}`); }}>Reopen</button>
+      <button className="btn btn-primary btn-sm" onClick={() => { set((x) => ({ ...x, state: 'open' })); flash(t("Reopened #{number}", { number: p.number })); }}>{t("Reopen")}</button>
     ) : null;
 
   return (
@@ -430,14 +435,14 @@ function Detail({ p, set }: { p: Pr; set: (f: (p: Pr) => Pr) => void }) {
         <div className="pr-strip-top">
           {editing ? (
             <div className="field grow">
-              <label htmlFor="pr-title">Title</label>
+              <label htmlFor="pr-title">{t("Title")}</label>
               <input id="pr-title" className="input" value={title} onChange={(e) => setTitle(e.target.value)} />
             </div>
           ) : (
             <div className="pr-title">
               <h1>{p.title}</h1>
               {open && (
-                <button className="btn btn-ghost btn-icon btn-sm pr-wide" aria-label="Edit title and description" onClick={() => startEdit()}>
+                <button className="btn btn-ghost btn-icon btn-sm pr-wide" aria-label={t("Edit title and description")} onClick={() => startEdit()}>
                   <Icon name="edit" size={13} />
                 </button>
               )}
@@ -447,44 +452,44 @@ function Detail({ p, set }: { p: Pr; set: (f: (p: Pr) => Pr) => void }) {
             <span className="mono faint">#{p.number}</span>
             <span className="pr-meta-by">
               <Avatar name={p.author} size={16} />
-              {p.mine ? 'Opened by you' : `Opened by ${p.author}`} · updated {p.ago}
+              {p.mine ? t("Opened by you · updated {ago}", { ago: when(p.ago) }) : t("Opened by {author} · updated {ago}", { author: p.author, ago: when(p.ago) })}
             </span>
           </div>
           <span className="grow" />
           <div className="pr-actions">
-            {open && <button className="btn btn-sm" aria-expanded={reviewOpen} onClick={() => setReviewOpen(!reviewOpen)}>Review</button>}
+            {open && <button className="btn btn-sm" aria-expanded={reviewOpen} onClick={() => setReviewOpen(!reviewOpen)}>{t("Review")}</button>}
             {open && (
               <button className="btn btn-sm" disabled={busy === 'gen'} onClick={gen}>
                 <Busy on={busy === 'gen'}><Icon name="sparkle" size={12} /></Busy>
-                Rewrite with AI
+                {t("Rewrite with AI")}
               </button>
             )}
-            <button className="btn btn-sm pr-wide" onClick={() => flash(`Opens #${p.number} on ${HOST}`)}>
+            <button className="btn btn-sm pr-wide" onClick={() => flash(t("Opens #{number} on {host}", { number: p.number, host: HOST }))}>
               <Icon name="external" size={12} />
-              Open on {HOST}
+              {t("Open on {host}", { host: HOST })}
             </button>
             {open && (
-              <button className="btn btn-sm btn-icon btn-danger pr-wide" aria-label="Close pull request" title="Close pull request" onClick={() => setConfirmClose(true)}>
+              <button className="btn btn-sm btn-icon btn-danger pr-wide" aria-label={t("Close pull request")} title={t("Close pull request")} onClick={() => setConfirmClose(true)}>
                 <Icon name="prClosed" size={14} />
               </button>
             )}
             {/* Narrow, the rest goes in a menu. */}
-            <button className="btn btn-sm btn-icon pr-narrow" aria-label="More actions" aria-haspopup="menu" aria-expanded={!!more.at} onClick={(e) => more.toggle(e, true)}>
+            <button className="btn btn-sm btn-icon pr-narrow" aria-label={t("More actions")} aria-haspopup="menu" aria-expanded={!!more.at} onClick={(e) => more.toggle(e, true)}>
               <Icon name="more" size={14} />
             </button>
             {more.at && (
               <Menu
                 {...more.at}
                 alignRight
-                label="More actions"
+                label={t("More actions")}
                 onClose={more.close}
                 items={[
-                  { id: 'open', label: `Open on ${HOST}`, icon: 'external', run: () => flash(`Opens #${p.number} on ${HOST}`) },
+                  { id: 'open', label: t("Open on {host}", { host: HOST }), icon: 'external', run: () => flash(t("Opens #{number} on {host}", { number: p.number, host: HOST })) },
                   ...(open
                     ? ([
-                        { id: 'edit', label: 'Edit title and description', icon: 'edit', run: () => startEdit() },
+                        { id: 'edit', label: t("Edit title and description"), icon: 'edit', run: () => startEdit() },
                         'sep',
-                        { id: 'close', label: 'Close pull request', icon: 'prClosed', danger: true, run: () => setConfirmClose(true) },
+                        { id: 'close', label: t("Close pull request"), icon: 'prClosed', danger: true, run: () => setConfirmClose(true) },
                       ] as MenuItem[])
                     : []),
                 ]}
@@ -506,35 +511,35 @@ function Detail({ p, set }: { p: Pr; set: (f: (p: Pr) => Pr) => void }) {
 
       {confirmClose && (
         <Modal
-          title={`Close #${p.number}?`}
+          title={t("Close #{number}?", { number: p.number })}
           onClose={() => setConfirmClose(false)}
           footer={
             <>
-              <button className="btn btn-md" autoFocus onClick={() => setConfirmClose(false)}>Back</button>
-              <button className="btn btn-md btn-danger" onClick={() => { set((x) => ({ ...x, state: 'closed' })); setConfirmClose(false); flash(`Closed #${p.number}`); }}>
-                {deleteBranch ? 'Close and delete branch' : 'Close without merging'}
+              <button className="btn btn-md" autoFocus onClick={() => setConfirmClose(false)}>{t("Back")}</button>
+              <button className="btn btn-md btn-danger" onClick={() => { set((x) => ({ ...x, state: 'closed' })); setConfirmClose(false); flash(t("Closed #{number}", { number: p.number })); }}>
+                {deleteBranch ? t("Close and delete branch") : t("Close without merging")}
               </button>
             </>
           }
         >
           <p style={{ margin: 0, lineHeight: 1.55 }}>
             {deleteBranch ? (
-              <>Abandons the pull request on {HOST} and deletes <span className="mono">{p.head}</span> here and on origin, with its worktree. Commits not merged elsewhere are lost.</>
+              tx("Abandons the pull request on {host} and deletes {branch} here and on origin, with its worktree. Commits not merged elsewhere are lost.", { host: HOST, branch: <span className="mono">{p.head}</span> })
             ) : (
-              <>Abandons the pull request on {HOST}. The branch <span className="mono">{p.head}</span> and its commits stay, and you can reopen it later.</>
+              tx("Abandons the pull request on {host}. The branch {branch} and its commits stay, and you can reopen it later.", { host: HOST, branch: <span className="mono">{p.head}</span> })
             )}
           </p>
           <label className="check" style={{ marginTop: 12 }}>
             <input type="checkbox" checked={deleteBranch} onChange={() => setDeleteBranch(!deleteBranch)} />
-            <span>Also delete <span className="mono">{p.head}</span>, locally and on origin</span>
+            <span>{tx("Also delete {branch}, locally and on origin", { branch: <span className="mono">{p.head}</span> })}</span>
           </label>
         </Modal>
       )}
 
       {retarget && (
         <Modal
-          title={`Change #${p.number}'s target to ${retarget}?`}
-          sub={<>From <span className="mono">{p.base}</span> to <span className="mono">{retarget}</span> on {HOST}.</>}
+          title={t("Change #{number}'s target to {branch}?", { number: p.number, branch: retarget })}
+          sub={tx("From {base} to {branch} on {host}.", { base: <span className="mono">{p.base}</span>, branch: <span className="mono">{retarget}</span>, host: HOST })}
           onClose={() => setRetarget(null)}
           width={480}
           footer={
@@ -547,7 +552,7 @@ function Detail({ p, set }: { p: Pr; set: (f: (p: Pr) => Pr) => void }) {
                   later(700, () => {
                     setBusy(undefined);
                     set((x) => ({ ...x, base: retarget }));
-                    flash(`#${p.number} now merges into ${retarget}`);
+                    flash(t("#{number} now merges into {branch}", { number: p.number, branch: retarget }));
                     setRetarget(null);
                     // Rewritten into the editor: saved only once looked at.
                     if (rewriteIt) gen();
@@ -555,7 +560,7 @@ function Detail({ p, set }: { p: Pr; set: (f: (p: Pr) => Pr) => void }) {
                 }}
               >
                 {busy === 'move' && <span className="spinner" />}
-                Change target
+                {t("Change target")}
               </button>
             </>
           }
@@ -563,8 +568,8 @@ function Detail({ p, set }: { p: Pr; set: (f: (p: Pr) => Pr) => void }) {
           <label className="check pr-rewrite">
             <input type="checkbox" checked={rewriteIt} onChange={() => setRewriteIt(!rewriteIt)} />
             <span>
-              Rewrite the title and description with AI
-              <small>They were written from the changes against {p.base}. You see the new ones before they are saved.</small>
+              {t("Rewrite the title and description with AI")}
+              <small>{t("They were written from the changes against {base}. You see the new ones before they are saved.", { base: p.base })}</small>
             </span>
           </label>
         </Modal>
@@ -576,11 +581,11 @@ function Detail({ p, set }: { p: Pr; set: (f: (p: Pr) => Pr) => void }) {
         </div>
       )}
 
-      <div className="pr-tabs" role="tablist" aria-label="Show">
+      <div className="pr-tabs" role="tablist" aria-label={t("Show")}>
         {(['conversation', 'files'] as View[]).map((v) => (
           <button key={v} role="tab" aria-selected={view === v} onClick={() => { setView(v); setFocus(null); }}>
             <Icon name={v === 'files' ? 'file' : 'comment'} size={13} />
-            {v === 'files' ? 'Files changed' : 'Conversation'}
+            {v === 'files' ? t("Files changed") : t("Conversation")}
             <span className="faint mono">{v === 'files' ? p.files.length : p.threads.length}</span>
           </button>
         ))}
@@ -590,40 +595,40 @@ function Detail({ p, set }: { p: Pr; set: (f: (p: Pr) => Pr) => void }) {
 
       {view === 'conversation' && (
         <div className="pr-conv" data-stacked={short || undefined}>
-          <section className="pr-desc" aria-label="Description">
+          <section className="pr-desc" aria-label={t("Description")}>
             <div className="pr-sec-head">
-              <h2>Description</h2>
+              <h2>{t("Description")}</h2>
               <span className="grow" />
               {open && !editing && (
                 <button className="btn btn-sm btn-ghost" onClick={() => startEdit()}>
                   <Icon name="edit" size={12} />
-                  Edit
+                  {t("Edit")}
                 </button>
               )}
             </div>
             {editing ? (
               <div className="col">
-                <label htmlFor="pr-body" className="sr-only">Description</label>
+                <label htmlFor="pr-body" className="sr-only">{t("Description")}</label>
                 <textarea id="pr-body" className="textarea mono" rows={14} style={{ fontSize: 12.5 }} value={body} onChange={(e) => setBody(e.target.value)} />
                 <div className="row wrap">
                   <span className="grow" />
-                  <button className="btn" onClick={() => setEditing(false)}>Cancel</button>
-                  <button className="btn btn-primary" disabled={!title.trim()} onClick={() => { set((x) => ({ ...x, title, body })); setEditing(false); flash(`Saved to ${HOST}`); }}>Save to {HOST}</button>
+                  <button className="btn" onClick={() => setEditing(false)}>{t("Cancel")}</button>
+                  <button className="btn btn-primary" disabled={!title.trim()} onClick={() => { set((x) => ({ ...x, title, body })); setEditing(false); flash(t("Saved to {host}", { host: HOST })); }}>{t("Save to {host}", { host: HOST })}</button>
                 </div>
               </div>
             ) : p.body ? (
               <div className="pr-body"><Markdown text={p.body} /></div>
             ) : (
-              <span className="muted">No description.</span>
+              <span className="muted">{t("No description.")}</span>
             )}
           </section>
 
-          <section className="pr-talk" aria-label="Conversation">
+          <section className="pr-talk" aria-label={t("Conversation")}>
             <div className="pr-sec-head">
-              <h2>Conversation</h2>
-              <span className="hint">{p.threads.length ? `${unresolved} unresolved of ${p.threads.length}` : ''}</span>
+              <h2>{t("Conversation")}</h2>
+              <span className="hint">{p.threads.length ? tn(unresolved, "{n} unresolved of {total}", "{n} unresolved of {total}", { total: p.threads.length }) : ''}</span>
               <span className="grow" />
-              <Seg label="Show" value={filter} onChange={setFilter} options={[['all', 'All'], ['open', 'Unresolved']]} />
+              <Seg label={t("Show")} value={filter} onChange={setFilter} options={[['all', t("conversations|All")], ['open', t("Unresolved")]]} />
             </div>
             {threads.length > 0 && (
               <div className="pr-rail">
@@ -634,7 +639,7 @@ function Detail({ p, set }: { p: Pr; set: (f: (p: Pr) => Pr) => void }) {
                 ))}
               </div>
             )}
-            {threads.length === 0 && <span className="muted">{p.threads.length === 0 ? 'No comments yet.' : 'Every conversation is resolved.'}</span>}
+            {threads.length === 0 && <span className="muted">{p.threads.length === 0 ? t("No comments yet.") : t("Every conversation is resolved.")}</span>}
             <div className="pr-talk-new">
               <NewComment onSend={(text) => set((x) => ({ ...x, threads: [...x.threads, { id: `n${Date.now()}`, resolvable: false, resolved: false, comments: [say(`n${Date.now()}`, LOGIN, text, 'just now')] }] }))} />
             </div>
@@ -646,8 +651,8 @@ function Detail({ p, set }: { p: Pr; set: (f: (p: Pr) => Pr) => void }) {
 }
 
 const CHECK_ORDER = { fail: 0, run: 1, wait: 2, pass: 3 };
-const CHECK_WORD = { pass: 'Passed', fail: 'Failed', run: 'Running', wait: 'Waiting' };
-const VOTE_WORD = { approve: 'Approved', changes: 'Changes requested', comment: 'Commented', pending: 'Review requested' };
+const checkWord = (s: Check['status']) => ({ pass: t("check|Passed"), fail: t("check|Failed"), run: t("check|Running"), wait: t("check|Waiting") })[s];
+const voteWord = (v: Vote) => ({ approve: t("Approved"), changes: t("Changes requested"), comment: t("Commented"), pending: t("Review requested") })[v];
 type Gate = { key: 'checks' | 'review' | 'talk'; label: string; value: ReactNode; state: 'pass' | 'fail' | 'wait'; running?: boolean };
 
 /** The pull request as a line of the branch map: its branch's box, a station for each gate it passes (checks, review,
@@ -676,20 +681,20 @@ function PrLine({ p, action, onBase, onUnresolved }: { p: Pr; action: ReactNode;
   const unresolved = p.threads.filter((t) => t.resolvable && !t.resolved).length;
   const checks = [...p.checks].sort((a, b) => CHECK_ORDER[a.status] - CHECK_ORDER[b.status]);
   const sentence =
-    p.state === 'merged' ? `Merged into ${p.base}.`
-    : p.state === 'closed' ? 'Closed without merging.'
-    : p.conflict ? `Conflicts with ${p.base}: resolve them on ${p.head} to merge it.`
-    : failing ? `${plural(failing, 'check')} failing.`
-    : waits ? `Merge waits for ${plural(waits, 'check')} still running.`
-    : p.state === 'draft' ? `A draft: mark it ready for review on ${HOST} to merge it.`
-    : asked.length ? `${asked.join(', ')} asked for changes.`
-    : approvals ? `Ready to merge into ${p.base}.`
-    : p.reviewers.length ? 'Waiting for a review.'
-    : 'No review asked for yet.';
+    p.state === 'merged' ? t("Merged into {base}.", { base: p.base })
+    : p.state === 'closed' ? t("Closed without merging.")
+    : p.conflict ? t("Conflicts with {base}: resolve them on {branch} to merge it.", { base: p.base, branch: p.head })
+    : failing ? tn(failing, "{n} check failing.", "{n} checks failing.")
+    : waits ? tn(waits, "Merge waits for {n} check still running.", "Merge waits for {n} checks still running.")
+    : p.state === 'draft' ? t("A draft: mark it ready for review on {host} to merge it.", { host: HOST })
+    : asked.length ? tn(asked.length, "{names} asked for changes.", "{names} asked for changes.", { names: names(asked) })
+    : approvals ? t("Ready to merge into {base}.", { base: p.base })
+    : p.reviewers.length ? t("Waiting for a review.")
+    : t("No review asked for yet.");
   const gates: Gate[] = [
-    ...(p.checks.length ? [{ key: 'checks', label: 'Checks', value: <>{passed}<small>/{p.checks.length}</small></>, state: failing ? 'fail' : waits ? 'wait' : 'pass', running: waits > 0 } as Gate] : []),
-    { key: 'review', label: 'Review', value: <>{approvals}<small>/{p.reviewers.length}</small></>, state: asked.length ? 'fail' : approvals ? 'pass' : 'wait' },
-    { key: 'talk', label: 'Unresolved', value: unresolved, state: unresolved ? 'wait' : 'pass' },
+    ...(p.checks.length ? [{ key: 'checks', label: t("Checks"), value: <>{passed}<small>/{p.checks.length}</small></>, state: failing ? 'fail' : waits ? 'wait' : 'pass', running: waits > 0 } as Gate] : []),
+    { key: 'review', label: t("noun|Review"), value: <>{approvals}<small>/{p.reviewers.length}</small></>, state: asked.length ? 'fail' : approvals ? 'pass' : 'wait' },
+    { key: 'talk', label: t("Unresolved"), value: unresolved, state: unresolved ? 'wait' : 'pass' },
   ];
   const merged = p.state === 'merged';
   const shut = p.state === 'closed';
@@ -707,7 +712,7 @@ function PrLine({ p, action, onBase, onUnresolved }: { p: Pr; action: ReactNode;
           <span className="mono ellipsis" title={p.head}>{kind ? p.head.slice(kind.length + 1) : p.head}</span>
         </span>
         {bv && bv.base === p.base && bv.behind > 0 && (
-          <span className="pr-chip mono" title={`${plural(bv.behind, 'commit')} of ${p.base} not in ${p.head} yet`}>
+          <span className="pr-chip mono" title={tn(bv.behind, "{n} commit of {base} not in {branch} yet", "{n} commits of {base} not in {branch} yet", { base: p.base, branch: p.head })}>
             <span className="c-del">↓{bv.behind}</span>
           </span>
         )}
@@ -719,7 +724,7 @@ function PrLine({ p, action, onBase, onUnresolved }: { p: Pr; action: ReactNode;
             <button
               className="pr-gate"
               aria-expanded={g.key === 'talk' ? undefined : pop === g.key}
-              aria-label={g.key === 'talk' ? `${plural(unresolved, 'unresolved conversation')}, show them` : undefined}
+              aria-label={g.key === 'talk' ? tn(unresolved, "{n} unresolved conversation, show it", "{n} unresolved conversations, show them") : undefined}
               onClick={() => (g.key === 'talk' ? onUnresolved() : setPop(pop === g.key ? null : g.key))}
             >
               <span className="pr-stn" data-state={g.state === 'pass' ? 'pass' : g.state === 'fail' ? 'fail' : i === reach ? 'now' : undefined} />
@@ -728,14 +733,14 @@ function PrLine({ p, action, onBase, onUnresolved }: { p: Pr; action: ReactNode;
               {g.running && <span className="pulse pr-check-dot run" />}
             </button>
             {pop === 'checks' && g.key === 'checks' && (
-              <div className="pr-pop" role="group" aria-label="Checks">
+              <div className="pr-pop" role="group" aria-label={t("Checks")}>
                 <ul className="pr-status-list">
                   {checks.map((c) => (
                     <li key={c.name}>
-                      <button className="pr-status-row" title="Open its logs" onClick={() => setPop(null)}>
+                      <button className="pr-status-row" title={t("Open its logs")} onClick={() => setPop(null)}>
                         <span className={`pulse pr-check-dot ${c.status}`} />
                         <span className="grow ellipsis">{c.name}</span>
-                        <span className={c.status === 'fail' ? 'c-del' : 'muted'}>{CHECK_WORD[c.status]}</span>
+                        <span className={c.status === 'fail' ? 'c-del' : 'muted'}>{checkWord(c.status)}</span>
                         <Icon name="external" size={11} className="faint" />
                       </button>
                     </li>
@@ -744,9 +749,9 @@ function PrLine({ p, action, onBase, onUnresolved }: { p: Pr; action: ReactNode;
               </div>
             )}
             {pop === 'review' && g.key === 'review' && (
-              <div className="pr-pop" role="group" aria-label="Reviewers">
+              <div className="pr-pop" role="group" aria-label={t("Reviewers")}>
                 {p.reviewers.length === 0 ? (
-                  <span className="hint">No reviewers yet.</span>
+                  <span className="hint">{t("No reviewers yet.")}</span>
                 ) : (
                   <ul className="pr-status-list">
                     {p.reviewers.map((r) => (
@@ -755,7 +760,7 @@ function PrLine({ p, action, onBase, onUnresolved }: { p: Pr; action: ReactNode;
                         <span className="grow ellipsis">{r.login}</span>
                         <span className={r.vote === 'changes' ? 'c-warn' : r.vote === 'approve' ? 'c-current' : 'faint'}>
                           {r.vote === 'approve' && <Icon name="check" size={11} />}
-                          {VOTE_WORD[r.vote]}
+                          {voteWord(r.vote)}
                         </span>
                       </li>
                     ))}
@@ -780,7 +785,7 @@ function PrLine({ p, action, onBase, onUnresolved }: { p: Pr; action: ReactNode;
 /** The base on the line, a branch picker while it is open: MenuChoice with className pr-base-pick. */
 function BasePick({ head, base, onPick }: { head: string; base: string; onPick: (b: string) => void }) {
   const { branches } = useDemo();
-  return <Choice className="pr-base-pick" label={`Merges into ${base}: change it`} value={base} options={branchOptions(branches, head)} onChange={(b) => b !== base && onPick(b)} />;
+  return <Choice className="pr-base-pick" label={t("Merges into {base}: change it", { base })} value={base} options={branchOptions(branches, head)} onChange={(b) => b !== base && onPick(b)} />;
 }
 
 /** Files changed: the list, then the picked file's diff with the conversations on its lines under them. */
@@ -793,7 +798,7 @@ function PrFiles({ p, focus, setThread }: { p: Pr; focus: Thread | null; setThre
   useEffect(() => {
     if (focus) document.getElementById(`pr-thread-${focus.id}`)?.scrollIntoView({ block: 'center' });
   }, []);
-  if (!f) return <EmptyState icon="pr" title="No changes">This pull request changes no files.</EmptyState>;
+  if (!f) return <EmptyState icon="pr" title={t("No changes")}>{t("This pull request changes no files.")}</EmptyState>;
   const here = p.threads.filter((t) => t.path === f.path);
   // Numbered rows: old and new line numbers, as DiffView counts them from the hunk's start.
   let [o, n] = [f.start, f.start];
@@ -830,8 +835,8 @@ function PrFiles({ p, focus, setThread }: { p: Pr; focus: Thread | null; setThre
   const cut = f.path.lastIndexOf('/');
   const ln = { '--ln': String(Math.max(o, n) - 1).length } as CSSProperties;
   return (
-    <section className="pr-files" aria-label="Files changed">
-      <nav className="pr-files-list" aria-label="Changed files">
+    <section className="pr-files" aria-label={t("Files changed")}>
+      <nav className="pr-files-list" aria-label={t("Changed files")}>
         {p.files.map((x) => {
           const [add, del] = nums(x);
           const threads = p.threads.filter((t) => t.path === x.path).length;
@@ -843,7 +848,7 @@ function PrFiles({ p, focus, setThread }: { p: Pr; focus: Thread | null; setThre
                 <span>{x.path.slice(c + 1)}</span> <span className="faint" style={{ fontSize: 11.5 }}>{x.path.slice(0, Math.max(c, 0))}</span>
               </span>
               {threads > 0 && (
-                <span className="pr-file-threads" aria-label={plural(threads, 'conversation')}>
+                <span className="pr-file-threads" aria-label={tn(threads, "{n} conversation", "{n} conversations")}>
                   <Icon name="comment" size={11} />
                   {threads}
                 </span>
@@ -862,15 +867,15 @@ function PrFiles({ p, focus, setThread }: { p: Pr; focus: Thread | null; setThre
             <span className="faint">{f.path.slice(0, cut + 1)}</span>
             <b>{f.path.slice(cut + 1)}</b>
           </span>
-          <span className="hint ellipsis hide-narrow">Click a line number to comment</span>
-          <Seg label="Diff mode" value={mode} onChange={setMode} options={[['unified', 'Unified'], ['split', 'Split']]} />
+          <span className="hint ellipsis hide-narrow">{t("Click a line number to comment")}</span>
+          <Seg label={t("Diff mode")} value={mode} onChange={setMode} options={[['unified', t("Unified")], ['split', t("Split")]]} />
         </div>
         {elsewhere.length > 0 && (
           <div className="pr-elsewhere">
             {elsewhere.map((t) => <ThreadView key={t.id} t={t} set={(g) => setThread(t.id, g)} />)}
           </div>
         )}
-        <div className="diff" onClick={(e) => (e.target as HTMLElement).closest('.ln') && flash(`In the app, a click on a line number comments on that line, posted to ${HOST}`)}>
+        <div className="diff" onClick={(e) => (e.target as HTMLElement).closest('.ln') && flash(t("In the app, a click on a line number comments on that line, posted to {host}", { host: HOST }))}>
           <div className="diff-pane">
             <div className="diff-pane-scroll">
               {mode === 'split' ? (
@@ -933,11 +938,11 @@ function ReviewForm({ p, set, onDone }: { p: Pr; set: (f: (p: Pr) => Pr) => void
   const later = useLater();
   // GitHub refuses votes from a PR's author.
   const opts: [Exclude<Vote, 'pending'>, string, string][] = p.mine
-    ? [['comment', 'Comment', 'General feedback, no explicit approval.']]
+    ? [['comment', t("Comment"), t("General feedback, no explicit approval.")]]
     : [
-        ['comment', 'Comment', 'General feedback, no explicit approval.'],
-        ['approve', 'Approve', 'Ready to merge.'],
-        ['changes', 'Request changes', 'Must be addressed before merging.'],
+        ['comment', t("Comment"), t("General feedback, no explicit approval.")],
+        ['approve', t("Approve"), t("Ready to merge.")],
+        ['changes', t("Request changes"), t("Must be addressed before merging.")],
       ];
   const [vote, setVote] = useState(opts[0][0]);
   const [text, setText] = useState('');
@@ -946,23 +951,23 @@ function ReviewForm({ p, set, onDone }: { p: Pr; set: (f: (p: Pr) => Pr) => void
     set((x) => ({
       ...x,
       reviewers: [...x.reviewers.filter((r) => r.login !== LOGIN), { login: LOGIN, vote }],
-      threads: [...x.threads, { id: `r${Date.now()}`, review: vote, resolvable: false, resolved: false, comments: [say(`r${Date.now()}`, LOGIN, text.trim() || { approve: 'Approved.', changes: 'Changes requested.', comment: '' }[vote], 'just now')] }],
+      threads: [...x.threads, { id: `r${Date.now()}`, review: vote, resolvable: false, resolved: false, comments: [say(`r${Date.now()}`, LOGIN, text.trim() || { approve: t("Approved."), changes: t("Changes requested."), comment: '' }[vote], 'just now')] }],
     }));
-    flash(`Review posted to ${HOST}`);
+    flash(t("Review posted to {host}", { host: HOST }));
     onDone();
   };
   return (
-    <section aria-label="Submit review" className="col card" style={{ padding: 16, gap: 12 }}>
+    <section aria-label={t("Submit review")} className="col card" style={{ padding: 16, gap: 12 }}>
       <div className="row wrap" style={{ margin: '0 0 4px', alignItems: 'baseline', rowGap: 2 }}>
-        <h2 className="grow" style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>Submit review</h2>
-        <span className="hint">Posted to {HOST} as a review</span>
+        <h2 className="grow" style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>{t("Submit review")}</h2>
+        <span className="hint">{t("Posted to {host} as a review", { host: HOST })}</span>
       </div>
       <div className="field">
-        <label htmlFor="pr-review-text">Summary <span className="faint" style={{ fontWeight: 400 }}>optional</span></label>
-        <textarea id="pr-review-text" className="textarea" rows={3} placeholder="Overall feedback for the author…" value={text} onChange={(e) => setText(e.target.value)} />
+        <label htmlFor="pr-review-text">{t("Summary")} <span className="faint" style={{ fontWeight: 400 }}>{t("optional")}</span></label>
+        <textarea id="pr-review-text" className="textarea" rows={3} placeholder={t("Overall feedback for the author…")} value={text} onChange={(e) => setText(e.target.value)} />
       </div>
       <fieldset className="col" style={{ margin: 0, padding: 0, border: 0, gap: 6 }}>
-        <legend className="muted" style={{ fontSize: 12, fontWeight: 500, padding: '0 0 6px' }}>Review type</legend>
+        <legend className="muted" style={{ fontSize: 12, fontWeight: 500, padding: '0 0 6px' }}>{t("Review type")}</legend>
         {opts.map(([v, t, s]) => (
           <button key={v} type="button" className="radio-card" aria-pressed={vote === v} onClick={() => setVote(v)}>
             <span className="radio-dot" />
@@ -973,7 +978,7 @@ function ReviewForm({ p, set, onDone }: { p: Pr; set: (f: (p: Pr) => Pr) => void
           </button>
         ))}
       </fieldset>
-      {p.mine && <span className="hint">You opened this pull request, so {HOST} only lets you comment on it.</span>}
+      {p.mine && <span className="hint">{t("You opened this pull request, so {host} only lets you comment on it.", { host: HOST })}</span>}
       <div className="row wrap" style={{ margin: 0 }}>
         <button
           className="btn"
@@ -982,32 +987,32 @@ function ReviewForm({ p, set, onDone }: { p: Pr; set: (f: (p: Pr) => Pr) => void
             setDrafting(true);
             later(1100, () => {
               setDrafting(false);
-              setText(p.conflict ? 'The streaming reads well. It conflicts with main in the terminal pane, so it needs a rebase before it can go in.' : 'Small, focused change with tests. One question inline about tags; otherwise good to go.');
+              setText(p.conflict ? t("The streaming reads well. It conflicts with main in the terminal pane, so it needs a rebase before it can go in.") : t("Small, focused change with tests. One question inline about tags; otherwise good to go."));
             });
           }}
         >
           <Busy on={drafting}><Icon name="sparkle" size={12} className="c-acc" /></Busy>
-          Draft with AI
+          {t("Draft with AI")}
         </button>
         <span className="grow" />
-        <button className="btn" onClick={onDone}>Cancel</button>
-        <button className="btn btn-primary" disabled={vote === 'comment' && !text.trim()} onClick={submit}>Submit review</button>
+        <button className="btn" onClick={onDone}>{t("Cancel")}</button>
+        <button className="btn btn-primary" disabled={vote === 'comment' && !text.trim()} onClick={submit}>{t("Submit review")}</button>
       </div>
     </section>
   );
 }
 
 /** `inline`: drawn in the diff under its line, so without its file and code. `onShowCode` opens it in the files view. */
-function ThreadView({ t, set, inline, onShowCode }: { t: Thread; set: (f: (t: Thread) => Thread) => void; inline?: boolean; onShowCode?: () => void }) {
+function ThreadView({ t: th, set, inline, onShowCode }: { t: Thread; set: (f: (t: Thread) => Thread) => void; inline?: boolean; onShowCode?: () => void }) {
   const later = useLater();
-  const [open, setOpen] = useState(!t.resolved);
+  const [open, setOpen] = useState(!th.resolved);
   const [draft, setDraft] = useState('');
   const [picker, setPicker] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [drafting, setDrafting] = useState(false);
-  useEffect(() => setOpen(!t.resolved), [t.resolved]);
-  const first = t.comments[0];
-  const where = t.path ? `${t.path}${t.line ? `:${t.line}` : ''}` : null;
+  useEffect(() => setOpen(!th.resolved), [th.resolved]);
+  const first = th.comments[0];
+  const where = th.path ? `${th.path}${th.line ? `:${th.line}` : ''}` : null;
   const setComment = (id: string, f: (c: Comment) => Comment) => set((x) => ({ ...x, comments: x.comments.map((c) => (c.id === id ? f(c) : c)) }));
   const react = (id: string, content: string, add: boolean) =>
     setComment(id, (c) => {
@@ -1019,11 +1024,11 @@ function ThreadView({ t, set, inline, onShowCode }: { t: Thread; set: (f: (t: Th
 
   if (!open) {
     return (
-      <article id={`pr-thread-${t.id}`} className="thread row" style={{ padding: '8px 14px', gap: 10 }}>
-        <span className="tag">Resolved</span>
+      <article id={`pr-thread-${th.id}`} className="thread row" style={{ padding: '8px 14px', gap: 10 }}>
+        <span className="tag">{t("Resolved")}</span>
         {where && !inline && <span className="mono faint" style={{ fontSize: 11.5 }}>{where}</span>}
         <span className="ellipsis grow muted">{first ? `${first.author}: ${first.body}` : ''}</span>
-        <button className="btn btn-sm" onClick={() => setOpen(true)}>Show</button>
+        <button className="btn btn-sm" onClick={() => setOpen(true)}>{t("Show")}</button>
       </article>
     );
   }
@@ -1033,7 +1038,7 @@ function ThreadView({ t, set, inline, onShowCode }: { t: Thread; set: (f: (t: Th
     setDraft('');
   };
   return (
-    <article id={`pr-thread-${t.id}`} className="thread">
+    <article id={`pr-thread-${th.id}`} className="thread">
       {where && !inline && (
         <>
           <div className="thread-file">
@@ -1042,43 +1047,43 @@ function ThreadView({ t, set, inline, onShowCode }: { t: Thread; set: (f: (t: Th
             {onShowCode && (
               <button className="btn btn-ghost btn-sm" onClick={onShowCode}>
                 <Icon name="file" size={11} />
-                Show in code
+                {t("Show in code")}
               </button>
             )}
           </div>
-          {t.snippet && (
+          {th.snippet && (
             <div className="snippet">
-              {t.snippet.map((l, i) => <div key={i} className={l.startsWith('+') ? 'c-add' : l.startsWith('-') ? 'c-del' : 'muted'}>{l}</div>)}
+              {th.snippet.map((l, i) => <div key={i} className={l.startsWith('+') ? 'c-add' : l.startsWith('-') ? 'c-del' : 'muted'}>{l}</div>)}
             </div>
           )}
         </>
       )}
-      {t.comments.map((c) => (
+      {th.comments.map((c) => (
         <div key={c.id} className="comment">
           <Avatar name={c.author} size={28} />
           <div className="col grow" style={{ gap: 6, minWidth: 0 }}>
             <div className="row" style={{ gap: 8 }}>
               <span style={{ fontWeight: 500 }}>{c.author}</span>
-              {t.review && <span className={`tag ${t.review === 'changes' ? 'c-warn' : ''}`}>{{ approve: 'Approved', changes: 'Requested changes', comment: 'Reviewed' }[t.review]}</span>}
-              <span className="faint grow" style={{ fontSize: 12 }}>{c.ago}</span>
+              {th.review && <span className={`tag ${th.review === 'changes' ? 'c-warn' : ''}`}>{{ approve: t("Approved"), changes: t("Requested changes"), comment: t("Reviewed") }[th.review]}</span>}
+              <span className="faint grow" style={{ fontSize: 12 }}>{when(c.ago)}</span>
               {c.author === LOGIN && editing?.id !== c.id && (
-                <button className="btn btn-ghost btn-icon btn-sm" aria-label="Edit comment" onClick={() => setEditing({ id: c.id, text: c.body })}>
+                <button className="btn btn-ghost btn-icon btn-sm" aria-label={t("Edit comment")} onClick={() => setEditing({ id: c.id, text: c.body })}>
                   <Icon name="edit" size={12} />
                 </button>
               )}
             </div>
             {editing?.id === c.id ? (
               <div className="col" style={{ gap: 6 }}>
-                <label htmlFor={`edit-${c.id}`} className="sr-only">Edit comment</label>
+                <label htmlFor={`edit-${c.id}`} className="sr-only">{t("Edit comment")}</label>
                 <textarea id={`edit-${c.id}`} className="textarea" rows={3} autoFocus value={editing.text} onChange={(e) => setEditing({ id: c.id, text: e.target.value })} />
                 <div className="row" style={{ gap: 6 }}>
-                  <button className="btn btn-sm" disabled={!editing.text.trim()} title="Fix spelling and grammar and smooth the wording" onClick={() => setEditing({ id: c.id, text: tidy(editing.text) })}>
+                  <button className="btn btn-sm" disabled={!editing.text.trim()} title={t("Fix spelling and grammar and smooth the wording")} onClick={() => setEditing({ id: c.id, text: tidy(editing.text) })}>
                     <Icon name="sparkle" size={11} className="c-acc" />
-                    Improve
+                    {t("Improve")}
                   </button>
                   <span className="grow" />
-                  <button className="btn btn-sm" onClick={() => setEditing(null)}>Cancel</button>
-                  <button className="btn btn-sm btn-primary" disabled={!editing.text.trim() || editing.text === c.body} onClick={() => { setComment(c.id, (x) => ({ ...x, body: editing.text })); setEditing(null); }}>Save</button>
+                  <button className="btn btn-sm" onClick={() => setEditing(null)}>{t("Cancel")}</button>
+                  <button className="btn btn-sm btn-primary" disabled={!editing.text.trim() || editing.text === c.body} onClick={() => { setComment(c.id, (x) => ({ ...x, body: editing.text })); setEditing(null); }}>{t("Save")}</button>
                 </div>
               </div>
             ) : (
@@ -1086,17 +1091,17 @@ function ThreadView({ t, set, inline, onShowCode }: { t: Thread; set: (f: (t: Th
             )}
             <div className="row wrap" style={{ gap: 6, position: 'relative' }}>
               {c.reactions.map((r) => (
-                <button key={r.content} className="reaction" aria-pressed={r.mine} aria-label={`${r.content} ${r.count}${r.mine ? ', you reacted' : ''}`} onClick={() => react(c.id, r.content, !r.mine)}>
+                <button key={r.content} className="reaction" aria-pressed={r.mine} aria-label={r.mine ? t("{reaction} {count}, you reacted", { reaction: emojiOf(r.content)!, count: r.count }) : `${emojiOf(r.content)} ${r.count}`} onClick={() => react(c.id, r.content, !r.mine)}>
                   <span>{emojiOf(r.content)}</span>
                   <span>{r.count}</span>
                 </button>
               ))}
-              <button className="reaction" aria-label="Add reaction" aria-expanded={picker === c.id} onClick={() => setPicker(picker === c.id ? null : c.id)}>
+              <button className="reaction" aria-label={t("Add reaction")} aria-expanded={picker === c.id} onClick={() => setPicker(picker === c.id ? null : c.id)}>
                 <Icon name="smile" size={13} stroke={1.3} />
               </button>
               {picker === c.id && (
-                <div role="group" aria-label="Pick a reaction" className="row card" style={{ gap: 2, padding: 4 }}>
-                  {EMOJI.map(([content, e, label]) => (
+                <div role="group" aria-label={t("Pick a reaction")} className="row card" style={{ gap: 2, padding: 4 }}>
+                  {emojis().map(([content, e, label]) => (
                     <button key={content} className="btn btn-ghost btn-sm" aria-label={label} onClick={() => { react(c.id, content, true); setPicker(null); }}>{e}</button>
                   ))}
                 </div>
@@ -1106,39 +1111,39 @@ function ThreadView({ t, set, inline, onShowCode }: { t: Thread; set: (f: (t: Th
         </div>
       ))}
       <div className="col" style={{ padding: '10px 14px 14px', borderTop: '1px solid var(--line)' }}>
-        <label htmlFor={`reply-${t.id}`} className="sr-only">Reply</label>
-        <textarea id={`reply-${t.id}`} className="textarea" rows={2} placeholder="Reply…" value={draft} onChange={(e) => setDraft(e.target.value)} />
+        <label htmlFor={`reply-${th.id}`} className="sr-only">{t("noun|Reply")}</label>
+        <textarea id={`reply-${th.id}`} className="textarea" rows={2} placeholder={t("Reply…")} value={draft} onChange={(e) => setDraft(e.target.value)} />
         <div className="row wrap">
           <button
             className="btn btn-sm"
             disabled={drafting}
-            title={draft.trim() ? 'Fix spelling and grammar and smooth the wording of your reply' : undefined}
+            title={draft.trim() ? t("Fix spelling and grammar and smooth the wording of your reply") : undefined}
             onClick={() => {
               if (draft.trim()) return setDraft(tidy(draft));
               setDrafting(true);
               later(1000, () => {
                 setDrafting(false);
-                setDraft(t.path ? 'Good catch, thanks. Done in the last commit.' : 'Thanks! Looking at it this afternoon.');
+                setDraft(th.path ? t("Good catch, thanks. Done in the last commit.") : t("Thanks! Looking at it this afternoon."));
               });
             }}
           >
             <Busy on={drafting}><Icon name="sparkle" size={11} className="c-acc" /></Busy>
-            {draft.trim() ? 'Improve reply' : 'Draft reply'}
+            {draft.trim() ? t("Improve reply") : t("Draft reply")}
           </button>
           <span className="grow" />
-          {t.resolvable && !t.resolved && (
+          {th.resolvable && !th.resolved && (
             <button className="btn btn-sm" onClick={() => set((x) => ({ ...x, resolved: true }))}>
               <Icon name="check" size={11} />
-              Resolve
+              {t("Resolve")}
             </button>
           )}
-          {t.resolved && (
+          {th.resolved && (
             <>
-              <button className="btn btn-sm" onClick={() => setOpen(false)}>Hide</button>
-              <button className="btn btn-sm" onClick={() => set((x) => ({ ...x, resolved: false }))}>Reopen</button>
+              <button className="btn btn-sm" onClick={() => setOpen(false)}>{t("Hide")}</button>
+              <button className="btn btn-sm" onClick={() => set((x) => ({ ...x, resolved: false }))}>{t("Reopen")}</button>
             </>
           )}
-          <button className="btn btn-sm btn-primary" disabled={!draft.trim()} onClick={send}>Reply</button>
+          <button className="btn btn-sm btn-primary" disabled={!draft.trim()} onClick={send}>{t("Reply")}</button>
         </div>
       </div>
     </article>
@@ -1149,10 +1154,10 @@ function NewComment({ onSend }: { onSend: (text: string) => void }) {
   const [text, setText] = useState('');
   return (
     <div className="col" style={{ marginTop: 10 }}>
-      <label htmlFor="pr-new-comment" className="sr-only">New comment</label>
-      <textarea id="pr-new-comment" className="textarea" rows={3} placeholder="Leave a comment on this pull request…" value={text} onChange={(e) => setText(e.target.value)} />
+      <label htmlFor="pr-new-comment" className="sr-only">{t("New comment")}</label>
+      <textarea id="pr-new-comment" className="textarea" rows={3} placeholder={t("Leave a comment on this pull request…")} value={text} onChange={(e) => setText(e.target.value)} />
       <div className="row" style={{ justifyContent: 'flex-end' }}>
-        <button className="btn btn-primary" disabled={!text.trim()} onClick={() => { onSend(text.trim()); setText(''); }}>Comment</button>
+        <button className="btn btn-primary" disabled={!text.trim()} onClick={() => { onSend(text.trim()); setText(''); }}>{t("Comment")}</button>
       </div>
     </div>
   );

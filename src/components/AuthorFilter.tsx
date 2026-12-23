@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { t, tn } from "../i18n";
 import { Avatar } from "./Avatar";
 import { ContextMenu, SEARCH_ABOVE } from "./ContextMenu";
 import { Icon } from "./Icon";
@@ -56,7 +57,7 @@ export function AuthorFilter({ authors, who, onChange, tip, className = "btn btn
         className={className}
         style={{ flex: "0 0 auto", maxWidth: 120 }}
         aria-haspopup="menu"
-        aria-label="Filter by author"
+        aria-label={t("Filter by author")}
         data-tip={tip}
         onClick={(e) => {
           const r = e.currentTarget.getBoundingClientRect();
@@ -64,7 +65,7 @@ export function AuthorFilter({ authors, who, onChange, tip, className = "btn btn
           setCleared(false);
         }}
       >
-        <span className="ellipsis">{all ? "All" : picked.length === 1 ? picked[0].name : `${picked.length} authors`}</span>
+        <span className="ellipsis">{all ? t("authors|All") : picked.length === 1 ? picked[0].name : tn(picked.length, "{n} author", "{n} authors")}</span>
         <Icon name="chevronDown" size={10} />
       </button>
       {menu && (
@@ -72,11 +73,11 @@ export function AuthorFilter({ authors, who, onChange, tip, className = "btn btn
           x={menu.x}
           y={menu.y}
           alignRight
-          label="Filter by author"
-          search={authors.length > SEARCH_ABOVE ? "Filter authors" : undefined}
+          label={t("Filter by author")}
+          search={authors.length > SEARCH_ABOVE ? t("Filter authors") : undefined}
           onClose={() => setMenu(null)}
           items={[
-            { id: "all", label: "All", icon: null, checked: all && !cleared, keep: true, run: () => (all && !cleared ? setCleared(true) : pick(authors)) },
+            { id: "all", label: t("authors|All"), icon: null, checked: all && !cleared, keep: true, run: () => (all && !cleared ? setCleared(true) : pick(authors)) },
             "sep",
             ...authors.map((a) => ({
               id: a.email,
@@ -94,7 +95,7 @@ export function AuthorFilter({ authors, who, onChange, tip, className = "btn btn
               checked: on(a),
               // The last one checked stays: picking no one would show nothing.
               disabled: on(a) && checked.length === 1,
-              why: "Check another author first",
+              why: t("Check another author first"),
               keep: true,
               run: () => pick(on(a) ? checked.filter((x) => x !== a) : [...checked, a]),
             })),

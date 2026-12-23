@@ -1,15 +1,12 @@
 import type { DiffLine, PrDetail, PrSummary } from "../api/types";
+import { t } from "../i18n";
 
 /** A pull request's status on the branch map: the colour and the label of its dot. */
 export type PrTone = "ready" | "changes" | "fail" | "draft" | "pending";
 
-export const PR_TONE_LABEL: Record<PrTone, string> = {
-  ready: "Ready",
-  changes: "Changes requested",
-  fail: "Failing",
-  draft: "Draft",
-  pending: "Pending",
-};
+/** The label of status `tone`, in the interface language. */
+export const prToneLabel = (tone: PrTone) =>
+  ({ ready: t("pr|Ready"), changes: t("Changes requested"), fail: t("pr|Failing"), draft: t("pr|Draft"), pending: t("pr|Pending") })[tone];
 
 /** The status of `pr`. A conflict or a failed check comes first, then a request for changes, then a draft. Ready needs
  * one approval, every check to pass and no unresolved thread. Without the details, a draft shows as a draft and anything

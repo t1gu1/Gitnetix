@@ -1,7 +1,33 @@
 ---
 import NotFound from '../components/NotFound';
 import Base from '../layouts/Base.astro';
+import { u } from '../lib/changelog';
+import { SITE_LANGS, pathIn } from '../lib/i18n';
+import { speak } from '../lib/pageLang';
+import { t } from '../lib/t';
+
+// GitHub Pages has one 404 page for every URL: the script below puts it in the language of the one asked for.
+const others = Object.fromEntries(
+  SITE_LANGS.filter((l) => l !== 'en').map((lang) => {
+    const home = pathIn(u(), lang);
+    speak(home);
+    return [lang.toLowerCase(), { lang, home, title: t("Page not found · Gitnetix"), texts: [t("This branch was cleaned up."), t("The page you were looking for isn't here."), t("Back to main")] }];
+  }),
+);
+speak(u());
 ---
-<Base title="Page not found · Gitnetix" description="This page does not exist.">
+<Base title={t("Page not found · Gitnetix")} description={t("This page does not exist.")}>
 <NotFound />
+{SITE_LANGS.length > 1 && (
+<script is:inline define:vars={{ others, base: u() }}>
+  const o = others[location.pathname.slice(base.length).split('/')[0]];
+  if (o) {
+    document.title = o.title;
+    const main = document.getElementById('content');
+    main.lang = o.lang;
+    main.querySelectorAll('[data-t]').forEach((e, i) => (e.textContent = o.texts[i]));
+    main.querySelector('a').href = o.home;
+  }
+</script>
+)}
 </Base>

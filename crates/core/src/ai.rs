@@ -14,6 +14,7 @@ use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufR
 use tokio::process::Command;
 
 use crate::error::{Error, Result};
+use crate::msg;
 use crate::events::Event;
 use crate::secrets;
 use crate::store::{AiConfig, ConnectMethod, ProviderConf, Route};
@@ -95,7 +96,7 @@ pub fn catalog() -> Vec<ProviderInfo> {
 }
 
 pub fn provider_info(id: &str) -> Result<ProviderInfo> {
-    catalog().into_iter().find(|p| p.id == id).ok_or_else(|| Error::NotFound(format!("AI provider {id}")))
+    catalog().into_iter().find(|p| p.id == id).ok_or_else(|| Error::NotFound(msg!("AI provider {id}", id)))
 }
 
 /// What a task actually runs on after routing.
@@ -140,7 +141,7 @@ pub fn resolve_route(cfg: &AiConfig, route: Route, template_model: Option<&str>)
         .get(&provider)
         .cloned()
         .or_else(detected)
-        .ok_or_else(|| Error::NotConnected(format!("AI provider {provider} is not set up")))?;
+        .ok_or_else(|| Error::NotConnected(msg!("AI provider {provider} is not set up", provider)))?;
     // A template's model comes from Claude's list: the provider's own name for it, or the route's model when it lacks it.
     // shortcut: kept as typed while the provider's list is unknown (not read yet, Mistral, Other); fit it there too if they break.
     let listed = known_models(&provider);
@@ -306,7 +307,7 @@ async fn cli_output(provider: &str, arg: &str) -> Result<String> {
 /// sign-in still counts as signed in: a new sign-in shows as a new `expiresAt`.
 pub async fn auth_status(provider: &str) -> Result<Value> {
     if provider != "claude" {
-        return Err(Error::Invalid(format!("{provider} can't say whether it is signed in")));
+        return Err(Error::Invalid(msg!("{provider} can't say whether it is signed in", provider)));
     }
     let (bin, path) = cli_path(provider)?;
     let mut cmd = Command::new(path);
@@ -694,7 +695,7 @@ pub const RUN_BY_APP: &str = "GITNETIX_AGENT";
 
 pub fn cli_path(provider: &str) -> Result<(&'static str, PathBuf)> {
     let info = provider_info(provider)?;
-    let bin = info.bin.ok_or_else(|| Error::Unsupported(format!("{} has no CLI", info.name)))?;
+    let bin = info.bin.ok_or_else(|| Error::Unsupported(msg!("{name} has no CLI", name = info.name)))?;
     let found = which(bin).or_else(|| match bin {
         "claude" => desktop_claude(),
         "codex" => mac_app("ChatGPT", bin).or_else(|| mac_app("Codex", bin)).or_else(store_codex),
@@ -709,7 +710,7 @@ pub fn cli_path(provider: &str) -> Result<(&'static str, PathBuf)> {
     if let Some(path) = (bin == "agy").then(|| which("gemini")).flatten() {
         return Ok(("gemini", path));
     }
-    Err(Error::NotConnected(format!("`{bin}` not found on your PATH")))
+    Err(Error::NotConnected(msg!("`{bin}` not found on your PATH", bin)))
 }
 
 async fn complete_cli(r: &Resolved, prompt: &str, cwd: Option<&Path>) -> Result<String> {
@@ -786,7 +787,7 @@ async fn complete_cli(r: &Resolved, prompt: &str, cwd: Option<&Path>) -> Result<
             cmd.args(["-p", prompt]);
             false
         }
-        other => return Err(Error::Unsupported(format!("CLI for {other}"))),
+        other => return Err(Error::Unsupported(msg!("CLI for {other}", other))),
     };
     cmd.stdin(if via_stdin { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
@@ -838,10 +839,10 @@ async fn complete_api(r: &Resolved, prompt: &str) -> Result<String> {
         "gemini" => openai_compat("https://generativelanguage.googleapis.com/v1beta/openai", &key, r, prompt).await,
         "mistral" => openai_compat("https://api.mistral.ai/v1", &key, r, prompt).await,
         "other" => {
-            let base = r.base_url.clone().filter(|s| !s.is_empty()).ok_or_else(|| Error::Invalid("Base URL is required".into()))?;
+            let base = r.base_url.clone().filter(|s| !s.is_empty()).ok_or_else(|| Error::Invalid(msg!("Base URL is required")))?;
             openai_compat(base.trim_end_matches('/'), &key, r, prompt).await
         }
-        other => Err(Error::Unsupported(format!("API for {other}"))),
+        other => Err(Error::Unsupported(msg!("API for {other}", other))),
     }
 }
 
@@ -888,7 +889,7 @@ async fn anthropic(key: &str, r: &Resolved, prompt: &str) -> Result<String> {
 
 async fn openai_compat(base: &str, key: &str, r: &Resolved, prompt: &str) -> Result<String> {
     if r.model.is_empty() {
-        return Err(Error::Invalid("Pick a model id for this provider in AI setup".into()));
+        return Err(Error::Invalid(msg!("Pick a model id for this provider in AI setup")));
     }
     let mut body = json!({ "model": r.model, "messages": [{ "role": "user", "content": prompt }] });
     // Only for providers with an effort setting: routing keeps the old effort when a task moves to another provider.

@@ -5,11 +5,12 @@ import { openExternal } from "../api/transport";
 import type { DoneTicket, WeeklyReport } from "../api/types";
 import { MenuChoice } from "../components/AgentPicker";
 import { Avatar } from "../components/Avatar";
-import { Ask, Card, type Cell, day, FigStrip, NoteLayout, PageNote, type Qa, r1, r2, RailSkeleton, rank, signInFixes, span } from "../components/Charts";
+import { Ask, Card, type Cell, day, dayRange, FigStrip, NoteLayout, PageNote, type Qa, r1, r2, RailSkeleton, rank, signInFixes, span } from "../components/Charts";
 import { AssigneePicker } from "../components/CheckPicker";
 import { Icon } from "../components/Icon";
 import { ago, Busy, Empty } from "../components/ui";
-import { downloadCsv, plural } from "../lib/format";
+import { list, num, t, tn } from "../i18n";
+import { assigneeName, downloadCsv } from "../lib/format";
 import { useNav } from "../lib/nav";
 import { useStored, useStoredList } from "../lib/stored";
 import type { Pane } from "./Analytics";
@@ -17,7 +18,8 @@ import type { Pane } from "./Analytics";
 type Week = WeeklyReport["weeks"][number];
 
 const WEEKS = ["8", "12", "26"];
-const SUGGESTIONS = ["Is the team finishing more or less than before?", "Who finished the most, and who the least?", "Which weeks were slow?", "How long do tickets take from created to done?", "Which labels come up most, and are bugs going up?", "Write a short summary for the team."];
+// Shown as buttons and sent as the question: the answer comes in its language.
+const suggestions = () => [t("Is the team finishing more or less than before?"), t("Who finished the most, and who the least?"), t("Which weeks were slow?"), t("How long do tickets take from created to done?"), t("Which labels come up most, and are bugs going up?"), t("Write a short summary for the team.")];
 
 const SOURCE: Record<DoneTicket["source"], string> = { jira: "Jira", trello: "Trello", asana: "Asana", linear: "Linear", github: "GitHub" };
 
@@ -29,7 +31,7 @@ function weekLabel(monday: string) {
   const start = new Date(`${monday}T12:00:00`);
   const end = new Date(start);
   end.setDate(end.getDate() + 6);
-  return `${day(monday)} – ${end.toLocaleDateString("en-US", end.getMonth() === start.getMonth() ? { day: "numeric" } : { month: "short", day: "numeric" })}`;
+  return dayRange(start, end);
 }
 
 /** `r` with only the tickets of `who`, its weeks counted again from them, as the backend counts them. */
@@ -45,17 +47,17 @@ function ofPeople(r: WeeklyReport, who: string[]): WeeklyReport {
 }
 
 function weekRows(r: WeeklyReport): Cell[][] {
-  return [["Week (Monday)", "Tickets done", "Points done", "People"], ...r.weeks.map((w): Cell[] => [w.start, w.done, r2(w.points), w.people.map(([n, c]) => `${n} (${c})`).join("; ")])];
+  return [[t("Week (Monday)"), t("Tickets done"), t("Points done"), t("People")], ...r.weeks.map((w): Cell[] => [w.start, w.done, r2(w.points), w.people.map(([n, c]) => `${assigneeName(n)} (${c})`).join("; ")])];
 }
 
 function personRows(r: WeeklyReport): Cell[][] {
-  return [["Week (Monday)", "Person", "Tickets done"], ...r.weeks.flatMap((w) => w.people.map(([n, c]): Cell[] => [w.start, n, c]))];
+  return [[t("Week (Monday)"), t("Person"), t("Tickets done")], ...r.weeks.flatMap((w) => w.people.map(([n, c]): Cell[] => [w.start, assigneeName(n), c]))];
 }
 
 function doneRows(r: WeeklyReport): Cell[][] {
   return [
-    ["Key", "Title", "Tracker", "Where", "Type", "Labels", "Assignee", "Done", "Week (Monday)", "Created", "Created to done (h)", "Points", "URL"],
-    ...r.tickets.map((t): Cell[] => [t.key, t.title, t.source, t.place, t.kind, (t.labels ?? []).join("; "), t.assignee, t.doneAt, t.week, t.created, t.leadHours == null ? null : r2(t.leadHours), t.points, t.url]),
+    [t("ticket|Key"), t("Title"), t("Tracker"), t("ticket|Where"), t("Type"), t("Labels"), t("Assignee"), t("Done on"), t("Week (Monday)"), t("Created"), t("Created to done (h)"), t("Points"), "URL"],
+    ...r.tickets.map((t): Cell[] => [t.key, t.title, t.source, t.place, t.kind, (t.labels ?? []).join("; "), assigneeName(t.assignee), t.doneAt, t.week, t.created, t.leadHours == null ? null : r2(t.leadHours), t.points, t.url]),
   ];
 }
 
@@ -78,22 +80,22 @@ export function Weekly({ ids, lead, header, trackers, pane, onPicked }: { ids: s
   const controls = (
     <div className="map-bar ana-bar" data-detail={pane === "detail" || undefined}>
       {lead}
-      <MenuChoice className="select menu-select" label="Weeks shown" value={weeks} options={WEEKS.map((w) => ({ value: w, label: `Last ${w} weeks` }))} onChange={setWeeks} />
+      <MenuChoice className="select menu-select" label={t("Weeks shown")} value={weeks} options={WEEKS.map((w) => ({ value: w, label: tn(Number(w), "Last {n} week", "Last {n} weeks") }))} onChange={setWeeks} />
       {r && <AssigneePicker everyone={everyone} who={who} onChange={setWho} />}
       <span className="grow" />
-      {r && <span className="hint hide-narrow">Synced {ago(r.syncedAt)}</span>}
+      {r && <span className="hint hide-narrow">{t("Synced {when}", { when: ago(r.syncedAt) })}</span>}
       {r && (
-        <button className="btn btn-sm btn-icon" aria-label="Sync now" data-tip={`Sync now · synced ${ago(r.syncedAt)}`} onClick={() => q.refetch()}>
+        <button className="btn btn-sm btn-icon" aria-label={t("Sync now")} data-tip={t("Sync now · synced {when}", { when: ago(r.syncedAt) })} onClick={() => q.refetch()}>
           <Busy on={q.isFetching}><Icon name="refresh" size={13} /></Busy>
         </button>
       )}
       <button className="btn btn-sm" disabled={!r?.tickets.length} onClick={() => setAsking(true)}>
         <Icon name="sparkle" size={12} className="c-acc" />
-        Ask AI
+        {t("Ask AI")}
       </button>
       <button className="btn btn-sm hide-narrow" disabled={!r} onClick={() => r && downloadCsv(`gitnetix-done-per-week-${weeks}w.csv`, doneRows(r))}>
         <Icon name="download" size={12} />
-        Export CSV
+        {t("Export CSV")}
       </button>
     </div>
   );
@@ -105,41 +107,41 @@ export function Weekly({ ids, lead, header, trackers, pane, onPicked }: { ids: s
   } else if (!r) {
     const signIn = signInFixes(q.error);
     body = (
-      <NoteLayout rail="Weeks">
+      <NoteLayout rail={t("Weeks")}>
         <PageNote
-          title={signIn ? `${trackers} refused the request` : "The tickets done could not load"}
+          title={signIn ? t("{trackers} refused the request", { trackers }) : t("The tickets done could not load")}
           error
           actions={
             <>
-              <button className="btn btn-sm btn-primary" onClick={() => q.refetch()}><Busy on={q.isFetching}>Retry</Busy></button>
-              {signIn && <button className="btn btn-sm" onClick={() => nav.go({ name: "menu", section: "tools" })}>Open the tracker settings</button>}
+              <button className="btn btn-sm btn-primary" onClick={() => q.refetch()}><Busy on={q.isFetching}>{t("Retry")}</Busy></button>
+              {signIn && <button className="btn btn-sm" onClick={() => nav.go({ name: "menu", section: "tools" })}>{t("Open the tracker settings")}</button>}
             </>
           }
         >
-          <p>{signIn ? "A tracker's sign-in has expired or lost its access. Sign in again in the tracker settings, then retry." : `None of ${trackers} answered. Retry in a moment; the Commits tab still works.`}</p>
+          <p>{signIn ? t("A tracker's sign-in has expired or lost its access. Sign in again in the tracker settings, then retry.") : t("None of {trackers} answered. Retry in a moment; the Commits tab still works.", { trackers })}</p>
           {q.error && <code className="ana-err">{q.error.message}</code>}
         </PageNote>
       </NoteLayout>
     );
   } else if (!r.tickets.length) {
     body = (
-      <NoteLayout rail="Weeks">
+      <NoteLayout rail={t("Weeks")}>
         <PageNote
-          title="Nothing done in these weeks"
+          title={t("Nothing done in these weeks")}
           facts={[
-            ["Trackers", trackers],
-            ["Weeks shown", `The last ${weeks}`],
-            ["Counted", who.length ? who.join(", ") : "Everyone"],
-            ...(r.errors.length ? [["Did not answer", r.errors.join(" · ")] as [string, string]] : []),
+            [t("Trackers"), trackers],
+            [t("Weeks shown"), tn(Number(weeks), "weeks|The last {n}", "weeks|The last {n}")],
+            [t("Counted"), who.length ? list(who) : t("tickets|Everyone")],
+            ...(r.errors.length ? [[t("Did not answer"), r.errors.join(" · ")] as [string, string]] : []),
           ]}
           actions={
             <>
-              {who.length > 0 && q.data?.tickets.length ? <button className="btn btn-sm btn-primary" onClick={() => setWho([])}>Show everyone</button> : null}
-              {weeks !== "26" && <button className="btn btn-sm" onClick={() => setWeeks("26")}>Show 26 weeks</button>}
+              {who.length > 0 && q.data?.tickets.length ? <button className="btn btn-sm btn-primary" onClick={() => setWho([])}>{t("Show everyone")}</button> : null}
+              {weeks !== "26" && <button className="btn btn-sm" onClick={() => setWeeks("26")}>{t("Show 26 weeks")}</button>}
             </>
           }
         >
-          <p>No ticket was finished {who.length ? "by the people picked " : ""}in these weeks. A ticket counts in the week it was moved to done.</p>
+          <p>{who.length ? t("No ticket was finished by the people picked in these weeks. A ticket counts in the week it was moved to done.") : t("No ticket was finished in these weeks. A ticket counts in the week it was moved to done.")}</p>
         </PageNote>
       </NoteLayout>
     );
@@ -148,14 +150,14 @@ export function Weekly({ ids, lead, header, trackers, pane, onPicked }: { ids: s
     // Nothing picked yet: the last full week, or this one when it is the only one.
     const at = Math.max(0, w.findIndex((x) => x.start === week) >= 0 ? w.findIndex((x) => x.start === week) : w.length - 2);
     const shown = w[at];
-    crumb = `Week of ${weekLabel(shown.start)}`;
+    crumb = t("Week of {week}", { week: weekLabel(shown.start) });
     const go = (i: number) => { setWeek(w[i].start); setPerson(null); setLabel(null); };
     body = (
       <div className="body split ana" data-busy={q.isPlaceholderData || undefined}>
         <WeekRail r={r} at={at} onPick={(i) => { go(i); onPicked(); }} active={pane === "rail"} />
         <main className="detail ana-det spr" data-pane data-active={pane === "detail"}>
           {r.errors.length > 0 && (
-            <div className="ana-banner"><Icon name="alert" size={14} className="c-warn ana-banner-i" /><span><b>Some trackers did not answer:</b> {r.errors.join(" · ")}. The counts are from the others only.</span><span className="grow" /><button className="btn btn-sm" onClick={() => q.refetch()}>Retry</button></div>
+            <div className="ana-banner"><Icon name="alert" size={14} className="c-warn ana-banner-i" /><span><b>{t("Some trackers did not answer:")}</b> {t("{errors}. The counts are from the others only.", { errors: r.errors.join(" · ") })}</span><span className="grow" /><button className="btn btn-sm" onClick={() => q.refetch()}>{t("Retry")}</button></div>
           )}
           <div className="hide-narrow"><Figures r={r} /></div>
           <WeekHead r={r} at={at} onGo={go} />
@@ -167,10 +169,10 @@ export function Weekly({ ids, lead, header, trackers, pane, onPicked }: { ids: s
         </main>
         {asking && (
           <Ask
-            title="Ask about these weeks"
-            sub={`Answers come from the tickets done in ${trackers} over the last ${weeks} weeks`}
-            intro="Ask anything about the tickets done, or start with one of these:"
-            suggestions={SUGGESTIONS}
+            title={t("Ask about these weeks")}
+            sub={tn(Number(weeks), "Answers come from the tickets done in {trackers} over the last {n} week", "Answers come from the tickets done in {trackers} over the last {n} weeks", { trackers })}
+            intro={t("Ask anything about the tickets done, or start with one of these:")}
+            suggestions={suggestions()}
             chat={chat}
             setChat={setChat}
             onClose={() => setAsking(false)}
@@ -215,12 +217,12 @@ function Figures({ r }: { r: WeeklyReport }) {
   return (
     <FigStrip
       items={[
-        { label: "Done this week", value: String(cur.done), sub: prev ? `${prev.done} last week` : "First week shown" },
-        { label: "Weekly average", value: String(r1(avg)), sub: `Over ${plural(full.length, "full week")}` },
-        { label: "Best week", value: String(best?.done ?? 0), sub: best ? weekLabel(best.start) : "No full week yet" },
-        { label: "Created to done", value: lead == null ? "–" : span(lead), sub: "Half the tickets took less" },
-        ...(bugs ? [{ label: "Bugs fixed", value: String(bugs), sub: `${Math.round((bugs / r.tickets.length) * 100)}% of the tickets done` }] : [{ label: "People", value: String(people.length), sub: people[0] ? `${people[0][0]} finished the most` : "" }]),
-        ...(r.points ? [{ label: "Points done", value: String(r1(w.reduce((a, x) => a + x.points, 0))), sub: "In the weeks shown" }] : []),
+        { label: t("Done this week"), value: num(cur.done), sub: prev ? tn(prev.done, "{n} last week", "{n} last week") : t("First week shown") },
+        { label: t("Weekly average"), value: num(r1(avg)), sub: tn(full.length, "Over {n} full week", "Over {n} full weeks") },
+        { label: t("Best week"), value: num(best?.done ?? 0), sub: best ? weekLabel(best.start) : t("No full week yet") },
+        { label: t("Created to done"), value: lead == null ? "–" : span(lead), sub: t("Half the tickets took less") },
+        ...(bugs ? [{ label: t("Bugs fixed"), value: num(bugs), sub: t("{pct} of the tickets done", { pct: num(bugs / r.tickets.length, { style: "percent" }) }) }] : [{ label: t("People"), value: num(people.length), sub: people[0] ? t("{name} finished the most", { name: assigneeName(people[0][0]) }) : "" }]),
+        ...(r.points ? [{ label: t("Points done"), value: num(r1(w.reduce((a, x) => a + x.points, 0))), sub: t("In the weeks shown") }] : []),
       ]}
     />
   );
@@ -234,34 +236,49 @@ function WeekRail({ r, at, onPick, active }: { r: WeeklyReport; at: number; onPi
   const max = Math.max(1, ...w.map((x) => x.done), avg ?? 0);
   const total = w.reduce((a, x) => a + x.done, 0);
   return (
-    <section className="master ana-rail" data-pane data-active={active} aria-label="Weeks">
+    <section className="master ana-rail" data-pane data-active={active} aria-label={t("Weeks")}>
       <div className="show-narrow ana-rail-head"><Figures r={r} /></div>
       <div className="ana-rh">
-        <h3>Weeks</h3>
-        <span className="hint">{total} done in {plural(n, "week")}</span>
+        <h3>{t("Weeks")}</h3>
+        {/* The weeks shown are 8, 12 or 26: never one. */}
+        <span className="hint">{tn(total, "{n} done in {weeks} weeks", "{n} done in {weeks} weeks", { weeks: num(n) })}</span>
       </div>
       {[...w].map((x, i) => ({ x, i })).reverse().map(({ x, i }) => {
         const running = i === n - 1;
         const slow = !running && avg != null && x.done < avg * 0.6;
+        const week = weekLabel(x.start);
         return (
-          <button key={x.start} className="ana-row ana-week" data-soft={running || undefined} aria-pressed={i === at} aria-label={`Week of ${weekLabel(x.start)}: ${plural(x.done, "ticket")} done${running ? ", still running" : slow ? ", a slow week" : ""}`} onClick={() => onPick(i)}>
-            <span className="ana-row-l">{weekLabel(x.start)}</span>
+          <button
+            key={x.start}
+            className="ana-row ana-week"
+            data-soft={running || undefined}
+            aria-pressed={i === at}
+            aria-label={
+              running
+                ? tn(x.done, "Week of {week}: {n} ticket done, still running", "Week of {week}: {n} tickets done, still running", { week })
+                : slow
+                  ? tn(x.done, "Week of {week}: {n} ticket done, a slow week", "Week of {week}: {n} tickets done, a slow week", { week })
+                  : tn(x.done, "Week of {week}: {n} ticket done", "Week of {week}: {n} tickets done", { week })
+            }
+            onClick={() => onPick(i)}
+          >
+            <span className="ana-row-l">{week}</span>
             <span className="ana-track">
               <span className="ana-fill" style={{ "--w": x.done / max } as CSSProperties} />
               {avg != null && <span className="ana-avg" style={{ "--w": avg / max } as CSSProperties} />}
-              {(running || slow) && <span className="ana-note">{running ? "running" : "slow"}</span>}
+              {(running || slow) && <span className="ana-note">{running ? t("week|running") : t("week|slow")}</span>}
             </span>
-            <span className="ana-n">{x.done}</span>
+            <span className="ana-n">{num(x.done)}</span>
           </button>
         );
       })}
       <div className="ana-legend">
-        <span className="ana-key"><i />Tickets done</span>
-        {avg != null && <span className="ana-key"><i data-dash />Average {r1(avg)} a full week</span>}
-        <span className="ana-key"><i data-soft />This week, still running</span>
+        <span className="ana-key"><i />{t("Tickets done")}</span>
+        {avg != null && <span className="ana-key"><i data-dash />{t("Average {n} a full week", { n: num(r1(avg)) })}</span>}
+        <span className="ana-key"><i data-soft />{t("This week, still running")}</span>
         <button className="btn btn-ghost btn-sm" style={{ alignSelf: "flex-start" }} onClick={() => downloadCsv("gitnetix-done-per-week.csv", weekRows(r))}>
           <Icon name="download" size={12} />
-          CSV of the weeks
+          {t("CSV of the weeks")}
         </button>
       </div>
     </section>
@@ -274,16 +291,18 @@ function WeekHead({ r, at, onGo }: { r: WeeklyReport; at: number; onGo: (i: numb
   const avg = average(r);
   const running = at === r.weeks.length - 1;
   const diff = avg == null ? null : r1(x.done - avg);
+  const pts = r1(x.points);
   return (
     <div className="ana-dh">
-      <h3>Week of {weekLabel(x.start)}</h3>
+      <h3>{t("Week of {week}", { week: weekLabel(x.start) })}</h3>
       <span className="muted">
-        {plural(x.done, "ticket")} done{r.points && x.points ? ` · ${r1(x.points)} pts` : ""}
-        {running ? " so far" : diff == null ? "" : Math.abs(diff) < 0.05 ? " · on the average" : ` · ${Math.abs(diff)} ${diff > 0 ? "above" : "below"} the average`}
+        {running ? tn(x.done, "{n} ticket done so far", "{n} tickets done so far") : tn(x.done, "{n} ticket done", "{n} tickets done")}
+        {r.points && x.points ? ` · ${tn(pts, "{n} pt", "{n} pts")}` : ""}
+        {running || diff == null ? "" : Math.abs(diff) < 0.05 ? ` · ${t("on the average")}` : ` · ${diff > 0 ? t("{n} above the average", { n: num(Math.abs(diff)) }) : t("{n} below the average", { n: num(Math.abs(diff)) })}`}
       </span>
       <span className="grow" />
-      <button className="btn btn-sm" disabled={at === 0} onClick={() => onGo(at - 1)}><Icon name="chevronLeft" size={12} />Previous week</button>
-      <button className="btn btn-sm" disabled={running} onClick={() => onGo(at + 1)}>Next week<Icon name="chevronRight" size={12} /></button>
+      <button className="btn btn-sm" disabled={at === 0} onClick={() => onGo(at - 1)}><Icon name="chevronLeft" size={12} />{t("Previous week")}</button>
+      <button className="btn btn-sm" disabled={running} onClick={() => onGo(at + 1)}>{t("Next week")}<Icon name="chevronRight" size={12} /></button>
     </div>
   );
 }
@@ -296,17 +315,17 @@ function WeekPeople({ r, at, person, onPick }: { r: WeeklyReport; at: number; pe
   const top = Math.max(1, ...people.map((p) => p.now));
   const cell = Math.max(1, ...r.weeks.flatMap((w) => w.people.map(([, c]) => c)));
   return (
-    <Card title="People" hint={`Done in the week · the strip is their ${plural(r.weeks.length, "week")}, this one outlined. Pick a person to list theirs.`} rows={personRows(r)} file="gitnetix-done-per-person.csv">
+    <Card title={t("People")} hint={tn(r.weeks.length, "Done in the week · the strip is their {n} week, this one outlined. Pick a person to list theirs.", "Done in the week · the strip is their {n} weeks, this one outlined. Pick a person to list theirs.")} rows={personRows(r)} file="gitnetix-done-per-person.csv">
       <div className="col" style={{ gap: 0 }}>
         {people.map((p) => (
-          <button key={p.name} className="ana-wp" aria-pressed={person === p.name} onClick={() => onPick(p.name)} aria-label={`${p.name}: ${plural(p.now, "ticket")} this week, ${p.total} in the weeks shown`}>
-            <Avatar name={p.name} size={22} decorative />
+          <button key={p.name} className="ana-wp" aria-pressed={person === p.name} onClick={() => onPick(p.name)} aria-label={tn(p.now, "{name}: {n} ticket this week, {total} in the weeks shown", "{name}: {n} tickets this week, {total} in the weeks shown", { name: assigneeName(p.name), total: num(p.total) })}>
+            <Avatar name={assigneeName(p.name)} size={22} decorative />
             <span className="ana-pr-n">
-              <span className="ellipsis">{p.name}</span>
-              <span className="hint">{p.total} in {plural(r.weeks.length, "week")}</span>
+              <span className="ellipsis">{assigneeName(p.name)}</span>
+              <span className="hint">{tn(r.weeks.length, "{total} in {n} week", "{total} in {n} weeks", { total: num(p.total) })}</span>
             </span>
             <span className="ana-meter"><span style={{ width: `${(p.now / top) * 100}%` }} /></span>
-            <span className="mono ana-pr-v"><b>{p.now}</b></span>
+            <span className="mono ana-pr-v"><b>{num(p.now)}</b></span>
             <span className="ana-strip" aria-hidden="true">
               {r.weeks.map((w, i) => {
                 const c = count(w, p.name);
@@ -337,20 +356,20 @@ function WeekLabels({ r, at, label, onPick }: { r: WeeklyReport; at: number; lab
   const max = Math.max(...top.map(([, e]) => e.total));
   const none = r.tickets.filter((t) => t.week === week && !t.labels?.length).length;
   return (
-    <Card title="Labels" hint={`This week in ink over all the weeks in grey. Pick one to list its tickets.${none ? ` ${plural(none, "ticket")} this week without a label.` : ""}`} rows={[["Label", "Tickets done this week", "Tickets done in the weeks shown"], ...list.map(([l, e]): Cell[] => [l, e.now, e.total])]} file="gitnetix-done-by-label.csv">
+    <Card title={t("Labels")} hint={`${t("This week in ink over all the weeks in grey. Pick one to list its tickets.")}${none ? ` ${tn(none, "{n} ticket this week without a label.", "{n} tickets this week without a label.")}` : ""}`} rows={[[t("Label"), t("Tickets done this week"), t("Tickets done in the weeks shown")], ...list.map(([l, e]): Cell[] => [l, e.now, e.total])]} file="gitnetix-done-by-label.csv">
       <div className="col" style={{ gap: 0 }}>
         {top.map(([l, e]) => (
-          <button key={l} className="ana-lb" aria-pressed={label === l} onClick={() => onPick(l)} aria-label={`${l}: ${e.now} this week, ${e.total} in the weeks shown`}>
+          <button key={l} className="ana-lb" aria-pressed={label === l} onClick={() => onPick(l)} aria-label={tn(e.now, "{label}: {n} this week, {total} in the weeks shown", "{label}: {n} this week, {total} in the weeks shown", { label: l, total: num(e.total) })}>
             <span className="ellipsis">{l}</span>
             <span className="ana-lb-t">
               <span className="ana-lb-all" style={{ width: `${(e.total / max) * 100}%` }} />
               <span className="ana-lb-now" style={{ width: `${(e.now / max) * 100}%` }} />
             </span>
-            <span className="mono ana-pr-v"><b>{e.now}</b></span>
-            <span className="hint ana-lb-r">{e.total} in all</span>
+            <span className="mono ana-pr-v"><b>{num(e.now)}</b></span>
+            <span className="hint ana-lb-r">{tn(e.total, "{n} in all", "{n} in all")}</span>
           </button>
         ))}
-        {list.length > top.length && <span className="faint" style={{ fontSize: 12, paddingTop: 6 }}>The CSV holds all {list.length} labels.</span>}
+        {list.length > top.length && <span className="faint" style={{ fontSize: 12, paddingTop: 6 }}>{tn(list.length, "The CSV holds all {n} label.", "The CSV holds all {n} labels.")}</span>}
       </div>
     </Card>
   );
@@ -360,33 +379,33 @@ function WeekLabels({ r, at, label, onPick }: { r: WeeklyReport; at: number; lab
 function DoneList({ r, week, only, label, onClear }: { r: WeeklyReport; week: string; only: string | null; label: string | null; onClear: () => void }) {
   const list = r.tickets.filter((t) => t.week === week && (!only || t.assignee === only) && (!label || t.labels?.includes(label)));
   const multi = new Set(r.tickets.map((t) => t.place)).size > 1;
-  const picked = [only, label && `Label “${label}”`].filter(Boolean).join(" · ");
+  const picked = [only, label && t("Label “{label}”", { label })].filter(Boolean).join(" · ");
   return (
     <Card
-      title="Tickets done"
-      hint={`${plural(list.length, "ticket")} in the week of ${weekLabel(week)}${picked ? ` · ${picked}` : ""}`}
+      title={t("Tickets done")}
+      hint={`${tn(list.length, "{n} ticket in the week of {week}", "{n} tickets in the week of {week}", { week: weekLabel(week) })}${picked ? ` · ${picked}` : ""}`}
       rows={doneRows(r)}
       file="gitnetix-tickets-done.csv"
       table={false}
-      right={picked && <button className="btn btn-sm" onClick={onClear}><Icon name="close" size={11} />Everyone's, all labels</button>}
+      right={picked && <button className="btn btn-sm" onClick={onClear}><Icon name="close" size={11} />{t("Everyone's, all labels")}</button>}
     >
       {list.length === 0 ? (
-        <Empty>{picked ? "None this week with these picks." : "Nothing done this week yet."}</Empty>
+        <Empty>{picked ? t("None this week with these picks.") : t("Nothing done this week yet.")}</Empty>
       ) : (
         <div className="col" style={{ gap: 0 }}>
-          {list.slice(0, 200).map((t) => (
-            <div key={`${t.source}:${t.key}`} className="ana-tk ana-done">
-              <span className="tk-ring" data-status="done" aria-label="Done" />
-              <button className="spr-keylink" onClick={() => openExternal(t.url)} data-tip={`Open it in ${SOURCE[t.source]}`}>{t.key}</button>
-              <span className="ellipsis ana-tk-t" title={t.title}>{t.title}</span>
-              <span className="faint ellipsis ana-tk-l" title={(t.labels ?? []).join(", ")}>{(t.labels ?? []).join(", ")}</span>
-              <span className="muted ellipsis ana-tk-w" title={t.place}>{multi ? t.place : SOURCE[t.source]}</span>
-              <Avatar name={t.assignee} size={18} />
-              <span className="mono faint ana-tk-n" data-tip="From when it was created to when it was done">{t.leadHours == null ? "–" : span(t.leadHours)}</span>
-              <span className="faint ana-tk-age">{day(t.doneAt, { weekday: "short" })}</span>
+          {list.slice(0, 200).map((tk) => (
+            <div key={`${tk.source}:${tk.key}`} className="ana-tk ana-done">
+              <span className="tk-ring" data-status="done" aria-label={t("ticket|Done")} />
+              <button className="spr-keylink" onClick={() => openExternal(tk.url)} data-tip={t("Open it in {tracker}", { tracker: SOURCE[tk.source] })}>{tk.key}</button>
+              <span className="ellipsis ana-tk-t" title={tk.title}>{tk.title}</span>
+              <span className="faint ellipsis ana-tk-l" title={(tk.labels ?? []).join(", ")}>{(tk.labels ?? []).join(", ")}</span>
+              <span className="muted ellipsis ana-tk-w" title={tk.place}>{multi ? tk.place : SOURCE[tk.source]}</span>
+              <Avatar name={tk.assignee} size={18} />
+              <span className="mono faint ana-tk-n" data-tip={t("From when it was created to when it was done")}>{tk.leadHours == null ? "–" : span(tk.leadHours)}</span>
+              <span className="faint ana-tk-age">{day(tk.doneAt, { weekday: "short" })}</span>
             </div>
           ))}
-          {list.length > 200 && <span className="faint" style={{ paddingTop: 8 }}>The CSV holds all {list.length}.</span>}
+          {list.length > 200 && <span className="faint" style={{ paddingTop: 8 }}>{tn(list.length, "tickets|The CSV holds all {n}.", "tickets|The CSV holds all {n}.")}</span>}
         </div>
       )}
     </Card>

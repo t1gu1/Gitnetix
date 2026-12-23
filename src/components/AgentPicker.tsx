@@ -2,13 +2,32 @@ import { useState, type CSSProperties, type ReactNode } from "react";
 
 import { useAiCatalog, useAiModels, useProjectPrefs } from "../api/hooks";
 import type { ModelInfo, ProviderInfo } from "../api/types";
+import { t } from "../i18n";
 import { ContextMenu, SEARCH_ABOVE, type MenuItem } from "./ContextMenu";
 import { Icon } from "./Icon";
 
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 
-/** "xhigh" reads "XHigh", the others capitalized. */
-export const effortLabel = (e: string) => (e === "xhigh" ? "XHigh" : e[0].toUpperCase() + e.slice(1));
+/**
+ * An effort level's texts, each whole: its label ("xhigh" reads "XHigh"), the same in lower case for AI setup's task
+ * routing, and the picker's summary. A level only a CLI lists ("none") shows its id, capitalized in the label.
+ */
+export function effortTexts(e: string) {
+  const texts = (label: string, lower: string, summary: string) => ({ label, lower, summary });
+  switch (e) {
+    case "low": return texts(t("effort|Low"), t("effort|low"), t("Low effort"));
+    case "medium": return texts(t("effort|Medium"), t("effort|medium"), t("Medium effort"));
+    case "high": return texts(t("effort|High"), t("effort|high"), t("High effort"));
+    case "xhigh": return texts(t("effort|XHigh"), t("effort|xhigh"), t("XHigh effort"));
+    case "max": return texts(t("effort|Max"), t("effort|max"), t("Max effort"));
+    default: {
+      const label = e[0].toUpperCase() + e.slice(1);
+      return texts(label, e, t("{effort} effort", { effort: label }));
+    }
+  }
+}
+
+export const effortLabel = (e: string) => effortTexts(e).label;
 
 /**
  * The efforts `model` takes: its own when the provider lists it, else every level, or none for a provider that takes
@@ -23,16 +42,16 @@ export const fitEffort = (efforts: string[], effort: string) => (efforts.include
 /**
  * How an agent's actions get approved, "" (Bypass) by default: Claude Code's permission modes, which Copilot gets as
  * flags (`copilot_permission` in agents.rs). Both ask in the chat at Accept edits and Use agent permissions. Other CLIs
- * always bypass.
+ * always bypass. A function: its texts are translated while the menu renders. `summary`: the picker button's words for it.
  */
-export const PERMISSIONS = [
-  { value: "", label: "Bypass" },
-  { value: "auto", label: "Auto-approve" },
-  { value: "acceptEdits", label: "Accept edits" },
-  { value: "cli", label: "Use agent permissions" },
+export const permissions = () => [
+  { value: "", label: t("permission|Bypass"), summary: t("Bypass permissions") },
+  { value: "auto", label: t("permission|Auto-approve"), summary: t("Auto-approve permissions") },
+  { value: "acceptEdits", label: t("Accept edits"), summary: t("Accept edits") },
+  { value: "cli", label: t("Use agent permissions"), summary: t("Use agent permissions") },
 ];
 
-/** The agent CLIs that take a level from `PERMISSIONS`. */
+/** The agent CLIs that take a level from `permissions()`. */
 export const takesPermissions = (provider: string | undefined) => provider === "claude" || provider === "copilot";
 
 /**
@@ -94,15 +113,16 @@ export function AgentPicker({ value: saved, onChange, compact, perProject }: { v
   const list = listed.data ?? prov?.info.models ?? [];
   // "Default model" runs the provider's own: its efforts are that model's.
   const fits = (m: string) => effortsFor(prov?.info, list, m || prov?.conf?.model || "");
-  const models = [{ value: "", label: "Default model" }, ...list.map((m) => ({ value: m.id, label: m.label }))];
-  const efforts = [{ value: "", label: "Default effort" }, ...fits(model).map((x) => ({ value: x, label: effortLabel(x) }))];
+  const models = [{ value: "", label: t("Default model") }, ...list.map((m) => ({ value: m.id, label: m.label }))];
+  const efforts = [{ value: "", label: t("Default effort") }, ...fits(model).map((x) => ({ value: x, label: effortLabel(x) }))];
+  const perms = permissions();
   const listsModels = list.length > 0 || listed.isLoading;
   const canUltra = takesUltracode(provider, list, model || prov?.conf?.model || "");
   const ultraOn = canUltra && ultracode;
   const pickModel = (v: string) => set({ model: v, effort: fitEffort(fits(v), effort) });
-  const modelField = <input aria-label="Agent model" className="input mono" style={{ width: 120 }} placeholder="model id" value={model} onChange={(e) => set({ model: e.target.value })} />;
+  const modelField = <input aria-label={t("Agent model")} className="input mono" style={{ width: 120 }} placeholder={t("model id")} value={model} onChange={(e) => set({ model: e.target.value })} />;
   // The CLI's own words, after the "ai error: copilot: ..." prefixes.
-  const why = listed.error && <span style={{ display: "block", maxWidth: 160, whiteSpace: "normal", fontWeight: 400 }}>Couldn't list its models: {listed.error.message.replace(/^.*: /, "")}</span>;
+  const why = listed.error && <span style={{ display: "block", maxWidth: 160, whiteSpace: "normal", fontWeight: 400 }}>{t("Couldn't list its models: {error}", { error: listed.error.message.replace(/^.*: /, "") })}</span>;
   const name = (opts: Option[], v: string) => opts.find((o) => o.value === v)?.label ?? v;
   const col = (heading: string, opts: Option[], cur: string, run: (v: string) => void, head?: ReactNode): (MenuItem | { heading: ReactNode })[] => [
     { heading: head ?? heading },
@@ -110,7 +130,7 @@ export function AgentPicker({ value: saved, onChange, compact, perProject }: { v
   ];
   const ultraHead = (
     <span className="ctx-head-row">
-      <span className="grow ellipsis">Effort</span>
+      <span className="grow ellipsis">{t("Effort")}</span>
       <button type="button" className="ctx-ultra" aria-pressed={ultracode} onClick={() => set({ ultracode: !ultracode })}>
         Ultracode
         <span className="ctx-box" aria-hidden />
@@ -119,27 +139,27 @@ export function AgentPicker({ value: saved, onChange, compact, perProject }: { v
   );
   const agentHead = perProject ? (
     <span className="ctx-head-row">
-      <span className="grow ellipsis">Agent</span>
-      <span className="faint">this project</span>
+      <span className="grow ellipsis">{t("Agent")}</span>
+      <span className="faint">{t("this project")}</span>
     </span>
   ) : undefined;
   const items = [
-    ...col("Agent", provs, provider, (v) => set({ provider: v, model: "" }), agentHead),
+    ...col(t("Agent"), provs, provider, (v) => set({ provider: v, model: "" }), agentHead),
     "sep" as const,
-    ...(listsModels ? col("Model", models, model, pickModel) : [{ heading: "Model" }, { heading: modelField }, ...(why ? [{ heading: why }] : [])]),
-    ...(efforts.length > 1 ? ["sep" as const, ...col("Effort", efforts, effort, (v) => set({ effort: v }), canUltra ? ultraHead : undefined)] : []),
-    ...(takesPermissions(provider) ? ["sep" as const, ...col("Permissions", PERMISSIONS, permission, (v) => set({ permission: v }))] : []),
+    ...(listsModels ? col(t("Model"), models, model, pickModel) : [{ heading: t("Model") }, { heading: modelField }, ...(why ? [{ heading: why }] : [])]),
+    ...(efforts.length > 1 ? ["sep" as const, ...col(t("Effort"), efforts, effort, (v) => set({ effort: v }), canUltra ? ultraHead : undefined)] : []),
+    ...(takesPermissions(provider) ? ["sep" as const, ...col(t("Permissions"), perms, permission, (v) => set({ permission: v }))] : []),
   ];
   const level = EFFORTS.indexOf(effort) + 1;
-  const summary = [name(provs, provider), model && name(models, model), effort && `${effortLabel(effort)} effort`, takesPermissions(provider) && `${name(PERMISSIONS, permission)} permissions`, ultraOn && "Ultracode"].filter(Boolean).join(" · ");
+  const summary = [name(provs, provider), model && name(models, model), effort && effortTexts(effort).summary, takesPermissions(provider) && (perms.find((p) => p.value === permission)?.summary ?? permission), ultraOn && "Ultracode"].filter(Boolean).join(" · ");
   return (
     <>
       <button
         type="button"
         className={compact ? "picker-act agent-chip" : "select menu-select agent-chip agent-field"}
         aria-haspopup="menu"
-        aria-label={`Agent settings: ${summary}`}
-        data-tip={perProject ? `${summary} · kept for this project` : summary}
+        aria-label={t("Agent settings: {summary}", { summary })}
+        data-tip={perProject ? t("{summary} · kept for this project", { summary }) : summary}
         onClick={(e) => {
           const r = e.currentTarget.getBoundingClientRect();
           setMenu({ x: compact ? r.right : r.left, y: r.bottom + 2 });
@@ -157,7 +177,7 @@ export function AgentPicker({ value: saved, onChange, compact, perProject }: { v
         )}
         <Icon name="chevronDown" size={10} />
       </button>
-      {menu && <ContextMenu x={menu.x} y={menu.y} alignRight={compact} columns label="Agent settings" items={items} onClose={() => (setMenu(null), setPicked(null))} />}
+      {menu && <ContextMenu x={menu.x} y={menu.y} alignRight={compact} columns label={t("Agent settings")} items={items} onClose={() => (setMenu(null), setPicked(null))} />}
     </>
   );
 }
@@ -206,7 +226,7 @@ export function MenuChoice({ label, value, options, onChange, className = "picke
           alignRight={alignRight}
           label={label}
           onClose={() => setMenu(null)}
-          search={search ?? (options.length > SEARCH_ABOVE ? "Filter" : undefined)}
+          search={search ?? (options.length > SEARCH_ABOVE ? t("Filter") : undefined)}
           items={options.map((o) => ({ id: o.value || "default", label: o.lead || o.mark ? <span className="menu-lead">{o.lead}{o.label}{o.mark}</span> : o.label, text: o.label, icon: null, hint: o.value === value ? <Icon name="check" size={13} /> : o.hint, run: () => onChange(o.value) }))}
         />
       )}

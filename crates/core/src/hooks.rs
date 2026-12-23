@@ -11,18 +11,8 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use crate::store::Project;
+use crate::{msg, Msg};
 
-/// Each moment's id (a key of `Project::hooks`) and how the Logs name it. Keep in step with the UI's MOMENTS.
-pub const MOMENTS: &[(&str, &str)] = &[
-    ("branchCreated", "branch created"),
-    ("branchSwitched", "branch switched"),
-    ("branchMerged", "branch merged"),
-    ("branchDeleted", "branch deleted"),
-    ("worktreeCreated", "worktree created"),
-    ("worktreeRemoved", "worktree removed"),
-    ("releaseCreated", "release created"),
-    ("releasePublished", "release published"),
-];
 
 /// A command running longer is stopped: a hook waited for (a worktree's removal) never holds the app forever.
 const COMMAND_MAX: Duration = Duration::from_secs(600);
@@ -131,17 +121,28 @@ pub async fn wait(p: &Project, moment: &'static str, cwd: &Path, vars: Vars) -> 
     let Some(hook) = live(p, moment) else { return Ok(()) };
     let run = run(&p.id, &p.name, moment, &hook, cwd, &vars).await;
     match run.steps.iter().find(|s| !s.ok()) {
-        Some(s) if !hook.keep_going => Err(crate::error::Error::Invalid(format!("The {} hook failed on `{}`: {}", label(moment), s.command, last_line(&s.output)))),
+        Some(s) if !hook.keep_going => Err(crate::error::Error::Invalid(msg!("The {moment} hook failed on `{command}`: {output}", command = s.command).with("moment", label(moment)).with("output", last_line(&s.output)))),
         _ => Ok(()),
     }
 }
 
-fn label(moment: &str) -> &str {
-    MOMENTS.iter().find(|(m, _)| *m == moment).map_or(moment, |(_, l)| l)
+/// How the Logs and errors name each moment, by its id (a key of `Project::hooks`). Keep in step with the UI's MOMENTS.
+fn label(moment: &str) -> Msg {
+    match moment {
+        "branchCreated" => msg!("branch created"),
+        "branchSwitched" => msg!("branch switched"),
+        "branchMerged" => msg!("branch merged"),
+        "branchDeleted" => msg!("branch deleted"),
+        "worktreeCreated" => msg!("worktree created"),
+        "worktreeRemoved" => msg!("worktree removed"),
+        "releaseCreated" => msg!("release created"),
+        "releasePublished" => msg!("release published"),
+        other => other.into(),
+    }
 }
 
-fn last_line(s: &str) -> &str {
-    s.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("no output").trim()
+fn last_line(s: &str) -> Msg {
+    s.lines().rev().find(|l| !l.trim().is_empty()).map_or_else(|| msg!("no output"), |l| l.trim().into())
 }
 
 /// Runs each command of `hook` in `cwd`, logs each, and keeps the run as the moment's last.

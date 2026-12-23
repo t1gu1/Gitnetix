@@ -10,6 +10,7 @@ use std::time::SystemTime;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
+use crate::msg;
 use crate::templates::{default_templates, Template, OLD_BODIES};
 
 /// 2: conflicts left on the first default route moved to Sonnet 5.5 at medium effort (see `parse`).
@@ -119,7 +120,7 @@ pub struct Project {
     pub branch_types: BranchTypes,
     /// Where pull requests go when origin is a GitHub fork, as last picked: unset reads them on origin.
     pub pr_repo: Option<PrRepo>,
-    /// Terminal commands run at each moment ([`crate::hooks::MOMENTS`]), by moment id.
+    /// Terminal commands run at each moment (their ids in `hooks::label`), by moment id.
     pub hooks: BTreeMap<String, crate::hooks::Hook>,
     /// Ids of the projects that work with this one, each linking back: an agent here knows where they are and reads them when its work needs it.
     pub linked: Vec<String>,
@@ -1006,7 +1007,7 @@ impl Store {
             return Ok(self.snapshot());
         }
         if !load_profiles(&self.dir).list.iter().any(|p| p.id == id) {
-            return Err(Error::NotFound(format!("profile {id}")));
+            return Err(Error::NotFound(msg!("profile {id}", id)));
         }
         read_config(&profile_path(&self.dir, id))
     }
@@ -1020,7 +1021,7 @@ impl Store {
         }
         let mut profiles = load_profiles(&self.dir);
         if !profiles.list.iter().any(|p| p.id == id) {
-            return Err(Error::NotFound(format!("profile {id}")));
+            return Err(Error::NotFound(msg!("profile {id}", id)));
         }
         let path = profile_path(&self.dir, id);
         let mut next = read_config(&path)?;
@@ -1051,7 +1052,7 @@ impl Store {
     pub fn update_profile(&self, p: UserProfile) -> Result<()> {
         let _g = self.data.write().expect("config lock");
         let mut profiles = load_profiles(&self.dir);
-        let x = profiles.list.iter_mut().find(|x| x.id == p.id).ok_or_else(|| Error::NotFound(format!("profile {}", p.id)))?;
+        let x = profiles.list.iter_mut().find(|x| x.id == p.id).ok_or_else(|| Error::NotFound(msg!("profile {id}", id = p.id)))?;
         *x = UserProfile { newer: std::mem::take(&mut x.newer), ..p };
         save(&self.dir.join("profiles.json"), &profiles)?;
         Ok(())
@@ -1061,11 +1062,11 @@ impl Store {
     pub fn remove_profile(&self, id: &str) -> Result<Config> {
         let _g = self.data.write().expect("config lock");
         if id == self.active() {
-            return Err(Error::Invalid("Switch to another profile before deleting this one".into()));
+            return Err(Error::Invalid(msg!("Switch to another profile before deleting this one")));
         }
         let mut profiles = load_profiles(&self.dir);
         if !profiles.list.iter().any(|p| p.id == id) {
-            return Err(Error::NotFound(format!("profile {id}")));
+            return Err(Error::NotFound(msg!("profile {id}", id)));
         }
         profiles.list.retain(|p| p.id != id);
         if profiles.active == id {
@@ -1102,7 +1103,7 @@ impl Store {
             return self.write_active(g, f);
         }
         if !load_profiles(&self.dir).list.iter().any(|p| p.id == id) {
-            return Err(Error::NotFound(format!("profile {id}")));
+            return Err(Error::NotFound(msg!("profile {id}", id)));
         }
         let path = profile_path(&self.dir, id);
         let mut cfg = read_config(&path)?;
@@ -1148,7 +1149,7 @@ impl Store {
 
     pub fn project(&self, id: &str) -> Result<Project> {
         self.read(|c| c.projects.iter().find(|p| p.id == id).cloned())
-            .ok_or_else(|| Error::NotFound(format!("project {id}")))
+            .ok_or_else(|| Error::NotFound(msg!("project {id}", id)))
     }
 
     pub fn with_project<R>(&self, id: &str, f: impl FnOnce(&mut Project) -> Result<R>) -> Result<R> {
@@ -1157,7 +1158,7 @@ impl Store {
                 .projects
                 .iter_mut()
                 .find(|p| p.id == id)
-                .ok_or_else(|| Error::NotFound(format!("project {id}")))?;
+                .ok_or_else(|| Error::NotFound(msg!("project {id}", id)))?;
             f(p)
         })
     }

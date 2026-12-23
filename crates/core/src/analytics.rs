@@ -8,12 +8,16 @@ use serde::Serialize;
 use crate::error::Result;
 use crate::git::{pr_source, Commit, Git, PR_ANY_GREP};
 
+/// One of the Commits tab's key figures, as numbers: the window words them in its language.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Kpi {
-    pub label: String,
-    pub value: String,
-    pub delta: String,
+    /// releases | leadTime (median days, first commit to tag) | merges (into main, and releases) | commits
+    pub id: &'static str,
+    /// None: no release shipped in the range, for the lead time.
+    pub value: Option<i64>,
+    /// Change from the range before; None when that one shipped no release, for the lead time.
+    pub delta: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -87,14 +91,6 @@ fn median(mut v: Vec<i64>) -> Option<i64> {
     }
     v.sort();
     Some(v[v.len() / 2])
-}
-
-fn signed(n: i64, unit: &str) -> String {
-    match n.cmp(&0) {
-        std::cmp::Ordering::Greater => format!("+{n}{unit}"),
-        std::cmp::Ordering::Less => format!("−{}{unit}", -n),
-        std::cmp::Ordering::Equal => "Same".to_string(),
-    }
 }
 
 /// Label of each (lowercased email, name) commits were authored under. Identities sharing an email or a
@@ -421,32 +417,12 @@ pub async fn compute(input: Input<'_>) -> Result<Analytics> {
     let commits_now = count_commits(start, today);
     let commits_prev = count_commits(prev_start, start - Duration::days(1));
 
-    let period = format!("vs previous {n} days");
+    let (now, prev) = (shipped_now.len() as i64, shipped_prev.len() as i64);
     let kpis = vec![
-        Kpi {
-            label: "Releases shipped".into(),
-            value: shipped_now.len().to_string(),
-            delta: format!("{} {period}", signed(shipped_now.len() as i64 - shipped_prev.len() as i64, "")),
-        },
-        Kpi {
-            label: "Median lead time".into(),
-            value: lead_now.map(|d| format!("{d} d")).unwrap_or_else(|| "—".into()),
-            delta: match (lead_now, lead_prev) {
-                (Some(a), Some(b)) => format!("{} {period}", signed(a - b, " d")),
-                (None, _) => format!("No release in last {n} days"),
-                (Some(_), None) => format!("No release to compare in previous {n} days"),
-            },
-        },
-        Kpi {
-            label: "Merges into main and releases".into(),
-            value: merges_now.to_string(),
-            delta: format!("{} {period}", signed(merges_now as i64 - merges_prev as i64, "")),
-        },
-        Kpi {
-            label: "Total commits".into(),
-            value: commits_now.to_string(),
-            delta: format!("{} {period}", signed(commits_now - commits_prev, "")),
-        },
+        Kpi { id: "releases", value: Some(now), delta: Some(now - prev) },
+        Kpi { id: "leadTime", value: lead_now, delta: lead_now.zip(lead_prev).map(|(a, b)| a - b) },
+        Kpi { id: "merges", value: Some(merges_now as i64), delta: Some(merges_now as i64 - merges_prev as i64) },
+        Kpi { id: "commits", value: Some(commits_now), delta: Some(commits_now - commits_prev) },
     ];
 
     let releases = stats.into_iter().rev().take(8).map(|s| s.0).collect::<Vec<_>>().into_iter().rev().collect();
@@ -549,17 +525,17 @@ mod tests {
         by("Boss", "boss@x", "fix: try");
         sh(dir, &["tag", "v2"]);
         let git = || vec![("atlas".to_string(), Git::new(dir), &[][..])];
-        let total = |a: &Analytics| a.kpis.iter().find(|k| k.label == "Total commits").unwrap().value.clone();
+        let total = |a: &Analytics| a.kpis.iter().find(|k| k.id == "commits").unwrap().value.unwrap();
 
         let everyone = compute(Input { repos: git(), range_days: 7, emails: &[] }).await.unwrap();
-        assert_eq!(total(&everyone), "3");
+        assert_eq!(total(&everyone), 3);
         assert_eq!(everyone.releases.len(), 2);
         let names: Vec<&str> = everyone.people.iter().map(|p| p.name.as_str()).collect();
         assert_eq!(names, ["Ann", "Boss"]);
         assert_eq!(everyone.people[0].emails, ["ann@home", "ann@x"]);
 
         let ann = compute(Input { repos: git(), range_days: 7, emails: &["ANN@X".to_string()] }).await.unwrap();
-        assert_eq!(total(&ann), "2");
+        assert_eq!(total(&ann), 2);
         assert_eq!(ann.releases.iter().map(|r| r.version.as_str()).collect::<Vec<_>>(), ["v1"]);
         // The people to pick from stay everyone.
         assert_eq!(ann.people.len(), 2);

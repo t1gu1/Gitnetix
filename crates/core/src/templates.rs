@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::{msg, Msg};
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Template {
@@ -56,61 +58,64 @@ pub struct Rule {
 /// Kind of the global skills: sent in front of every other template, see [`apply_globals`].
 pub const GLOBAL: &str = "global";
 
-pub const KINDS: &[(&str, &str)] = &[
-    (GLOBAL, "Global skills"),
-    ("commit", "Commit messages"),
-    ("branch", "Branch names"),
-    ("pr", "PR title & description"),
-    ("ticket", "Tickets"),
-    ("release", "Release notes"),
-    ("changelog", "Changelog entries"),
-    ("changelogMerge", "Changelog version merge"),
-    ("conflict", "Conflict resolution"),
-    ("agent", "Free-form agent"),
-    ("dictation", "Voice dictation"),
-];
+/// Each kind's id and its name in the editor.
+pub fn kinds() -> Vec<(&'static str, Msg)> {
+    vec![
+        (GLOBAL, msg!("Global skills")),
+        ("commit", msg!("Commit messages")),
+        ("branch", msg!("Branch names")),
+        ("pr", msg!("PR title & description")),
+        ("ticket", msg!("Tickets")),
+        ("release", msg!("Release notes")),
+        ("changelog", msg!("Changelog entries")),
+        ("changelogMerge", msg!("Changelog version merge")),
+        ("conflict", msg!("Conflict resolution")),
+        ("agent", msg!("Free-form agent")),
+        ("dictation", msg!("Voice dictation")),
+    ]
+}
 
 /// Variables each kind can use, with a hint for the editor.
-pub fn variables(kind: &str) -> Vec<(&'static str, &'static str)> {
-    let mut v: Vec<(&str, &str)> = match kind {
-        "commit" => vec![("{diff}", "Staged diff"), ("{files}", "Changed file list"), ("{branch}", "Current branch"), ("{ticket}", "Linked ticket key"), ("{maxLength}", "Subject length rule")],
-        "branch" => vec![("{description}", "What the user typed"), ("{type}", "Type the user picked, else the project's first"), ("{types}", "Types to pick from: the one the user picked, else the project's branch types"), ("{ticket}", "Linked ticket key")],
-        "pr" => vec![("{diff}", "Branch diff"), ("{commits}", "Commit list"), ("{branch}", "Head branch"), ("{base}", "Base branch"), ("{ticket}", "Linked ticket")],
+pub fn variables(kind: &str) -> Vec<(&'static str, Msg)> {
+    let mut v: Vec<(&str, Msg)> = match kind {
+        "commit" => vec![("{diff}", msg!("Staged diff")), ("{files}", msg!("Changed file list")), ("{branch}", msg!("Current branch")), ("{ticket}", msg!("Linked ticket key")), ("{maxLength}", msg!("Subject length rule"))],
+        "branch" => vec![("{description}", msg!("What the user typed")), ("{type}", msg!("Type the user picked, else the project's first")), ("{types}", msg!("Types to pick from: the one the user picked, else the project's branch types")), ("{ticket}", msg!("Linked ticket key"))],
+        "pr" => vec![("{diff}", msg!("Branch diff")), ("{commits}", msg!("Commit list")), ("{branch}", msg!("Head branch")), ("{base}", msg!("Base branch")), ("{ticket}", msg!("Linked ticket"))],
         "ticket" => vec![
-            ("{request}", "What the user asked for, or their notes when writing from a branch; added at the end when left out"),
-            ("{commits}", "From a branch: the commits it adds; added at the end when left out"),
-            ("{diff}", "From a branch: its changes against its base, cut to fit; added at the end when left out"),
-            ("{branch}", "From a branch: its name"),
-            ("{base}", "From a branch: the branch it merges into"),
-            ("{project}", "Project name"),
+            ("{request}", msg!("What the user asked for, or their notes when writing from a branch; added at the end when left out")),
+            ("{commits}", msg!("From a branch: the commits it adds; added at the end when left out")),
+            ("{diff}", msg!("From a branch: its changes against its base, cut to fit; added at the end when left out")),
+            ("{branch}", msg!("From a branch: its name")),
+            ("{base}", msg!("From a branch: the branch it merges into")),
+            ("{project}", msg!("Project name")),
         ],
         "release" => vec![
-            ("{commits}", "Commits in range, oldest first, with their whole message; added at the end when left out"),
-            ("{branches}", "PRs and branches merged, squashed or not; added at the end when left out"),
-            ("{files}", "Files changed from start to end, net; added at the end when left out"),
-            ("{diff}", "Net code changes from start to end, cut to fit; added at the end when left out"),
-            ("{tickets}", "Linked tickets; added at the end when left out"),
-            ("{from}", "Start ref; added at the end when left out"),
-            ("{to}", "End ref; added at the end when left out"),
+            ("{commits}", msg!("Commits in range, oldest first, with their whole message; added at the end when left out")),
+            ("{branches}", msg!("PRs and branches merged, squashed or not; added at the end when left out")),
+            ("{files}", msg!("Files changed from start to end, net; added at the end when left out")),
+            ("{diff}", msg!("Net code changes from start to end, cut to fit; added at the end when left out")),
+            ("{tickets}", msg!("Linked tickets; added at the end when left out")),
+            ("{from}", msg!("Start ref; added at the end when left out")),
+            ("{to}", msg!("End ref; added at the end when left out")),
         ],
-        "changelog" => vec![("{commits}", "Commits the branch adds"), ("{unreleased}", "Current Unreleased section"), ("{released}", "Entries already moved under the release version"), ("{branch}", "Branch"), ("{base}", "Base branch")],
-        "changelogMerge" => vec![("{version}", "Version the entries go into"), ("{released}", "Entries already under that version"), ("{unreleased}", "Unreleased entries to add")],
-        "conflict" => vec![("{conflict}", "Conflicting file"), ("{ours}", "Our branch"), ("{theirs}", "Their branch"), ("{path}", "File path")],
-        "agent" => vec![("{request}", "User request"), ("{branch}", "Current branch"), ("{worktree}", "Worktree path"), ("{ticket}", "Linked ticket with its description; added at the end when left out")],
+        "changelog" => vec![("{commits}", msg!("Commits the branch adds")), ("{unreleased}", msg!("Current Unreleased section")), ("{released}", msg!("Entries already moved under the release version")), ("{branch}", msg!("Branch")), ("{base}", msg!("Base branch"))],
+        "changelogMerge" => vec![("{version}", msg!("Version the entries go into")), ("{released}", msg!("Entries already under that version")), ("{unreleased}", msg!("Unreleased entries to add"))],
+        "conflict" => vec![("{conflict}", msg!("Conflicting file")), ("{ours}", msg!("Our branch")), ("{theirs}", msg!("Their branch")), ("{path}", msg!("File path"))],
+        "agent" => vec![("{request}", msg!("User request")), ("{branch}", msg!("Current branch")), ("{worktree}", msg!("Worktree path")), ("{ticket}", msg!("Linked ticket with its description; added at the end when left out"))],
         "dictation" => vec![
-            ("{text}", "What speech recognition heard"),
-            ("{typed}", "Text already in the box, before the caret"),
-            ("{field}", "The box spoken into"),
-            ("{project}", "Project name"),
-            ("{projects}", "Names of every saved project"),
-            ("{branch}", "Current branch"),
-            ("{ticket}", "The branch's ticket with its description"),
-            ("{files}", "Uncommitted files"),
-            ("{commits}", "Last 10 commits and the files they touched"),
+            ("{text}", msg!("What speech recognition heard")),
+            ("{typed}", msg!("Text already in the box, before the caret")),
+            ("{field}", msg!("The box spoken into")),
+            ("{project}", msg!("Project name")),
+            ("{projects}", msg!("Names of every saved project")),
+            ("{branch}", msg!("Current branch")),
+            ("{ticket}", msg!("The branch's ticket with its description")),
+            ("{files}", msg!("Uncommitted files")),
+            ("{commits}", msg!("Last 10 commits and the files they touched")),
         ],
         _ => vec![],
     };
-    v.push(("{language}", "Language picked when generating"));
+    v.push(("{language}", msg!("Language picked when generating")));
     v
 }
 
@@ -401,6 +406,8 @@ pub fn language_name(code: &str) -> &str {
         "es" => "Spanish",
         "it" => "Italian",
         "pt" => "Portuguese",
+        "ja" => "Japanese",
+        "zh-Hans" => "Simplified Chinese",
         other => other,
     }
 }

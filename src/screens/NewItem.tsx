@@ -7,7 +7,8 @@ import { AgentPicker, MenuChoice, useAgentPick } from "../components/AgentPicker
 import { BranchTypesEditor, firstType, TypePicker, typeOfName, withType } from "../components/BranchTypes";
 import { Icon } from "../components/Icon";
 import { EnterHint, Modal, releaseTagLabel, Route, Seg } from "../components/ui";
-import { kindNoun, withPrefix, withTicket } from "../lib/kinds";
+import { t } from "../i18n";
+import { kindTexts, withPrefix, withTicket } from "../lib/kinds";
 import { flyIntoChip, type DialogShot } from "../lib/motion";
 import { useNav, type NewItemDraft } from "../lib/nav";
 import { revealBranch } from "./BranchMap";
@@ -106,10 +107,17 @@ export function NewItem({ draft, min, onMinimize, onClose }: { draft: NewItemDra
   const create = useAction<{ branch: string; worktree?: string; agentSession?: string }>("items.create", {
     // Config: a prefix used for the first time joined the project's branch types.
     invalidate: [["overview", pid], ["agents"], ["worktrees"], ["config"]],
-    success: (r) => `Created ${r.branch}${r.worktree ? ` in ${r.worktree}` : ""}${r.agentSession ? " · agent started" : ""}`,
+    success: (r) =>
+      r.worktree
+        ? r.agentSession
+          ? t("Created {branch} in {path} · agent started", { branch: r.branch, path: r.worktree })
+          : t("Created {branch} in {path}", { branch: r.branch, path: r.worktree })
+        : r.agentSession
+          ? t("Created {branch} · agent started", { branch: r.branch })
+          : t("Created {branch}", { branch: r.branch }),
   });
   const v = version.replace(/^v/, "");
-  const createRelease = useAction("releases.create", { invalidate: [["overview", pid], ["projects"]], success: `Release ${tagV.label(v)} created` });
+  const createRelease = useAction("releases.create", { invalidate: [["overview", pid], ["projects"]], success: t("Release {version} created", { version: tagV.label(v) }) });
   const base = bases.find((b) => b.name === from);
   const fromTag = !!draft.tag && from === draft.tag;
   const at = draft.at && from === draft.at.sha ? draft.at : undefined;
@@ -130,14 +138,14 @@ export function NewItem({ draft, min, onMinimize, onClose }: { draft: NewItemDra
     setName(withType(name, k));
   };
 
-  const label = kindNoun(kind);
+  const texts = kindTexts(kind);
   const branch = withTicket(withPrefix(name, kind), ticket);
   // Where a hotfix starts: the highest version that shipped.
   const latestTag = (ov.data?.releases ?? [])
     .filter((r) => r.tagName)
     .sort((a, b) => b.version.localeCompare(a.version, undefined, { numeric: true }))[0]?.tagName;
   if (min) {
-    const what = kind === "release" ? "New release" : "New branch";
+    const what = kind === "release" ? t("New release") : t("New branch");
     // The name it will create, once there is one: what tells the chips apart.
     const named = kind === "release" ? v && `release/${v}` : branch;
     return (
@@ -156,10 +164,10 @@ export function NewItem({ draft, min, onMinimize, onClose }: { draft: NewItemDra
   }
   const headerActions = (
     <>
-      <button className="btn btn-ghost btn-icon" aria-label="Edit branch types" data-tip="Edit branch types: order, pin, add" onClick={() => setEditing(true)}>
+      <button className="btn btn-ghost btn-icon" aria-label={t("Edit branch types")} data-tip={t("Edit branch types: order, pin, add")} onClick={() => setEditing(true)}>
         <Icon name="edit" />
       </button>
-      <button className="btn btn-ghost btn-icon" aria-label="Minimize" data-tip="Minimize · comes back from the chip in the corner" onClick={minimize}>
+      <button className="btn btn-ghost btn-icon" aria-label={t("Minimize")} data-tip={t("Minimize · comes back from the chip in the corner")} onClick={minimize}>
         <Icon name="minus" />
       </button>
     </>
@@ -168,12 +176,12 @@ export function NewItem({ draft, min, onMinimize, onClose }: { draft: NewItemDra
   if (editing)
     return (
       <Modal
-        title="Branch types"
-        sub="What the Type buttons offer, in this order. A prefix typed in a branch name that is not listed joins them, after the pinned ones."
+        title={t("Branch types")}
+        sub={t("What the Type buttons offer, in this order. A prefix typed in a branch name that is not listed joins them, after the pinned ones.")}
         onClose={() => setEditing(false)}
         footer={
           <button className="btn btn-primary btn-md" onClick={() => setEditing(false)}>
-            Done
+            {t("Done")}
           </button>
         }
       >
@@ -185,12 +193,12 @@ export function NewItem({ draft, min, onMinimize, onClose }: { draft: NewItemDra
     return (
       <Modal
         ref={box}
-        title="New release"
-        route={<Route from={relKind === "next" ? ov.data?.defaultBranch : latestTag ?? "latest tag"} to={`release/${v || "x.y.z"}`} make wait />}
+        title={t("New release")}
+        route={<Route from={relKind === "next" ? ov.data?.defaultBranch : latestTag ?? t("latest tag")} to={`release/${v || "x.y.z"}`} make wait />}
         actions={headerActions}
         onClose={onClose}
         onDismiss={dismiss}
-        hint={<EnterHint verb="create" />}
+        hint={<EnterHint verb={t("create")} />}
         footer={
           <>
             <button
@@ -211,22 +219,22 @@ export function NewItem({ draft, min, onMinimize, onClose }: { draft: NewItemDra
               }
             >
               {createRelease.isPending && <span className="spinner" />}
-              Create release/{v || "x.y.z"}
+              {t("Create {branch}", { branch: `release/${v || "x.y.z"}` })}
             </button>
           </>
         }
       >
         <div className="m-row">
-          <span>Type</span>
+          <span>{t("Type")}</span>
           <TypePicker pid={pid} value={kind} onChange={pickKind} />
         </div>
         <div className="m-row">
-          <span>Release</span>
-          <Seg grid label="Release type" value={relKind} onChange={setRelKind} options={[{ value: "next", label: "Next release" }, { value: "hotfix", label: "Hotfix" }]} />
-          <span className="m-note">{relKind === "next" ? "Branches off your default branch." : "Branches off the latest tag, to patch what shipped."}</span>
+          <span>{t("Release")}</span>
+          <Seg grid label={t("Release type")} value={relKind} onChange={setRelKind} options={[{ value: "next", label: t("Next release") }, { value: "hotfix", label: t("Hotfix") }]} />
+          <span className="m-note">{relKind === "next" ? t("Branches off your default branch.") : t("Branches off the latest tag, to patch what shipped.")}</span>
         </div>
         <div className="field">
-          <label htmlFor="ni-version">Version</label>
+          <label htmlFor="ni-version">{t("Version")}</label>
           <input id="ni-version" className="input mono" placeholder="2.4.0" value={version} onChange={(e) => setVersion(e.target.value.trim())} autoFocus />
         </div>
       </Modal>
@@ -257,11 +265,11 @@ export function NewItem({ draft, min, onMinimize, onClose }: { draft: NewItemDra
 
   return (
     <Modal
-      title={`New ${label}`}
-      sub={at ? <><span className="mono">{start}</span> {at.subject}</> : start ? undefined : "Pick where it starts"}
+      title={texts.title}
+      sub={at ? <><span className="mono">{start}</span> {at.subject}</> : start ? undefined : t("Pick where it starts")}
       route={
         start && (
-          <Route from={start} to={branch || `${kind}/…`} label={agent ? "new worktree · agent" : where === "worktree" ? "new worktree" : "switch to it"} make wait />
+          <Route from={start} to={branch || `${kind}/…`} label={agent ? t("new worktree · agent") : where === "worktree" ? t("new worktree") : t("switch to it")} make wait />
         )
       }
       ref={box}
@@ -272,27 +280,26 @@ export function NewItem({ draft, min, onMinimize, onClose }: { draft: NewItemDra
       onClose={onClose}
       onDismiss={dismiss}
       // With an agent, the prompt's own line says it: Ctrl/⌘+Enter there starts it.
-      hint={agent ? undefined : <EnterHint verb="create" />}
+      hint={agent ? undefined : <EnterHint verb={t("create")} />}
       footer={
         <>
           <button className="btn btn-primary btn-md" disabled={!ready} onClick={submit}>
             {create.isPending && <span className="spinner" />}
-            Create {label}
-            {agent && " and start agent"}
+            {agent ? texts.createAgent : texts.create}
           </button>
         </>
       }
     >
       <div className="m-row">
-        <span>Type</span>
+        <span>{t("Type")}</span>
         <TypePicker pid={pid} value={kind} onChange={pickKind} />
       </div>
       <div className="field">
         <label htmlFor="ni-branch">
-          Name
+          {t("Name")}
           {(naming || named === "ai" || named === "auto") && (
             <span className="c-acc row" style={{ gap: 5 }}>
-              {naming ? <span className="spinner" /> : named === "ai" ? <><Icon name="sparkle" size={11} />By AI</> : "From the task"}
+              {naming ? <span className="spinner" /> : named === "ai" ? <><Icon name="sparkle" size={11} />{t("By AI")}</> : t("From the task")}
             </span>
           )}
         </label>
@@ -301,7 +308,7 @@ export function NewItem({ draft, min, onMinimize, onClose }: { draft: NewItemDra
           className="input mono"
           style={{ fontSize: 12.5 }}
           value={name}
-          placeholder={nameFromWip ? "Empty: AI names it from your changes" : `${kind}/…`}
+          placeholder={nameFromWip ? t("Empty: AI names it from your changes") : `${kind}/…`}
           onChange={(e) => {
             // Git names can't hold spaces: each one becomes a dash as you type.
             const v = e.target.value.replace(/\s/g, "-");
@@ -312,17 +319,17 @@ export function NewItem({ draft, min, onMinimize, onClose }: { draft: NewItemDra
         />
       </div>
       <div className="field">
-        <label htmlFor="ni-rel">Branches off</label>
+        <label htmlFor="ni-rel">{t("Branches off")}</label>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 }}>
           <MenuChoice
             id="ni-rel"
             className="select menu-select"
-            label="Branches off"
-            search="Filter branches"
+            label={t("Branches off")}
+            search={t("Filter branches")}
             value={from}
             options={[
-              ...(draft.at ? [{ value: draft.at.sha, label: `${draft.at.sha.slice(0, 7)} (commit)` }] : []),
-              ...(draft.tag ? [{ value: draft.tag, label: `${draft.tag} (tag)` }] : []),
+              ...(draft.at ? [{ value: draft.at.sha, label: t("{sha} (commit)", { sha: draft.at.sha.slice(0, 7) }) }] : []),
+              ...(draft.tag ? [{ value: draft.tag, label: t("{tag} (tag)", { tag: draft.tag }) }] : []),
               ...bases.map((b) => {
                 const r = open.find((x) => x.branch === b.name);
                 return { value: b.name, label: r ? `${tagV.label(r.version)} — ${releaseTagLabel(r.tag)}` : b.name };
@@ -330,27 +337,27 @@ export function NewItem({ draft, min, onMinimize, onClose }: { draft: NewItemDra
             ]}
             onChange={setFrom}
           />
-          <input id="ni-ticket" className="input mono" aria-label="Ticket" placeholder="Ticket, optional" value={ticket} onChange={(e) => setTicket(e.target.value)} />
+          <input id="ni-ticket" className="input mono" aria-label={t("Ticket")} placeholder={t("Ticket, optional")} value={ticket} onChange={(e) => setTicket(e.target.value)} />
         </div>
       </div>
       <div className="m-row">
-        <span>Work in</span>
+        <span>{t("Work in")}</span>
         <Seg
           grid
-          label="Where to work"
+          label={t("Where to work")}
           value={where}
           onChange={(v) => {
             setWhere(v);
             // An agent needs its own worktree, so switching drops it.
             if (v === "switch") setAgent(false);
           }}
-          options={[{ value: "switch", label: "This checkout" }, { value: "worktree", label: "New worktree" }]}
+          options={[{ value: "switch", label: t("This checkout") }, { value: "worktree", label: t("New worktree") }]}
         />
-        <span className="m-note">{where === "switch" ? "Switches to the new branch. Your uncommitted changes come along." : "Runs beside your current branch: good for parallel AI work."}</span>
+        <span className="m-note">{where === "switch" ? t("Switches to the new branch. Your uncommitted changes come along.") : t("Runs beside your current branch: good for parallel AI work.")}</span>
       </div>
       <div className="m-row">
         <span>
-          Agent<span className="faint">optional</span>
+          {t("Agent")}<span className="faint">{t("optional")}</span>
         </span>
         <div className="row" style={{ gap: 12, justifyContent: "space-between", flexWrap: "wrap" }}>
           <label className="check">
@@ -363,7 +370,7 @@ export function NewItem({ draft, min, onMinimize, onClose }: { draft: NewItemDra
                 setAgent(!agent);
               }}
             />
-            <span>Start one right away</span>
+            <span>{t("Start one right away")}</span>
           </label>
           {agent && <AgentPicker value={pick} onChange={setPick} perProject={!!pid} />}
         </div>
