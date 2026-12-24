@@ -11,8 +11,8 @@ import { WRITE_LANGS } from "./ui";
 /**
  * What AI writes a project's commit messages or pull requests with: a button showing the language's code ("fr"), opening
  * the templates and the languages as two columns of one menu. Each pick is kept for the project. `attached`: it is the
- * second half of the button that has AI write (a `split-btn`). `leave`: closes the dialog it is in, before the templates
- * page opens.
+ * second half of the button (a `split-btn`) or of the picked segment (a `seg-split`) that has AI write. `leave`: closes
+ * the dialog it is in, before the templates page opens.
  */
 export function WriteOptions({ pid, kind, attached, leave }: { pid: string; kind: "commit" | "pr"; attached?: boolean; leave?: () => void }) {
   const nav = useNav();

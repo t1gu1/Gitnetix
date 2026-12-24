@@ -4147,6 +4147,31 @@ button.map-card-key:hover {
   height: auto;
   padding: 0 8px;
 }
+/* A two-option Seg whose picked last option carries its WriteOptions: one ink fill, a hairline between the two.
+   The first option stays half of the whole, so the divider holds still when the options come and go. On a phone it gives
+   way to the second one's label. */
+.seg-split {
+  display: flex;
+  container-type: inline-size;
+}
+.seg-split > .seg {
+  flex: 1 1 0;
+  min-width: 0;
+  grid-template-columns: minmax(0, calc(50cqw - 1px)) minmax(min-content, 1fr);
+}
+.seg-split > .seg:not(:last-child) {
+  border-right: 0;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.seg-split > .write-opts,
+.seg-split > .write-opts:hover:not(:disabled) {
+  min-height: 0;
+  margin-left: 0;
+  border-left-color: color-mix(in srgb, var(--fg) 70%, var(--bg));
+  background: var(--fg);
+  color: var(--bg);
+}
 .commit-btn {
   --commit-h: 30px;
   height: var(--commit-h);

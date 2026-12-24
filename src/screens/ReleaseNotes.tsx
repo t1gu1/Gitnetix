@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
-import { queryClient, useAction, useConfig, useOverview, useTagV } from "../api/hooks";
+import { queryClient, useAction, useConfig, useOverview, useProjectPrefs, useTagV } from "../api/hooks";
 import { rpc } from "../api/transport";
 import type { Config } from "../api/types";
 import { MenuChoice } from "../components/AgentPicker";
@@ -48,9 +48,9 @@ export function ReleaseNotes() {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [tpl, setTpl] = useState("");
-  // The project's language until another is picked here; none before AI's first text there, which asks for it.
-  const [picked, setPicked] = useState("");
-  const lang = picked || project?.genLang.release || "";
+  // Kept for the project; none before AI's first text there, which asks for it.
+  const { genLang, setGenLang } = useProjectPrefs(pid);
+  const lang = genLang.release ?? "";
   const [tickets, setTickets] = useState(true);
   /** Ids of the range's changes left out of the notes. */
   const [off, setOff] = useState<Set<string>>(new Set());
@@ -204,7 +204,7 @@ export function ReleaseNotes() {
             </div>
             <div className="rn-fld">
               <label className="label" htmlFor="rn-lang">{t("Language")}</label>
-              <MenuChoice id="rn-lang" className="select menu-select" label={t("Language")} value={lang} options={orAsked(RELEASE_LANGS, lang)} onChange={setPicked} />
+              <MenuChoice id="rn-lang" className="select menu-select" label={t("Language")} value={lang} options={orAsked(RELEASE_LANGS, lang)} onChange={(release) => setGenLang({ release })} />
             </div>
           </div>
         </section>

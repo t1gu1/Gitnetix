@@ -2209,21 +2209,19 @@ export function MergeModal({
         <ol className="stops">
           <Stop label={tx("{branch} catches up with origin", { branch: <span className="mono">{base}</span> })} />
           <Stop label={tx("Squash {branch} into one renamed commit", { branch: <span className="mono">{branch}</span> })} on={opts.squash} onToggle={() => set({ squash: !opts.squash })}>
-            <Seg
-              grid
-              label={t("Squashed commit summary")}
-              value={opts.squashMessage}
-              onChange={(v) => set({ squashMessage: v })}
-              options={[
-                { value: "branch", label: <span className="mono ellipsis">squash | {branch.replace(/-/g, " ")}</span> },
-                { value: "ai", label: <span className="row" style={{ gap: 6, justifyContent: "center" }}><Icon name="sparkle" size={11} />{t("AI writes it")}</span> },
-              ]}
-            />
-            {opts.squashMessage === "ai" && (
-              <div style={{ width: "50%", margin: "4px 0 0 auto", textAlign: "center" }}>
-                <WriteOptions pid={pid} kind="commit" leave={onClose} />
-              </div>
-            )}
+            <div className="seg-split">
+              <Seg
+                grid
+                label={t("Squashed commit summary")}
+                value={opts.squashMessage}
+                onChange={(v) => set({ squashMessage: v })}
+                options={[
+                  { value: "branch", label: <span className="mono ellipsis">squash | {branch.replace(/-/g, " ")}</span> },
+                  { value: "ai", label: <span className="row" style={{ gap: 6, justifyContent: "center" }}><Icon name="sparkle" size={11} />{t("AI writes it")}</span> },
+                ]}
+              />
+              {opts.squashMessage === "ai" && <WriteOptions pid={pid} kind="commit" attached leave={onClose} />}
+            </div>
           </Stop>
           <Stop
             label={opts.rebase ? tx("Replayed on top of {branch}, which fast-forwards to it", { branch: <span className="mono">{base}</span> }) : tx("A merge commit on {branch}", { branch: <span className="mono">{base}</span> })}
