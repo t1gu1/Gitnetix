@@ -575,13 +575,18 @@ impl Git {
         // Writes can run hooks: they keep the git the user's PATH gives, with its environment.
         let mut cmd = Command::new(if writes { Path::new("git") } else { read_git() });
         crate::shell::without_appimage(cmd.as_std_mut());
+        let signs_in = args.get(verb_at(args)).is_some_and(|v| SIGNS_IN.contains(v));
+        // Hooks, gpg and credential helpers are found as in the user's terminal. Reads, hundreds per overview, run no hook.
+        if writes || signs_in {
+            crate::shell::with_login_path(cmd.as_std_mut());
+        }
         cmd.current_dir(&self.cwd);
         for (k, v) in &self.config {
             cmd.arg("-c").arg(format!("{k}={v}"));
         }
         // After the user's own credential helpers, which git asks first. Only for the hosts this call reaches: hooks
         // and the other programs git starts inherit the environment.
-        if args.get(verb_at(args)).is_some_and(|v| SIGNS_IN.contains(v)) {
+        if signs_in {
             let logins = self.logins();
             let reached = if logins.is_empty() { Vec::new() } else { self.reached_hosts(args) };
             let logins: Vec<_> = logins.into_iter().filter(|(h, _)| reached.contains(h)).collect();
@@ -3720,6 +3725,7 @@ fn changes_repo(args: &[&str]) -> bool {
     let sub = args.get(i + 1).copied().unwrap_or("");
     match verb {
         "stash" | "worktree" => !matches!(sub, "list" | "show"),
+        "tag" => matches!(sub, "-a" | "-d" | "-f"),
         _ => ["clone", "merge", "rebase", "cherry-pick", "revert", "commit", "push", "pull", "reset", "checkout", "switch", "update-ref", "add", "rm", "restore", "clean", "apply"].contains(&verb),
     }
 }
@@ -3733,6 +3739,8 @@ mod changes_repo_tests {
         assert!(changes_repo(&["-c", "core.editor=true", "merge", "--continue"]));
         assert!(changes_repo(&["stash", "push"]));
         assert!(!changes_repo(&["stash", "list"]));
+        assert!(changes_repo(&["tag", "-a", "v1", "main", "-m", "v1"]));
+        assert!(!changes_repo(&["tag", "--contains", "main"]));
         assert!(!changes_repo(&["rev-parse", "HEAD"]));
         assert!(!changes_repo(&[]));
     }
