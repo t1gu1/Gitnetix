@@ -14,6 +14,9 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Fixed (Website)
+- Reduce the hero headline text size on screens wider than 760px, and show the dimmed part of the headline on its own line in every language.
+
 ## [0.50.0] - 2026-12-24
 
 ### Added (App)
