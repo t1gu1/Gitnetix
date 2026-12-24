@@ -35,7 +35,6 @@ h1.display{font-size:clamp(52px,8.4vw,112px);line-height:1}
 :is(h1,h2):lang(ja){word-break:auto-phrase}
 /* Their characters are twice as wide as Antonio's capitals. */
 h1.display:is(:lang(ja),:lang(zh-Hans)){font-size:clamp(40px,5.8vw,78px)}
-.hero h1:is(:lang(ja),:lang(zh-Hans)) .dim{display:block}
 .display .dim{color:var(--muted)}
 .lead{margin:22px 0 0;max-width:720px;font-size:19px;line-height:1.55;color:var(--muted);text-wrap:pretty}
 .lead code,.feat code,.prose code{color:var(--fg)}
@@ -115,8 +114,16 @@ details summary:hover h3{color:var(--muted)}
 
 /* The page tops: the map canvas's fade, slate to ground. */
 .hero{padding:80px 24px 40px;background:linear-gradient(180deg,var(--ground),var(--bg) 70%)}
+.hero-top{display:flex;flex-direction:column;align-items:center;gap:26px;max-width:1080px;margin:0 auto;text-align:center}
+.hero h1 .dim{display:block}
+.hero-top .lead{margin:0;max-width:660px;font-size:clamp(18px,2vw,21px)}
+.hero-acts{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin-top:6px}
+/* Sized for the longest headline (French): one sentence per line here, two in the columns below. */
+@media (min-width:761px){.hero h1.display{font-size:clamp(40px,5vw,59px)}}
+/* Once both buttons fit side by side in half the page (tighter in German, the longest): the headline on the left, the rest on the right. The last row takes the headline's extra height. */
+@media (min-width:1240px){.hero{padding-top:64px}.hero-top{display:grid;grid-template:auto auto auto 1fr/repeat(2,minmax(0,1fr));gap:22px 56px;place-items:start;max-width:1192px;text-align:left}.hero-top>a{grid-column:1/-1}.hero-top h1{grid-area:2/1/span 3}.hero-top .lead{padding-top:10px;font-size:18px}.hero-acts{justify-content:flex-start}.hero-acts>:lang(de){letter-spacing:.04em}}
 /* Phones: less air above the release pill, the headline sized so each sentence takes two lines, full-width buttons. */
-@media (max-width:760px){.hero{padding:32px 16px 32px}.hero h1{font-size:clamp(40px,11.5vw,52px)}.hero h1 .dim{display:block}.hero .btn-xl{flex:1 1 100%}}
+@media (max-width:760px){.hero{padding:32px 16px 32px}.hero h1{font-size:clamp(40px,11.5vw,52px)}.hero .btn-xl{flex:1 1 100%}}
 /* The film (Home.tsx): the poster is one button. Its label sits on the right half, just above the poster's title, which can run past the middle (German); phones only have room for the length.
    The poster is dark in every theme, so its button is light in every theme. */
 .film{position:relative;margin-top:28px;overflow:hidden}

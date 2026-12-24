@@ -67,15 +67,15 @@ export default function Home({ version, demo, agents, phone }: { version: string
     <>
     {/* HERO */}
     <section aria-labelledby="hero-h" className="hero">
-    <div style={{ maxWidth: '1080px', margin: '0 auto', display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', gap: '26px' }}>
+    <div className="hero-top">
     <a className="muted" href={u(`releases/${releases[0].version}/`)} style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', maxWidth: '100%', boxSizing: 'border-box', fontSize: '14px', padding: '4px 12px 4px 4px', border: '1px solid var(--line2)', borderRadius: '3px' }}>
     <span className="vtag inv" style={{ flex: 'none', fontFamily: 'var(--mono)', fontWeight: '500', letterSpacing: '0', textTransform: 'none', fontSize: '12px' }}>v{releases[0].version}</span>
     <span lang="en" style={{ minWidth: '0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{releases[0].title}</span>
     <span aria-hidden="true">→</span>
     </a>
-    <h1 id="hero-h" className="display" style={{ maxWidth: '1000px' }}>{t("Run your agents in parallel.")}{' '}<span className="dim">{t("See all their work in one place.")}</span></h1>
-    <p className="lead" style={{ margin: '0', fontSize: 'clamp(18px, 2vw, 21px)', maxWidth: '660px' }}>{t("Gitnetix is a free Git client for running AI agents in parallel: Claude Code, Codex, Copilot or Ollama on every branch, each in its own worktree. Pull requests, tickets and analytics sit beside them, and AI writes the commits, PRs and release notes.")}</p>
-    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', justifyContent: 'center', marginTop: '6px' }}>
+    <h1 id="hero-h" className="display">{t("Run your agents in parallel.")}{' '}<span className="dim">{t("See all their work in one place.")}</span></h1>
+    <p className="lead">{t("Gitnetix is a free Git client for running AI agents in parallel: Claude Code, Codex, Copilot or Ollama on every branch, each in its own worktree. Pull requests, tickets and analytics sit beside them, and AI writes the commits, PRs and release notes.")}</p>
+    <div className="hero-acts">
     <a className="btn-p btn-xl" data-dl href={to('download/')}>
     <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 21h16"></path></svg>
     <span data-dl-label>{t("Download Gitnetix")}</span>
