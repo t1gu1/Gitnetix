@@ -23,6 +23,8 @@ the in-app update prompt.
 
 ### Added (App)
 
+- Gitnetix speaks five new languages. French, and German, Spanish, Japanese and Simplified Chinese in beta until people who speak them have reviewed the texts. Menu › App › Language sets the interface language, and the app's error messages, notifications and phone notifications follow it. On a first run, the app picks the computer's language when it has it.
+- The macOS microphone prompt and the Windows installer come in French, German, Spanish, Japanese and Simplified Chinese.
 - The first time AI writes a commit message, a pull request, a ticket or release notes in a project, Gitnetix asks which language to write that project in, and proposes the one of its recent commits. It doesn't have to be the interface's: the app can be in Japanese and the project in English. Projects left on the default English are asked once too.
 - A menu beside the buttons that have AI write a commit message or a pull request picks the template and the language, kept for each project.
 - The first screen of a new install lists the interface languages, with the video that presents Gitnetix playing below, in the language picked. The video streams from gitnetix.app: without a connection, only the languages show.
@@ -40,6 +42,7 @@ the in-app update prompt.
 - AI no longer translates a file into English when it resolves a conflict, and adds to a changelog in the language it is written in.
 - A ticket AI rewrites keeps its own language, and the replies and reviews it drafts on a pull request follow the conversation's.
 - Clearer texts in French, German, Spanish, Japanese and Simplified Chinese, with the Git words developers use in each language. In French, German and Spanish, the dialog that deletes the checked out branch no longer reads as if its parent were deleted.
+- An agent's question in Japanese that ends with 「か。」 instead of a question mark now shows its question card.
 - Ticket statuses, priorities and bugs named in German, Spanish, Japanese or Chinese are recognized, as they were in English and French.
 - A branch named without AI from a text with accents keeps its letters: `creer-une-page`, not `cr-er-une-page`.
 - In Japanese, the branch map's Clean up button stays on one line, and the phone's last tab no longer runs off the screen. In sprint and weekly statistics, the avatar of tickets nobody has shows "Unassigned" in the interface language.
@@ -51,11 +54,6 @@ the in-app update prompt.
 ### Added (App)
 
 - Claude Opus 5.6 and Claude Sonnet 5.6 are in the built-in Claude model list, shown when the Claude CLI is missing or can't list its models. With an API key, requests to them fall back to another model when Claude declines, as Opus 5.5 and Sonnet 5.5 already do.
-- Gitnetix speaks French, and German, Spanish, Japanese and Simplified Chinese in beta until people who speak them have reviewed the texts. Menu › App › Language sets the interface language, and the app's error messages, notifications and phone notifications follow it. On a first run, the app picks the computer's language when it has it.
-- The macOS microphone prompt and the Windows installer come in French, German, Spanish, Japanese and Simplified Chinese.
-
-### Fixed (App)
-- An agent's question in Japanese that ends with 「か。」 instead of a question mark now shows its question card.
 
 ### Fixed (App)
 
