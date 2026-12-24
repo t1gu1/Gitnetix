@@ -14,6 +14,8 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+## [0.50.0] - 2026-12-24
+
 ### Added (App)
 
 - The first time AI writes a commit message, a pull request, a ticket or release notes in a project, Gitnetix asks which language to write that project in, and proposes the one of its recent commits. It doesn't have to be the interface's: the app can be in Japanese and the project in English. Projects left on the default English are asked once too.
