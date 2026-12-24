@@ -1,0 +1,1 @@
+一个分支，一个工作树，一个智能体。Claude Code、Codex、Copilot、Antigravity、Ollama：每个任务都有自己的智能体、自己的模型和自己的推理强度。Gitnetix 还会替你写提交信息、拉取请求和发布说明。

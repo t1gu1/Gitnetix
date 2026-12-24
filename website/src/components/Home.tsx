@@ -2,8 +2,9 @@ import type { CSSProperties, ReactNode } from 'react';
 import { faq } from '../data/faq';
 import { REPO, releases, shortDate, longDate, plain, u } from '../lib/changelog';
 import { to } from '../lib/pageLang';
-import { num, t, tn, tx } from '../lib/t';
+import { locale, num, t, tn, tx } from '../lib/t';
 import { Icon } from '../../../src/components/Icon';
+import { NAMES } from '../../../src/i18n';
 import { THEMES } from '../../../src/lib/themes';
 import ThemePicker from './ThemePicker';
 import type { Branch, Commit, File } from './HeroDemo';
@@ -30,6 +31,9 @@ const STORE_LOG: Record<string, Commit[]> = {
 const shippedWith = (n: number) => Array.from({ length: n }, (_, i) => commit(`c${i}`, ''));
 const STORE_SHIPPED: Shipped[] = [{ tag: 'v2.3.1', date: 'Nov 10', commits: shippedWith(4) }, { tag: 'v2.3.0', date: 'Oct 28', commits: shippedWith(12) }, { tag: 'v2.2.0', date: 'Oct 9', commits: shippedWith(9) }];
 const STORE_MAP = layoutMap(STORE, 'feat/checkout-redesign', PREFS, '', new Map(), STORE_SHIPPED);
+
+/** The languages the film exists in, with its length. Its files are public/film/<language>.mp4, .vtt and .webp (website/film/README.md). */
+const FILM: Record<string, string> = { en: '1:52', fr: '2:02', de: '2:16', es: '2:08', ja: '2:30', 'zh-Hans': '1:58' };
 
 /** A section's heading: its station on the page's trunk, the eyebrow, the title and the lead. */
 function Head({ id, eyebrow, title, children, style }: { id: string; eyebrow?: string; title: ReactNode; children?: ReactNode; style?: CSSProperties }) {
@@ -58,6 +62,7 @@ export default function Home({ version, demo, agents, phone }: { version: string
   const first = releases[releases.length - 1];
   const days = Math.round((Date.parse(releases[0].date) - Date.parse(first.date)) / 864e5) + 1;
   const featured = releases.slice(0, 3);
+  const lang = locale();
   return (
     <>
     {/* HERO */}
@@ -79,6 +84,25 @@ export default function Home({ version, demo, agents, phone }: { version: string
     </div>
     <p style={{ margin: '0', fontSize: '14px', color: 'var(--faint)' }}><span data-dl-note>{t("v{version} · Free for macOS, Windows and Linux", { version })}</span> · <a className="muted u" href={to('download/')}>{t("Other platforms")}</a></p>
     </div>
+
+    {/* FILM: what agents and AI do in Gitnetix, with a voice. index.astro's script puts the big button on its poster. */}
+    {FILM[lang] && (
+    <section aria-labelledby="film-h" style={{ maxWidth: '1192px', margin: '72px auto 0' }}>
+    <h2 id="film-h" className="display" style={{ fontSize: 'clamp(28px, 3.6vw, 44px)', textAlign: 'center' }}>{t("Watch the video.")}{' '}<span className="dim">{t("Discover all the AI tools, the power and the features of Gitnetix.")}</span></h2>
+    <div className="box film">
+    <video controls playsInline preload="none" width="1920" height="1080" poster={u(`film/${lang}.webp`)} aria-labelledby="film-h">
+    <source src={u(`film/${lang}.mp4`)} type="video/mp4" />
+    <track kind="captions" src={u(`film/${lang}.vtt`)} srcLang={lang} label={NAMES[lang]} />
+    </video>
+    <button type="button" hidden>
+    <span className="btn-p btn-xl">
+    <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M6 3.5v17L20.5 12z"></path></svg>
+    <span className="film-lbl">{t("Play the video")}</span><span className="mono">{FILM[lang]}</span>
+    </span>
+    </button>
+    </div>
+    </section>
+    )}
 
     {/* THEMES: a pick repaints the whole site and the demo below */}
     <section aria-labelledby="th-h" className="box" style={{ maxWidth: '1192px', margin: '72px auto 0', boxSizing: 'border-box', padding: '24px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '20px 40px' }}>

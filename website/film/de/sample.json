@@ -1,0 +1,152 @@
+{
+  "commits": {
+    "wishlists": "Release 2.3.0",
+    "retry": "Fehlgeschlagene Zahlung einmal wiederholen",
+    "patch": "Release 2.3.1",
+    "start": "2.4.0 beginnen",
+    "currency": "Preise in der Währung des Besuchers anzeigen",
+    "stock": "Fast ausverkaufte Artikel kennzeichnen",
+    "checkout1": "Checkout auf einer Seite zusammenfassen",
+    "checkout2": "Adresse anhand der Postleitzahl ausfüllen",
+    "cents": "cents() hinzufügen",
+    "dark": "Dunkle Farben hinzufügen",
+    "search1": "Ergebnisse nach Verkäufen sortieren",
+    "search2": "Tippfehler verzeihen",
+    "images": "Bilder in der angezeigten Größe ausliefern",
+    "sub1": "Ort anhand der Postleitzahl ausfüllen",
+    "sub2": "Karte für die nächste Bestellung speichern",
+    "sub3": "Postleitzahlen aller Länder testen"
+  },
+  "asks": {
+    "checkout": "Mach aus dem Checkout eine einzige Seite.",
+    "tax": "Manche Summen sind um einen Cent falsch. Korrigiere die Rundung.",
+    "dark": "Bau einen dunklen Modus ein.",
+    "search": "Die Suche soll Tippfehler verzeihen.",
+    "images": "Die Bilder sind auf dem Handy zu groß. Mach sie kleiner."
+  },
+  "subs": ["Adresse", "Zahlung", "Tests"],
+  "subPrompts": ["Fülle den Ort anhand der Postleitzahl aus.", "Speichere die Karte für die nächste Bestellung.", "Teste die Postleitzahlen aller Länder."],
+  "says": {
+    "checkout": "Warenkorb, Adresse und Zahlung passen auf eine Seite. Für den Rest starte ich drei Subagenten.",
+    "checkoutAllowed": "Migration auf Staging angewendet. Alle 48 Tests sind grün.",
+    "question": "Manche Summen sind um einen Cent falsch: 0,1 + 0,2 ergibt 0,30000000000000004. Es gibt zwei Wege, das zu beheben:\n\nWelcher ist dir lieber?\n\n1. Alles in Cent rechnen\n2. Jede Zeile runden",
+    "answer": "1. Alles in Cent rechnen",
+    "fixed": "Behoben: Die Summen werden in Cent berechnet, und ein neuer Test deckt den Fall ab."
+  },
+  "media": {
+    "ask": "Zeig mir das Ergebnis.",
+    "says": "Der Checkout passt auf eine Seite. Hier sind ![die Seite](/shop/checkout.png), ![der Ort, der sich selbst ausfüllt](/shop/plz.gif), ![die Demo](/shop/demo.mp4) und ![der Bestätigungston](/shop/danke.wav).",
+    "page": {
+      "name": "Der Laden",
+      "safe": "Sichere Zahlung",
+      "cart": "Dein Warenkorb",
+      "items": [
+        ["Lampe Halo", "64 €"],
+        ["Vase Welle", "28 €"]
+      ],
+      "address": "Adresse",
+      "who": ["Name", "Camille Roy"],
+      "postcode": ["Postleitzahl", "50667"],
+      "city": ["Ort", "Köln"],
+      "pay": "Zahlung",
+      "total": ["Summe", "92 €"],
+      "button": "92 € bezahlen",
+      "thanks": "Danke, Camille!",
+      "sent": "Deine Bestellung geht morgen raus."
+    }
+  },
+  "permission": "Adress-Migration auf Staging anwenden",
+  "commitMessage": "Summen in Cent berechnen\n\nDie Summen waren um einen Cent falsch: 0,1 + 0,2 ergab 0,30000000000000004. Preise werden jetzt vorab in Cent umgerechnet.",
+  "pr": {
+    "title": "Checkout auf einer einzigen Seite",
+    "body": "## Zusammenfassung\n\nWarenkorb, Adresse und Zahlung passen jetzt auf eine Seite.\n\n## Änderungen\n\n- Der Ort wird anhand der Postleitzahl ausgefüllt\n- Die Karte wird für die nächste Bestellung gespeichert\n- Die Postleitzahlen aller Länder sind getestet\n\nTicket: SHOP-212",
+    "others": ["Dunklen Modus hinzufügen", "Tippfehler in der Suche verzeihen"],
+    "comment": "Und wenn eine Postleitzahl für zwei Orte gilt?",
+    "reply": "Guter Hinweis. Das Formular schlägt jetzt beide Orte vor, und ein Test deckt den Fall ab."
+  },
+  "tickets": [
+    {
+      "key": "SHOP-212",
+      "title": "Auf einer einzigen Seite bezahlen",
+      "kind": "Story",
+      "status": "progress",
+      "label": "In Arbeit",
+      "priority": "High",
+      "branch": "feat/checkout",
+      "release": "2.4.0"
+    },
+    {
+      "key": "SHOP-231",
+      "title": "Summen um einen Cent falsch",
+      "kind": "Bug",
+      "status": "progress",
+      "label": "In Arbeit",
+      "priority": "High",
+      "branch": "fix/tax-rounding",
+      "release": "2.4.0"
+    },
+    {
+      "key": "SHOP-198",
+      "title": "Dunkler Modus",
+      "kind": "Story",
+      "status": "progress",
+      "label": "In Arbeit",
+      "priority": "Medium",
+      "branch": "feat/dark-mode",
+      "release": "2.4.0"
+    },
+    {
+      "key": "SHOP-225",
+      "title": "Eine Suche, die Tippfehler verzeiht",
+      "kind": "Story",
+      "status": "review",
+      "label": "Im Review",
+      "priority": "Medium",
+      "branch": "feat/search",
+      "release": "2.4.0"
+    },
+    {
+      "key": "SHOP-240",
+      "title": "Zu große Bilder auf dem Handy",
+      "kind": "Bug",
+      "status": "todo",
+      "label": "Zu erledigen",
+      "priority": "Medium",
+      "branch": "perf/images",
+      "release": ""
+    },
+    {
+      "key": "SHOP-244",
+      "title": "An verlassene Warenkörbe erinnern",
+      "kind": "Story",
+      "status": "todo",
+      "label": "Zu erledigen",
+      "priority": "Low",
+      "branch": null,
+      "release": ""
+    }
+  ],
+  "ticketText": "Kunden gehen zum Bezahlen durch drei Seiten, und viele brechen unterwegs ab. Warenkorb, Adresse und Zahlung zusammenlegen.",
+  "criteria": ["Warenkorb, Adresse und Zahlung passen auf eine Seite", "Die Postleitzahl füllt den Ort aus", "Fehler stehen direkt neben dem Feld"],
+  "notes": "## Neu\n\n- **Bezahlen auf einer einzigen Seite.** Warenkorb, Adresse und Karte an einem Ort. SHOP-212\n- **Dunkler Modus.** Er folgt der Einstellung deines Geräts. SHOP-198\n- **Fehlertolerantere Suche.** Tippfehler verhindern keine Treffer mehr. SHOP-225\n\n## Behoben\n\n- Die Summen stimmen jetzt auf den Cent. SHOP-231",
+  "askStats": {
+    "q": "Was bremst uns aus?",
+    "a": "**Die Reviews.** Drei Tickets haben mehr als einen Tag auf ein Review gewartet, darunter das zum Checkout. Der Code selbst war in weniger als vier Stunden fertig."
+  },
+  "dictation": "Füge einen Preisfilter hinzu und teste ihn auf dem Handy.",
+  "done": [
+    "In drei Raten bezahlen",
+    "Bewertungen mit Fotos",
+    "Lieferung an eine Abholstation",
+    "Filter nach Größe",
+    "Rechnungen als PDF",
+    "Rückgabe über das Konto",
+    "Geteilte Wunschlisten"
+  ],
+  "code": {
+    "doc": "Was der Kunde zahlt, inklusive Steuern.",
+    "docNew": "Was der Kunde zahlt, inklusive Steuern, in Cent.",
+    "test": "drei Artikel zu 0,10 ergeben 30 Cent"
+  },
+  "statuses": ["Zu erledigen", "In Arbeit", "Im Review", "Fertig"]
+}

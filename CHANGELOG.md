@@ -17,6 +17,7 @@ the in-app update prompt.
 ### Added (Website)
 
 - The website speaks French, and German, Spanish, Japanese and Simplified Chinese in beta until people who speak them have reviewed the texts. The language menu in the header, and in the footer on phones, switches the page, its demo and the account page. Release notes stay in English.
+- The home page has a video of about 2 minutes under its headline, with a voice and captions in each of the six languages: what agents and AI do in Gitnetix, how you keep control of them, and what is free.
 
 ### Fixed (App)
 

@@ -1,0 +1,96 @@
+{
+  "lang": "zh",
+  "ttsLang": "Chinese",
+  "say": {},
+  "lead": 1.5,
+  "tail": 4,
+  "gaps": {
+    "s1": 0.9,
+    "s2": 0.6,
+    "s3": 0.7,
+    "s4": 0.7,
+    "s5": 1.2,
+    "s6a": 0.4,
+    "s6b": 0.7,
+    "s6c": 1.4,
+    "s6d": 0.7,
+    "s7": 0.7,
+    "s8": 0.8,
+    "s9": 1.0,
+    "s9b": 1.0
+  },
+  "lines": [
+    {
+      "id": "s1",
+      "text": "让一个智能体帮你写代码，很方便。[!five]五个一起上，还挤在同一个[folder]文件夹里，那就[mess]乱套了。",
+      "take": 33
+    },
+    {
+      "id": "s2",
+      "text": "其实，[git]Git 让整个[teams]团队在同一份代码上协作，已经有 [years]20 年了。[!!gnx]Gitnetix 把这份力量，交给你的[agents]智能体。",
+      "take": 47
+    },
+    {
+      "id": "s3",
+      "text": "[branch]一个分支。[!worktree]一个工作树。[!agent]一个智能体。[!all]它们并行推进，各自待在自己的[folder]文件夹里，而你在一张[map]地图上，就能掌握全局。",
+      "take": 63
+    },
+    {
+      "id": "s4",
+      "text": "[claude]Claude Code、[codex]Codex、[gemini]Antigravity、[copilot]Copilot、[ollama]Ollama：每个[task]任务，都能选合适的[agent]智能体、合适的[model]模型、合适的[effort]推理强度。",
+      "take": 33
+    },
+    {
+      "id": "s5",
+      "text": "智能体还能[more]启动其他智能体，每个都在自己的[branch]分支上。[!repo]你的仓库，变成了一张智能体[net]网络。",
+      "take": 63
+    },
+    {
+      "id": "s6a",
+      "text": "而这张网络，始终由[hand]你掌控。[!ask]智能体拿不准？它会[offer]问你，[click]你点一下就好。[!cmd]它想运行命令？[allow]允许，还是[refuse]拒绝，你说了算。",
+      "take": 65
+    },
+    {
+      "id": "s6b",
+      "text": "[read]每一行代码，都经你评审过，才会[merge]合并。",
+      "take": 21
+    },
+    {
+      "id": "s6c",
+      "text": "智能体还会把成果[show]展示给你：[!image]图片、[!gif]GIF、[!video]视频。[!more]甚至还有[audio]音频文件！",
+      "say": "智能体还会把成果展示给你：图片，GIF，视频。甚至还有音频文件！",
+      "take": 60
+    },
+    {
+      "id": "s6d",
+      "text": "[all]所有内容都能直接预览，不用离开 [app]Gitnetix。",
+      "take": 47
+    },
+    {
+      "id": "s7",
+      "text": "两个智能体改了[same]同一行代码？[!solve]AI 来解决冲突，顺利完成[rebase]变基。[!write]它还会替你写[commits]提交信息、[prs]拉取请求和[notes]发布说明，全都来自真实的[diff]代码差异。",
+      "take": 60
+    },
+    {
+      "id": "s8",
+      "text": "把一个[ticket]工单直接交给[agent]智能体，[follow]一路跟踪，直到[release]发布。[!reviews]评审、[!stats]分析、[!dictation]听写：AI 陪着你，走好[step]每一步。",
+      "take": 5
+    },
+    {
+      "id": "s9",
+      "text": "不在[desk]电脑前？[!phone]手机会第一时间通知你，[answer]直接在手机上回复就行。",
+      "take": 65
+    },
+    {
+      "id": "s9b",
+      "text": "而且，这一切都是[free]免费的！[!paid]针对[pro]专业人士和[team]团队，还有一些[extra]付费功能，价格也很[price]实惠。",
+      "take": 21
+    },
+    {
+      "id": "s10",
+      "text": "[name]Gitnetix。[!title]让你的智能体并行工作，掌控权始终在[control]你手中。[!get]免费下载，就在 [url]gitnetix.app。",
+      "say": "Gitnetix。让你的智能体并行工作，掌控权始终在你手中。免费下载，就在 gitnetix 点 app。",
+      "take": 33
+    }
+  ]
+}

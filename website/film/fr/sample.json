@@ -1,0 +1,152 @@
+{
+  "commits": {
+    "wishlists": "Release 2.3.0",
+    "retry": "Retente une fois un paiement échoué",
+    "patch": "Release 2.3.1",
+    "start": "Démarre la 2.4.0",
+    "currency": "Affiche les prix dans la devise du visiteur",
+    "stock": "Signale les articles bientôt épuisés",
+    "checkout1": "Réunit le paiement sur une page",
+    "checkout2": "Remplit l'adresse d'après le code postal",
+    "cents": "Ajoute cents()",
+    "dark": "Ajoute les couleurs sombres",
+    "search1": "Classe les résultats par ventes",
+    "search2": "Tolère les fautes de frappe",
+    "images": "Sert les images à la taille affichée",
+    "sub1": "Remplit la ville d'après le code postal",
+    "sub2": "Garde la carte pour la prochaine commande",
+    "sub3": "Teste les codes postaux de chaque pays"
+  },
+  "asks": {
+    "checkout": "Mets le checkout sur une seule page.",
+    "tax": "Certains totaux sont faux d'un centime. Corrige l'arrondi.",
+    "dark": "Ajoute un mode sombre.",
+    "search": "La recherche doit tolérer les fautes de frappe.",
+    "images": "Les images pèsent trop lourd sur téléphone. Allège-les."
+  },
+  "subs": ["Adresse", "Paiement", "Tests"],
+  "subPrompts": ["Remplis la ville d'après le code postal.", "Garde la carte pour la prochaine commande.", "Teste les codes postaux de chaque pays."],
+  "says": {
+    "checkout": "Le panier, l'adresse et le paiement tiennent sur une page. Je lance trois sous-agents pour la suite.",
+    "checkoutAllowed": "Migration appliquée sur staging. Les 48 tests passent.",
+    "question": "Certains totaux sont faux d'un centime : 0,1 + 0,2 donne 0,30000000000000004. Deux façons de corriger :\n\nLaquelle préférez-vous ?\n\n1. Tout en centimes\n2. Arrondir chaque ligne",
+    "answer": "1. Tout en centimes",
+    "fixed": "C'est corrigé : les totaux sont calculés en centimes, et un nouveau test couvre le cas."
+  },
+  "media": {
+    "ask": "Montre-moi le résultat.",
+    "says": "Le checkout tient sur une page. Voici ![l'écran](/shop/checkout.png), ![la ville qui se remplit toute seule](/shop/code-postal.gif), ![la démo](/shop/demo.mp4) et ![le son de confirmation](/shop/merci.wav).",
+    "page": {
+      "name": "La boutique",
+      "safe": "Paiement sécurisé",
+      "cart": "Votre panier",
+      "items": [
+        ["Lampe Halo", "64 €"],
+        ["Vase Onde", "28 €"]
+      ],
+      "address": "Adresse",
+      "who": ["Nom", "Camille Roy"],
+      "postcode": ["Code postal", "69002"],
+      "city": ["Ville", "Lyon"],
+      "pay": "Paiement",
+      "total": ["Total", "92 €"],
+      "button": "Payer 92 €",
+      "thanks": "Merci, Camille !",
+      "sent": "Votre commande part demain."
+    }
+  },
+  "permission": "Applique la migration des adresses sur staging",
+  "commitMessage": "Calcule les totaux en centimes\n\nLes totaux tombaient faux d'un centime : 0,1 + 0,2 donnait 0,30000000000000004. Les prix passent en centimes avant l'addition, et un test couvre le cas.",
+  "pr": {
+    "title": "Réunit le paiement sur une seule page",
+    "body": "## Résumé\n\nLe panier, l'adresse et le paiement tiennent maintenant sur une page.\n\n## Changements\n\n- La ville se remplit d'après le code postal\n- La carte est gardée pour la prochaine commande\n- Les codes postaux de chaque pays sont testés\n\nTicket : SHOP-212",
+    "others": ["Ajoute un mode sombre", "Tolère les fautes de frappe dans la recherche"],
+    "comment": "Et si le code postal existe dans deux villes ?",
+    "reply": "Bien vu. Le formulaire propose maintenant les deux villes, et un test couvre le cas."
+  },
+  "tickets": [
+    {
+      "key": "SHOP-212",
+      "title": "Payer sur une seule page",
+      "kind": "Story",
+      "status": "progress",
+      "label": "En cours",
+      "priority": "High",
+      "branch": "feat/checkout",
+      "release": "2.4.0"
+    },
+    {
+      "key": "SHOP-231",
+      "title": "Totaux faux d'un centime",
+      "kind": "Bug",
+      "status": "progress",
+      "label": "En cours",
+      "priority": "High",
+      "branch": "fix/tax-rounding",
+      "release": "2.4.0"
+    },
+    {
+      "key": "SHOP-198",
+      "title": "Mode sombre",
+      "kind": "Story",
+      "status": "progress",
+      "label": "En cours",
+      "priority": "Medium",
+      "branch": "feat/dark-mode",
+      "release": "2.4.0"
+    },
+    {
+      "key": "SHOP-225",
+      "title": "Une recherche qui pardonne les fautes",
+      "kind": "Story",
+      "status": "review",
+      "label": "En revue",
+      "priority": "Medium",
+      "branch": "feat/search",
+      "release": "2.4.0"
+    },
+    {
+      "key": "SHOP-240",
+      "title": "Images trop lourdes sur téléphone",
+      "kind": "Bug",
+      "status": "todo",
+      "label": "À faire",
+      "priority": "Medium",
+      "branch": "perf/images",
+      "release": ""
+    },
+    {
+      "key": "SHOP-244",
+      "title": "Relancer les paniers abandonnés",
+      "kind": "Story",
+      "status": "todo",
+      "label": "À faire",
+      "priority": "Low",
+      "branch": null,
+      "release": ""
+    }
+  ],
+  "ticketText": "Le client passe par trois pages pour payer, et beaucoup s'arrêtent en route. Réunir le panier, l'adresse et le paiement.",
+  "criteria": ["Le panier, l'adresse et le paiement tiennent sur une page", "Le code postal remplit la ville", "Les erreurs s'affichent à côté du champ"],
+  "notes": "## Nouveautés\n\n- **Paiement sur une seule page.** Le panier, l'adresse et la carte au même endroit. SHOP-212\n- **Mode sombre.** Il suit le réglage de votre appareil. SHOP-198\n- **Recherche plus souple.** Les fautes de frappe ne cachent plus les résultats. SHOP-225\n\n## Corrections\n\n- Les totaux tombent juste, au centime près. SHOP-231",
+  "askStats": {
+    "q": "Qu'est-ce qui nous ralentit ?",
+    "a": "**Les relectures.** Trois tickets ont attendu plus d'un jour une revue, dont celui du paiement. Le code, lui, était prêt en moins de quatre heures."
+  },
+  "dictation": "Ajoute un filtre par prix, et teste-le sur téléphone.",
+  "done": [
+    "Payer en trois fois",
+    "Avis avec photos",
+    "Livraison en point relais",
+    "Filtre par taille",
+    "Factures en PDF",
+    "Retours depuis le compte",
+    "Listes d'envies partagées"
+  ],
+  "code": {
+    "doc": "Ce que le client paie, taxes comprises.",
+    "docNew": "Ce que le client paie, taxes comprises, en centimes.",
+    "test": "trois articles à 0,10 font 30 centimes"
+  },
+  "statuses": ["À faire", "En cours", "En revue", "Terminé"]
+}

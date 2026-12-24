@@ -292,6 +292,8 @@ What it covers:
 
 Release pages, `stories.json` and the RSS feed. Translated navigation links to them with a note that they are in English. A social card per language (`public/og.png` has the English headline) can come later.
 
+The home page's film exists in the six languages (2026-12-24), each with its own voice, captions and app screens. French is the model for the story and the tone. A page shows it once its language is in `FILM` (`website/src/components/Home.tsx`). `website/film/README.md` says how to make it in another language.
+
 ## Order
 
 1. App step 1 and website step 1. Done.
@@ -300,7 +302,8 @@ Release pages, `stories.json` and the RSS feed. Translated navigation links to t
 4. App step 5: French, and the other four as "Beta" until reviewed. Done.
 5. Website step 2 in French, then in German, Spanish, Japanese and Simplified Chinese. Done.
 6. The website's build in the six languages, the four unreviewed ones as "Beta". Done.
-7. A review of German, Spanish, Japanese and Chinese by people who speak them, then out of `BETA`.
+7. The home page's film in the six languages. Done.
+8. A review of German, Spanish, Japanese and Chinese by people who speak them, films included, then out of `BETA`.
 
 ## Risks
 

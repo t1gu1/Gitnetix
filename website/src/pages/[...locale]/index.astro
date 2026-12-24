@@ -67,6 +67,21 @@ const jsonLd = [
   document.querySelectorAll('.map-static').forEach((f) => new ResizeObserver(() => f.style.setProperty('--fit', String(Math.min(1, f.clientWidth / f.dataset.w)))).observe(f));
 </script>
 
+<script is:inline>
+  // The film (Home.tsx): its whole poster is a button, then the browser's own controls take over. Without JS they are there from the start.
+  document.querySelectorAll('.film').forEach((f) => {
+    const [video, play] = f.children;
+    video.controls = false;
+    play.hidden = false;
+    play.addEventListener('click', () => {
+      play.hidden = true;
+      video.controls = true;
+      video.focus();
+      video.play();
+    });
+  });
+</script>
+
 <script is:inline define:vars={{ downloads: latest.downloads, version: latest.version, forOs: t("Download for {os}") }}>
   // Point the download buttons at the visitor's OS; without JS they open the download page.
   const ua = navigator.userAgent.toLowerCase();

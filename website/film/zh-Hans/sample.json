@@ -1,0 +1,144 @@
+{
+  "commits": {
+    "wishlists": "发布 2.3.0",
+    "retry": "付款失败后重试一次",
+    "patch": "发布 2.3.1",
+    "start": "开始 2.4.0 的开发",
+    "currency": "按访客的货币显示价格",
+    "stock": "标出即将售罄的商品",
+    "checkout1": "把结账流程合并到一页",
+    "checkout2": "根据邮编填写地址",
+    "cents": "添加 cents()",
+    "dark": "添加深色配色",
+    "search1": "按销量排列搜索结果",
+    "search2": "容忍错别字",
+    "images": "按显示尺寸提供图片",
+    "sub1": "根据邮编填写城市",
+    "sub2": "保存银行卡供下次使用",
+    "sub3": "测试各国的邮编"
+  },
+  "asks": {
+    "checkout": "把结账流程做成一页。",
+    "tax": "有些订单总额差一分钱，修一下舍入问题。",
+    "dark": "加一个深色模式。",
+    "search": "搜索要能容忍错别字。",
+    "images": "图片在手机上太大了，压缩一下。"
+  },
+  "subs": ["地址", "付款", "测试"],
+  "subPrompts": ["根据邮编填写城市。", "保存银行卡供下次使用。", "测试各国的邮编。"],
+  "says": {
+    "checkout": "购物车、地址和付款都放进了一页。剩下的工作，我启动三个子智能体来做。",
+    "checkoutAllowed": "迁移已应用到 staging。48 个测试全部通过。",
+    "question": "有些总额差一分钱：0.1 + 0.2 得到 0.30000000000000004。有两种修法：\n\n你更倾向哪一种？\n\n1. 全部按分计算\n2. 逐行舍入",
+    "answer": "1. 全部按分计算",
+    "fixed": "已修复：总额改为按分计算，新测试覆盖了这种情况。"
+  },
+  "media": {
+    "ask": "给我看看成果。",
+    "says": "结账流程已经做成一页。这是![页面](/shop/checkout.png)、![自动填写的城市](/shop/postcode.gif)、![演示](/shop/demo.mp4)和![确认提示音](/shop/thanks.wav)。",
+    "page": {
+      "name": "小店",
+      "safe": "安全支付",
+      "cart": "购物车",
+      "items": [
+        ["光环台灯", "¥640"],
+        ["波浪花瓶", "¥280"]
+      ],
+      "address": "收货地址",
+      "who": ["姓名", "林晓"],
+      "postcode": ["邮编", "200031"],
+      "city": ["城市", "上海"],
+      "pay": "支付",
+      "total": ["合计", "¥920"],
+      "button": "支付 ¥920",
+      "thanks": "谢谢你，林晓！",
+      "sent": "订单明天发货。"
+    }
+  },
+  "permission": "在 staging 上应用地址迁移",
+  "commitMessage": "按分计算总额\n\n总额会差一分钱：0.1 + 0.2 得到 0.30000000000000004。现在价格先换算为分，再相加，并有测试覆盖这种情况。",
+  "pr": {
+    "title": "把结账流程合并到一页",
+    "body": "## 摘要\n\n购物车、地址和付款现在都在一页上。\n\n## 更改\n\n- 根据邮编自动填写城市\n- 保存银行卡供下次使用\n- 测试了各国的邮编\n\n工单：SHOP-212",
+    "others": ["添加深色模式", "搜索容忍错别字"],
+    "comment": "如果一个邮编对应两座城市呢？",
+    "reply": "说得对。表单现在会列出两座城市，并有测试覆盖这种情况。"
+  },
+  "tickets": [
+    {
+      "key": "SHOP-212",
+      "title": "在一页内完成结账",
+      "kind": "Story",
+      "status": "progress",
+      "label": "进行中",
+      "priority": "High",
+      "branch": "feat/checkout",
+      "release": "2.4.0"
+    },
+    {
+      "key": "SHOP-231",
+      "title": "总额差一分钱",
+      "kind": "Bug",
+      "status": "progress",
+      "label": "进行中",
+      "priority": "High",
+      "branch": "fix/tax-rounding",
+      "release": "2.4.0"
+    },
+    {
+      "key": "SHOP-198",
+      "title": "深色模式",
+      "kind": "Story",
+      "status": "progress",
+      "label": "进行中",
+      "priority": "Medium",
+      "branch": "feat/dark-mode",
+      "release": "2.4.0"
+    },
+    {
+      "key": "SHOP-225",
+      "title": "能容忍错别字的搜索",
+      "kind": "Story",
+      "status": "review",
+      "label": "评审中",
+      "priority": "Medium",
+      "branch": "feat/search",
+      "release": "2.4.0"
+    },
+    {
+      "key": "SHOP-240",
+      "title": "手机上的图片太大",
+      "kind": "Bug",
+      "status": "todo",
+      "label": "待办",
+      "priority": "Medium",
+      "branch": "perf/images",
+      "release": ""
+    },
+    {
+      "key": "SHOP-244",
+      "title": "提醒顾客购物车尚未结账",
+      "kind": "Story",
+      "status": "todo",
+      "label": "待办",
+      "priority": "Low",
+      "branch": null,
+      "release": ""
+    }
+  ],
+  "ticketText": "顾客要经过三个页面才能付款，很多人中途放弃。把购物车、地址和付款合到一起。",
+  "criteria": ["购物车、地址和付款都在一页上", "邮编自动填写城市", "错误显示在字段旁边"],
+  "notes": "## 新增\n\n- **一页结账。** 购物车、地址和银行卡都在同一处。SHOP-212\n- **深色模式。** 跟随你设备的设置。SHOP-198\n- **更宽容的搜索。** 打错字也能找到结果。SHOP-225\n\n## 修复\n\n- 总额分毫不差。SHOP-231",
+  "askStats": {
+    "q": "是什么拖慢了我们？",
+    "a": "**评审。** 有三个工单等评审等了一天以上，其中包括结账那个。代码本身不到四个小时就写好了。"
+  },
+  "dictation": "添加价格筛选，并在手机上测试。",
+  "done": ["分三期付款", "带照片的评价", "配送到自提点", "按尺码筛选", "PDF 发票", "从账户页面退货", "共享心愿单"],
+  "code": {
+    "doc": "顾客支付的金额，含税。",
+    "docNew": "顾客支付的金额，含税，以分为单位。",
+    "test": "三件 0.10 的商品合计 30 分"
+  },
+  "statuses": ["待办", "进行中", "评审中", "已完成"]
+}

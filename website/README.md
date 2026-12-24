@@ -17,3 +17,4 @@ bun run dev prod   # production back-end (.env.prod.example)
 - `public/og.png` is the social card: tagline, platforms and the app's branch map, cropped from the home page demo.
 - The home page demo copies the app's markup and class names; its look is the app's own stylesheet, scoped to the demo
   at build time (`src/pages/demo.css.ts`). `site.css` only adds what the demo window needs on a web page.
+- The home page's film is made in `film/`, one language at a time (`film/README.md`). `public/film/` holds each film, its captions and its poster; `FILM` in `src/components/Home.tsx` lists the languages that show one.

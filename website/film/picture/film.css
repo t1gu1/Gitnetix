@@ -1,0 +1,478 @@
+:root {
+  color-scheme: dark;
+  --cjk: sans-serif;
+  --bg: #0a0d12;
+  --top: #0f151d;
+  --panel: #0f141b;
+  --raised: #151b24;
+  --line: #1f2732;
+  --strong: #2c3644;
+  --link: #344050;
+  --ink: #e9eef4;
+  --muted: #a3aebb;
+  --faint: #808b9a;
+  --control: #f2f5f8;
+  --add: #5fd39a;
+  --del: #ff7b72;
+  --warn: #e8b85a;
+  --g1: #f7c48a;
+  --g2: #c4a7ff;
+  --g3: #5fd0e0;
+  --g4: #62d6ae;
+}
+/* Antonio and Inter have no Japanese or Chinese characters. */
+:lang(ja) {
+  --cjk: "Noto Sans JP Variable";
+  word-break: auto-phrase;
+}
+:lang(zh-Hans) {
+  --cjk: "Noto Sans SC Variable";
+}
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+html,
+body {
+  background: #000;
+}
+body {
+  width: 1920px;
+  height: 1080px;
+  overflow: hidden;
+}
+#film {
+  position: relative;
+  width: 1920px;
+  height: 1080px;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--ink);
+  font:
+    500 26px/1.4 "Inter Variable",
+    var(--cjk);
+  -webkit-font-smoothing: antialiased;
+}
+.scene,
+.sheet,
+.world,
+canvas {
+  position: absolute;
+  inset: 0;
+}
+.scene,
+.sheet {
+  overflow: hidden;
+}
+.sheet {
+  background: var(--bg);
+  box-shadow: 0 0 0 1.5px var(--strong);
+}
+.world {
+  transform-origin: 0 0;
+}
+.view {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border: 0;
+  display: block;
+  background: transparent;
+  color-scheme: dark;
+}
+.abs {
+  position: absolute;
+}
+.mono {
+  font-family: "JetBrains Mono", monospace;
+  font-weight: 500;
+}
+.ttl {
+  position: absolute;
+  font:
+    600 150px/1 Antonio,
+    var(--cjk);
+  text-transform: uppercase;
+  letter-spacing: -0.005em;
+  color: var(--ink);
+  white-space: nowrap;
+}
+:lang(ja) .ttl,
+:lang(zh-Hans) .ttl {
+  font-weight: 900;
+}
+.ttl .ln {
+  display: block;
+}
+.ttl .ln + .ln {
+  margin-top: 0.13em;
+}
+.ttl .w {
+  display: inline-block;
+  overflow: hidden;
+  vertical-align: top;
+  padding: 0.24em 0 0.22em;
+  margin: -0.12em 0 -0.22em;
+}
+.ttl .w > span {
+  display: inline-block;
+}
+.duo .ln:first-child {
+  color: var(--faint);
+}
+.frame .view {
+  transform-origin: 0 0;
+}
+.scan {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 5px;
+  margin-top: -2px;
+  background: linear-gradient(90deg, var(--g1), var(--g2), var(--g3), var(--g4));
+  z-index: 5;
+}
+.glow {
+  background: linear-gradient(90deg, var(--g1), var(--g2), var(--g3), var(--g4), var(--g1)) 0 0 / 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  font-weight: 600;
+}
+.ptr {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 44px;
+  height: 60px;
+  z-index: 9;
+}
+.ring {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 80px;
+  height: 80px;
+  margin: -40px;
+  border: 3px solid var(--ink);
+  border-radius: 50%;
+  z-index: 8;
+}
+.frame {
+  position: absolute;
+  overflow: hidden;
+  border: 1.5px solid var(--strong);
+  border-radius: 4px;
+  background: var(--bg);
+}
+.chip {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 66px;
+  padding: 0 26px;
+  border: 1.5px solid var(--strong);
+  border-radius: 3px;
+  background: var(--panel);
+  font:
+    600 30px/1 "Inter Variable",
+    var(--cjk);
+  white-space: nowrap;
+}
+.num {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 16px;
+  font:
+    600 104px/1 Antonio,
+    var(--cjk);
+}
+.num small {
+  font:
+    600 24px/1 "Inter Variable",
+    var(--cjk);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+:lang(ja) .num small,
+:lang(zh-Hans) .num small {
+  letter-spacing: 0;
+}
+/* the editor of the first scene */
+.ed {
+  position: absolute;
+  left: 160px;
+  top: 84px;
+  width: 1600px;
+  height: 740px;
+  border: 1.5px solid var(--strong);
+  border-radius: 4px;
+  background: var(--panel);
+  overflow: hidden;
+}
+.ed-bar {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 68px;
+  padding: 0 30px;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  border-bottom: 1.5px solid var(--line);
+  background: var(--raised);
+  font:
+    500 25px/1 "JetBrains Mono",
+    monospace;
+  color: var(--faint);
+  z-index: 3;
+}
+.ed-bar b {
+  color: var(--ink);
+  font-weight: 600;
+}
+.rows {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 68px;
+  bottom: 0;
+  overflow: hidden;
+}
+.code {
+  font:
+    500 35px/60px "JetBrains Mono",
+    monospace;
+  color: #c9d2dc;
+  white-space: pre;
+}
+.code b {
+  color: var(--ink);
+  font-weight: 600;
+}
+.code i {
+  font-style: normal;
+}
+.code .c {
+  color: var(--faint);
+  font-style: italic;
+}
+.code .q {
+  color: var(--muted);
+}
+.row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 60px;
+  overflow: hidden;
+}
+.row u {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 92px;
+  text-align: right;
+  text-decoration: none;
+  color: #4a5667;
+  font-size: 28px;
+}
+.row span {
+  position: absolute;
+  left: 134px;
+  top: 0;
+  overflow: hidden;
+}
+.row[data-tone="add"] {
+  background: rgba(95, 211, 154, 0.13);
+}
+.row[data-tone="del"] {
+  background: rgba(255, 123, 114, 0.13);
+}
+.row[data-tone="mark"] {
+  background: rgba(255, 123, 114, 0.2);
+}
+.row[data-tone="mark"] span {
+  color: var(--del);
+  font-weight: 600;
+}
+.caret {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 5px;
+  height: 44px;
+  z-index: 4;
+}
+.flag {
+  position: absolute;
+  left: 0;
+  bottom: 44px;
+  height: 42px;
+  padding: 0 13px;
+  display: flex;
+  align-items: center;
+  border-radius: 3px 3px 3px 0;
+  background: var(--raised);
+  border: 1.5px solid;
+  font:
+    600 25px/1 "Inter Variable",
+    var(--cjk);
+  white-space: nowrap;
+}
+/* two versions of one line */
+.card {
+  position: absolute;
+  border: 1.5px solid var(--strong);
+  border-radius: 4px;
+  background: var(--panel);
+  overflow: hidden;
+}
+.card header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: 62px;
+  padding: 0 26px;
+  border-bottom: 1.5px solid var(--line);
+  background: var(--raised);
+  font-size: 25px;
+}
+.card header .mono {
+  color: var(--muted);
+  font-size: 24px;
+}
+.card .code {
+  font-size: 25px;
+  line-height: 54px;
+  padding: 14px 0;
+}
+.card .code div {
+  position: relative;
+  height: 54px;
+  padding-left: 76px;
+  overflow: hidden;
+}
+.card .code u {
+  position: absolute;
+  left: 0;
+  width: 52px;
+  text-align: right;
+  text-decoration: none;
+  color: #4a5667;
+}
+.card .code span {
+  display: inline-block;
+  overflow: hidden;
+  vertical-align: top;
+}
+.card .code [data-tone="add"] {
+  background: rgba(95, 211, 154, 0.16);
+}
+.card .code [data-tone="del"] {
+  background: rgba(255, 123, 114, 0.14);
+}
+.card .code [data-tone="mark"] {
+  background: rgba(255, 123, 114, 0.24);
+  color: var(--del);
+  font-weight: 600;
+}
+.tag {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  height: 48px;
+  padding: 0 18px;
+  border: 1.5px solid var(--strong);
+  border-radius: 3px;
+  background: var(--panel);
+  font:
+    600 23px/1 "Inter Variable",
+    var(--cjk);
+  color: var(--ink);
+  white-space: nowrap;
+}
+/* the phone */
+.phone {
+  position: absolute;
+  width: 390px;
+  height: 844px;
+  transform-origin: 0 0;
+  border-radius: 52px;
+  background: #05070a;
+  box-shadow:
+    0 0 0 3px var(--strong),
+    0 0 0 14px #11161e,
+    0 0 0 16px var(--strong);
+  overflow: hidden;
+}
+.phone .scr {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.lock {
+  text-align: center;
+  background: linear-gradient(180deg, #131a24, #0a0d12 60%);
+}
+.lock time {
+  display: block;
+  margin-top: 108px;
+  font:
+    600 104px/1 Antonio,
+    var(--cjk);
+}
+.lock p {
+  margin-top: 12px;
+  font:
+    500 17px/1 "Inter Variable",
+    var(--cjk);
+  color: var(--muted);
+}
+.note {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  top: 316px;
+  padding: 14px 16px;
+  display: grid;
+  grid-template-columns: 40px 1fr auto;
+  gap: 2px 12px;
+  text-align: left;
+  border: 1px solid var(--strong);
+  border-radius: 14px;
+  background: #1a222d;
+  font:
+    500 15px/1.35 "Inter Variable",
+    var(--cjk);
+}
+.note svg {
+  grid-row: 1 / 3;
+  width: 40px;
+  height: 40px;
+}
+.note b {
+  font-weight: 600;
+}
+.note small {
+  color: var(--faint);
+  font-size: 13px;
+}
+.note span {
+  grid-column: 2 / 4;
+  color: #cfd7e0;
+}
+.tap {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 70px;
+  height: 70px;
+  margin: -35px;
+  border: 3px solid rgba(242, 245, 248, 0.95);
+  border-radius: 50%;
+  background: rgba(242, 245, 248, 0.16);
+  z-index: 9;
+}

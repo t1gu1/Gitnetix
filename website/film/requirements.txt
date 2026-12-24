@@ -1,0 +1,8 @@
+imageio-ffmpeg==0.8.2
+librosa==1.0.1
+mlx==0.33.0
+mlx-audio==0.6.13
+mlx-whisper==0.4.3
+numpy==2.5.5
+scipy==1.18.1
+soundfile==0.14.0

@@ -1,0 +1,98 @@
+{
+  "lang": "es",
+  "ttsLang": "Spanish",
+  "say": {
+    "Ollama": "Olama",
+    "rebase": "ribéis"
+  },
+  "lead": 1.5,
+  "tail": 4,
+  "gaps": {
+    "s1": 0.9,
+    "s2": 0.6,
+    "s3": 1.0,
+    "s4": 0.7,
+    "s5": 1.2,
+    "s6a": 0.4,
+    "s6b": 0.7,
+    "s6c": 1.4,
+    "s6d": 0.7,
+    "s7": 0.7,
+    "s8": 0.8,
+    "s9": 1.0,
+    "s9b": 1.0
+  },
+  "lines": [
+    {
+      "id": "s1",
+      "text": "Un agente que programa por ti es muy práctico. [!five]Cinco a la vez, en la misma [folder]carpeta, son un [mess]caos.",
+      "take": 21
+    },
+    {
+      "id": "s2",
+      "text": "Sin embargo, con [git]Git, [teams]equipos enteros trabajan en el mismo código desde hace [years]veinte años. [!!gnx]Gitnetix pone esa fuerza al servicio de tus [agents]agentes.",
+      "take": 5
+    },
+    {
+      "id": "s3",
+      "text": "[branch]Una rama. [!worktree]Un worktree. [!agent]Un agente. [!all]Todos avanzan en paralelo, cada uno en su [folder]carpeta, y tú lo sigues todo en un solo [map]mapa.",
+      "take": 5
+    },
+    {
+      "id": "s4",
+      "text": "[claude]Claude Code, [codex]Codex, [gemini]Antigravity, [copilot]Copilot, [ollama]Ollama: para cada [task]tarea, el [agent]agente, el [model]modelo y el nivel de [effort]esfuerzo adecuados.",
+      "take": 5
+    },
+    {
+      "id": "s5",
+      "text": "Y un agente puede [more]iniciar otros, cada uno en su propia [branch]rama. [!repo]Tu repositorio se convierte en una [net]red de agentes.",
+      "take": 33
+    },
+    {
+      "id": "s6a",
+      "text": "Una red que está en tus [hand]manos. [!ask]¿Un agente duda? Te [offer]pregunta, y [click]tú haces clic. [!cmd]¿Quiere ejecutar un comando? [allow]Lo permites, o [refuse]lo deniegas.",
+      "take": 21
+    },
+    {
+      "id": "s6b",
+      "text": "Tú [read]revisas cada línea antes de [merge]fusionar.",
+      "take": 5
+    },
+    {
+      "id": "s6c",
+      "text": "Tu agente también te [show]muestra el resultado: [!image]imágenes, [!gif]GIF, [!video]videos. [!more]¡Y hasta archivos de [audio]audio!",
+      "take": 47
+    },
+    {
+      "id": "s6d",
+      "text": "[all]Lo ves todo en vista previa, sin salir de [app]Gitnetix.",
+      "take": 33
+    },
+    {
+      "id": "s7",
+      "text": "¿Dos agentes cambiaron las [same]mismas líneas? [!solve]La IA resuelve el conflicto durante el [rebase]rebase. [!write]También redacta tus [commits]commits, tus [prs]pull requests y tus [notes]notas de la versión, a partir del [diff]diff real.",
+      "take": 33
+    },
+    {
+      "id": "s8",
+      "text": "Dale un [ticket]ticket a un [agent]agente, y [follow]síguelo hasta el [release]lanzamiento. [!reviews]Revisiones, [stats]estadísticas, [dictation]dictado: la IA te ayuda en cada [step]paso.",
+      "take": 5
+    },
+    {
+      "id": "s9",
+      "text": "¿No estás en tu [desk]escritorio? [!phone]Tu teléfono te avisa, y [answer]respondes desde ahí.",
+      "take": 5
+    },
+    {
+      "id": "s9b",
+      "text": "¡Y todo esto es [free]gratis! [!paid]Para [pro]profesionales y [team]equipos, hay también algunas [extra]funciones de pago, a un precio [price]asequible.",
+      "take": 33
+    },
+    {
+      "id": "s10",
+      "text": "[name]Gitnetix. [!title]Pon a tus agentes a trabajar en paralelo, y mantén el [control]control. [!get]Descárgalo gratis en [url]gitnetix.app.",
+      "say": "Gitnetix. Pon a tus agentes a trabajar en paralelo, y mantén el control. Descárgalo gratis en gitnetix punto app.",
+      "take": 5
+    }
+  ]
+}

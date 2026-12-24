@@ -1,0 +1,152 @@
+{
+  "commits": {
+    "wishlists": "Release 2.3.0",
+    "retry": "Reintenta una vez un pago fallido",
+    "patch": "Release 2.3.1",
+    "start": "Empieza la 2.4.0",
+    "currency": "Muestra los precios en la moneda del visitante",
+    "stock": "Señala los artículos casi agotados",
+    "checkout1": "Unifica el pago en una página",
+    "checkout2": "Rellena la dirección según el código postal",
+    "cents": "Añade cents()",
+    "dark": "Añade los colores oscuros",
+    "search1": "Ordena los resultados por ventas",
+    "search2": "Tolera los errores de escritura",
+    "images": "Sirve las imágenes al tamaño en que se ven",
+    "sub1": "Rellena la ciudad según el código postal",
+    "sub2": "Guarda la tarjeta para el próximo pedido",
+    "sub3": "Prueba los códigos postales de cada país"
+  },
+  "asks": {
+    "checkout": "Deja el proceso de pago en una sola página.",
+    "tax": "Algunos totales fallan por un céntimo. Corrige el redondeo.",
+    "dark": "Añade un modo oscuro.",
+    "search": "La búsqueda debe tolerar los errores de escritura.",
+    "images": "Las imágenes pesan demasiado en el teléfono. Aligéralas."
+  },
+  "subs": ["Dirección", "Pago", "Pruebas"],
+  "subPrompts": ["Rellena la ciudad según el código postal.", "Guarda la tarjeta para el próximo pedido.", "Prueba los códigos postales de cada país."],
+  "says": {
+    "checkout": "El carrito, la dirección y el pago caben en una página. Inicio tres subagentes para lo demás.",
+    "checkoutAllowed": "Migración aplicada en staging. Las 48 pruebas pasan.",
+    "question": "Algunos totales fallan por un céntimo: 0,1 + 0,2 da 0,30000000000000004. Hay dos formas de corregirlo:\n\n¿Cuál prefieres?\n\n1. Todo en céntimos\n2. Redondear cada línea",
+    "answer": "1. Todo en céntimos",
+    "fixed": "Corregido: los totales se calculan en céntimos y una prueba nueva cubre el caso."
+  },
+  "media": {
+    "ask": "Muéstrame el resultado.",
+    "says": "El pago cabe en una página. Aquí tienes ![la pantalla](/shop/checkout.png), ![la ciudad que se rellena sola](/shop/codigo-postal.gif), ![la demo](/shop/demo.mp4) y ![el sonido de confirmación](/shop/gracias.wav).",
+    "page": {
+      "name": "La tienda",
+      "safe": "Pago seguro",
+      "cart": "Tu carrito",
+      "items": [
+        ["Lámpara Halo", "64 €"],
+        ["Jarrón Onda", "28 €"]
+      ],
+      "address": "Dirección",
+      "who": ["Nombre", "Camille Roy"],
+      "postcode": ["Código postal", "28013"],
+      "city": ["Ciudad", "Madrid"],
+      "pay": "Pago",
+      "total": ["Total", "92 €"],
+      "button": "Pagar 92 €",
+      "thanks": "¡Gracias, Camille!",
+      "sent": "Tu pedido sale mañana."
+    }
+  },
+  "permission": "Aplica la migración de direcciones en staging",
+  "commitMessage": "Calcula los totales en céntimos\n\nLos totales fallaban por un céntimo: 0,1 + 0,2 daba 0,30000000000000004. Ahora los precios pasan a céntimos antes de sumarse.",
+  "pr": {
+    "title": "Unifica el pago en una sola página",
+    "body": "## Resumen\n\nEl carrito, la dirección y el pago caben ahora en una página.\n\n## Cambios\n\n- La ciudad se rellena según el código postal\n- La tarjeta se guarda para el próximo pedido\n- Se prueban los códigos postales de cada país\n\nTicket: SHOP-212",
+    "others": ["Añade un modo oscuro", "Tolera los errores de escritura en la búsqueda"],
+    "comment": "¿Y si el código postal existe en dos ciudades?",
+    "reply": "Bien visto. El formulario propone ahora las dos ciudades y una prueba cubre el caso."
+  },
+  "tickets": [
+    {
+      "key": "SHOP-212",
+      "title": "Pagar en una sola página",
+      "kind": "Story",
+      "status": "progress",
+      "label": "En curso",
+      "priority": "High",
+      "branch": "feat/checkout",
+      "release": "2.4.0"
+    },
+    {
+      "key": "SHOP-231",
+      "title": "Totales que fallan por un céntimo",
+      "kind": "Bug",
+      "status": "progress",
+      "label": "En curso",
+      "priority": "High",
+      "branch": "fix/tax-rounding",
+      "release": "2.4.0"
+    },
+    {
+      "key": "SHOP-198",
+      "title": "Modo oscuro",
+      "kind": "Story",
+      "status": "progress",
+      "label": "En curso",
+      "priority": "Medium",
+      "branch": "feat/dark-mode",
+      "release": "2.4.0"
+    },
+    {
+      "key": "SHOP-225",
+      "title": "Una búsqueda que perdona los errores",
+      "kind": "Story",
+      "status": "review",
+      "label": "En revisión",
+      "priority": "Medium",
+      "branch": "feat/search",
+      "release": "2.4.0"
+    },
+    {
+      "key": "SHOP-240",
+      "title": "Imágenes demasiado pesadas en el teléfono",
+      "kind": "Bug",
+      "status": "todo",
+      "label": "Por hacer",
+      "priority": "Medium",
+      "branch": "perf/images",
+      "release": ""
+    },
+    {
+      "key": "SHOP-244",
+      "title": "Recuperar los carritos abandonados",
+      "kind": "Story",
+      "status": "todo",
+      "label": "Por hacer",
+      "priority": "Low",
+      "branch": null,
+      "release": ""
+    }
+  ],
+  "ticketText": "El cliente pasa por tres páginas para pagar, y muchos abandonan por el camino. Reunir el carrito, la dirección y el pago.",
+  "criteria": ["El carrito, la dirección y el pago caben en una página", "El código postal rellena la ciudad", "Los errores aparecen junto al campo"],
+  "notes": "## Novedades\n\n- **Pago en una sola página.** El carrito, la dirección y la tarjeta en el mismo lugar. SHOP-212\n- **Modo oscuro.** Sigue el ajuste de tu dispositivo. SHOP-198\n- **Búsqueda más flexible.** Los errores de escritura ya no ocultan resultados. SHOP-225\n\n## Correcciones\n\n- Los totales cuadran hasta el último céntimo. SHOP-231",
+  "askStats": {
+    "q": "¿Qué nos está frenando?",
+    "a": "**Las revisiones.** Tres tickets esperaron más de un día una revisión, incluido el del pago. El código, en cambio, estuvo listo en menos de cuatro horas."
+  },
+  "dictation": "Añade un filtro por precio y pruébalo en el teléfono.",
+  "done": [
+    "Pagar en tres plazos",
+    "Reseñas con fotos",
+    "Entrega en un punto de recogida",
+    "Filtro por talla",
+    "Facturas en PDF",
+    "Devoluciones desde la cuenta",
+    "Listas de deseos compartidas"
+  ],
+  "code": {
+    "doc": "Lo que paga el cliente, impuestos incluidos.",
+    "docNew": "Lo que paga el cliente, impuestos incluidos, en céntimos.",
+    "test": "tres artículos a 0,10 suman 30 céntimos"
+  },
+  "statuses": ["Por hacer", "En curso", "En revisión", "Hecho"]
+}

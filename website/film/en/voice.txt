@@ -1,0 +1,1 @@
+One branch. One worktree. One agent. Claude Code, Codex, Copilot, Antigravity, Ollama: every task gets its own agent, its own model and its own level of effort. Gitnetix also writes your commit messages, your pull requests and your release notes.

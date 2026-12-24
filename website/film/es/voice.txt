@@ -1,0 +1,1 @@
+Una rama. Un worktree. Un agente. Claude Code, Codex, Copilot, Antigravity, Ollama: cada tarea tiene su agente, su modelo y su nivel de esfuerzo. Gitnetix también escribe tus commits, tus pull requests y tus notas de versión.

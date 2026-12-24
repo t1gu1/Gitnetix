@@ -117,6 +117,14 @@ details summary:hover h3{color:var(--muted)}
 .hero{padding:80px 24px 40px;background:linear-gradient(180deg,var(--ground),var(--bg) 70%)}
 /* Phones: less air above the release pill, the headline sized so each sentence takes two lines, full-width buttons. */
 @media (max-width:760px){.hero{padding:32px 16px 32px}.hero h1{font-size:clamp(40px,11.5vw,52px)}.hero h1 .dim{display:block}.hero .btn-xl{flex:1 1 100%}}
+/* The film (Home.tsx): the poster is one button. Its label sits on the right half, just above the poster's title, which can run past the middle (German); phones only have room for the length.
+   The poster is dark in every theme, so its button is light in every theme. */
+.film{position:relative;margin-top:28px;overflow:hidden}
+.film video{display:block;width:100%;height:auto;background:#080c11}
+.film>button{--accent:#f2f5f8;--accent-ink:#0a0d12;--bg:#0a0d12;--fg:#f2f5f8;position:absolute;inset:0;display:grid;place-items:center;padding:0 0 calc(4.5% + 80px) 50%;border:0;background:none;cursor:pointer;outline-offset:-5px}
+.film>button[hidden]{display:none}
+.film .mono{font-weight:500;letter-spacing:0;opacity:.72}
+@media (max-width:760px){.film-lbl{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
 /* The home page is a trunk: one hairline down its left, each section a station on it, the closing call the large one (main). */
 .spine{position:relative}
 .spine::before,.tl::before{content:'';position:absolute;top:0;bottom:0;width:21px;background:linear-gradient(var(--line2),var(--line2)) 50% 10px/1px calc(100% - 20px) no-repeat,linear-gradient(45deg,transparent calc(50% - .5px),var(--line2) 0 calc(50% + .5px),transparent 0) 50% 0/21px 21px no-repeat,linear-gradient(45deg,transparent calc(50% - .5px),var(--line2) 0 calc(50% + .5px),transparent 0) 50% 100%/21px 21px no-repeat}

@@ -1,0 +1,152 @@
+{
+  "commits": {
+    "wishlists": "Release 2.3.0",
+    "retry": "Retry a failed payment once",
+    "patch": "Release 2.3.1",
+    "start": "Start 2.4.0",
+    "currency": "Show prices in the visitor's currency",
+    "stock": "Flag items that are almost sold out",
+    "checkout1": "Put checkout on one page",
+    "checkout2": "Fill in the address from the ZIP code",
+    "cents": "Add cents()",
+    "dark": "Add the dark colors",
+    "search1": "Rank results by sales",
+    "search2": "Tolerate typos",
+    "images": "Serve images at their displayed size",
+    "sub1": "Fill in the city from the ZIP code",
+    "sub2": "Save the card for the next order",
+    "sub3": "Test the postal codes of every country"
+  },
+  "asks": {
+    "checkout": "Put the checkout on a single page.",
+    "tax": "Some totals are off by a cent. Fix the rounding.",
+    "dark": "Add a dark mode.",
+    "search": "Search should tolerate typos.",
+    "images": "Images are too heavy on phones. Make them lighter."
+  },
+  "subs": ["Address", "Payment", "Tests"],
+  "subPrompts": ["Fill in the city from the ZIP code.", "Save the card for the next order.", "Test the postal codes of every country."],
+  "says": {
+    "checkout": "The cart, the address and the payment now fit on one page. I'm starting three subagents for the rest.",
+    "checkoutAllowed": "Migration applied on staging. All 48 tests pass.",
+    "question": "Some totals are off by a cent: 0.1 + 0.2 gives 0.30000000000000004. There are two ways to fix it:\n\nWhich one do you prefer?\n\n1. Everything in cents\n2. Round each line",
+    "answer": "1. Everything in cents",
+    "fixed": "Fixed: totals are now computed in cents, and a new test covers the case."
+  },
+  "media": {
+    "ask": "Show me the result.",
+    "says": "The checkout fits on one page. Here are ![the screen](/shop/checkout.png), ![the city that fills itself in](/shop/zip-code.gif), ![the demo](/shop/demo.mp4) and ![the confirmation sound](/shop/thanks.wav).",
+    "page": {
+      "name": "The Shop",
+      "safe": "Secure checkout",
+      "cart": "Your cart",
+      "items": [
+        ["Halo lamp", "$64"],
+        ["Wave vase", "$28"]
+      ],
+      "address": "Address",
+      "who": ["Name", "Camille Roy"],
+      "postcode": ["ZIP code", "78701"],
+      "city": ["City", "Austin"],
+      "pay": "Payment",
+      "total": ["Total", "$92"],
+      "button": "Pay $92",
+      "thanks": "Thank you, Camille!",
+      "sent": "Your order ships tomorrow."
+    }
+  },
+  "permission": "Apply the address migration on staging",
+  "commitMessage": "Compute totals in cents\n\nTotals were off by a cent: 0.1 + 0.2 gave 0.30000000000000004. Prices are now converted to cents before they are added up.",
+  "pr": {
+    "title": "Put checkout on a single page",
+    "body": "## Summary\n\nThe cart, the address and the payment now fit on one page.\n\n## Changes\n\n- The city fills in from the ZIP code\n- The card is saved for the next order\n- The postal codes of every country are tested\n\nTicket: SHOP-212",
+    "others": ["Add a dark mode", "Tolerate typos in search"],
+    "comment": "What if a ZIP code covers two cities?",
+    "reply": "Good catch. The form now offers both cities, and a test covers the case."
+  },
+  "tickets": [
+    {
+      "key": "SHOP-212",
+      "title": "Pay on a single page",
+      "kind": "Story",
+      "status": "progress",
+      "label": "In progress",
+      "priority": "High",
+      "branch": "feat/checkout",
+      "release": "2.4.0"
+    },
+    {
+      "key": "SHOP-231",
+      "title": "Totals off by a cent",
+      "kind": "Bug",
+      "status": "progress",
+      "label": "In progress",
+      "priority": "High",
+      "branch": "fix/tax-rounding",
+      "release": "2.4.0"
+    },
+    {
+      "key": "SHOP-198",
+      "title": "Dark mode",
+      "kind": "Story",
+      "status": "progress",
+      "label": "In progress",
+      "priority": "Medium",
+      "branch": "feat/dark-mode",
+      "release": "2.4.0"
+    },
+    {
+      "key": "SHOP-225",
+      "title": "Search that forgives typos",
+      "kind": "Story",
+      "status": "review",
+      "label": "In review",
+      "priority": "Medium",
+      "branch": "feat/search",
+      "release": "2.4.0"
+    },
+    {
+      "key": "SHOP-240",
+      "title": "Images too heavy on phones",
+      "kind": "Bug",
+      "status": "todo",
+      "label": "To do",
+      "priority": "Medium",
+      "branch": "perf/images",
+      "release": ""
+    },
+    {
+      "key": "SHOP-244",
+      "title": "Win back abandoned carts",
+      "kind": "Story",
+      "status": "todo",
+      "label": "To do",
+      "priority": "Low",
+      "branch": null,
+      "release": ""
+    }
+  ],
+  "ticketText": "Customers go through three pages to pay, and many stop along the way. Bring the cart, the address and the payment together.",
+  "criteria": ["The cart, the address and the payment fit on one page", "The ZIP code fills in the city", "Errors show next to the field"],
+  "notes": "## What's new\n\n- **Checkout on a single page.** The cart, the address and the card in one place. SHOP-212\n- **Dark mode.** It follows your device's setting. SHOP-198\n- **A more forgiving search.** Typos no longer hide results. SHOP-225\n\n## Fixes\n\n- Totals are right, down to the cent. SHOP-231",
+  "askStats": {
+    "q": "What is slowing us down?",
+    "a": "**Reviews.** Three tickets waited more than a day for a review, including the checkout one. The code itself was ready in under four hours."
+  },
+  "dictation": "Add a price filter, and test it on a phone.",
+  "done": [
+    "Pay in three installments",
+    "Reviews with photos",
+    "Delivery to a pickup point",
+    "Filter by size",
+    "Invoices as PDF",
+    "Returns from the account page",
+    "Shared wishlists"
+  ],
+  "code": {
+    "doc": "What the customer pays, tax included.",
+    "docNew": "What the customer pays, tax included, in cents.",
+    "test": "three items at 0.10 make 30 cents"
+  },
+  "statuses": ["To do", "In progress", "In review", "Done"]
+}
