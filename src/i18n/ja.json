@@ -1331,6 +1331,7 @@
   "Not on origin": "origin にありません",
   "Delete them on origin too": "origin でも削除する",
   "Commit message": "コミットメッセージ",
+  "section|Commit message": "コミットメッセージ",
   "AI drafts a message from the staged files": "ステージ済みのファイルから AI がメッセージの下書きを作成します",
   "Stage files first": "先にファイルをステージしてください",
   "Draft": "下書き",
@@ -5013,5 +5014,14 @@
   },
   "No release to compare in the previous {n} days": {
     "other": "比較できるリリースが前の {n} 日間にありません"
-  }
+  },
+  "Nothing written: no language picked": "言語が選ばれなかったため、何も書いていません",
+  "Which language should AI write in?": "AI が書く言語を選択",
+  "Asked once for {project}": "{project} について一度だけ確認します",
+  "like its commits": "コミットと同じ",
+  "Commit messages, pull requests, tickets and release notes start in this language. Change it for any of them in the menu beside its AI button, or in the project's settings.": "コミットメッセージ、プルリクエスト、チケット、リリースノートは、最初はこの言語で書かれます。種類ごとの言語は、各 AI ボタンの横のメニューかプロジェクトの設定で変更できます。",
+  "AI writing options: {summary}": "AI の文章作成オプション：{summary}",
+  "AI writing options": "AI の文章作成オプション",
+  "Asked the first time": "初回に確認",
+  "Its own language": "現在の言語"
 }

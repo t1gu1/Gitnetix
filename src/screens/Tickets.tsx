@@ -18,7 +18,7 @@ import { ago, Busy, EmptyState, ErrorBox, Header, Markdown, MEDIA, MediaAsk, New
 import { list, num, t, tn, tx } from "../i18n";
 import { assigneeName, lasted, NOBODY } from "../lib/format";
 import { useNav } from "../lib/nav";
-import { openNewTicket, TRACKERS as SRC } from "../lib/newTicket";
+import { isBug, openNewTicket, TRACKERS as SRC } from "../lib/newTicket";
 import { useStored } from "../lib/stored";
 import { copyToClipboard, toast } from "../lib/toast";
 import { composing } from "../lib/keys";
@@ -831,7 +831,7 @@ function WorkLine({
       </div>
     </li>
   );
-  const kind = /bug|fix/i.test(tk.kind) ? "fix" : "feat";
+  const kind = isBug(tk) || /fix/i.test(tk.kind) ? "fix" : "feat";
   const status = tk.statusLabel || STATUS()[tk.status];
   return (
     <ol className="tk-work">

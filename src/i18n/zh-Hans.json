@@ -1330,6 +1330,7 @@
   "Not on origin": "不在 origin 上",
   "Delete them on origin too": "同时在 origin 上删除",
   "Commit message": "提交信息",
+  "section|Commit message": "提交信息",
   "AI drafts a message from the staged files": "AI 根据已暂存的文件起草提交信息",
   "Stage files first": "请先暂存文件",
   "Draft": "起草",
@@ -5013,5 +5014,14 @@
   },
   "No release to compare in the previous {n} days": {
     "other": "此前 {n} 天没有可比较的版本"
-  }
+  },
+  "Nothing written: no language picked": "未选择语言，因此没有编写任何内容",
+  "Which language should AI write in?": "AI 应该用哪种语言写作？",
+  "Asked once for {project}": "仅针对 {project} 询问一次",
+  "like its commits": "与提交一致",
+  "Commit messages, pull requests, tickets and release notes start in this language. Change it for any of them in the menu beside its AI button, or in the project's settings.": "提交信息、拉取请求、工单和发布说明最初都使用此语言。你可以在各个 AI 按钮旁的菜单或项目设置中，为每一类单独更改语言。",
+  "AI writing options: {summary}": "AI 写作选项：{summary}",
+  "AI writing options": "AI 写作选项",
+  "Asked the first time": "首次使用时询问",
+  "Its own language": "保持原语言"
 }

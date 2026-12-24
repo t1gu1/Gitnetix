@@ -480,5 +480,16 @@
   "Last 10 commits and the files they touched": "直近 10 件のコミットと、その変更ファイル",
   "Language picked when generating": "生成時に選んだ言語",
   "{into} is open in a worktree at {dir}": "{into} は {dir} のワークツリーで開かれています",
-  "switching to {into} failed: {e}": "{into} への切り替えに失敗しました：{e}"
+  "switching to {into} failed: {e}": "{into} への切り替えに失敗しました：{e}",
+  "Nothing under Unreleased to move into {version}": "Unreleased に {version} へ移す項目がありません",
+  "Unreleased changes merged into {version} on {branch}": "{branch} で Unreleased の変更を {version} に統合しました",
+  "Unreleased changes moved into {version} on {branch}": "{branch} で Unreleased の変更を {version} に移しました",
+  "Nothing under Unreleased to add to {version}": "Unreleased に {version} へ追加する項目がありません",
+  "Changelog already lists these changes": "変更履歴にはこれらの変更がすでに記載されています",
+  "Changelog updated on {branch}": "{branch} の変更履歴を更新しました",
+  "squash my last 3 commits": "直近の 3 件のコミットをスカッシュして",
+  "Agent templates run as a live session. Prompt that would be sent:": "エージェントのテンプレートは実際のセッションで実行されます。送信されるプロンプト：",
+  "no data": "データなし",
+  "This template runs on a conflict, a dictation or a changelog: a preview has none to run it on.": "このテンプレートは競合、音声入力、変更履歴に対して実行されます。プレビューには対象になるものがありません。",
+  "A global skill has no preview of its own. Preview another template to see its output with the global skills that are on.": "グローバルスキルには単独のプレビューはありません。オンになっているグローバルスキルを含めた出力を見るには、ほかのテンプレートをプレビューしてください。"
 }

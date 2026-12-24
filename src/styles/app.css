@@ -357,8 +357,16 @@ a:hover {
 }
 .hdr-version {
   font-size: 11px;
+  line-height: 1;
   position: relative;
   top: 1px;
+  white-space: nowrap;
+}
+/* On a phone, under a long title ("Einstellungen") rather than against the button beside it. */
+.hdr-title:has(> .hdr-version) {
+  flex-wrap: wrap;
+  align-content: center;
+  gap: 3px 10px;
 }
 .hdr-tools {
   display: flex;
@@ -4133,6 +4141,12 @@ button.map-card-key:hover {
   height: auto;
   width: 34px;
 }
+/* What AI writes with (WriteOptions), as the second half of the button that has it write: as tall as the first. */
+.write-opts.split-more {
+  align-self: stretch;
+  height: auto;
+  padding: 0 8px;
+}
 .commit-btn {
   --commit-h: 30px;
   height: var(--commit-h);
@@ -4142,6 +4156,7 @@ button.map-card-key:hover {
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
   padding: 0;
   border: 0;
   background: transparent;
@@ -11214,6 +11229,8 @@ label.sheet-row {
     flex-wrap: wrap;
   }
   .profile-card-actions {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
     margin-left: -8px;
   }
 }

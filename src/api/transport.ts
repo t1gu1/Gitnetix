@@ -9,6 +9,7 @@
 
 import { t } from "../i18n";
 import { agentConsent } from "../lib/agentConsent";
+import { askLanguage, writes, type TextKind } from "../lib/projectLanguage";
 import type { GitnetixEvent } from "./types";
 
 export class RpcError extends Error {
@@ -141,7 +142,17 @@ export async function testRemote(url: string, token: string): Promise<Remote> {
   return r;
 }
 
+/** Whether AI may write: a project's first text waits for its language, asked once. */
+async function languageKnown(params: Record<string, unknown>, kind: TextKind) {
+  const projectId = String(params.projectId);
+  // No AI to write it, or an engine from before the question: the call itself tells.
+  const r = await rpc<{ language: string | null; suggested: string | null }>("projects.language", { projectId, kind }).catch(() => null);
+  return !r || !!r.language || askLanguage(projectId, r.suggested);
+}
+
 export async function rpc<T = unknown>(method: string, params: Record<string, unknown> = {}): Promise<T> {
+  const text = writes(method, params);
+  if (text && !(await languageKnown(params, text))) throw new RpcError("cancelled", t("Nothing written: no language picked"));
   // Agents run with their CLI's approvals off by default (Bypass): the first start waits for the user's yes, asked once.
   if ((method === "agents.start" || (method === "items.create" && params.startAgent === true)) && !(await agentConsent())) {
     throw new RpcError("cancelled", t("Agent not started"));

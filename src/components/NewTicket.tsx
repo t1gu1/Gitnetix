@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
-import { useAction, useConfig, useFixVersions, useTemplates } from "../api/hooks";
+import { useAction, useConfig, useFixVersions, useProjectPrefs, useTemplates } from "../api/hooks";
 import { rpc } from "../api/transport";
 import type { AgentSession, TicketPlace } from "../api/types";
 import { t, tx } from "../i18n";
@@ -13,7 +13,7 @@ import { toast } from "../lib/toast";
 import { markMade } from "../lib/useNews";
 import { MenuChoice } from "./AgentPicker";
 import { Icon } from "./Icon";
-import { Confirm, ErrorBox, LANGS, Loading, Markdown, Modal, Seg } from "./ui";
+import { Confirm, ErrorBox, LANGS, Loading, Markdown, Modal, orAsked, Seg, WRITE_LANGS } from "./ui";
 
 const placeKey = (p: { source: string; conn: string; id: string }) => `${p.source}|${p.conn}|${p.id}`;
 
@@ -73,12 +73,15 @@ function TicketForm({ projectId, branch, study, draft: kept, edit }: TicketAsk) 
   const [request, setRequest] = useState("");
   const [studyOn, setStudyOn] = useState(true);
   const [more, setMore] = useState<string[]>([]);
-  const [lang, setLangHere] = useState(project?.genLang.ticket ?? "en");
+  const { genLang, setGenLang } = useProjectPrefs(projectId);
+  // An existing ticket keeps its own language unless another is picked, this once. A new one follows the project's: none
+  // before AI's first text there, which asks for it.
+  const [editLang, setEditLang] = useState("");
+  const lang = edit ? editLang : (genLang.ticket ?? "");
   const [step, setStep] = useState<"form" | "draft">(study || kept ? "draft" : "form");
   const [title, setTitle] = useState(kept?.title ?? study?.title ?? "");
   const [body, setBody] = useState(kept?.body ?? study?.body ?? "");
   const [view, setView] = useState<"write" | "preview">("write");
-  const saveLang = useAction("projects.setGenLang", { invalidate: [["config"], ["projects"]] });
   const draft = useAction<{ title: string; body: string }>("tickets.draft");
   const start = useAction<AgentSession>("tickets.study", { invalidate: [["agents"], ["worktrees"]] });
   // Runs after the dialog closed (the Tickets page shows it being created): a refused ticket opens the dialog back on it.
@@ -118,13 +121,9 @@ function TicketForm({ projectId, branch, study, draft: kept, edit }: TicketAsk) 
     setKind(null);
     setVersion("");
   };
-  const setLang = (v: string) => {
-    setLangHere(v);
-    saveLang.mutate({ projectId, ticket: v });
-  };
   const write = () =>
     draft.mutate(
-      { projectId, template: tpl?.id, branch, request, language: lang, ...(base && { title: base.title, description: base.body }) },
+      { projectId, template: tpl?.id, branch, request, language: lang || undefined, ...(base && { title: base.title, description: base.body }) },
       {
         onSuccess: (d) => {
           setTitle(d.title);
@@ -139,7 +138,7 @@ function TicketForm({ projectId, branch, study, draft: kept, edit }: TicketAsk) 
   const startStudy = () =>
     to &&
     start.mutate(
-      { projectId, request, template: tpl?.id, projects: more, language: lang, ...to },
+      { projectId, request, template: tpl?.id, projects: more, language: lang || undefined, ...to },
       {
         onSuccess: (s) => {
           closeNewTicket();
@@ -359,9 +358,16 @@ function TicketForm({ projectId, branch, study, draft: kept, edit }: TicketAsk) 
               )}
             </>
           )}
-          <div className="row">
-            <span className="muted" id="nt-lang">{t("Write in")}</span>
-            <Seg label={t("Write in")} value={lang} onChange={setLang} options={[...LANGS, { value: "spoken", label: t("Spoken") }]} />
+          <div className="field">
+            <label htmlFor="nt-lang">{t("Write in")}</label>
+            <MenuChoice
+              id="nt-lang"
+              className="select menu-select"
+              label={t("Write in")}
+              value={lang}
+              options={edit ? [{ value: "", label: t("Its own language") }, ...LANGS] : orAsked(WRITE_LANGS, lang)}
+              onChange={edit ? setEditLang : (ticket) => setGenLang({ ticket })}
+            />
           </div>
         </>
       ) : (

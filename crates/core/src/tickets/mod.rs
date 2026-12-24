@@ -274,23 +274,25 @@ fn parse(status: reqwest::StatusCode, text: &str, who: &str) -> Result<Value> {
     Ok(v)
 }
 
-/// Status from a status / column / section name, in English or French. `category` is Jira's
+/// Status from a status / column / section name, in one of the app's languages. `category` is Jira's
 /// status category; boards with free-form columns pass "" and fall back to
 /// the name alone.
 fn status_from_name(name: &str, category: &str) -> &'static str {
     let n = name.to_lowercase();
     let has = |words: &[&str]| words.iter().any(|w| n.contains(w));
-    if has(&["review", "révision", "revision", "revue", "relecture"]) {
+    if has(&["review", "révision", "revision", "revue", "relecture", "prüfung", "revisión", "レビュー", "评审", "审核", "审查"]) {
         "review"
-    } else if has(&["ready", "merge", "prêt", "fusion"]) {
+    } else if has(&["ready", "merge", "prêt", "fusion", "bereit", "listo para", "lista para", "マージ", "合并", "就绪"]) {
         "ready"
     } else {
         match category {
             "done" => "done",
             "indeterminate" => "progress",
-            // "Fait" and "Terminé", never "À faire".
-            _ if has(&["done", "termin", "fait", "complét"]) => "done",
-            _ if has(&["progress", "doing", "en cours", "développ"]) => "progress",
+            // "未完了" and "未完成", not done yet, hold the words for done.
+            _ if n.contains("未完") => "todo",
+            // "Fait" and "Erledigt", never "À faire" nor "Zu erledigen"; Jira's Spanish "Listo" is done.
+            _ if has(&["done", "termin", "fait", "complét", "fertig", "erledigt", "abgeschlossen", "hecho", "listo", "completad", "finaliz", "完了", "完成"]) => "done",
+            _ if has(&["progress", "doing", "en cours", "développ", "in arbeit", "in bearbeitung", "entwicklung", "en curso", "progreso", "en proceso", "desarroll", "進行中", "作業中", "対応中", "処理中", "開発中", "进行中", "处理中", "开发中"]) => "progress",
             _ => "todo",
         }
     }
@@ -298,7 +300,11 @@ fn status_from_name(name: &str, category: &str) -> &'static str {
 
 /// Whether a done ticket's status or resolution says it was dropped, not done ("Annulé", "Won't Do", "Duplicate").
 fn dropped(status: &str, resolution: &str) -> bool {
-    let words = ["annul", "cancel", "abandon", "rejet", "reject", "won't", "wont", "will not", "ne sera pas", "doublon", "duplicate", "obsol"];
+    let words = [
+        "annul", "cancel", "abandon", "rejet", "reject", "won't", "wont", "will not", "ne sera pas", "doublon", "duplicate", "obsol", // English, French
+        "abgebrochen", "verworfen", "abgelehnt", "wird nicht", "duplikat", "descartad", "rechazad", "no se hará", "duplicad", // German, Spanish
+        "キャンセル", "却下", "中止", "対応しない", "重複", "取消", "不予", "拒绝", "重复", "放弃", // Japanese, Chinese
+    ];
     [status, resolution].iter().any(|s| {
         let s = s.to_lowercase();
         words.iter().any(|w| s.contains(w))
@@ -309,7 +315,9 @@ fn dropped(status: &str, resolution: &str) -> bool {
 /// on hold ("En attente", "Bloqué", "Blocked").
 fn stage_of(name: &str, category: &str) -> &'static str {
     let n = name.to_lowercase();
-    if category != "done" && ["attente", "waiting", "pending", "hold", "bloqu", "blocked", "pause", "suspen", "parked"].iter().any(|w| n.contains(w)) {
+    // Not "Pendiente", which Spanish boards use for what is to do.
+    let words = ["attente", "waiting", "pending", "hold", "bloqu", "blocked", "pause", "suspen", "parked", "warte", "blockiert", "pausiert", "zurückgestellt", "espera", "en pausa", "保留", "待ち", "ブロック", "等待", "阻塞", "挂起", "暂停", "搁置"];
+    if category != "done" && words.iter().any(|w| n.contains(w)) {
         "waiting"
     } else {
         status_from_name(name, category)
@@ -317,7 +325,8 @@ fn stage_of(name: &str, category: &str) -> &'static str {
 }
 
 /// How urgent a priority name is, 0 the most and 4 the least; 5 without one, to list those last. Reads Jira
-/// (Highest…Lowest, Blocker…Trivial), Linear (Urgent…Low), P0–P4 and French names; a name it doesn't know counts as medium.
+/// (Highest…Lowest, Blocker…Trivial), Linear (Urgent…Low), P0–P4 and the names of the app's languages; a name it
+/// doesn't know counts as medium.
 pub fn priority_rank(name: &str) -> u8 {
     let n = name.trim().to_lowercase();
     if n.is_empty() {
@@ -327,13 +336,13 @@ pub fn priority_rank(name: &str) -> u8 {
         return p.min(4);
     }
     let has = |words: &[&str]| words.iter().any(|w| n.contains(w));
-    if has(&["urgent", "blocker", "critical", "highest", "critique", "bloquant", "très haute", "très élevée"]) {
+    if has(&["urgent", "blocker", "critical", "highest", "critique", "bloquant", "très haute", "très élevée", "dringend", "kritisch", "höchste", "sehr hoch", "crítica", "más alta", "muy alta", "最高", "緊急", "紧急"]) {
         0
-    } else if has(&["lowest", "trivial", "très basse", "très faible"]) {
+    } else if has(&["lowest", "trivial", "très basse", "très faible", "niedrigste", "sehr niedrig", "más baja", "muy baja", "最低"]) {
         4
-    } else if has(&["high", "major", "haute", "élevée"]) {
+    } else if has(&["high", "major", "haute", "élevée", "hoch", "alta", "高"]) {
         1
-    } else if has(&["low", "minor", "basse", "faible", "mineur"]) {
+    } else if has(&["low", "minor", "basse", "faible", "mineur", "niedrig", "baja", "低"]) {
         3
     } else {
         2
@@ -342,10 +351,14 @@ pub fn priority_rank(name: &str) -> u8 {
 
 /// The most urgent of the labels that name a priority ("P1", "priority: high", "Urgent"), for trackers without a priority field.
 fn priority_label<'a>(labels: impl IntoIterator<Item = &'a str>) -> String {
-    const NAMES: [&str; 12] = ["urgent", "critical", "blocker", "highest", "high", "medium", "normal", "low", "lowest", "haute", "moyenne", "basse"];
+    const NAMES: &[&str] = &[
+        "urgent", "critical", "blocker", "highest", "high", "medium", "normal", "low", "lowest", "haute", "moyenne", "basse", "dringend", "hoch", "mittel", "niedrig", "urgente", "alta", "media", "baja", "緊急", "紧急", "最高", "高", "中", "低",
+        "最低",
+    ];
     let names = |l: &str| {
         let n = l.trim().to_lowercase();
-        n.contains("priorit") || NAMES.contains(&n.as_str()) || n.split(|c: char| !c.is_alphanumeric()).any(|w| w.len() == 2 && w.starts_with('p') && w[1..].parse::<u8>().is_ok())
+        // "Priorität: hoch", "Prioridad alta", "優先度: 高", "优先级：高"
+        ["priorit", "priorid", "優先", "优先"].iter().any(|w| n.contains(w)) || NAMES.contains(&n.as_str()) || n.split(|c: char| !c.is_alphanumeric()).any(|w| w.len() == 2 && w.starts_with('p') && w[1..].parse::<u8>().is_ok())
     };
     labels.into_iter().filter(|l| names(l)).min_by_key(|l| priority_rank(l)).unwrap_or("").into()
 }
@@ -1059,8 +1072,8 @@ fn sprint_issue(conf: &JiraConf, i: &Value, sprint_field: &str, point_fields: &[
         id: i["id"].as_str().unwrap_or("").into(),
         url: format!("{}/browse/{key}", conf.base_url.trim_end_matches('/')),
         title: f["summary"].as_str().unwrap_or("").into(),
-        // Bug is "Bogue" on a French site.
-        bug: ["bug", "bogue", "défaut", "defect"].iter().any(|b| lower.contains(b)),
+        // Each site names its types in its language: a bug is "Bogue" in French, "Fehler" in German, "Error" in Spanish.
+        bug: ["bug", "bogue", "défaut", "defect", "fehler", "error", "バグ", "不具合", "缺陷", "故障"].iter().any(|b| lower.contains(b)),
         kind,
         assignee: f["assignee"]["displayName"].as_str().unwrap_or("Unassigned").into(),
         status: status_from_name(st, cat),
@@ -1984,9 +1997,9 @@ fn github_kind(issue: &Value, labels: &[String]) -> String {
         return t.into();
     }
     let has = |words: &[&str]| labels.iter().any(|l| words.iter().any(|w| l.to_lowercase().contains(w)));
-    if has(&["bug", "bogue", "defect", "regression"]) {
+    if has(&["bug", "bogue", "defect", "regression", "fehler", "バグ", "不具合", "缺陷", "故障"]) {
         "Bug".into()
-    } else if has(&["enhancement", "feat", "amélior", "fonctionnalit"]) {
+    } else if has(&["enhancement", "feat", "amélior", "fonctionnalit", "verbesserung", "mejora", "機能", "改善", "功能", "改进"]) {
         "Feature".into()
     } else {
         "Issue".into()
@@ -3494,6 +3507,24 @@ mod tests {
         // French workflows.
         for (name, cat, want) in [("En révision", "indeterminate", "review"), ("Revue de code", "", "review"), ("Prêt à fusionner", "indeterminate", "ready"), ("À fusionner", "", "ready"), ("Terminé", "", "done"), ("Fait", "", "done"), ("En cours", "", "progress"), ("En développement", "", "progress"), ("À faire", "", "todo"), ("Terminé", "done", "done")] {
             assert_eq!(status_from_name(name, cat), want, "{name}");
+        }
+        // German, Spanish, Japanese and Chinese boards, and Jira's and Trello's own names for their first columns.
+        for (names, want) in [
+            (&["Zu erledigen", "Offen", "Por hacer", "Tareas por hacer", "Pendiente", "未着手", "未対応", "未完了", "待办", "未完成"][..], "todo"),
+            (&["In Arbeit", "In Bearbeitung", "En curso", "En progreso", "En proceso", "進行中", "作業中", "进行中", "处理中"], "progress"),
+            (&["Im Review", "In Prüfung", "En revisión", "レビュー中", "评审中", "代码审查"], "review"),
+            (&["Bereit zum Mergen", "Listo para fusionar", "マージ可能", "待合并"], "ready"),
+            (&["Fertig", "Erledigt", "Abgeschlossen", "Hecho", "Listo", "Finalizada", "Completado", "完了", "完成", "已完成"], "done"),
+        ] {
+            for name in names {
+                assert_eq!(status_from_name(name, ""), want, "{name}");
+            }
+        }
+        for (name, resolution) in [("Wird nicht erledigt", ""), ("Fertig", "Duplikat"), ("Hecho", "No se hará"), ("完了", "対応しない"), ("已取消", "")] {
+            assert!(dropped(name, resolution), "{name} {resolution}");
+        }
+        for name in ["Wartet auf Kunde", "En espera", "保留", "挂起"] {
+            assert_eq!(stage_of(name, "indeterminate"), "waiting", "{name}");
         }
     }
 

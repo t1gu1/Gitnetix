@@ -480,5 +480,16 @@
   "Last 10 commits and the files they touched": "最近 10 个提交及其涉及的文件",
   "Language picked when generating": "生成时选择的语言",
   "{into} is open in a worktree at {dir}": "{into} 已在 {dir} 处的工作树中打开",
-  "switching to {into} failed: {e}": "切换到 {into} 失败：{e}"
+  "switching to {into} failed: {e}": "切换到 {into} 失败：{e}",
+  "Nothing under Unreleased to move into {version}": "Unreleased 中没有可移入 {version} 的内容",
+  "Unreleased changes merged into {version} on {branch}": "已在 {branch} 上将 Unreleased 的更改合并到 {version}",
+  "Unreleased changes moved into {version} on {branch}": "已在 {branch} 上将 Unreleased 的更改移入 {version}",
+  "Nothing under Unreleased to add to {version}": "Unreleased 中没有可添加到 {version} 的内容",
+  "Changelog already lists these changes": "更新日志已包含这些更改",
+  "Changelog updated on {branch}": "已更新 {branch} 上的更新日志",
+  "squash my last 3 commits": "压缩我最近的 3 个提交",
+  "Agent templates run as a live session. Prompt that would be sent:": "智能体模板会在真实会话中运行。将发送的提示词：",
+  "no data": "无数据",
+  "This template runs on a conflict, a dictation or a changelog: a preview has none to run it on.": "此模板用于冲突、语音听写或更新日志：预览中没有可供运行的内容。",
+  "A global skill has no preview of its own. Preview another template to see its output with the global skills that are on.": "全局技能没有单独的预览。预览其他模板，即可看到加上已启用的全局技能后的输出。"
 }

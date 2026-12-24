@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
-import { useAction, useConfig, useOverview, useTagV } from "../api/hooks";
+import { queryClient, useAction, useConfig, useOverview, useTagV } from "../api/hooks";
 import { rpc } from "../api/transport";
+import type { Config } from "../api/types";
 import { MenuChoice } from "../components/AgentPicker";
 import { Icon } from "../components/Icon";
-import { Busy, EmptyState, Header, Loading, Markdown, RELEASE_LANGS, Seg } from "../components/ui";
+import { Busy, EmptyState, Header, Loading, Markdown, orAsked, RELEASE_LANGS, Seg } from "../components/ui";
 import { num, t, tn, tx, withNodes } from "../i18n";
 import { useNav } from "../lib/nav";
 import { copyToClipboard } from "../lib/toast";
@@ -47,7 +48,9 @@ export function ReleaseNotes() {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [tpl, setTpl] = useState("");
-  const [lang, setLang] = useState(project?.genLang.release ?? "en");
+  // The project's language until another is picked here; none before AI's first text there, which asks for it.
+  const [picked, setPicked] = useState("");
+  const lang = picked || project?.genLang.release || "";
   const [tickets, setTickets] = useState(true);
   /** Ids of the range's changes left out of the notes. */
   const [off, setOff] = useState<Set<string>>(new Set());
@@ -88,17 +91,18 @@ export function ReleaseNotes() {
 
   const items = range.data?.items ?? [];
   const kept = items.filter((i) => !off.has(i.id));
-  const settings = JSON.stringify([from, to, tpl, lang, tickets, [...off].sort()]);
-  const stale = !!md && settings !== madeWith;
+  const settings = (l: string) => JSON.stringify([from, to, tpl, l, tickets, [...off].sort()]);
+  const stale = !!md && settings(lang) !== madeWith;
   const refOptions = [...(refs.data?.tags ?? []).map((name) => ({ value: name, label: t("{tag} · tag", { tag: name }) })), ...(refs.data?.branches ?? []).map((b) => ({ value: b, label: b })), { value: "HEAD", label: "HEAD" }];
   const run = () =>
     gen.mutate(
-      { projectId: pid, from, to, templateId: tpl || undefined, language: lang, include: { feat: true, fix: true, internal: true, tickets }, exclude: [...off] },
+      { projectId: pid, from, to, templateId: tpl || undefined, language: lang || undefined, include: { feat: true, fix: true, internal: true, tickets }, exclude: [...off] },
       {
         onSuccess: (r) => {
           setMd(r.markdown);
           setModel(r.model);
-          setMadeWith(settings);
+          // Asked for on the way, the language is the project's by now.
+          setMadeWith(settings(lang || queryClient.getQueryData<Config>(["config"])?.projects.find((p) => p.id === pid)?.genLang.release || ""));
           setPane("notes");
           changelog.reset();
           publish.reset();
@@ -200,7 +204,7 @@ export function ReleaseNotes() {
             </div>
             <div className="rn-fld">
               <label className="label" htmlFor="rn-lang">{t("Language")}</label>
-              <MenuChoice id="rn-lang" className="select menu-select" label={t("Language")} value={lang} options={RELEASE_LANGS} onChange={setLang} />
+              <MenuChoice id="rn-lang" className="select menu-select" label={t("Language")} value={lang} options={orAsked(RELEASE_LANGS, lang)} onChange={setPicked} />
             </div>
           </div>
         </section>

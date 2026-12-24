@@ -3,7 +3,7 @@
 import { expect, test } from "bun:test";
 
 import type { TicketPlace } from "../api/types";
-import { kindFor, sortKinds, sortTemplates, templateFor } from "./newTicket";
+import { isBug, kindFor, sortKinds, sortTemplates, templateFor, ticketDraft } from "./newTicket";
 
 const names = (xs: { name: string }[]) => xs.map((x) => x.name);
 // A French Jira project, its issue types in Jira's order.
@@ -41,4 +41,19 @@ test("the template follows the kind, none for a kind no template fits", () => {
   expect(template("Tâche")).toBe("Task");
   expect(template("Épique")).toBeUndefined();
   expect(templateFor("", jira, templates)).toBeUndefined();
+});
+
+test("kinds and templates named in the app's other languages", () => {
+  const sorted = (...xs: string[]) => names(sortKinds(xs.map((name) => ({ name }))));
+  expect(sorted("Epic", "Aufgabe", "Fehler", "Story")).toEqual(["Story", "Fehler", "Aufgabe", "Epic"]);
+  expect(sorted("Épica", "Tarea", "Error", "Historia")).toEqual(["Historia", "Error", "Tarea", "Épica"]);
+  expect(sorted("エピック", "タスク", "バグ", "ストーリー")).toEqual(["ストーリー", "バグ", "タスク", "エピック"]);
+  // 长篇故事, Jira's epic, holds the word for a story (故事).
+  expect(sorted("长篇故事", "任务", "缺陷", "故事")).toEqual(["故事", "缺陷", "任务", "长篇故事"]);
+  expect(["Fehler", "Error", "バグ", "缺陷"].every((kind) => isBug({ kind }))).toBe(true);
+  expect(["Aufgabe", "Historia", "ストーリー", "任务"].some((kind) => isBug({ kind }))).toBe(false);
+});
+
+test("a ticket's title loses its label in any of the app's languages", () => {
+  for (const label of ["Title:", "Titre :", "Titel:", "Título:", "タイトル：", "标题："]) expect(ticketDraft(`[[TICKET]]\n${label} CSV\n\nBody\n[[END]]`)).toEqual({ title: "CSV", body: "Body" });
 });

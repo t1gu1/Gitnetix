@@ -483,5 +483,16 @@
   "Last 10 commits and the files they touched": "Letzte 10 Commits und die Dateien, die sie geändert haben",
   "Language picked when generating": "Beim Erzeugen gewählte Sprache",
   "{into} is open in a worktree at {dir}": "{into} ist in einem Worktree unter {dir} geöffnet",
-  "switching to {into} failed: {e}": "Wechsel zu {into} fehlgeschlagen: {e}"
+  "switching to {into} failed: {e}": "Wechsel zu {into} fehlgeschlagen: {e}",
+  "Nothing under Unreleased to move into {version}": "Unter „Unreleased“ steht nichts, das nach {version} verschoben werden kann",
+  "Unreleased changes merged into {version} on {branch}": "Änderungen aus „Unreleased“ auf {branch} mit {version} zusammengeführt",
+  "Unreleased changes moved into {version} on {branch}": "Änderungen aus „Unreleased“ auf {branch} nach {version} verschoben",
+  "Nothing under Unreleased to add to {version}": "Unter „Unreleased“ steht nichts, das zu {version} hinzugefügt werden kann",
+  "Changelog already lists these changes": "Das Changelog enthält diese Änderungen bereits",
+  "Changelog updated on {branch}": "Changelog auf {branch} aktualisiert",
+  "squash my last 3 commits": "squashe meine letzten 3 Commits",
+  "Agent templates run as a live session. Prompt that would be sent:": "Agentenvorlagen laufen als echte Sitzung. Dieser Prompt würde gesendet:",
+  "no data": "keine Daten",
+  "This template runs on a conflict, a dictation or a changelog: a preview has none to run it on.": "Diese Vorlage arbeitet mit einem Konflikt, einem Diktat oder einem Changelog: Die Vorschau hat nichts davon.",
+  "A global skill has no preview of its own. Preview another template to see its output with the global skills that are on.": "Ein globaler Skill hat keine eigene Vorschau. Sieh dir die Vorschau einer anderen Vorlage an, um ihre Ausgabe mit den eingeschalteten globalen Skills zu sehen."
 }

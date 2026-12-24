@@ -4,6 +4,7 @@ import { useAction, useConfig, useEngineEvents, useProjects } from "./api/hooks"
 import { currentRelay, currentRemote, isLocal, rpc, subscribe } from "./api/transport";
 import { ContextMenu, type Entry, type MenuItem } from "./components/ContextMenu";
 import { AgentConsent } from "./components/AgentConsent";
+import { ProjectLanguage } from "./components/ProjectLanguage";
 import { ForkPush } from "./components/ForkPush";
 import { NewTicket } from "./components/NewTicket";
 import { GitLogin } from "./components/GitLogin";
@@ -177,6 +178,7 @@ function Shell({ onUnpair }: { onUnpair: () => void }) {
           <ForkPush />
           <NewTicket />
           <AgentConsent />
+          <ProjectLanguage />
           <SignInPrompt />
           <GitHubSignInPrompt />
           <PushAsk />

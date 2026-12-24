@@ -7,7 +7,7 @@ import { Icon } from "../components/Icon";
 import { locale, num, pick, t, tx, UI_LANGS, useLang } from "../i18n";
 import { Logo } from "../components/Logo";
 import { useProfileForm, useProfiles } from "../components/Profiles";
-import { Loading } from "../components/ui";
+import { LangCards, Loading } from "../components/ui";
 import { useKeys } from "../lib/keys";
 import { useNav } from "../lib/nav";
 import { useStored } from "../lib/stored";
@@ -99,14 +99,7 @@ function LanguageStep(s: Steps) {
   return (
     <>
       <Head title={t("Welcome to Gitnetix")}>{t("Pick your language: the whole app switches to it right away.")}</Head>
-      <div role="radiogroup" aria-label={t("Language")} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))", gap: 8 }}>
-        {UI_LANGS.map((l) => (
-          <button key={l.value} className="radio-card" role="radio" aria-checked={l.value === lang} lang={l.value} onClick={() => pick(l.value, (language) => setUi.mutate({ language }))}>
-            <span className="radio-dot" />
-            <span>{l.label}</span>
-          </button>
-        ))}
-      </div>
+      <LangCards value={lang} options={UI_LANGS} onChange={(v) => pick(v, (language) => setUi.mutate({ language }))} />
       {/* Another language is another film: it starts over, with its own voice. */}
       <Film key={locale()} />
       <Foot {...s} entered onNext={s.next} />

@@ -95,12 +95,8 @@ export interface BranchType {
   pinned: boolean;
 }
 
-export interface GenLangs {
-  commit: string;
-  pr: string;
-  release: string;
-  ticket: string;
-}
+/** The language AI writes each kind of text in. Missing until picked: asked for the first time AI writes one (lib/projectLanguage.ts). */
+export type GenLangs = Partial<Record<"commit" | "pr" | "ticket" | "release", string>>;
 
 export interface Release {
   version: string;
@@ -126,6 +122,8 @@ export interface Project {
   name: string;
   path: string;
   genLang: GenLangs;
+  /** The template picked for this project, by kind ("commit" → its id). Missing or empty: the default one. */
+  genTemplate?: Record<string, string>;
   merge: MergePrefs;
   commit: CommitPrefs;
   dialogs: DialogPrefs;

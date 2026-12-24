@@ -11,7 +11,7 @@ import { CheckAndUpdate, devVersion, updateComputer, useComputerNewer } from "..
 import { Avatar } from "../components/Avatar";
 import { DeleteProfile, ProfileDialog, useProfiles } from "../components/Profiles";
 import { useTermDefault } from "../components/Shell";
-import { Busy, Confirm, LANGS, Modal, RELEASE_LANGS } from "../components/ui";
+import { Busy, Confirm, Modal, orAsked, RELEASE_LANGS, WRITE_LANGS } from "../components/ui";
 import { pick, t, tn, UI_LANGS, useLang } from "../i18n";
 import { composing, DEFAULTS, SHORTCUTS, useKeys } from "../lib/keys";
 import { animates, useAnimations } from "../lib/motion";
@@ -359,16 +359,12 @@ function PhoneSlot({ open, onUnpair }: { open: (id: string) => void; onUnpair: (
 }
 
 
-// A getter: the label is translated when a screen reads it, not when this module loads.
-const SPOKEN = [...LANGS, { value: "spoken", get label() { return t("Spoken"); } }];
-
 /** Everything set for the open project, in two columns: what the AI writes in, what the dialogs start with, worktree files. */
 function ProjectSettings({ project: p, open }: { project: Project; open: (id: string) => void }) {
-  const setLang = useAction("projects.setGenLang", { invalidate: [["config"]] });
   const prefs = useProjectPrefs(p.id);
-  const { merge, dialogs: d } = prefs;
+  const { genLang, merge, dialogs: d } = prefs;
   const lang = (k: "commit" | "pr" | "ticket" | "release", label: string, tip?: string) => (
-    <SheetChoice label={label} tip={tip} value={p.genLang[k]} options={k === "release" ? RELEASE_LANGS : SPOKEN} onChange={(v) => setLang.mutate({ projectId: p.id, [k]: v })} />
+    <SheetChoice label={label} tip={tip} value={genLang[k] ?? ""} options={orAsked(k === "release" ? RELEASE_LANGS : WRITE_LANGS, genLang[k])} onChange={(v) => prefs.setGenLang({ [k]: v })} />
   );
   const mergeSwitch = (k: "squash" | "deleteBranch" | "push" | "resolveConflicts", label: string, tip: string, restates?: boolean) => <SheetSwitch label={label} tip={tip} restates={restates} on={merge[k]} flip={() => prefs.setMerge({ [k]: !merge[k] })} />;
   const dialogSwitch = (k: Exclude<keyof DialogPrefs, "finish">, label: string, tip: string, restates?: boolean) => <SheetSwitch label={label} tip={tip} restates={restates} on={d[k]} flip={() => prefs.setDialogs({ [k]: !d[k] })} />;

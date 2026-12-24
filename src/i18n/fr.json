@@ -1273,8 +1273,8 @@
   "Merge branch": "Fusionner la branche",
   "merge": "fusionner",
   "Discard uncommitted changes": "Annuler les modifications en cours",
-  "Discard & Merge": "Annuler les modifications et fusionner",
-  "Discard & Continue": "Annuler les modifications et continuer",
+  "Discard & Merge": "Les annuler et fusionner",
+  "Discard & Continue": "Les annuler et continuer",
   "Every uncommitted change on {branch} is thrown away, untracked files included, then the merge starts.": "Toutes les modifications en cours sur {branch} sont supprimées, fichiers non suivis compris, puis la fusion démarre.",
   "Every uncommitted change on {branch} is thrown away, untracked files included, then the worktree is deleted.": "Toutes les modifications en cours sur {branch} sont supprimées, fichiers non suivis compris, puis le worktree est supprimé.",
   "Uncommitted changes": "Modifications en cours",
@@ -1412,6 +1412,7 @@
   "Not on origin": "Absente d'origin",
   "Delete them on origin too": "Les supprimer aussi sur origin",
   "Commit message": "Message de commit",
+  "section|Commit message": "Message",
   "AI drafts a message from the staged files": "L'IA rédige un brouillon de message à partir des fichiers indexés",
   "Stage files first": "Indexez d'abord des fichiers",
   "Draft": "Rédiger",
@@ -5360,5 +5361,14 @@
   "No release to compare in the previous {n} days": {
     "one": "Aucune release à comparer sur le {n} jour précédent",
     "other": "Aucune release à comparer sur les {n} jours précédents"
-  }
+  },
+  "Nothing written: no language picked": "Rien n'a été rédigé : aucune langue choisie",
+  "Which language should AI write in?": "Dans quelle langue l'IA doit-elle écrire ?",
+  "Asked once for {project}": "Demandé une seule fois pour {project}",
+  "like its commits": "comme ses commits",
+  "Commit messages, pull requests, tickets and release notes start in this language. Change it for any of them in the menu beside its AI button, or in the project's settings.": "Les messages de commit, les pull requests, les tickets et les notes de version commencent dans cette langue. Vous pouvez la changer pour chacun, dans le menu à côté de son bouton d'IA ou dans les réglages du projet.",
+  "AI writing options: {summary}": "Options de rédaction de l'IA : {summary}",
+  "AI writing options": "Options de rédaction de l'IA",
+  "Asked the first time": "Demandée la première fois",
+  "Its own language": "Sa langue actuelle"
 }

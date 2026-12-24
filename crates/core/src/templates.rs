@@ -238,6 +238,10 @@ Current title:
 Current description:
 {description}";
 
+/// Appended to every ticket and pull request prompt, stored and custom templates included: AI keeps the headings and set
+/// phrases a template gives in English as they are, in a text it writes in another language.
+pub const ALL_IN_LANGUAGE: &str = "Write every word of it in {language}. That includes each heading and set phrase these instructions give in English, such as \"## Summary\", \"## Context\", \"## Acceptance criteria\" or \"Given …, when …, then …\": write what a native speaker writes in its place. Only code, names, URLs and commit types (feat, fix…) stay as they are.";
+
 /// Prompt for an existing ticket brought up to date with the work on its branch. `{description}` is Markdown, Jira's
 /// pictures and files as `[[Picture]]` and `[[Files]]` lines that Gitnetix puts back while they stay. The answer is laid
 /// out as [`split_ticket`] reads it.
@@ -289,8 +293,14 @@ Changes on {branch} against {base}:
 pub const TICKET_START: &str = "[[TICKET]]";
 pub const TICKET_END: &str = "[[END]]";
 
+/// `t` ready to write a pull request's title and description: [`ALL_IN_LANGUAGE`] at the end.
+pub fn prepare_pr(t: &mut Template) {
+    t.body.push_str("\n\n");
+    t.body.push_str(ALL_IN_LANGUAGE);
+}
+
 /// `t` ready to write a ticket from `vars`: the [`TICKET_DATA`] sections it leaves out and `vars` has a value for at the
-/// end, then [`TICKET_FROM_BRANCH`] when written from a branch, then [`TICKET_FORMAT`].
+/// end, then [`TICKET_FROM_BRANCH`] when written from a branch, then [`TICKET_FORMAT`] and [`ALL_IN_LANGUAGE`].
 pub fn prepare_ticket(t: &mut Template, vars: &BTreeMap<String, String>) {
     let held: Vec<(&str, &str)> = TICKET_DATA.iter().copied().filter(|(v, _)| vars.get(*v).is_some_and(|x| !x.trim().is_empty())).collect();
     append_missing(t, &held);
@@ -304,12 +314,26 @@ pub fn prepare_ticket(t: &mut Template, vars: &BTreeMap<String, String>) {
     }
     t.body.push_str("\n\n");
     t.body.push_str(TICKET_FORMAT);
+    t.body.push_str("\n\n");
+    t.body.push_str(ALL_IN_LANGUAGE);
 }
 
 /// Appended to a ticket study's prompt: the agent reads, and runs when it helps, the checkouts in `folders` (a
 /// "- path (project)" line each) before it writes, then ends its reply with the ticket between the lines Gitnetix reads.
 pub fn ticket_study(folders: &str) -> String {
     format!("Before you write, study the code in these folders. Each is a fresh checkout of a project's default branch, made for this ticket and deleted after it:\n{folders}\n\n- Read the code the request touches, so the ticket says where and how the work fits, with the real names of its screens, files and functions.\n- When seeing it helps, install what a project needs and run it (the app, the site or the tests) from its folder, and look at it. Use free ports, and stop everything you started before you finish.\n- Change no tracked file, and never commit or push.\n- Ask the user when the request leaves open a choice that changes the ticket.\n\nEnd your final reply with the ticket, between a line {TICKET_START} and a line {TICKET_END}.")
+}
+
+/// Appended to an agent's prompt: the languages of the project's commits, pull requests and tickets, which are not always
+/// the one the user writes in. Codes, or a name.
+pub fn project_languages(commit: &str, pr: &str, ticket: &str) -> String {
+    let [commit, pr, ticket] = [commit, pr, ticket].map(language_name);
+    let what = if commit == pr && pr == ticket {
+        format!("commit messages, pull requests and tickets in {commit}")
+    } else {
+        format!("commit messages in {commit}, pull requests in {pr} and tickets in {ticket}")
+    };
+    format!("Write this project's {what}, whatever language the user writes to you in, unless they ask for another one. Code, comments and files keep the language they are in.")
 }
 
 /// Appended to an agent's prompt when its project is linked to others, a "- name in folder: description" line each in
@@ -335,7 +359,9 @@ pub fn split_ticket(text: &str) -> (String, String) {
     }
     let (first, rest) = inner.split_once('\n').unwrap_or((inner, ""));
     let title = first.trim().trim_start_matches('#').trim();
-    let title = title.strip_prefix("Title:").unwrap_or(title).trim().trim_matches('*').trim();
+    // "Title: …", as some templates name the line, in the language the ticket is written in.
+    let label = ["Title", "Titre", "Titel", "Título", "タイトル", "标题"].iter().find_map(|l| title.strip_prefix(l)?.trim_start().strip_prefix([':', '：']));
+    let title = label.unwrap_or(title).trim().trim_matches('*').trim();
     (title.to_string(), rest.trim().to_string())
 }
 
@@ -830,6 +856,7 @@ mod tests {
         assert!(out.starts_with("Write a feature ticket for Atlas."), "{out}");
         assert!(out.contains("What the user asked for:\nExport the report as CSV"), "{out}");
         assert!(out.contains(TICKET_FORMAT) && !out.contains("Commits on") && !out.contains("is done already"), "{out}");
+        assert!(out.contains("Write every word of it in French. That includes each heading"), "{out}");
         assert!(out.contains("Write the result in French with the ## titles too.\nEvery word should be in French, except some technical words."), "{out}");
         assert!(!out.contains("exists already"), "{out}");
 
@@ -859,12 +886,22 @@ mod tests {
     }
 
     #[test]
+    fn agents_get_the_languages_of_the_project() {
+        assert!(project_languages("en", "en", "en").starts_with("Write this project's commit messages, pull requests and tickets in English, whatever language the user writes to you in"));
+        assert!(project_languages("en", "en", "ja").starts_with("Write this project's commit messages in English, pull requests in English and tickets in Japanese,"));
+    }
+
+    #[test]
     fn split_ticket_reads_the_title_and_description() {
         let (title, body) = split_ticket("Export the report as CSV\n\n## Context\nTeams copy rows by hand.\n- [ ] A CSV downloads");
         assert_eq!(title, "Export the report as CSV");
         assert_eq!(body, "## Context\nTeams copy rows by hand.\n- [ ] A CSV downloads");
         let (title, body) = split_ticket("# Title: **Export as CSV**\nBody");
         assert_eq!((title.as_str(), body.as_str()), ("Export as CSV", "Body"));
+        for first in ["Titre\u{a0}: Export CSV", "Titel: Export CSV", "标题：Export CSV", "Export CSV"] {
+            assert_eq!(split_ticket(first).0, "Export CSV", "{first}");
+        }
+        assert_eq!(split_ticket("Titles wrap on two lines").0, "Titles wrap on two lines");
         let reply = format!("I read src/report.ts first.\n\n{TICKET_START}\nOld draft\n\nNo.\n{TICKET_END}\n\nBetter:\n\n{TICKET_START}\n```markdown\nExport as CSV\n\n- [ ] It downloads\n```\n{TICKET_END}\nTell me what to change.");
         assert_eq!(split_ticket(&reply), ("Export as CSV".into(), "- [ ] It downloads".into()), "the last ticket of a reply, out of its code fence");
         assert_eq!(split_ticket(""), (String::new(), String::new()));

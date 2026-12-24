@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 
 import { useAction, useAiModels, useConfig, useTemplates } from "../api/hooks";
-import type { Template } from "../api/types";
+import type { GenLangs, Template } from "../api/types";
 import { MenuChoice } from "../components/AgentPicker";
 import { Icon } from "../components/Icon";
 import { PageTools, SheetBox, SheetKey, SheetRow, SheetSwitch } from "../components/Sheet";
 import { Busy, Confirm, LANGS, Loading, RELEASE_LANGS, Seg } from "../components/ui";
-import { list as listOf, t, tn, tx } from "../i18n";
+import { list as listOf, locale, t, tn, tx } from "../i18n";
 import { useNav } from "../lib/nav";
 
 const inv = [["templates"], ["config"]];
@@ -119,7 +119,7 @@ function TemplateEditor({ id, open, back }: { id: string; open: (id: string, tit
   const tpl = q.data?.templates.find((t) => t.id === id);
   const claudeModels = useAiModels("claude").data;
   const [draft, setDraft] = useState<Template | null>(tpl ? structuredClone(tpl) : null);
-  const [lang, setLang] = useState("en");
+  const [picked, setPicked] = useState("");
   const [preview, setPreview] = useState<{ output: string; source: string } | null>(null);
   const [deleting, setDeleting] = useState(false);
   // The list arrives after the page opens on a fresh load.
@@ -131,6 +131,10 @@ function TemplateEditor({ id, open, back }: { id: string; open: (id: string, tit
   if (!tpl || !draft) return <p className="hint">{t("This template was deleted. Go back to the templates.")}</p>;
   const kinds = q.data.kinds;
   const kind = kinds.find((k) => k.id === draft.kind);
+  // The preview's language: the project's for this kind of text, else the interface's.
+  const langs = draft.kind === "release" ? RELEASE_LANGS : LANGS;
+  const saved = project?.genLang[draft.kind as keyof GenLangs];
+  const lang = picked || (saved && langs.some((l) => l.value === saved) ? saved : locale());
   const isGlobal = draft.kind === "global";
   const unaffected = listOf(kinds.filter((k) => k.id !== "global" && !k.globals).map((k) => k.label));
   const dirty = JSON.stringify(draft) !== JSON.stringify(tpl);
@@ -245,7 +249,7 @@ function TemplateEditor({ id, open, back }: { id: string; open: (id: string, tit
                 className="btn btn-sm"
                 disabled={!nav.projectId || run.isPending || dirty}
                 data-tip={dirty ? t("Save first") : undefined}
-                onClick={() => run.mutate({ projectId: nav.projectId!, id: draft.id, language: lang === "template" && draft.kind !== "release" ? "en" : lang }, { onSuccess: setPreview })}
+                onClick={() => run.mutate({ projectId: nav.projectId!, id: draft.id, language: lang }, { onSuccess: setPreview })}
               >
                 <Busy on={run.isPending}>
                   <Icon name="sparkle" size={12} />
@@ -262,7 +266,7 @@ function TemplateEditor({ id, open, back }: { id: string; open: (id: string, tit
               <>
                 <div className="tpl-lang">
                   <span className="muted">{t("Generate in")}</span>
-                  <Seg label={t("Generate in")} value={lang} onChange={setLang} options={draft.kind === "release" ? RELEASE_LANGS : LANGS} />
+                  <Seg label={t("Generate in")} value={lang} onChange={setPicked} options={langs} />
                 </div>
                 <p className="hint">
                   {preview

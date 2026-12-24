@@ -1412,6 +1412,7 @@
   "Not on origin": "No está en origin",
   "Delete them on origin too": "Eliminarlas también en origin",
   "Commit message": "Mensaje del commit",
+  "section|Commit message": "Mensaje",
   "AI drafts a message from the staged files": "La IA redacta un mensaje a partir de los archivos del stage",
   "Stage files first": "Añade antes archivos al stage",
   "Draft": "Redactar",
@@ -5360,5 +5361,14 @@
   "No release to compare in the previous {n} days": {
     "one": "Ninguna versión con la que comparar el día anterior",
     "other": "Ninguna versión con la que comparar en los {n} días anteriores"
-  }
+  },
+  "Nothing written: no language picked": "No se escribió nada: no se eligió ningún idioma",
+  "Which language should AI write in?": "¿En qué idioma debe escribir la IA?",
+  "Asked once for {project}": "Se pregunta una sola vez para {project}",
+  "like its commits": "como sus commits",
+  "Commit messages, pull requests, tickets and release notes start in this language. Change it for any of them in the menu beside its AI button, or in the project's settings.": "Los mensajes de commit, las pull requests, los tickets y las notas de la versión empiezan en este idioma. Puedes cambiarlo para cada tipo de texto en el menú junto a su botón de IA o en los ajustes del proyecto.",
+  "AI writing options: {summary}": "Opciones de escritura de la IA: {summary}",
+  "AI writing options": "Opciones de escritura de la IA",
+  "Asked the first time": "Se preguntará",
+  "Its own language": "Su idioma actual"
 }

@@ -16,6 +16,7 @@ import type {
   DayCommit,
   DialogPrefs,
   FieldOption,
+  GenLangs,
   LogEntry,
   MapCommits,
   Config,
@@ -266,9 +267,10 @@ const DIALOG_DEFAULTS: DialogPrefs = { finish: "merge", finishSwitch: true, newW
 
 const TYPES_DEFAULTS: BranchTypes = { list: DEFAULT_TYPES.map((id) => ({ id, pinned: false })), oneRow: false, tagV: null };
 
-type PrefsPatch = { merge?: Partial<MergePrefs>; commit?: Partial<CommitPrefs>; dialogs?: Partial<DialogPrefs>; worktreeFiles?: string[]; worktreeLinks?: string[]; branchTypes?: Partial<BranchTypes>; agent?: Route; hooks?: Record<string, Hook> };
+type PrefsPatch = { genLang?: GenLangs; genTemplate?: Record<string, string>; merge?: Partial<MergePrefs>; commit?: Partial<CommitPrefs>; dialogs?: Partial<DialogPrefs>; worktreeFiles?: string[]; worktreeLinks?: string[]; branchTypes?: Partial<BranchTypes>; agent?: Route; hooks?: Record<string, Hook> };
 
-/** A project's remembered merge, commit and dialog options, agent, and worktree files and links. Changes show at once, then save. */
+/** A project's remembered merge, commit and dialog options, agent, worktree files and links, and what AI writes its texts with.
+ *  Changes show at once, then save. */
 export function useProjectPrefs(projectId?: string) {
   const qc = useQueryClient();
   const project = useConfig().data?.projects.find((p) => p.id === projectId);
@@ -283,7 +285,7 @@ export function useProjectPrefs(projectId?: string) {
           ...c,
           projects: c.projects.map((p) =>
             p.id === projectId
-              ? { ...p, merge: { ...MERGE_DEFAULTS, ...p.merge, ...patch.merge }, commit: { ...COMMIT_DEFAULTS, ...p.commit, ...patch.commit }, dialogs: { ...DIALOG_DEFAULTS, ...p.dialogs, ...patch.dialogs }, worktreeFiles: patch.worktreeFiles ?? p.worktreeFiles, worktreeLinks: patch.worktreeLinks ?? p.worktreeLinks, branchTypes: { ...TYPES_DEFAULTS, ...p.branchTypes, ...patch.branchTypes }, agent: patch.agent ?? p.agent, hooks: patch.hooks ?? p.hooks }
+              ? { ...p, genLang: { ...p.genLang, ...patch.genLang }, genTemplate: { ...p.genTemplate, ...patch.genTemplate }, merge: { ...MERGE_DEFAULTS, ...p.merge, ...patch.merge }, commit: { ...COMMIT_DEFAULTS, ...p.commit, ...patch.commit }, dialogs: { ...DIALOG_DEFAULTS, ...p.dialogs, ...patch.dialogs }, worktreeFiles: patch.worktreeFiles ?? p.worktreeFiles, worktreeLinks: patch.worktreeLinks ?? p.worktreeLinks, branchTypes: { ...TYPES_DEFAULTS, ...p.branchTypes, ...patch.branchTypes }, agent: patch.agent ?? p.agent, hooks: patch.hooks ?? p.hooks }
               : p,
           ),
         },
@@ -294,6 +296,8 @@ export function useProjectPrefs(projectId?: string) {
     onSettled: () => qc.isMutating({ mutationKey: ["prefs", projectId] }) <= 1 && qc.invalidateQueries({ queryKey: ["config"] }),
   });
   return {
+    genLang: project?.genLang ?? {},
+    genTemplate: project?.genTemplate ?? {},
     merge: { ...MERGE_DEFAULTS, ...project?.merge },
     commit: { ...COMMIT_DEFAULTS, ...project?.commit },
     dialogs: { ...DIALOG_DEFAULTS, ...project?.dialogs },
@@ -302,6 +306,8 @@ export function useProjectPrefs(projectId?: string) {
     branchTypes: { ...TYPES_DEFAULTS, ...project?.branchTypes },
     agent: project?.agent ?? {},
     hooks: project?.hooks ?? {},
+    setGenLang: (genLang: GenLangs, done?: () => void) => save.mutate({ genLang }, { onSuccess: done }),
+    setGenTemplate: (genTemplate: Record<string, string>) => save.mutate({ genTemplate }),
     setMerge: (merge: Partial<MergePrefs>) => save.mutate({ merge }),
     setCommit: (commit: Partial<CommitPrefs>) => save.mutate({ commit }),
     setDialogs: (dialogs: Partial<DialogPrefs>) => save.mutate({ dialogs }),
@@ -747,7 +753,7 @@ export const useTemplates = () =>
         templates: Template[];
         kinds: { id: string; label: string; globals: boolean; variables: { name: string; hint: string }[] }[];
         /** What enterprises share: used before your own on `projects` (their names), the projects of their lists here. */
-        team: { by: string; projects: string[]; templates: Template[] }[];
+        team: { by: string; projects: string[]; projectIds: string[]; templates: Template[] }[];
       }>("templates.list"),
   });
 

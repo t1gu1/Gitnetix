@@ -41,6 +41,7 @@ import { ContextMenu, type MenuItem } from "../components/ContextMenu";
 import { Icon } from "../components/Icon";
 import { Resizer, usePaneWidth } from "../components/Resizer";
 import { ShellPane, TermTabs, useTermView } from "../components/Shell";
+import { WriteOptions } from "../components/WriteOptions";
 import { Busy, Confirm, EnterHint, ErrorBox, Loading, MarkdownDoc, Modal, repoPath, Route, Seg, Stop, swipeProps } from "../components/ui";
 import { num, t, tn, tx, withNodes } from "../i18n";
 import { ago, clock, timeLeft } from "../lib/format";
@@ -2218,6 +2219,11 @@ export function MergeModal({
                 { value: "ai", label: <span className="row" style={{ gap: 6, justifyContent: "center" }}><Icon name="sparkle" size={11} />{t("AI writes it")}</span> },
               ]}
             />
+            {opts.squashMessage === "ai" && (
+              <div style={{ width: "50%", margin: "4px 0 0 auto", textAlign: "center" }}>
+                <WriteOptions pid={pid} kind="commit" leave={onClose} />
+              </div>
+            )}
           </Stop>
           <Stop
             label={opts.rebase ? tx("Replayed on top of {branch}, which fast-forwards to it", { branch: <span className="mono">{base}</span> }) : tx("A merge commit on {branch}", { branch: <span className="mono">{base}</span> })}
@@ -2341,7 +2347,10 @@ function WipModal({ pid, branch, into, files, op, onClose, onClean }: { pid: str
         </div>
       )}
       <div className="field">
-        <label htmlFor="wip-summary">{t("Commit as")}</label>
+        <div className="row" style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", margin: 0 }}>
+          <label htmlFor="wip-summary">{t("Commit as")}</label>
+          <WriteOptions pid={pid} kind="commit" leave={onClose} />
+        </div>
         <input
           id="wip-summary"
           className="input"
@@ -3148,20 +3157,23 @@ function CommitBox({ pid, branch, enabled, locked, staged, changed }: { pid: str
   };
   return (
     <div className="col" style={{ padding: "10px 16px 14px", gap: 8, borderTop: "1px solid var(--line)" }}>
-      <div className="row" style={{ justifyContent: "space-between", minHeight: 24, margin: 0 }}>
+      <div className="row" style={{ justifyContent: "space-between", minHeight: 24, gap: 6, margin: 0 }}>
         <button className="commit-sec" aria-expanded={open} aria-controls="ag-msg" onClick={toggle}>
           <Icon name="chevronDown" size={12} className="chev" />
-          <span>{t("Commit message")}</span>
+          <span className="ellipsis">{t("section|Commit message")}</span>
         </button>
-        {open && <button className="btn btn-sm" style={{ height: 24, padding: "0 8px" }} disabled={!enabled || !staged || draft.isPending}
-          title={staged ? t("AI drafts a message from the staged files") : t("Stage files first")} onClick={() => draft.mutate({ projectId: pid, branch }, { onSuccess: (r) => {
-            const [first, ...rest] = r.message.split("\n");
-            setSummary(first);
-            setBody(rest.join("\n").trim());
-          } })}>
-          <Busy on={draft.isPending}><Icon name="sparkle" size={12} /></Busy>
-          {t("Draft")}
-        </button>}
+        <span className="split-btn">
+          {open && <button className="btn btn-sm split-main" style={{ height: 24, padding: "0 8px" }} disabled={!enabled || !staged || draft.isPending}
+            title={staged ? t("AI drafts a message from the staged files") : t("Stage files first")} onClick={() => draft.mutate({ projectId: pid, branch }, { onSuccess: (r) => {
+              const [first, ...rest] = r.message.split("\n");
+              setSummary(first);
+              setBody(rest.join("\n").trim());
+            } })}>
+            <Busy on={draft.isPending}><Icon name="sparkle" size={12} /></Busy>
+            {t("Draft")}
+          </button>}
+          <WriteOptions pid={pid} kind="commit" attached={open} />
+        </span>
       </div>
       {open && <div id="ag-msg" className="col">
         <input

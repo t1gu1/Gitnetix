@@ -49,16 +49,24 @@ export function ticketDraft(reply: string): { title: string; body: string } | nu
   if (inner.startsWith("```")) inner = inner.slice(inner.indexOf("\n") + 1).replace(/```\s*$/, "").trim();
   const nl = inner.indexOf("\n");
   const first = nl < 0 ? inner : inner.slice(0, nl);
-  const title = first.replace(/^#+/, "").trim().replace(/^Title:/, "").trim().replace(/^\*+|\*+$/g, "").trim();
+  const title = first.replace(/^#+/, "").trim().replace(/^(Title|Titre|Titel|Título|タイトル|标题)\s*[:：]/, "").trim().replace(/^\*+|\*+$/g, "").trim();
   return title ? { title, body: nl < 0 ? "" : inner.slice(nl + 1).trim() } : null;
 }
+
+// The words below are what trackers name their kinds in the app's languages, as the engine's (tickets/mod.rs).
+const FEATURE = /feature|story|enhancement|improvement|fonctionnalit|r[ée]cit|funktion|verbesserung|funci[oó]n|funcionalidad|historia|mejora|機能|改善|ストーリー|功能|改进|(?<!长篇)故事/i;
+const BUG = /bug|bogue|défaut|defect|fehler|error|バグ|不具合|缺陷|故障/i;
+const ISSUE = new RegExp(`${BUG.source}|issue|incident|incidencia`, "i");
+
+/** A bug by its type: "Bug", "Bogue", "Fehler", or a GitHub issue labelled as one. */
+export const isBug = (t: { kind: string }) => BUG.test(t.kind);
 
 // A template's name and the tracker kinds its words point to, in the order the dialog lists them: "Feature" files as a
 // Jira Story (Récit), "Bug / Issue" as a Bug.
 const WORDS: [RegExp, RegExp][] = [
-  [/feature|story|enhancement|improvement|fonctionnalit/i, /story|feature|enhancement|improvement|fonctionnalit|r[ée]cit/i],
-  [/bug|issue|defect|incident|bogue/i, /bug|defect|incident|bogue|issue/i],
-  [/task|chore|t[aâ]che/i, /task|chore|t[aâ]che|to.?do/i],
+  [FEATURE, FEATURE],
+  [ISSUE, ISSUE],
+  [/task|chore|t[aâ]che|aufgabe|tarea|タスク|任务/i, /task|chore|t[aâ]che|aufgabe|tarea|タスク|任务|to.?do/i],
 ];
 
 /** `items` with the ones `order` matches by name first, in its order; the rest keep theirs. */
@@ -74,7 +82,7 @@ function byWords<T extends { name: string }>(items: T[], order: RegExp[]): T[] {
 export const sortTemplates = <T extends { name: string }>(templates: T[]) => byWords(templates, WORDS.map(([t]) => t));
 
 /** A place's kinds as the dialog lists them: Story, Bug, Task, Epic, then the tracker's order. */
-export const sortKinds = <T extends { name: string }>(kinds: T[]) => byWords(kinds, [...WORDS.map(([, k]) => k), /epic|[ée]pique/i]);
+export const sortKinds = <T extends { name: string }>(kinds: T[]) => byWords(kinds, [...WORDS.map(([, k]) => k), /epic|[ée]pique|épica|エピック|史诗|长篇故事/i]);
 
 /** The kind a ticket written with `template` (its name) is filed as in `place`: the one of the same name, else the first its
  *  words point to, else none (Jira's first type, since Jira needs one). */

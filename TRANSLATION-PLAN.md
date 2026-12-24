@@ -34,7 +34,7 @@ No change needed. It sends no email, its error codes are stable, and the app enc
 
 1. Language codes: `en` (source), `fr`, `de`, `es`, `ja`, `zh-Hans`. OS languages zh-CN, zh-SG and zh-Hans map to `zh-Hans`. zh-TW, zh-HK and zh-Hant get English until Traditional Chinese exists. Spanish is one neutral translation for Spain and Latin America.
 2. French goes first, as the pilot: the owner reads French and judges each batch before the other four ship.
-3. One setting. Settings › App › Language becomes the interface language, and stays the language AI writes in before any dictation. On first run it follows the OS language when the app has it, else English, and the setup's first step lists the six languages, with the website's film below in the one picked. The AI writing languages stay per project and gain the new languages.
+3. The interface has one language, and each project its own for what AI writes. Settings › App › Language is the interface's. On first run it follows the OS language when the app has it, else English, and the setup's first step lists the six languages, with the website's film below in the one picked. Commit messages, pull requests, tickets and release notes follow the project: someone with a Japanese interface can work on a project written in English. The app asks for it the first time AI writes there, and a menu beside the AI buttons changes it. The owner decided this on 2026-12-24 (step 6).
 4. No reviewer for now; users or volunteers later. A language reaches release builds once its catalog is complete, and shows "Beta" until a native speaker has reviewed its glossary and main screens. The owner reviews French.
 5. Tone: French "vous", German "du", Spanish "tú", Japanese です and ます, Chinese 你. The skill gives the evidence for each.
 6. Git terms: German keeps the English words. Spanish and French keep the commands people type (commit, push, pull, fetch, rebase, stash, cherry-pick, checkout) and translate branch, merge, tag, repository and remote; the owner chose this for French on 2026-12-11. Japanese writes them in katakana, and Chinese uses the words of Git's own Chinese translation. The skill holds the glossary. French also keeps "hook" and "release" and says "modèle de prompt" for a template; the owner chose all three on 2026-12-12.
@@ -257,6 +257,17 @@ Left for the next parts:
 - A second review of the five languages the same day, app, engine and website together: one reader per language read the 5,536 texts next to the code that shows them, and their terms were counted against the translations of Git, VS Code, GitHub's docs and GitLab. 548 texts changed: 169 in French, 151 in German, 58 in Spanish, 94 in Japanese and 76 in Chinese. An error found in one language was then looked for in the other four. Terms that changed: "nicht committete Änderungen" and "Jira-Site" in German, "relay" in Spanish, デタッチされた HEAD and 修正ブランチを作成 in Japanese, 验证码 and 校验码 for codes in Chinese, "agent à prompt libre" and "accès à distance par téléphone" in French. The † marks those sources settle are gone.
 - On screen, the same day: the figures of Analytics line up when a label takes two lines, menus go up to 480px outside English, and the release notes language is a list, since seven languages don't fit in a row of buttons.
 
+### Step 6. The language AI writes in (done 2026-12-24)
+
+- The question (`src/components/ProjectLanguage.tsx`) opens from `rpc()` in `src/api/transport.ts`, before the calls `writes()` lists (`src/lib/projectLanguage.ts`), so every button that has AI write goes through it. It proposes the language of the project's recent commits and saves the pick for the four kinds of text. Closing it writes nothing. A new call that has AI write in the project's language goes in `writes()`.
+- `genLang` is empty until picked. The English that 0.49 and older saved for the four kinds of every project counts as not picked (`picked` in `crates/core/src/store.rs`): those projects are asked once.
+- Agents and the companion API can't ask. They write in the project's language, else the one of its recent commits, else the interface's (`lang_for` in `crates/core/src/app.rs`). An agent's prompt names the languages (`templates::project_languages`).
+- The menu beside the AI buttons (`src/components/WriteOptions.tsx`) picks the template and the language of commit messages or pull requests, kept per project (`genTemplate`, `genLang`). Tickets and release notes have both lists in their own form.
+- Some text keeps its own language, whatever the project's: a conflicted file (`FILE_LANGUAGE`), a changelog that has entries (`CHANGELOG_LANGUAGE`), an existing ticket (`TICKET_LANGUAGE`), and the replies and reviews AI drafts on a pull request. The reasons of the tickets' triage are in the interface language, since only the user reads them.
+- `ALL_IN_LANGUAGE` (`crates/core/src/templates.rs`) ends every ticket and pull request prompt. Without it, AI kept the template's English headings: 0 of 5 pull requests had them translated, 5 of 5 with it.
+- Trackers' statuses, priorities and kinds are read in the six languages (`crates/core/src/tickets/mod.rs`, `src/lib/newTicket.ts`).
+- Built-in templates stay in English, as decision 9 says: they are what AI reads, and `{language}` sets what it writes.
+
 ## Website
 
 ### Step 1. Routes and page head (done 2026-12-11)
@@ -303,7 +314,8 @@ The home page's film exists in the six languages (2026-12-24), each with its own
 5. Website step 2 in French, then in German, Spanish, Japanese and Simplified Chinese. Done.
 6. The website's build in the six languages, the four unreviewed ones as "Beta". Done.
 7. The home page's film in the six languages. Done.
-8. A review of German, Spanish, Japanese and Chinese by people who speak them, films included, then out of `BETA`.
+8. App step 6, the language AI writes in. Done.
+9. A review of German, Spanish, Japanese and Chinese by people who speak them, films included, then out of `BETA`.
 
 ## Risks
 

@@ -12,6 +12,7 @@ import { Icon } from "../components/Icon";
 import { dataUrl, decodeText, ImageDiff, isImage, MARKDOWN, useImageMode } from "../components/ImageDiff";
 import { PictureSource } from "../components/Picture";
 import { Resizer, usePaneWidth } from "../components/Resizer";
+import { WriteOptions } from "../components/WriteOptions";
 import { ago, Busy, Empty, EmptyState, ErrorBox, Header, Loading, Markdown, MarkdownDoc, MEDIA, MediaAsk, Modal, NewDot, repoPath, Seg, swipeProps } from "../components/ui";
 import { list, t, tn, tx } from "../i18n";
 import { hostShows } from "../lib/prStatus";
@@ -432,6 +433,7 @@ function NewPrModal({ pid, repo, fork, start, onClose, onShow, onCreate }: {
     <Modal
       title={t("New pull request")}
       sub={t("AI writes its title and description from the changes.")}
+      hint={<WriteOptions pid={pid} kind="pr" leave={onClose} />}
       onClose={onClose}
       width={580}
       footer={
@@ -648,25 +650,28 @@ function Detail({ pid, number }: { pid: string; number: number }) {
               <button className="btn btn-sm" aria-expanded={reviewOpen} onClick={() => setReviewOpen(!reviewOpen)}>{t("Review")}</button>
             )}
             {open && (
-              <button
-                className="btn btn-sm"
-                disabled={gen.isPending}
-                onClick={() =>
-                  gen.mutate(
-                    { projectId: pid, branch: d.head, base: d.base },
-                    {
-                      onSuccess: (r) => {
-                        setTitle(r.title);
-                        setBody(r.body);
-                        setEditing(true);
+              <span className="split-btn">
+                <button
+                  className="btn btn-sm split-main"
+                  disabled={gen.isPending}
+                  onClick={() =>
+                    gen.mutate(
+                      { projectId: pid, branch: d.head, base: d.base },
+                      {
+                        onSuccess: (r) => {
+                          setTitle(r.title);
+                          setBody(r.body);
+                          setEditing(true);
+                        },
                       },
-                    },
-                  )
-                }
-              >
-                <Busy on={gen.isPending}><Icon name="sparkle" size={12} /></Busy>
-                {t("Rewrite with AI")}
-              </button>
+                    )
+                  }
+                >
+                  <Busy on={gen.isPending}><Icon name="sparkle" size={12} /></Busy>
+                  {t("Rewrite with AI")}
+                </button>
+                <WriteOptions pid={pid} kind="pr" attached />
+              </span>
             )}
             <button className="btn btn-sm pr-wide" onClick={() => openExternal(d.url)}>
               <Icon name="external" size={12} />

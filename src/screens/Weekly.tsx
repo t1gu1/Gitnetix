@@ -12,6 +12,7 @@ import { ago, Busy, Empty } from "../components/ui";
 import { list, num, t, tn } from "../i18n";
 import { assigneeName, downloadCsv } from "../lib/format";
 import { useNav } from "../lib/nav";
+import { isBug } from "../lib/newTicket";
 import { useStored, useStoredList } from "../lib/stored";
 import type { Pane } from "./Analytics";
 
@@ -22,9 +23,6 @@ const WEEKS = ["8", "12", "26"];
 const suggestions = () => [t("Is the team finishing more or less than before?"), t("Who finished the most, and who the least?"), t("Which weeks were slow?"), t("How long do tickets take from created to done?"), t("Which labels come up most, and are bugs going up?"), t("Write a short summary for the team.")];
 
 const SOURCE: Record<DoneTicket["source"], string> = { jira: "Jira", trello: "Trello", asana: "Asana", linear: "Linear", github: "GitHub" };
-
-/** A bug by its type: "Bug", "Bogue", or a GitHub issue labelled as one. */
-const isBug = (t: { kind: string }) => /bug|bogue|défaut|defect/i.test(t.kind);
 
 /** "Nov 2 – 8", or "Oct 26 – Nov 1" across two months, for the week starting `monday`. */
 function weekLabel(monday: string) {

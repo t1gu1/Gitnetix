@@ -875,8 +875,31 @@ pub struct NotesItem {
     pub tickets: Vec<String>,
 }
 
+/// Accented Latin letters as the ASCII a branch name takes: "créer" → "creer", "größe" → "groesse".
+fn plain_letters(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            'à' | 'á' | 'â' | 'ã' | 'å' => out.push('a'),
+            'ä' | 'æ' => out.push_str("ae"),
+            'ç' => out.push('c'),
+            'è' | 'é' | 'ê' | 'ë' => out.push('e'),
+            'ì' | 'í' | 'î' | 'ï' => out.push('i'),
+            'ñ' => out.push('n'),
+            'ò' | 'ó' | 'ô' | 'õ' | 'ø' => out.push('o'),
+            'ö' | 'œ' => out.push_str("oe"),
+            'ù' | 'ú' | 'û' => out.push('u'),
+            'ü' => out.push_str("ue"),
+            'ý' | 'ÿ' => out.push('y'),
+            'ß' => out.push_str("ss"),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
 pub fn slugify(s: &str, max_words: usize) -> String {
-    let lower = s.to_lowercase();
+    let lower = plain_letters(&s.to_lowercase());
     let words: Vec<String> = lower
         .split(|c: char| !c.is_ascii_alphanumeric())
         .filter(|w| !w.is_empty() && !matches!(*w, "a" | "an" | "the" | "and" | "to" | "of" | "for" | "with" | "in" | "on" | "let" | "users"))
@@ -1121,6 +1144,12 @@ fn ticket_context(t: &Ticket) -> String {
 
 /// The language AI writes about a ticket in: the ticket's own.
 const TICKET_LANGUAGE: &str = "the language the ticket is written in";
+
+/// The language of a resolved conflict: the file's. Told to write in English, AI translated the other languages' pages.
+const FILE_LANGUAGE: &str = "the language each line of the file is already in, translating nothing";
+
+/// The language of the entries AI adds to a changelog: the one it is written in, whatever the project's setting.
+const CHANGELOG_LANGUAGE: &str = "the language the changelog's entries are written in, translating none of them";
 
 /// The `{title}` and `{description}` of a ticket prompt that rewrites an existing ticket ([`templates::TICKET_REWRITE`]).
 fn current_ticket(vars: &mut BTreeMap<String, String>, title: &str, body: &str) {
@@ -3257,9 +3286,21 @@ impl Gitnetix {
         index
     }
 
-    /// Template `id`, else the `kind` one for `project_id`, with the global skills on for `project_id` in front of its
-    /// body. On a project of an enterprise's list, the templates it shares come first (`templates::find`).
+    /// Template `id`, else the `kind` one picked for `project_id`, else its default, with the global skills on for
+    /// `project_id` in front of its body. On a project of an enterprise's list, the templates it shares come first
+    /// (`templates::find`).
     fn template(&self, kind: &str, id: Option<&str>, project_id: Option<&str>) -> Result<Template> {
+        if let (None, Some(project)) = (id, project_id) {
+            // The project's own pick. One deleted since, or kept for another project now, leaves the default.
+            let picked = self.store.read(|c| {
+                let id = c.projects.iter().find(|p| p.id == project)?.gen_template.get(kind)?;
+                let team = c.account.templates_for(project);
+                team.iter().chain(&c.templates).find(|t| t.id == *id && t.kind == kind && (t.scope == "all" || t.scope == project)).cloned()
+            });
+            if let Some(t) = picked {
+                return Ok(self.with_globals(t, project));
+            }
+        }
         self.store
             .read(|c| templates::find(&project_id.map(|p| c.account.templates_for(p)).unwrap_or_default(), &c.templates, kind, id, project_id))
             .ok_or_else(|| Error::NotFound(msg!("{kind} template", kind)))
@@ -3290,6 +3331,41 @@ impl Gitnetix {
             return lang.into();
         }
         self.store.read(|c| c.ui.spoken_language.clone().unwrap_or_else(|| c.ui.language.clone()))
+    }
+
+    /// The language to write a kind of text of `p` in: the one `picked` for it or, before that, the language of the
+    /// project's recent commits, the app's when they don't tell. The app asks before it writes anything
+    /// ([`Self::project_language`]); an agent's tools and the companion API can't.
+    async fn lang_for(&self, p: &Project, picked: &str) -> String {
+        if !picked.is_empty() {
+            return self.gen_lang(picked);
+        }
+        self.commits_language(p).await.map_or_else(|| self.lang(), String::from)
+    }
+
+    /// The language most of `p`'s recent commits are written in, bots' left out. None when they don't tell.
+    async fn commits_language(&self, p: &Project) -> Option<&'static str> {
+        let log = self.git(p).log("HEAD", Some(100)).await.ok()?;
+        crate::dictation::language_of_most(log.iter().filter(|c| !c.author.ends_with("[bot]")).map(|c| format!("{}\n{}", c.subject, c.body)))
+    }
+
+    /// The language picked for `kind` (commit, pr, ticket or release) in a project. None before that, with the one to
+    /// suggest: its recent commits', when they tell. Fails when no AI is set up to write it: nothing to ask then.
+    pub async fn project_language(&self, project_id: &str, kind: &str) -> Result<(Option<String>, Option<&'static str>)> {
+        self.route(kind, None)?;
+        let p = self.store.project(project_id)?;
+        let g = &p.gen_lang;
+        let picked = match kind {
+            "commit" => &g.commit,
+            "pr" => &g.pr,
+            "ticket" => &g.ticket,
+            "release" => &g.release,
+            _ => return Err(Error::NotFound(msg!("{kind} template", kind))),
+        };
+        if !picked.is_empty() {
+            return Ok((Some(picked.clone()), None));
+        }
+        Ok((None, self.commits_language(&p).await))
     }
 
     /// `cwd` only when the AI must work in the repo. Without it the CLI starts lean (no tools, MCP, hooks or CLAUDE.md),
@@ -4753,13 +4829,17 @@ impl Gitnetix {
         vars.insert("files".into(), files);
         vars.insert("branch".into(), branch.to_string());
         vars.insert("ticket".into(), if ticket.is_empty() { "(none)".into() } else { ticket });
-        Ok((self.route("commit", Some(&t))?, templates::render(&t, &vars, &self.gen_lang(&p.gen_lang.commit))))
+        Ok((self.route("commit", Some(&t))?, templates::render(&t, &vars, &self.lang_for(p, &p.gen_lang.commit).await)))
     }
 
     /// Writes the AI commit message that staging everything and committing would ask for now, staging nothing: such a
     /// commit made before anything changes takes it at once, or waits for the rest of it. Asked when a worktree session ends.
     pub async fn prepare_commit_message(&self, project_id: &str, branch: &str) -> Result<()> {
         let p = self.store.project(project_id)?;
+        // The app asks for the language first: a message written ahead in a guessed one would be thrown away.
+        if p.gen_lang.commit.is_empty() {
+            return Ok(());
+        }
         let git = self.require_checkout(&p, branch).await?;
         let cwd = git.cwd().to_path_buf();
         let Some(index) = git.git_paths(&["index"]).await?.pop() else { return Ok(()) };
@@ -5155,7 +5235,7 @@ impl Gitnetix {
             vars.insert("ours".into(), ours.to_string());
             vars.insert("theirs".into(), theirs.to_string());
             vars.insert("why".into(), why.clone());
-            let answer = self.ask("conflict", &t, vars, "en", None).await?;
+            let answer = self.ask("conflict", &t, vars, FILE_LANGUAGE, None).await?;
             match resolve_answer(&lines, &conflicts, &answer) {
                 // `lines()` drops the `\r`: a CRLF file keeps its line endings.
                 Ok(out) => return Ok(out.join(if content.contains("\r\n") { "\r\n" } else { "\n" })),
@@ -5194,7 +5274,7 @@ impl Gitnetix {
     /// The conflict template's AI asked `body` until `valid` takes an answer, `tries` in all; `{why}` in
     /// the body asked again says why the last answer was turned down. An AI that fails to answer (a
     /// network hiccup, a busy model) is asked again a moment later.
-    async fn ask_until<T>(&self, p: &Project, body: &str, vars: BTreeMap<String, String>, tries: usize, valid: impl Fn(&str) -> std::result::Result<T, String>) -> Result<T> {
+    async fn ask_until<T>(&self, p: &Project, body: &str, vars: BTreeMap<String, String>, lang: &str, tries: usize, valid: impl Fn(&str) -> std::result::Result<T, String>) -> Result<T> {
         // The template's AI and rules, asked a question its text-resolving body doesn't fit.
         let mut t = self.template("conflict", None, Some(&p.id))?;
         let mut why = String::new();
@@ -5202,7 +5282,7 @@ impl Gitnetix {
             t.body = if why.is_empty() { body.to_string() } else { format!("{body}\n\nYour last answer could not be used: {{why}}. Answer again.") };
             let mut vars = vars.clone();
             vars.insert("why".into(), why.clone());
-            match self.ask("conflict", &t, vars, "en", None).await {
+            match self.ask("conflict", &t, vars, lang, None).await {
                 Ok(answer) => match valid(&answer) {
                     Ok(v) => return Ok(v),
                     Err(e) => {
@@ -5246,7 +5326,7 @@ impl Gitnetix {
         vars.insert("deleted".into(), deleted_by.to_string());
         vars.insert("diff".into(), diff);
         vars.insert("first".into(), first.unwrap_or_default().to_string());
-        let fix = match self.ask_until(p, &body, vars, tries, |a| pick_word(a, ["keep", "delete"])).await? {
+        let fix = match self.ask_until(p, &body, vars, "en", tries, |a| pick_word(a, ["keep", "delete"])).await? {
             0 => Fix::Keep,
             _ => Fix::Delete,
         };
@@ -5285,7 +5365,7 @@ impl Gitnetix {
         vars.insert("incoming_log".into(), incoming_log);
         vars.insert("current_log".into(), current_log);
         vars.insert("first".into(), first.unwrap_or_default().to_string());
-        let stage = if self.ask_until(p, &body, vars, tries, |a| pick_word(a, ["incoming", "current"])).await? == 0 { 3 } else { 2 };
+        let stage = if self.ask_until(p, &body, vars, "en", tries, |a| pick_word(a, ["incoming", "current"])).await? == 0 { 3 } else { 2 };
         crate::log::info(format!("AI kept the {} version of {path} ({} onto {theirs})", if stage == 3 { "incoming" } else { "current" }, ours));
         Ok(Fix::Side(stage))
     }
@@ -5348,7 +5428,7 @@ impl Gitnetix {
             vars.insert("after".into(), lines[e..(e + AROUND).min(lines.len())].join("\n"));
             vars.insert("n".into(), (i + 1).to_string());
             vars.insert("count".into(), conflicts.len().to_string());
-            let new = self.ask_until(p, body, vars, 3, conflict_answer).await?;
+            let new = self.ask_until(p, body, vars, FILE_LANGUAGE, 3, conflict_answer).await?;
             out.splice(s..e, new);
         }
         crate::log::info(format!("AI resolved {path} one conflict at a time, in the second pass"));
@@ -5823,11 +5903,11 @@ impl Gitnetix {
         let merging = text.lines().any(|l| l.trim_start().starts_with(&format!("## [{version}]")));
         let tag = release_tag(use_v(&p, &git).await?, version);
         if !self.stamp_release_changelog(&p, &git, &r.branch, version, &format!("docs(changelog): release {tag}")).await? {
-            return Ok(format!("Nothing under Unreleased to move into {version}"));
+            return Ok(msg!("Nothing under Unreleased to move into {version}", version).shown(&self.lang()));
         }
         self.changed(project_id);
-        let verb = if merging { "merged" } else { "moved" };
-        Ok(format!("Unreleased changes {verb} into {version} on {}", r.branch))
+        let done = if merging { msg!("Unreleased changes merged into {version} on {branch}", version, branch = r.branch) } else { msg!("Unreleased changes moved into {version} on {branch}", version, branch = r.branch) };
+        Ok(done.shown(&self.lang()))
     }
 
     /// Merge the `Unreleased` entries of `branch`'s CHANGELOG.md into its latest version's
@@ -5839,10 +5919,10 @@ impl Gitnetix {
         let version = latest_changelog_version(&text).ok_or_else(|| Error::Invalid(msg!("{changelog} on {branch} lists no version yet", changelog = CHANGELOG, branch)))?;
         let tag = release_tag(use_v(&p, &git).await?, &version);
         if !self.stamp_release_changelog(&p, &git, branch, &version, &format!("docs(changelog): add unreleased changes to {tag}")).await? {
-            return Ok(format!("Nothing under Unreleased to add to {version}"));
+            return Ok(msg!("Nothing under Unreleased to add to {version}", version).shown(&self.lang()));
         }
         self.changed(project_id);
-        Ok(format!("Unreleased changes merged into {version} on {branch}"))
+        Ok(msg!("Unreleased changes merged into {version} on {branch}", version, branch).shown(&self.lang()))
     }
 
     /// Turn the `Unreleased` section of `branch`'s CHANGELOG.md into `version`'s (dated today when
@@ -5874,7 +5954,7 @@ impl Gitnetix {
         vars.insert("version".into(), version.into());
         vars.insert("released".into(), released.into());
         vars.insert("unreleased".into(), unreleased.into());
-        let out = self.ask("release", &t, vars, &p.gen_lang.release, None).await.ok()?;
+        let out = self.ask("release", &t, vars, CHANGELOG_LANGUAGE, None).await.ok()?;
         let out = section_lines(&out);
         // Some models repeat the heading they were told to leave out.
         let body = if out.starts_with("## [") { out.split_once('\n').map_or("", |(_, b)| b).trim() } else { &out };
@@ -7053,7 +7133,7 @@ impl Gitnetix {
             vars.insert("files".into(), git.run(&["diff", "--name-status", &range]).await?);
             vars.insert("branch".into(), branch.to_string());
             vars.insert("ticket".into(), ticket);
-            self.ask("commit", &t, vars, &p.gen_lang.commit, None).await?
+            self.ask("commit", &t, vars, &self.lang_for(p, &p.gen_lang.commit).await, None).await?
         } else {
             let list: Vec<String> = git.subjects(&range).await?.iter().map(|s| format!("* {s}")).collect();
             format!("{}\n\n{}", squash_title(branch), list.join("\n"))
@@ -7717,7 +7797,7 @@ impl Gitnetix {
         for (k, v) in &vars {
             prompt = prompt.replace(&format!("{{{k}}}"), v);
         }
-        prompt = prompt.replace("{language}", templates::language_name(&self.gen_lang(&p.gen_lang.commit)));
+        prompt = prompt.replace("{language}", templates::language_name(&self.lang_for(&p, &p.gen_lang.commit).await));
         let (ticket, mut notes) = self.agent_ticket(project_id, &branch, cwd).await;
         // Last, so nothing in the ticket is taken for a placeholder.
         prompt = insert_ticket(&prompt, &ticket);
@@ -7736,7 +7816,8 @@ impl Gitnetix {
         // Where the agent saves the images and audio it shows: the log reads them from there only.
         let shots = attach_root(cwd).await?.join("shared");
         std::fs::create_dir_all(&shots)?;
-        prompt = format!("{prompt}\n\n{}\n\n{}", templates::share_media(&shots.to_string_lossy()), templates::NO_AI_CREDIT);
+        let (commit, pr, ticket) = tokio::join!(self.lang_for(&p, &p.gen_lang.commit), self.lang_for(&p, &p.gen_lang.pr), self.lang_for(&p, &p.gen_lang.ticket));
+        prompt = format!("{prompt}\n\n{}\n\n{}\n\n{}", templates::project_languages(&commit, &pr, &ticket), templates::share_media(&shots.to_string_lossy()), templates::NO_AI_CREDIT);
         // Claude Code makes a subagent's own worktree in the main checkout's .claude/worktrees: there it reads as new
         // files to commit, in every checkout.
         if let Err(e) = exclude_links(cwd, &[CLAUDE_WORKTREES.into()]).await {
@@ -7976,6 +8057,7 @@ impl Gitnetix {
                 vars.insert("branch".into(), current.clone());
                 vars.insert("base".into(), base);
                 vars.insert("ticket".into(), "(none)".into());
+                templates::prepare_pr(&mut t);
             }
             "release" => {
                 let from = git.tags().await?.first().map(|t| t.name.clone()).unwrap_or_else(|| default.clone());
@@ -7997,16 +8079,18 @@ impl Gitnetix {
                 templates::prepare_ticket(&mut t, &vars);
             }
             "agent" => {
-                return Ok((
-                    format!("Agent templates run as a live session. Prompt that would be sent:\n\n{}", t.body.replace("{request}", "squash my last 3 commits").replace("{branch}", &current).replace("{worktree}", &p.path)),
-                    "“squash my last 3 commits”".into(),
-                ));
+                let lang = self.lang();
+                let request = msg!("squash my last 3 commits").shown(&lang);
+                let prompt = t.body.replace("{request}", &request).replace("{branch}", &current).replace("{worktree}", &p.path).replace("{language}", templates::language_name(language));
+                return Ok((format!("{}\n\n{prompt}", msg!("Agent templates run as a live session. Prompt that would be sent:").shown(&lang)), format!("“{request}”")));
             }
             templates::GLOBAL => {
-                return Ok(("Global skills that are on go in front of every other template, conflict resolution and voice dictation aside. Preview one of those to see them at work.".into(), "no data".into()));
+                let lang = self.lang();
+                return Ok((msg!("A global skill has no preview of its own. Preview another template to see its output with the global skills that are on.").shown(&lang), msg!("no data").shown(&lang)));
             }
             _ => {
-                return Ok(("Conflict templates run when a rebase stops on a conflict.".into(), "a conflicted file".into()));
+                let lang = self.lang();
+                return Ok((msg!("This template runs on a conflict, a dictation or a changelog: a preview has none to run it on.").shown(&lang), msg!("no data").shown(&lang)));
             }
         }
         let task = t.kind.clone();
@@ -8206,7 +8290,8 @@ impl Gitnetix {
     /// default).
     pub async fn generate_pr(&self, project_id: &str, branch: &str, base: Option<&str>) -> Result<(String, String)> {
         let p = self.store.project(project_id)?;
-        let t = self.template("pr", None, Some(&p.id))?;
+        let mut t = self.template("pr", None, Some(&p.id))?;
+        templates::prepare_pr(&mut t);
         let ticket = p.branches.get(branch).and_then(|m| m.ticket.clone()).unwrap_or_else(|| "(none)".into());
         let (base, diff, commits) = self.branch_work(&p, branch, base).await?;
         let mut vars = BTreeMap::new();
@@ -8215,7 +8300,7 @@ impl Gitnetix {
         vars.insert("branch".into(), branch.into());
         vars.insert("base".into(), base);
         vars.insert("ticket".into(), ticket);
-        let out = self.ask("pr", &t, vars, &p.gen_lang.pr, None).await?;
+        let out = self.ask("pr", &t, vars, &self.lang_for(&p, &p.gen_lang.pr).await, None).await?;
         let (title, body) = out.split_once('\n').map(|(a, b)| (a.trim().trim_start_matches('#').trim().to_string(), b.trim().to_string())).unwrap_or((out.clone(), String::new()));
         Ok((title, body))
     }
@@ -8325,12 +8410,12 @@ impl Gitnetix {
                 d.summary.title
             ),
             None => format!(
-                "You are the author of pull request “{}”. Draft a short, friendly reply to this review conversation. If a change is needed, say what you will change.\n\n{convo}",
+                "You are the author of pull request “{}”. Draft a short, friendly reply to this review conversation. If a change is needed, say what you will change. Answer with the reply only, in the language the conversation is written in (if unclear, {{language}}).\n\n{convo}",
                 d.summary.title
             ),
         };
         let t = self.with_globals(Template { kind: "pr".into(), body: ask, ..Default::default() }, project_id);
-        self.ask("pr", &t, BTreeMap::new(), &p.gen_lang.pr, None).await
+        self.ask("pr", &t, BTreeMap::new(), &self.lang_for(&p, &p.gen_lang.pr).await, None).await
     }
 
     pub async fn draft_review(&self, project_id: &str, number: u64) -> Result<String> {
@@ -8346,13 +8431,13 @@ impl Gitnetix {
         let t = Template {
             kind: "pr".into(),
             body: format!(
-                "Review pull request “{}” ({} → {}). Write a short overall review summary for the author: what looks good, and anything that must change. Be specific and brief.\n\nDescription:\n{}\n\nDiff:\n{diff}",
+                "Review pull request “{}” ({} → {}). Write a short overall review summary for the author: what looks good, and anything that must change. Be specific and brief. Write in the language of its title and description (if unclear, {{language}}).\n\nDescription:\n{}\n\nDiff:\n{diff}",
                 d.summary.title, d.summary.head, d.summary.base, d.body
             ),
             ..Default::default()
         };
         let t = self.with_globals(t, project_id);
-        self.ask("pr", &t, BTreeMap::new(), &p.gen_lang.pr, None).await
+        self.ask("pr", &t, BTreeMap::new(), &self.lang_for(&p, &p.gen_lang.pr).await, None).await
     }
 
     // ---------- tickets ----------
@@ -8626,7 +8711,8 @@ impl Gitnetix {
 
     /// AI's title and description for a new ticket from `template` (the default ticket template when None): about
     /// `request`, and with `branch`, about the work it adds over its base. With `current` (an existing ticket's title and
-    /// Markdown description, as [`Self::ticket_text`] gives them), the new version of that ticket.
+    /// Markdown description, as [`Self::ticket_text`] gives them), the new version of that ticket, in its own language
+    /// unless `language` names another.
     pub async fn draft_ticket(&self, project_id: &str, template: Option<&str>, branch: Option<&str>, request: &str, language: Option<&str>, current: Option<(&str, &str)>) -> Result<(String, String)> {
         let p = self.store.project(project_id)?;
         let mut t = self.template("ticket", template.filter(|t| !t.is_empty()), Some(&p.id))?;
@@ -8644,12 +8730,21 @@ impl Gitnetix {
             vars.insert("commits".into(), commits);
         }
         templates::prepare_ticket(&mut t, &vars);
-        let lang = language.filter(|l| !l.is_empty()).unwrap_or(&p.gen_lang.ticket).to_string();
+        let lang = self.ticket_lang(&p, language, current.is_some()).await;
         let (title, body) = templates::split_ticket(&self.ask("ticket", &t, vars, &lang, None).await?);
         if title.is_empty() {
             return Err(Error::Other("AI wrote no ticket. Try again.".into()));
         }
         Ok((title, body))
+    }
+
+    /// The language AI writes a ticket in: `asked` when given, else an `existing` one's own, else the project's.
+    async fn ticket_lang(&self, p: &Project, asked: Option<&str>, existing: bool) -> String {
+        match asked.filter(|l| !l.is_empty()) {
+            Some(l) => self.gen_lang(l),
+            None if existing => TICKET_LANGUAGE.into(),
+            None => self.lang_for(p, &p.gen_lang.ticket).await,
+        }
     }
 
     /// Creates `t` in its tracker. With `branch`, it becomes the branch's ticket; with `study`, that ticket study's
@@ -8747,12 +8842,8 @@ impl Gitnetix {
         }
         let mut tt = t.clone();
         templates::prepare_ticket(&mut tt, &vars);
-        // "spoken" is the language of the last dictation, as `ask` reads it.
-        let lang = self.gen_lang(language.filter(|l| !l.is_empty()).unwrap_or(&p.gen_lang.ticket));
+        let lang = self.ticket_lang(&p, language, !to.key.is_empty()).await;
         let mut prompt = templates::fill(&tt, &vars, &lang);
-        if !t.body.contains("{language}") {
-            prompt.push_str(&format!("\n\nWrite the ticket in {}.", templates::language_name(&lang)));
-        }
         let folders: Vec<String> = checkouts.iter().map(|(c, name)| format!("- {} ({name})", c.path)).collect();
         let cwd = PathBuf::from(&checkouts[0].0.path);
         let started = async {
@@ -9400,9 +9491,11 @@ impl Gitnetix {
             .map(|t| format!("- {} [{}] {}: {}", t.ticket.key, t.ticket.kind, t.ticket.title, t.ticket.description.chars().take(300).collect::<String>()))
             .collect();
         let prompt = format!(
-            "Plan these tickets into releases.\n\nOpen releases:\n{}\n\nTickets:\n{}\n\nAnswer with a JSON array only, one object per ticket: {{\"key\":\"…\",\"kind\":\"feature\"|\"fix\",\"release\":\"<version from the list>\",\"reason\":\"one short sentence\"}}",
+            "Plan these tickets into releases.\n\nOpen releases:\n{}\n\nTickets:\n{}\n\nAnswer with a JSON array only, one object per ticket: {{\"key\":\"…\",\"kind\":\"feature\"|\"fix\",\"release\":\"<version from the list>\",\"reason\":\"one short sentence in {}\"}}",
             open.join("\n"),
-            items.join("\n")
+            items.join("\n"),
+            // The user reads it in the window, not the team.
+            templates::language_name(&self.lang())
         );
         let r = self.route("triage", None)?;
         let out = ai::complete(&r, &prompt, None).await?;
@@ -9444,7 +9537,7 @@ impl Gitnetix {
     }
 
     /// `exclude`: ids of `notes_range` items left out, with every commit they bring.
-    pub async fn generate_notes(&self, project_id: &str, from: &str, to: &str, template_id: Option<&str>, language: &str, inc: NotesInclude, exclude: &[String]) -> Result<(String, String)> {
+    pub async fn generate_notes(&self, project_id: &str, from: &str, to: &str, template_id: Option<&str>, language: Option<&str>, inc: NotesInclude, exclude: &[String]) -> Result<(String, String)> {
         let p = self.store.project(project_id)?;
         let git = self.git(&p);
         let range = format!("{from}..{to}");
@@ -9475,7 +9568,8 @@ impl Gitnetix {
         let (note, projects) = commit_projects(&git, &kept, to).await;
         t.body.push_str(&note);
         let vars = release_vars(&git, from, to, &kept, inc.tickets, &projects).await;
-        let out = self.ask("release", &t, vars, language, None).await?;
+        let lang = self.lang_for(&p, language.unwrap_or(&p.gen_lang.release)).await;
+        let out = self.ask("release", &t, vars, &lang, None).await?;
         let r = self.route("release", Some(&t))?;
         Ok((out, format!("{} · {} commits read", r.label(), kept.len())))
     }
@@ -9545,11 +9639,18 @@ impl Gitnetix {
         let mut vars = BTreeMap::new();
         vars.insert("commits".into(), commit_lines(&commits));
         vars.insert("unreleased".into(), if current.is_empty() { "(empty)".into() } else { current.clone() });
-        vars.insert("released".into(), if released.is_empty() { "(none)".into() } else { released });
+        vars.insert("released".into(), if released.is_empty() { "(none)".into() } else { released.clone() });
         vars.insert("branch".into(), branch.into());
         vars.insert("base".into(), base);
         vars.insert("request".into(), request.into());
-        let out = self.ask("release", &t, vars, &p.gen_lang.release, None).await?;
+        // Its entries set the language: the project's own is for a changelog without any yet.
+        let latest = latest_changelog_version(&text).map(|v| section_body(&text, &v)).unwrap_or_default();
+        let lang = if [&current, &released, &latest].iter().any(|s| !s.is_empty()) { CHANGELOG_LANGUAGE.into() } else { self.lang_for(&p, &p.gen_lang.release).await };
+        if current.is_empty() && released.is_empty() && !latest.is_empty() {
+            t.body.push_str("\n\nThe entries of its latest version, for their language and tone only. Never add them again:\n{latest}");
+            vars.insert("latest".into(), latest);
+        }
+        let out = self.ask("release", &t, vars, &lang, None).await?;
         let out = section_lines(&out);
         // Some models repeat the heading they were told to leave out.
         let body = out.strip_prefix("## [Unreleased]").unwrap_or(&out).trim().to_string();
@@ -9557,12 +9658,12 @@ impl Gitnetix {
             return Err(Error::Ai("AI answered without changelog entries. The Unreleased section was left as it was.".into()));
         }
         if body == current {
-            return Ok("Changelog already lists these changes".into());
+            return Ok(msg!("Changelog already lists these changes").shown(&self.lang()));
         }
         let updated = replace_section(&text, "Unreleased", &body);
         self.commit_changelog(&p, &git, branch, &updated, &format!("docs(changelog): add changes from {branch}")).await?;
         self.changed(project_id);
-        Ok(format!("Changelog updated on {branch}"))
+        Ok(msg!("Changelog updated on {branch}", branch).shown(&self.lang()))
     }
 
     // ---------- submodules ----------
@@ -11344,6 +11445,11 @@ mod tests {
     fn slugs() {
         assert_eq!(slugify("Let users sign in with Google and GitHub.", 4), "sign-google-github");
         assert_eq!(slugify("!!!", 4), "change");
+        // Accents make the letter they sit on, not a cut in the word.
+        assert_eq!(slugify("Créer une page d'accueil", 4), "creer-une-page-d");
+        assert_eq!(slugify("Größe der Schaltfläche ändern", 4), "groesse-der-schaltflaeche-aendern");
+        assert_eq!(slugify("Añadir filtro de fecha", 4), "anadir-filtro-de-fecha");
+        assert_eq!(slugify("注文を CSV で出力", 4), "csv");
     }
 
     #[test]

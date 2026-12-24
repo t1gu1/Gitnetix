@@ -90,6 +90,8 @@ pub struct Project {
     pub name: String,
     pub path: String,
     pub gen_lang: GenLangs,
+    /// The template picked for this project, by kind ("commit" → its id). None: the enterprise's, then the profile's default.
+    pub gen_template: BTreeMap<String, String>,
     pub releases: Vec<Release>,
     /// Branch name → what Gitnetix knows about it.
     pub branches: BTreeMap<String, BranchMeta>,
@@ -278,22 +280,24 @@ pub enum FinishWith {
     Merge,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
 pub struct GenLangs {
-    /// Language codes ("fr"), or "spoken" for the language of the last dictation.
+    /// Whether the user picked any of them. 0.49 and older save English for all four, picked or not (see `parse`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub picked: bool,
+    /// Language codes ("fr"), or "spoken" for the language of the last dictation. Empty until picked: the app asks the
+    /// first time AI writes for the project.
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub commit: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub pr: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub release: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub ticket: String,
     #[serde(flatten)]
     pub newer: Newer,
-}
-
-impl Default for GenLangs {
-    fn default() -> Self {
-        GenLangs { commit: "en".into(), pr: "en".into(), release: "en".into(), ticket: "en".into(), newer: Newer::new() }
-    }
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -876,6 +880,12 @@ fn parse(raw: &str) -> Result<Config> {
             }
         }
     }
+    // The English 0.49 and older saved for every project is nobody's pick: the app asks for the project's language.
+    for g in cfg.projects.iter_mut().map(|p| &mut p.gen_lang) {
+        if !g.picked && [&g.commit, &g.pr, &g.release, &g.ticket].iter().all(|l| *l == "en") {
+            *g = GenLangs { newer: std::mem::take(&mut g.newer), ..Default::default() };
+        }
+    }
     // Conflicts still on the first default route get today's, once: one picked again later stays.
     if cfg.version < 2 {
         let first = Route { provider: Some("claude".into()), model: Some("claude-opus-5-5".into()), effort: Some("high".into()), ..Default::default() };
@@ -1269,6 +1279,24 @@ mod tests {
         assert_eq!(cfg.projects[1].agent.provider.as_deref(), Some("claude"), "a pick already on the project wins");
         assert!(!cfg.ui.view.keys().any(|k| k.starts_with("gnx.agentPick.")));
         assert_eq!(cfg.ui.view.get("gnx.tickets.mine").map(String::as_str), Some("true"));
+    }
+
+    #[test]
+    fn languages_nobody_picked_are_left_to_ask_for() {
+        let dir = tempfile::tempdir().unwrap();
+        let langs = |saved: serde_json::Value| {
+            let cfg = serde_json::json!({ "projects": [{ "id": "p1", "genLang": saved }] });
+            std::fs::write(dir.path().join("config.json"), cfg.to_string()).unwrap();
+            let g = super::Store::open(dir.path()).unwrap().read(|c| c.projects[0].gen_lang.clone());
+            [g.commit, g.pr, g.release, g.ticket].join(" ")
+        };
+        let all = |l: &str| serde_json::json!({ "commit": l, "pr": l, "release": l, "ticket": l });
+        assert_eq!(langs(all("en")).trim(), "", "the default of 0.49 and older");
+        assert_eq!(langs(all("fr")), "fr fr fr fr");
+        assert_eq!(langs(serde_json::json!({ "commit": "en", "pr": "en", "release": "en", "ticket": "fr" })), "en en en fr", "one of them picked by hand");
+        assert_eq!(langs(serde_json::json!({ "picked": true, "commit": "en", "pr": "en", "release": "en", "ticket": "en" })), "en en en en", "English picked");
+        let new = serde_json::to_value(super::Project::default()).unwrap();
+        assert_eq!(new["genLang"], serde_json::json!({}), "none saved: older versions read their own default");
     }
 
     #[test]

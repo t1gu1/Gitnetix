@@ -483,5 +483,16 @@
   "Last 10 commits and the files they touched": "Les 10 derniers commits et les fichiers qu'ils ont modifiés",
   "Language picked when generating": "Langue choisie pour la génération",
   "{into} is open in a worktree at {dir}": "{into} est ouverte dans le worktree {dir}",
-  "switching to {into} failed: {e}": "la bascule sur {into} a échoué : {e}"
+  "switching to {into} failed: {e}": "la bascule sur {into} a échoué : {e}",
+  "Nothing under Unreleased to move into {version}": "La section Unreleased n'a rien à déplacer dans {version}",
+  "Unreleased changes merged into {version} on {branch}": "Modifications de la section Unreleased fusionnées dans {version} sur {branch}",
+  "Unreleased changes moved into {version} on {branch}": "Modifications de la section Unreleased déplacées dans {version} sur {branch}",
+  "Nothing under Unreleased to add to {version}": "La section Unreleased n'a rien à ajouter à {version}",
+  "Changelog already lists these changes": "Le journal des modifications contient déjà ces modifications",
+  "Changelog updated on {branch}": "Journal des modifications mis à jour sur {branch}",
+  "squash my last 3 commits": "fais un squash de mes 3 derniers commits",
+  "Agent templates run as a live session. Prompt that would be sent:": "Les modèles de prompt d'agent s'exécutent dans une vraie session. Prompt qui serait envoyé :",
+  "no data": "aucune donnée",
+  "This template runs on a conflict, a dictation or a changelog: a preview has none to run it on.": "Ce modèle de prompt s'applique à un conflit, à une dictée ou à un journal des modifications : l'aperçu n'en a aucun sur lequel l'essayer.",
+  "A global skill has no preview of its own. Preview another template to see its output with the global skills that are on.": "Un skill global n'a pas d'aperçu propre. Lancez l'aperçu d'un autre modèle de prompt pour voir son résultat avec les skills globaux activés."
 }

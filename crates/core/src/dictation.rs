@@ -211,10 +211,18 @@ fn threads() -> i32 {
     std::thread::available_parallelism().map_or(4, |n| n.get().min(16)) as i32
 }
 
-/// The language of `text` among those AI writes in and the speech model hears, by the little words each uses most; None
-/// when it can't tell. The model tells languages apart but doesn't say which it heard. It doesn't hear Japanese or Chinese.
+/// The language of `text` among those AI writes in, by its script for Japanese and Chinese (which the speech model
+/// doesn't hear) and by the little words each of the others uses most; None when it can't tell. The model tells languages
+/// apart but doesn't say which it heard.
 /// Each list leaves out the words another language uses a lot ("de" is French and Spanish, "du" French and German).
 fn language(text: &str) -> Option<&'static str> {
+    // Kana is Japanese only; Chinese characters are in both.
+    if text.contains(|c| matches!(c, '\u{3041}'..='\u{30ff}')) {
+        return Some("ja");
+    }
+    if text.contains(|c| matches!(c, '\u{4e00}'..='\u{9fff}')) {
+        return Some("zh-Hans");
+    }
     const WORDS: [(&str, &[&str]); 4] = [
         ("fr", &["le", "la", "les", "un", "une", "des", "du", "et", "est", "que", "qu", "qui", "je", "il", "ce", "ça", "nous", "vous", "pour", "pas", "dans", "avec", "sur", "mais"]),
         ("en", &["the", "an", "and", "is", "are", "to", "of", "that", "this", "it", "i", "you", "we", "my", "for", "not", "with", "be", "what", "can"]),
@@ -225,6 +233,16 @@ fn language(text: &str) -> Option<&'static str> {
     let mut counts = WORDS.map(|(lang, list)| (words.iter().filter(|w| list.contains(&w.as_str())).count(), lang));
     counts.sort_by(|a, b| b.0.cmp(&a.0));
     (counts[0].0 > counts[1].0).then_some(counts[0].1)
+}
+
+/// The language most of `texts` are in, those that don't tell left out: how a project's commits are written. None on a tie.
+pub(crate) fn language_of_most(texts: impl Iterator<Item = String>) -> Option<&'static str> {
+    let mut counts = std::collections::BTreeMap::new();
+    for lang in texts.filter_map(|t| language(&t)) {
+        *counts.entry(lang).or_insert(0) += 1;
+    }
+    let (&lang, most) = counts.iter().max_by_key(|&(_, n)| n)?;
+    (counts.values().filter(|n| *n == most).count() == 1).then_some(lang)
 }
 
 #[cfg(test)]
@@ -254,6 +272,19 @@ mod tests {
         assert_eq!(language("La liste de branches de la page des commits est vide."), Some("fr"));
         assert_eq!(language("Ok, parfait."), None);
         assert_eq!(language(""), None);
+        assert_eq!(language("feat(export): 注文をCSVで出力する機能を追加"), Some("ja"));
+        assert_eq!(language("feat(export): 支持将订单导出为 CSV"), Some("zh-Hans"));
+    }
+
+    #[test]
+    fn commits_say_the_language_of_a_project() {
+        let of = |l: &[&str]| language_of_most(l.iter().map(|s| s.to_string()));
+        // Types, names and short subjects are the same in every language: only the ones that tell count.
+        assert_eq!(of(&["chore: init", "feat(export): écrire les commandes dans un fichier", "fix: refuser les pages sous 1", "feat: CSV export", "docs: how to run the app"]), Some("fr"));
+        assert_eq!(of(&["fix(git): find hooks and signing programs on the login PATH", "feat: add a filter to the list", "docs: 日本語"]), Some("en"));
+        assert_eq!(of(&["feat: add a filter to the list", "docs: 日本語"]), None, "as many of each");
+        assert_eq!(of(&["chore: init", "v1.0.0"]), None);
+        assert_eq!(of(&[]), None);
     }
 
     /// Needs the model (`GNX_MODEL`, else ~/.config/gitnetix/models) and a folder of 16 kHz mono f32 clips, jfk.f32 among them:

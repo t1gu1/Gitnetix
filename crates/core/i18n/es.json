@@ -483,5 +483,16 @@
   "Last 10 commits and the files they touched": "Últimos 10 commits y los archivos que modificaron",
   "Language picked when generating": "Idioma elegido al generar",
   "{into} is open in a worktree at {dir}": "{into} está abierta en un worktree en {dir}",
-  "switching to {into} failed: {e}": "no se pudo cambiar a {into}: {e}"
+  "switching to {into} failed: {e}": "no se pudo cambiar a {into}: {e}",
+  "Nothing under Unreleased to move into {version}": "No hay nada en Unreleased que mover a {version}",
+  "Unreleased changes merged into {version} on {branch}": "Cambios de Unreleased combinados con los de {version} en {branch}",
+  "Unreleased changes moved into {version} on {branch}": "Cambios de Unreleased movidos a {version} en {branch}",
+  "Nothing under Unreleased to add to {version}": "No hay nada en Unreleased que añadir a {version}",
+  "Changelog already lists these changes": "El registro de cambios ya incluye estos cambios",
+  "Changelog updated on {branch}": "Registro de cambios actualizado en {branch}",
+  "squash my last 3 commits": "haz squash de mis últimos 3 commits",
+  "Agent templates run as a live session. Prompt that would be sent:": "Las plantillas de agente se ejecutan en una sesión real. Prompt que se enviaría:",
+  "no data": "sin datos",
+  "This template runs on a conflict, a dictation or a changelog: a preview has none to run it on.": "Esta plantilla se aplica a un conflicto, un dictado o un registro de cambios: la vista previa no tiene ninguno con que probarla.",
+  "A global skill has no preview of its own. Preview another template to see its output with the global skills that are on.": "Una skill global no tiene vista previa propia. Previsualiza otra plantilla para ver su resultado con las skills globales que están activadas."
 }

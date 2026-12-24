@@ -470,9 +470,30 @@ export function Loading() {
 /** The languages AI writes in, by their own names. */
 export const LANGS = Object.entries(NAMES).map(([value, label]) => ({ value, label }));
 
+// Getters: a label is translated when a screen reads it, not when this module loads.
+/** What commit messages, pull requests and tickets can be written in: Spoken follows the last voice dictation. */
+export const WRITE_LANGS = [...LANGS, { value: "spoken", get label() { return t("Spoken"); } }];
+
 /** Release notes can also follow the template: one version per language it asks for. */
-// A getter: the label is translated when a screen reads it, not when this module loads.
 export const RELEASE_LANGS = [...LANGS, { value: "template", get label() { return t("Template base"); } }];
+
+/** `options` for a project's language `value`, with the row that shows while none is picked: AI's first text there asks. */
+export const orAsked = (options: { value: string; label: string }[], value: string | undefined) => (value ? options : [{ value: "", label: t("Asked the first time") }, ...options]);
+
+/** Languages to pick one of, as cards. `hint`: a few words on one of them. */
+export function LangCards({ value, options, onChange, hint }: { value: string; options: { value: string; label: string }[]; onChange: (v: string) => void; hint?: { on: string; text: string } | null | "" }) {
+  return (
+    <div role="radiogroup" aria-label={t("Language")} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))", gap: 8 }}>
+      {options.map((l) => (
+        <button key={l.value} type="button" className="radio-card" role="radio" aria-checked={l.value === value} onClick={() => onChange(l.value)}>
+          <span className="radio-dot" />
+          <span className="grow" lang={l.value}>{l.label}</span>
+          {hint && hint.on === l.value && <span className="faint" style={{ fontSize: 12 }}>{hint.text}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 const tagLabel = (): Record<string, string> => ({ next: t("release|Next"), hotfix: t("Hotfix"), released: t("Released") });
 

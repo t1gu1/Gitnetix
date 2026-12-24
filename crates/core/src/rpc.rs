@@ -41,11 +41,12 @@ pub const METHODS: &[(&str, &str, &str)] = &[
     ("projects.remove", "Remove a project from the list (files untouched)", "projectId"),
     ("projects.setHidden", "Close or reopen a project's tab (data kept)", "projectId, hidden"),
     ("projects.reorder", "Set the order of projects", "ids: string[]"),
-    ("projects.setGenLang", "Language AI writes in for a project", "projectId, commit?, pr?, release?, ticket?"),
+    ("projects.setGenLang", "Language AI writes in for a project: a code (en, fr, de, es, ja, zh-Hans), spoken (the last dictation's) or, for release notes, template (each one the template asks for)", "projectId, commit?, pr?, release?, ticket?"),
+    ("projects.language", "The language picked for a kind of text in a project: { language, suggested }; language is null until the user picks one, suggested is then its recent commits' when they tell", "projectId, kind: commit|pr|ticket|release"),
     ("projects.setLinked", "Link a project to other projects, both ways, and unlink it from the rest: an agent started in one knows where the others are and reads them when its work needs it", "projectId, linked: string[]"),
     ("projects.setDescription", "What a project holds, in one line: the agents of the projects linked to it read it to know when its code matters", "projectId, description"),
     ("projects.describe", "AI-written line saying what a project holds, from its top-level files, README and manifests (not saved)", "projectId"),
-    ("projects.setPrefs", "Remembered merge, commit and dialog options for a project", "projectId, merge?: {squash?, squashMessage?: branch|ai, rebase?, deleteBranch?, push?, resolveConflicts?}, commit?: {autoPush?}, dialogs?: {finish?: continue|merge, finishSwitch?, newWorktree?, newAgent?, shipPush?, shipChangelog?, deleteOrigin?, cleanupOrigin?, prMedia? (pictures and HTML in pull requests and tickets)}, worktreeFiles?: string[] (paths copied from the main checkout into new worktrees), worktreeLinks?: string[] (paths linked instead), branchTypes?: {list?: [{id, pinned?}] (the new branch dialogs' types in order, the first 12 shown; release = the new release dialog, always kept), oneRow? (6 shown), tagV?: bool|null (release tags start with v; null follows the project's existing tags)}, prRepo?: {origin, to}|null (a GitHub fork's pull requests go to `to`, owner/repo, while origin is `origin`), agent?: {provider?, model?, effort?, permission?, ultracode?} (the agent last picked here; empty = the profile's agent routing), hooks?: {[moment]: {commands: string[], keepGoing?, off?}} (terminal commands run at each moment: branchCreated, branchSwitched, branchMerged, branchDeleted, worktreeCreated, worktreeRemoved, releaseCreated, releasePublished; replaces them all)"),
+    ("projects.setPrefs", "Remembered merge, commit and dialog options for a project, and what AI writes its texts with", "projectId, genLang?: {commit?, pr?, ticket?, release?} (as projects.setGenLang), genTemplate?: {commit?, pr?} (the id of the template used in this project; empty = the default one), merge?: {squash?, squashMessage?: branch|ai, rebase?, deleteBranch?, push?, resolveConflicts?}, commit?: {autoPush?}, dialogs?: {finish?: continue|merge, finishSwitch?, newWorktree?, newAgent?, shipPush?, shipChangelog?, deleteOrigin?, cleanupOrigin?, prMedia? (pictures and HTML in pull requests and tickets)}, worktreeFiles?: string[] (paths copied from the main checkout into new worktrees), worktreeLinks?: string[] (paths linked instead), branchTypes?: {list?: [{id, pinned?}] (the new branch dialogs' types in order, the first 12 shown; release = the new release dialog, always kept), oneRow? (6 shown), tagV?: bool|null (release tags start with v; null follows the project's existing tags)}, prRepo?: {origin, to}|null (a GitHub fork's pull requests go to `to`, owner/repo, while origin is `origin`), agent?: {provider?, model?, effort?, permission?, ultracode?} (the agent last picked here; empty = the profile's agent routing), hooks?: {[moment]: {commands: string[], keepGoing?, off?}} (terminal commands run at each moment: branchCreated, branchSwitched, branchMerged, branchDeleted, worktreeCreated, worktreeRemoved, releaseCreated, releasePublished; replaces them all)"),
     ("hooks.runs", "Each hook's last run in a project since the app started, by moment: {at, branch, ok, steps: [{command, output, code}]}", "projectId"),
     ("workspace.overview", "Releases, their branches and repo state; `quick` skips history checks when nothing is cached", "projectId, quick?"),
     ("workspace.files", "Changed files of a branch, or of one commit when `commit` is given", "projectId, branch, mode: branch|wip|project, commit?"),
@@ -189,7 +190,7 @@ pub const METHODS: &[(&str, &str, &str)] = &[
     ("tickets.get", "One ticket with its full description, by key or by the branch linked to it; null when none. By key, with its release and branch as tickets.list gives them", "projectId, key? | branch?"),
     ("tickets.setRelease", "Plan a ticket into a release", "projectId, key, release"),
     ("tickets.places", "Where a new ticket can go, from each tracker the project's Tickets screen shows: places [{source, conn, id, name, kinds: [{id, name}] it can be filed as (Jira issue types, GitHub issue types or labels, Linear and Trello labels), kindRequired (Jira)}] and errors (one per tracker that failed)", "projectId"),
-    ("tickets.draft", "AI title and description (Markdown, checks as \"- [ ]\" items) for a new ticket, written with a ticket template (its id, else the default one): about request, and with branch, about the work the branch adds over its base; with title and description (an existing ticket's, from tickets.text), the new version of that ticket", "projectId, template?, branch?, request?, language?, title?, description?"),
+    ("tickets.draft", "AI title and description (Markdown, checks as \"- [ ]\" items) for a new ticket, written with a ticket template (its id, else the default one): about request, and with branch, about the work the branch adds over its base; with title and description (an existing ticket's, from tickets.text), the new version of that ticket; in the project's language, an existing ticket in its own, unless language names another", "projectId, template?, branch?, request?, language?, title?, description?"),
     ("tickets.text", "A ticket's title and description as Markdown (Jira's converted, its pictures and files as [[Picture]] and [[Files]] lines): the oldTitle and oldBody tickets.setText takes", "projectId, key"),
     ("tickets.create", "Create a ticket in a place from tickets.places, filed as one of its kinds: Jira gets the description as rich text with its checks as acceptance criteria, Trello as checklists. With branch, it becomes the branch's ticket; with study (a ticket study's session id), that session and its checkouts are deleted after. With affectsVersion (a Jira version id), the Jira ticket gets that Affects version. Returns key, id, url", "projectId, source, conn, place, kind?, title, body, affectsVersion?, branch?, study?"),
     ("tickets.study", "Start an agent that studies the code of the projects (projectId first, then projects) in throwaway checkouts of their default branch, running them when it helps, asks what is unclear, then ends its reply with a ticket about request between [[TICKET]] and [[END]] lines; the session's study holds where it goes (source, conn, place, kind) for tickets.create. With key, title and description (an existing ticket's, from tickets.text), it writes the new version of that ticket, the request optional, and the study keeps them (oldTitle, oldBody) for tickets.setText", "projectId, request, template?, projects?, source, conn, place, kind?, language?, key?, title?, description?"),
@@ -247,7 +248,7 @@ pub const METHODS: &[(&str, &str, &str)] = &[
     ("integrations.disconnect", "Disconnect an integration (kind github, azure, gitlab, bitbucket, gitea, jira, trello, asana, linear; id = which Jira, Trello, Asana or Linear connection)", "kind, id?"),
     ("notes.refs", "Tags and branches for a notes range", "projectId"),
     ("notes.range", "Commit, branch and ticket counts in a range, and its changes (merged branches and direct commits)", "projectId, from, to"),
-    ("notes.generate", "AI release notes; exclude lists ids of notes.range changes to leave out", "projectId, from, to, templateId?, language, include, exclude?"),
+    ("notes.generate", "AI release notes, in the project's language unless another is given; exclude lists ids of notes.range changes to leave out", "projectId, from, to, templateId?, language?, include, exclude?"),
     ("notes.changelog", "Prepend notes to CHANGELOG.md", "projectId, markdown"),
     ("changelog.update", "AI adds what a branch changes to the Unreleased section of its CHANGELOG.md and commits it on the branch", "projectId, branch"),
     ("changelog.release", "Move the Unreleased section of an open release's CHANGELOG.md into its version and commit it on the release branch; when the version already lists entries, AI merges both (highlights first), else they are added under the matching headings", "projectId, version"),
@@ -796,6 +797,7 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
         "projects.describe" => to(json!({ "text": k.describe_project(&s(&p, "projectId")?).await? })),
         "projects.setGenLang" => {
             k.store.with_project(&s(&p, "projectId")?, |pr| {
+                pr.gen_lang.picked = true;
                 if let Some(x) = os(&p, "commit") {
                     pr.gen_lang.commit = x;
                 }
@@ -812,8 +814,19 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
             })?;
             ok()
         }
+        "projects.language" => {
+            let (language, suggested) = k.project_language(&s(&p, "projectId")?, &s(&p, "kind")?).await?;
+            to(json!({ "language": language, "suggested": suggested }))
+        }
         "projects.setPrefs" => {
             k.store.with_project(&s(&p, "projectId")?, |pr| {
+                if let Some(l) = p.get("genLang") {
+                    pr.gen_lang = overlay(&pr.gen_lang, l)?;
+                    pr.gen_lang.picked = true;
+                }
+                if let Some(t) = p.get("genTemplate") {
+                    pr.gen_template = overlay(&pr.gen_template, t)?;
+                }
                 if let Some(m) = p.get("merge") {
                     pr.merge = overlay(&pr.merge, m)?;
                 }
@@ -1305,7 +1318,7 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
                 .collect();
             // What enterprises share, shown apart: their templates come first on the projects of their lists.
             let team: Vec<Value> = k.store.read(|c| {
-                c.account.team_templates.values().map(|t| json!({ "by": t.by, "projects": c.projects.iter().filter(|p| t.projects.contains(&p.id)).map(|p| &p.name).collect::<Vec<_>>(), "templates": t.templates })).collect()
+                c.account.team_templates.values().map(|t| json!({ "by": t.by, "projects": c.projects.iter().filter(|p| t.projects.contains(&p.id)).map(|p| &p.name).collect::<Vec<_>>(), "projectIds": t.projects, "templates": t.templates })).collect()
             });
             to(json!({ "templates": k.store.read(|c| c.templates.clone()), "kinds": kinds, "team": team }))
         }
@@ -2057,7 +2070,7 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
         "notes.generate" => {
             let inc: NotesInclude = serde_json::from_value(p.get("include").cloned().unwrap_or(json!({"feat":true,"fix":true,"internal":true,"tickets":true})))?;
             let (markdown, model) = k
-                .generate_notes(&s(&p, "projectId")?, &s(&p, "from")?, &s(&p, "to")?, os(&p, "templateId").as_deref(), &os(&p, "language").unwrap_or_else(|| "en".into()), inc, &strings(&p, "exclude"))
+                .generate_notes(&s(&p, "projectId")?, &s(&p, "from")?, &s(&p, "to")?, os(&p, "templateId").as_deref(), os(&p, "language").as_deref(), inc, &strings(&p, "exclude"))
                 .await?;
             to(json!({ "markdown": markdown, "model": model }))
         }

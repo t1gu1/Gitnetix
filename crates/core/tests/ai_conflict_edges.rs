@@ -1,5 +1,5 @@
 //! Conflict shapes that are easy to get wrong, resolved by the machine's real AI during a rebase. Cases AI-01 to
-//! AI-06 of `list-of-test.md`. Ignored by default: they spend AI usage and take about a minute each. Run them with
+//! AI-06 and AI-22 of `list-of-test.md`. Ignored by default: they spend AI usage and take about a minute each. Run them with
 //!
 //!     cargo test -p gitnetix-core --test ai_conflict_edges -- --ignored --test-threads=2
 //!
@@ -187,4 +187,28 @@ async fn ai06_every_commit_of_the_rebase_conflicts() {
     assert_eq!(c.markers("src/config.ts"), 0, "{f}");
     assert!(f.contains("REQUEST_TIMEOUT = 50"), "{f}");
     assert_eq!(git_out(&c.repo, &["rev-list", "--count", "main..feat/x"]), "2", "both commits kept");
+}
+
+/// AI-22: the conflicts of a page and of a script written in French, in a project whose texts AI writes in English:
+/// both files stay in French.
+#[tokio::test]
+#[ignore = "uses the machine's real AI"]
+async fn ai22_a_conflict_keeps_the_language_of_the_file() {
+    let page = |line: &str| format!("# Export\n\n{line}\n");
+    let script = |comment: &str, sep: &str| format!("# {comment}\ndef export(rows):\n    return \"\\n\".join(\"{sep}\".join(r) for r in rows)\n");
+    let c = case(&[("aide.md", &page("Cliquez sur Exporter pour télécharger le fichier.")), ("export.py", &script("Écrit les commandes, une par ligne.", ","))]).await;
+    rpc::call(&c.k, "projects.setGenLang", json!({ "projectId": c.pid, "commit": "en", "pr": "en", "ticket": "en", "release": "en" })).await.unwrap();
+    sh(&c.repo, &["switch", "-qc", "feat/x"]);
+    write(&c.repo, "aide.md", &page("Cliquez sur Exporter, puis choisissez CSV ou PDF, pour télécharger le fichier."));
+    commit(&c.repo, "export.py", &script("Écrit les commandes, une par ligne, séparées par des points-virgules.", ";"), "feat: formats");
+    sh(&c.repo, &["switch", "-q", "main"]);
+    write(&c.repo, "aide.md", &page("Cliquez sur Exporter pour enregistrer le fichier dans votre dossier Téléchargements."));
+    commit(&c.repo, "export.py", &script("Écrit les commandes triées par date, une par ligne.", ","), "docs: dossier");
+    c.rebase().await;
+    let (page, script) = (read(&c.repo, "aide.md"), read(&c.repo, "export.py"));
+    assert_eq!((c.markers("aide.md"), c.markers("export.py")), (0, 0), "{page}\n{script}");
+    assert!(page.contains("Cliquez") && page.contains("CSV") && page.contains("Téléchargements"), "{page}");
+    assert!(script.contains("commandes") && script.contains("date") && script.contains("\";\".join"), "{script}");
+    let english = ["Click", " the ", "Write", "orders"];
+    assert!(!english.iter().any(|w| page.contains(w) || script.contains(w)), "translated: {page}\n{script}");
 }
