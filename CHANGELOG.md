@@ -14,6 +14,8 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+## [0.50.2] - 2026-12-24
+
 ### Changed (App)
 - Show the squash summary in the merge modal as one segmented control, with the write options attached to the selected segment instead of below the control.
 
