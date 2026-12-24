@@ -1,10 +1,10 @@
-import { Activity, useEffect, useState, type ReactNode } from "react";
+import { Activity, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import { useAction, useAiCatalog, useConfig } from "../api/hooks";
 import { openExternal } from "../api/transport";
 import type { AiCatalog, Config, ProviderConf, UserProfile } from "../api/types";
 import { Icon } from "../components/Icon";
-import { num, t, tx } from "../i18n";
+import { locale, num, pick, t, tx, UI_LANGS, useLang } from "../i18n";
 import { Logo } from "../components/Logo";
 import { useProfileForm, useProfiles } from "../components/Profiles";
 import { Loading } from "../components/ui";
@@ -17,18 +17,18 @@ import { DictationKeys, ThemeChoices } from "./Settings";
 /** How a step moves on; no `back` on the first one. `name`: the profile being set up, when not the first launch's. */
 type Steps = { back?: () => void; next: () => void; name?: string };
 
-const STEPS = [ThemeStep, AgentStep, ProfileStep, GitHostStep, TicketsStep, ExtrasStep];
+const STEPS = [LanguageStep, ThemeStep, AgentStep, ProfileStep, GitHostStep, TicketsStep, ExtrasStep];
 
 /**
- * First launch, and each fresh profile: theme, agent, profile, Git host, tickets, extras. Only the agent
+ * First launch, and each fresh profile: language and film, theme, agent, profile, Git host, tickets, extras. Only the agent
  * can't be skipped; it also shows alone at launch while no agent has answered (App's Shell).
  * The first project is added after, on Welcome.
  */
 export function Onboarding() {
   const { list, active } = useProfiles();
-  // Another profile exists: the New profile dialog made this one and already asked its name and identity.
+  // Another profile exists: the New profile dialog made this one and already asked its name and identity, and the film was shown.
   const [added] = useState(() => list.length > 1);
-  const steps = added ? STEPS.filter((s) => s !== ProfileStep) : STEPS;
+  const steps = added ? STEPS.filter((s) => s !== LanguageStep && s !== ProfileStep) : STEPS;
   const ready = agentReady(useConfig().data!);
   // Saved for a restart (the phone card asks for one) to come back to the same step. Read once: a config
   // refetch started by a step's own save can land after the new step was saved, with the one before.
@@ -90,12 +90,77 @@ function Foot({ back, entered, ready = true, busy, onNext }: Steps & { entered: 
   );
 }
 
+/** Where the website serves its film (website/public/film): <language>.mp4, .vtt and .webp. Allowed in the CSP's media-src (src-tauri/tauri.conf.json). */
+const FILM = "https://gitnetix.app/film/";
+
+function LanguageStep(s: Steps) {
+  const lang = useLang();
+  const setUi = useAction("ui.set", { invalidate: [["config"]] });
+  return (
+    <>
+      <Head title={t("Welcome to Gitnetix")}>{t("Pick your language: the whole app switches to it right away.")}</Head>
+      <div role="radiogroup" aria-label={t("Language")} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))", gap: 8 }}>
+        {UI_LANGS.map((l) => (
+          <button key={l.value} className="radio-card" role="radio" aria-checked={l.value === lang} lang={l.value} onClick={() => pick(l.value, (language) => setUi.mutate({ language }))}>
+            <span className="radio-dot" />
+            <span>{l.label}</span>
+          </button>
+        ))}
+      </div>
+      {/* Another language is another film: it starts over, with its own voice. */}
+      <Film key={locale()} />
+      <Foot {...s} entered onNext={s.next} />
+    </>
+  );
+}
+
+/** The website's film in the interface language, playing while its step shows. Streamed: the six weigh 90 MB. Offline, nothing shows. */
+function Film() {
+  const lang = locale();
+  const video = useRef<HTMLVideoElement>(null);
+  const playing = useRef(true);
+  // Asked first, as in VideoPlayer: WebKitGTK without the GStreamer plugins for the format crashes its web process on a <video>.
+  const [works, setWorks] = useState(() => document.createElement("video").canPlayType("video/mp4") !== "");
+  // Not `autoPlay`: a hidden step would talk too. A browser that refuses sound before a click leaves the poster and its controls.
+  useLayoutEffect(() => {
+    const v = video.current;
+    if (!v) return;
+    if (playing.current) v.play().catch(() => {});
+    return () => {
+      playing.current = !v.paused;
+      v.pause();
+    };
+  }, []);
+  if (!works) return null;
+  return (
+    <section className="section">
+      <h2>{t("Discover Gitnetix in about 2 minutes")}</h2>
+      <video
+        ref={video}
+        src={`${FILM}${lang}.mp4`}
+        poster={`${FILM}${lang}.webp`}
+        crossOrigin="anonymous"
+        controls
+        playsInline
+        preload="none"
+        width={1920}
+        height={1080}
+        aria-label={t("Discover Gitnetix in about 2 minutes")}
+        style={{ width: "100%", height: "auto", borderRadius: "var(--r)" }}
+        onError={() => setWorks(false)}
+      >
+        <track kind="captions" src={`${FILM}${lang}.vtt`} srcLang={lang} label={UI_LANGS.find((l) => l.value === lang)?.label} />
+      </video>
+    </section>
+  );
+}
+
 function ThemeStep(s: Steps) {
   const nav = useNav();
   const [start] = useState(nav.themePref);
   return (
     <>
-      <Head title={s.name ? t("Set up {profile}", { profile: s.name }) : t("Welcome to Gitnetix")}>{t("Pick your colors first: each theme shows right away. Every choice in this setup can change later in Settings.")}</Head>
+      <Head title={s.name ? t("Set up {profile}", { profile: s.name }) : t("Pick your theme")}>{t("Pick your colors: each theme shows right away. Every choice in this setup can change later in Settings.")}</Head>
       <ThemeChoices />
       <Foot {...s} entered={nav.themePref !== start} onNext={s.next} />
     </>

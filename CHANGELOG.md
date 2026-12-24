@@ -19,6 +19,10 @@ the in-app update prompt.
 - The website speaks French, and German, Spanish, Japanese and Simplified Chinese in beta until people who speak them have reviewed the texts. The language menu in the header, and in the footer on phones, switches the page, its demo and the account page. Release notes stay in English.
 - The home page has a video of about 2 minutes under its headline, with a voice and captions in each of the six languages: what agents and AI do in Gitnetix, how you keep control of them, and what is free.
 
+### Added (App)
+
+- The first screen of a new install lists the interface languages, with the video that presents Gitnetix playing below, in the language picked. The video streams from gitnetix.app: without a connection, only the languages show.
+
 ### Fixed (App)
 
 - Clearer texts in French, German, Spanish, Japanese and Simplified Chinese, with the Git words developers use in each language. In French, German and Spanish, the dialog that deletes the checked out branch no longer reads as if its parent were deleted.
