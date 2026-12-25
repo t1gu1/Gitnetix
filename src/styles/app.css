@@ -1351,6 +1351,13 @@ body.dragging-tab * {
 .list:has(.list-link) {
   overflow: hidden;
 }
+.list-link > svg {
+  flex: none;
+}
+/* Inside the row: its list clips what goes past it. */
+.list-link:focus-visible {
+  outline-offset: -2px;
+}
 /* Remove-from-list X: fills its slot edge to edge, red like a window close on hover. */
 .project-remove {
   flex: none;
@@ -1387,28 +1394,457 @@ body.dragging-tab * {
   line-height: 1.5;
   text-wrap: pretty;
 }
-/* First-run setup: one bar per step, lit up to the current one. */
-.onboard-dots {
+/* ---------- first-run setup ---------- */
+/* What a step asks at the left, its buttons always at the same place; at the right the map the setup draws, or the film. */
+.ob {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(440px, 40%) minmax(0, 1fr);
+}
+.ob-side,
+.ob-step {
   display: flex;
-  gap: 6px;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
 }
-.onboard-dots > i {
-  width: 28px;
-  height: 4px;
-  border-radius: 2px;
-  background: var(--line);
-  transition: background-color var(--t) var(--ease);
+.ob-step {
+  flex: 1 1 0;
 }
-.onboard-dots > i[data-on] {
-  background: var(--fg);
+.ob-body {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  padding: 40px 48px 28px;
 }
-/* Back, Skip and Continue stay in sight under a long step, like the theme list. */
-.onboard-foot {
-  position: sticky;
-  bottom: 0;
+.ob-foot {
+  flex: none;
+  display: flex;
+  /* On the narrowest phones the main button takes a line of its own, over the others: Back keeps its place. */
+  flex-wrap: wrap-reverse;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 48px 24px;
+  border-top: 1px solid var(--line);
+}
+.ob-head > h1 {
+  margin: 0 0 12px;
+  font: 600 32px/1.1 var(--display);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-wrap: balance;
+}
+.ob-head > p {
+  max-width: 52ch;
   margin: 0;
-  padding: 16px 0 24px;
-  background: linear-gradient(transparent, var(--bg) 16px);
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+.logo-build {
+  display: block;
+  margin-bottom: 28px;
+  overflow: visible;
+  color: var(--accent);
+}
+/* The steps, as stations on one line: the route runs to the current one. */
+.ob-path {
+  flex: none;
+  display: flex;
+  margin: 0;
+  padding: 28px 48px 0;
+  list-style: none;
+}
+.ob-path > li {
+  position: relative;
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 16px;
+}
+.ob-path > li:last-child {
+  flex: none;
+}
+.ob-path > li > .map-stn {
+  position: relative;
+  transform: none;
+}
+.ob-path > li:not(:last-child)::before,
+.ob-path > li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 11px;
+  right: 0;
+  top: 5px;
+  height: 1px;
+  background: var(--line2);
+}
+.ob-path > li:not(:last-child)::after {
+  background: var(--route);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  transition: transform 0.32s var(--ease);
+}
+.ob-path > li[data-done]::after {
+  transform: none;
+}
+.ob-path > li[data-on] {
+  color: var(--fg);
+  font-weight: 500;
+}
+/* One theme per family fits without scrolling. */
+.ob .thm-tiles {
+  grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
+}
+.ob .thm-tile > .thm-pv {
+  height: 74px;
+}
+/* An agent found, and "Sign in" beside it once its test failed. */
+.ob-agent {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ob-agent > .radio-card {
+  flex: 1 1 0;
+  min-width: 0;
+  align-items: center;
+}
+.ob-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 17px;
+}
+.ob-stage {
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  overflow: hidden;
+  padding: 40px;
+  border-left: 1px solid var(--line);
+  background: linear-gradient(180deg, var(--ground), var(--bg) 70%);
+  container: ob-stage / inline-size;
+}
+.ob-film {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  max-width: 960px;
+}
+.ob-film > video {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line2);
+  border-radius: var(--r);
+}
+.ob-film > h2 {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+/* The setup's own map: 620 by 280, in the map's classes, a little larger where there is room; its caption under it, in line with the trunk. */
+.ob-draw {
+  width: 620px;
+}
+.ob-map {
+  position: relative;
+  height: 280px;
+}
+.ob-map .map-stn[data-main] {
+  z-index: 3;
+}
+.ob-map .map-merged-fold {
+  position: absolute;
+  padding: 0;
+}
+.ob-say {
+  max-width: 54ch;
+  min-height: 4.8em;
+  margin: 28px 0 0 20px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.6;
+  text-wrap: pretty;
+}
+@container ob-stage (min-width: 744px) {
+  .ob-draw {
+    transform: scale(1.2);
+  }
+}
+@container ob-stage (max-width: 619px) {
+  .ob-draw {
+    transform: scale(0.8);
+  }
+}
+/* The end: the branch folds back into main, its line first. */
+.ob-line {
+  stroke-dasharray: 1;
+  transition: stroke-dashoffset 0.3s var(--ease) 0.06s;
+}
+.ob-own {
+  transition:
+    opacity 0.2s var(--ease),
+    transform 0.32s var(--ease);
+}
+.ob-merged {
+  opacity: 0;
+  transition: opacity 0.2s var(--ease);
+}
+.ob-map[data-merged] .ob-line {
+  stroke-dashoffset: 1;
+}
+.ob-map[data-merged] .ob-own {
+  opacity: 0;
+  transform: translateX(-72px);
+}
+.ob-map[data-merged] .ob-merged {
+  opacity: 1;
+  transition-delay: 0.2s;
+}
+/* One column: no room beside the step. Only the film stays, under it. */
+@media (max-width: 999px) {
+  .ob {
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+  }
+  .ob-side,
+  .ob-step {
+    display: contents;
+  }
+  .ob-path,
+  .ob-body,
+  .ob-foot,
+  .ob-stage {
+    width: 100%;
+    max-width: 640px;
+    margin-inline: auto;
+    padding-inline: 24px;
+  }
+  .ob-body {
+    order: 1;
+    flex: none;
+    overflow: visible;
+  }
+  .ob-stage {
+    order: 2;
+    border: 0;
+    background: none;
+    padding-block: 0 28px;
+  }
+  .ob-stage:not([data-film]) {
+    display: none;
+  }
+  .ob-foot {
+    order: 3;
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    margin-top: auto;
+    background: var(--bg);
+  }
+}
+/* Agent setup alone, at launch: no map beside it. */
+.ob[data-alone] {
+  grid-template-columns: minmax(0, 640px);
+  justify-content: center;
+}
+
+/* Its motion: the mark puts itself together, the map draws itself, a choice lands as a commit. Once each, and out of the way in under a second. */
+.logo-build > g {
+  animation: logo-build 0.46s var(--ease) calc(var(--i) * 16ms) backwards;
+}
+@keyframes logo-build {
+  from {
+    opacity: 0;
+    transform: translate(var(--x), var(--y));
+  }
+}
+.ob-step .ob-head,
+.ob-step .ob-head ~ * {
+  animation: rise-in 0.24s var(--ease) backwards;
+}
+.ob-step .ob-head ~ * {
+  animation-delay: 50ms;
+}
+.ob-say {
+  animation: fade-in 0.24s var(--ease);
+}
+.ob-trunk {
+  stroke-dasharray: 1;
+}
+.ob-trunk,
+.ob-line {
+  animation: ob-line 0.42s var(--ease) backwards;
+}
+.ob-line {
+  animation-delay: 0.22s;
+}
+@keyframes ob-line {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+.ob-tick,
+.ob-main {
+  animation: fade-in 0.24s var(--ease) 0.12s backwards;
+}
+.ob-own > .map-tile {
+  animation: rise-in 0.28s var(--ease) 0.42s backwards;
+}
+/* The commits already made come in under their branch, together. */
+.ob-own > .map-float {
+  animation: rise-in 0.28s var(--ease) 0.52s backwards;
+}
+.ob-commit {
+  animation: ob-commit 0.3s var(--ease) backwards;
+}
+@keyframes ob-commit {
+  from {
+    height: 0;
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+}
+
+/* Whole-page changes (morph() in src/lib/motion.ts). A theme spreads from the click; the first project's map takes the
+   setup's place, its trunk's box coming out of the setup's `main`. Clicks reach the page meanwhile. */
+::view-transition {
+  pointer-events: none;
+}
+:root[data-morph="theme"]::view-transition-old(root) {
+  animation: none;
+}
+/* A plain ease-out: on the app's own curve the edge is past the window before the eye finds it. */
+:root[data-morph="theme"]::view-transition-new(root) {
+  animation: morph-spread 0.5s ease-out;
+  mix-blend-mode: normal;
+}
+@keyframes morph-spread {
+  from {
+    clip-path: circle(0 at var(--from));
+  }
+  to {
+    clip-path: circle(var(--reach) at var(--from));
+  }
+}
+:root[data-morph="arrive"] :is(.ob-main, .map-layer > .map-tile[data-trunk]) {
+  view-transition-name: main-box;
+}
+:root[data-morph="arrive"]::view-transition-group(*) {
+  animation-duration: 0.52s;
+  animation-timing-function: var(--ease);
+}
+/* The setup is gone before the map's page shows, on the app's ground, so the two are never read together. */
+:root[data-morph="arrive"]::view-transition {
+  background: var(--bg);
+}
+:root[data-morph="arrive"]::view-transition-old(root) {
+  animation-duration: 0.14s;
+}
+:root[data-morph="arrive"]::view-transition-new(root) {
+  animation-delay: 0.12s;
+  animation-duration: 0.24s;
+}
+/* The box itself never fades: its two texts cross over as it leaves. */
+:root[data-morph="arrive"]::view-transition-old(main-box),
+:root[data-morph="arrive"]::view-transition-new(main-box) {
+  animation-duration: 0.16s;
+}
+/* Then what leaves the trunk: its lines, branches and commits. */
+:root[data-morph="arrive"] :is(.map-layer > :not(.map-tile[data-trunk]), .get-started) {
+  animation: rise-in 0.36s var(--ease) 0.3s backwards;
+}
+
+/* After it, on the first map: what is worth doing next. Over the legend, clear of a minimized dialog's chip. */
+.get-started {
+  position: absolute;
+  left: 16px;
+  bottom: 64px;
+  z-index: 4;
+  width: 330px;
+  max-width: calc(100% - 32px);
+  border: 1px solid var(--line2);
+  border-radius: var(--r);
+  background: var(--panel);
+}
+.get-started > header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 6px 8px 14px;
+}
+.get-started > header > span {
+  flex: 1;
+  font-size: 11px;
+}
+.get-started > ul {
+  margin: 0;
+  padding: 0 0 6px;
+  list-style: none;
+}
+.get-started li > button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 34px;
+  padding: 0 12px 0 14px;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+}
+.get-started li > button > span {
+  flex: 1;
+}
+.get-started li > button > svg {
+  flex: none;
+  color: var(--faint);
+}
+.get-started li > button:not(:disabled):hover {
+  background: var(--raised);
+}
+.get-started li > button > i {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--line2);
+  border-radius: 50%;
+}
+.get-started li[data-done] > button {
+  opacity: 1;
+  color: var(--faint);
+}
+.get-started li[data-done] > button > i {
+  border-color: var(--add-fg);
+  color: var(--add-fg);
+}
+@media (max-width: 720px) {
+  .get-started {
+    display: none;
+  }
 }
 /* Numbered how-to: each step's number in an accent circle. */
 .steps {
@@ -1506,6 +1942,23 @@ html.scanning body {
   border-radius: 50%;
   background: var(--raised);
   color: var(--fg);
+}
+/* Under a list of repositories to pick from: the other way in, on one line. */
+.dropzone[data-slim] {
+  flex-flow: row wrap;
+  gap: 14px 18px;
+  padding: 16px 18px;
+  text-align: left;
+}
+.dropzone[data-slim] > .dropzone-icon {
+  display: none;
+}
+.dropzone[data-slim] > .dropzone-text {
+  flex: 1 1 180px;
+  align-items: flex-start;
+}
+.dropzone[data-slim] > .row {
+  margin: 0;
 }
 /* Open a project: one column, two lists side by side once the account has projects not on this computer. */
 .welcome-col {
@@ -15192,6 +15645,12 @@ label.sheet-row {
   animation-delay: 0.12s;
 }
 @media (prefers-reduced-motion: reduce) {
+  .ob :not(.spinner, .pulse),
+  .ob-path > li::after,
+  .get-started {
+    animation: none !important;
+    transition: none !important;
+  }
   .app-main > *,
   .map,
   .focus,
@@ -15224,8 +15683,12 @@ label.sheet-row {
 }
 
 /* Animations turned off in the menu's Animations page, one by one (ids from src/lib/motion.ts). */
-:root[data-anim-off~="pages"] :is(.app-main > *, .map, .focus, .map-card, .map-files, .map-diff, .term) {
+:root[data-anim-off~="pages"] :is(.app-main > *, .map, .focus, .map-card, .map-files, .map-diff, .term, .logo-build > g, .ob-step *, .ob-draw :not(.glow-working > *, .pulse)) {
   animation: none !important;
+}
+:root[data-anim-off~="pages"] :is(.ob-line, .ob-own, .ob-merged),
+:root[data-anim-off~="pages"] .ob-path > li::after {
+  transition: none !important;
 }
 :root[data-anim-off~="pages"] .profile-splash {
   display: none;

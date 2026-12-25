@@ -8,6 +8,7 @@ import { rpc } from "../api/transport";
 import type { BranchView, Commit, InProgress, MapCommits, Overview, RebaseRun, ReleaseCount, ReleaseView, TeamMate } from "../api/types";
 import { Avatar } from "../components/Avatar";
 import { ContextMenu, type MenuItem } from "../components/ContextMenu";
+import { GetStarted } from "../components/GetStarted";
 import { Icon } from "../components/Icon";
 import { FindBar, LONG_PRESS, Modal, releaseTagLabel, Seg, useFindKey } from "../components/ui";
 import { locale, num, t, tn, tx } from "../i18n";
@@ -1646,6 +1647,7 @@ export function BranchMap({
             </div>
           </div>
         </div>
+        <GetStarted />
         {/* Floating over the view's bottom left, level with the card's column at the right. */}
         <MapLegend ref={legend} />
 

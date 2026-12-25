@@ -169,6 +169,14 @@ export interface RecentProject {
   profile: string;
 }
 
+/** A repository the user's editors or coding agents opened on this computer, that no profile has. */
+export interface FoundRepo {
+  name: string;
+  path: string;
+  /** When its checkout last moved. Null: in a folder macOS guards, so nothing in it was read yet. */
+  date: string | null;
+}
+
 /** What a checkout can be stopped in the middle of. */
 export type InProgress = "rebase" | "merge" | "cherry-pick" | "revert";
 

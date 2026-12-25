@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { type Ref, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import { useAction, useConfig, useProjects, withV } from "../api/hooks";
 import { isLocal, onPathDrop, pickFolders, rpc, RpcError } from "../api/transport";
-import type { GitHubRepo, Project, RecentProject } from "../api/types";
+import type { FoundRepo, GitHubRepo, Project, RecentProject } from "../api/types";
 import { Icon } from "../components/Icon";
 import { dataUrl } from "../components/ImageDiff";
 import { Logo } from "../components/Logo";
@@ -27,16 +27,13 @@ export function useLinkedHosts() {
   return i ? ([["github", "GitHub", i.githubConnected], ["gitlab", "GitLab", i.gitlab.connected], ["bitbucket", "Bitbucket", i.bitbucket.connected], ["gitea", "Gitea", i.gitea.connected]] as const).filter((h) => h[2]) : [];
 }
 
-export function Welcome() {
-  const nav = useNav();
-  const projects = useProjects();
-  // The other profiles' projects, to add back: in place of a new profile's empty list, else under it.
-  const recent = useQuery({ queryKey: ["projects", "recent"], queryFn: () => rpc<RecentProject[]>("projects.recent") }).data ?? [];
-  const [over, setOver] = useState(false);
-  const [manual, setManual] = useState("");
-  const [cloning, setCloning] = useState(false);
+/** Adds projects by path, with the dialogs that takes (`dialogs`): a folder without a repository, a clone. `onAdded`: what came in. */
+export function useAddProjects(onAdded: (r: Project[]) => void) {
   // A folder that holds no repository: the user chooses whether to create one there (`paths`: the whole list it came in).
   const [noRepo, setNoRepo] = useState<{ path: string; paths: string[] } | null>(null);
+  const [over, setOver] = useState(false);
+  // Where clones go, while the dialog is open.
+  const [cloning, setCloning] = useState<string>();
   const add = useAction<Project[], { paths: string[]; init?: boolean }>("projects.add", {
     invalidate: [["projects"], ["config"]],
     success: (r) => (r.length ? tn(r.length, "Added {projects}", "Added {projects}", { projects: listOf(r.map((p) => p.name)) }) : undefined),
@@ -46,6 +43,170 @@ export function Welcome() {
       return true;
     },
   });
+  // A drop comes in through the first render's `addPaths`.
+  const added = useRef(onAdded);
+  added.current = onAdded;
+  const addPaths = (paths: string[]) => {
+    if (paths.length) add.mutate({ paths }, { onSuccess: (r) => added.current(r) });
+  };
+  useEffect(() => onPathDrop(addPaths, setOver), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const dialogs = (
+    <>
+      {noRepo && (
+        <Modal
+          title={t("Create a Git repository here?")}
+          sub={<span className="mono">{noRepo.path}</span>}
+          onClose={() => setNoRepo(null)}
+          hint={<EnterHint verb={t("create")} />}
+          footer={
+            <>
+              <button
+                className="btn btn-primary btn-md"
+                autoFocus
+                disabled={add.isPending}
+                onClick={() =>
+                  add.mutate(
+                    { paths: [noRepo.path], init: true },
+                    {
+                      onSuccess: (r) => {
+                        setNoRepo(null);
+                        // Dropped with others: those go in after it, each folder without a repository asked about in turn.
+                        if (noRepo.paths.length > 1) addPaths(noRepo.paths);
+                        else onAdded(r);
+                      },
+                    },
+                  )
+                }
+              >
+                <Busy on={add.isPending}><Icon name="plus" /></Busy>
+                {t("Create repository")}
+              </button>
+            </>
+          }
+        >
+          <p className="m-text">
+            {tx("This folder is not a Git repository yet. Creating one adds a hidden {git} folder and leaves your files as they are. You name the first branch next.", { git: <span className="mono">.git</span> })}
+          </p>
+        </Modal>
+      )}
+      {cloning && (
+        <CloneModal
+          base={cloning}
+          onClose={() => setCloning(undefined)}
+          onDone={(r) => {
+            setCloning(undefined);
+            onAdded(r);
+          }}
+        />
+      )}
+    </>
+  );
+  return { addPaths, busy: add.isPending, over, clone: setCloning, dialogs };
+}
+
+/** Where projects come in: folders dropped on the window or chosen, a clone into `into`, or from a browser a path on the computer. */
+export function AddFolders({ add, into, slim }: { add: ReturnType<typeof useAddProjects>; into: string; slim?: boolean }) {
+  const [manual, setManual] = useState("");
+  const cloneButton = (
+    <button type="button" className="btn btn-md" onClick={() => add.clone(into)}>
+      <Icon name="download" />
+      <span>{t("Git clone…")}</span>
+    </button>
+  );
+  return (
+    <div className="dropzone" data-over={add.over || undefined} data-slim={slim || undefined}>
+      <span className="dropzone-icon" aria-hidden="true">
+        <Icon name="folder" size={26} stroke={1.3} />
+      </span>
+      {isLocal ? (
+        <>
+          <div className="col dropzone-text">
+            <span style={{ fontSize: 15, fontWeight: 500 }}>{add.over ? t("Release to add these folders") : t("Drag project folders here")}</span>
+            <span className="muted" style={{ fontSize: 12.5 }}>{t("Drop several at once to add them all")}</span>
+          </div>
+          <div className="row wrap" style={{ justifyContent: slim ? undefined : "center" }}>
+            <button className={`btn btn-md${slim ? "" : " btn-primary"}`} disabled={add.busy} onClick={async () => add.addPaths((await pickFolders()) ?? [])}>
+              <Busy on={add.busy}><Icon name="folder" /></Busy>
+              <span>{t("Choose folders…")}</span>
+            </button>
+            {cloneButton}
+          </div>
+        </>
+      ) : (
+        <form
+          className="row wrap"
+          style={{ width: "100%", maxWidth: 480, justifyContent: "center" }}
+          onSubmit={(e) => {
+            e.preventDefault();
+            add.addPaths([manual]);
+          }}
+        >
+          <label htmlFor="add-path" className="sr-only">{t("Path on the computer")}</label>
+          <input id="add-path" className="input mono grow" placeholder={t("~/code/my-repo (path on the computer)")} value={manual} onChange={(e) => setManual(e.target.value)} />
+          <button className={`btn btn-md${slim ? "" : " btn-primary"}`} disabled={!manual || add.busy}>{t("Add")}</button>
+          {cloneButton}
+        </form>
+      )}
+    </div>
+  );
+}
+
+/** Repositories to add in one click: the other profiles' projects, then those the user's editors and agents opened on this computer. */
+export function useOffers() {
+  const recent = useQuery({ queryKey: ["projects", "recent"], queryFn: () => rpc<RecentProject[]>("projects.recent") });
+  const found = useQuery({ queryKey: ["projects", "found"], queryFn: () => rpc<FoundRepo[]>("projects.found"), retry: false });
+  // Also ready when one failed: a phone or browser can reach an older engine, and folders can be added without them.
+  return { recent: recent.data ?? [], found: found.data ?? [], ready: !recent.isPending && !found.isPending };
+}
+
+/** Enough to find today's project at a glance. */
+const SHOWN_OFFERS = 5;
+
+/** `rows` (see useOffers) to add in one click, the first ones, then all. `first`: the first row's button. */
+export function Offers({ rows, busy, onPick, first }: { rows: (RecentProject | FoundRepo)[]; busy: boolean; onPick: (r: RecentProject | FoundRepo) => void; first?: Ref<HTMLButtonElement> }) {
+  const [all, setAll] = useState(false);
+  const [picked, setPicked] = useState<string>();
+  return (
+    <>
+      <ul className="list">
+        {(all ? rows : rows.slice(0, SHOWN_OFFERS)).map((r, i) => (
+          <li key={r.path} className="row project-row" style={{ margin: 0 }}>
+            <button
+              ref={i ? undefined : first}
+              className="row grow list-link"
+              style={{ gap: 14, minHeight: 60, padding: "0 16px", textAlign: "left", minWidth: 0 }}
+              aria-label={"profile" in r ? t("Add {project} from {profile}", { project: r.name, profile: r.profile }) : undefined}
+              data-track="Add offered project"
+              disabled={busy && picked !== r.path}
+              onClick={() => {
+                if (busy) return;
+                setPicked(r.path);
+                onPick(r);
+              }}
+            >
+              {/* Without a date nobody read it: asking for its icon would have macOS ask about its folder. */}
+              {"profile" in r || r.date ? <ProjectBadge name={r.name} path={r.path} /> : <span className="mono-badge project-badge" aria-hidden="true">{initials(r.name)}</span>}
+              <span className="col" style={{ gap: 3, minWidth: 0 }}>
+                <span style={{ fontWeight: 500 }}>{r.name}</span>
+                <span className="mono faint ellipsis" style={{ fontSize: 11.5 }}>{tilde(r.path)}</span>
+              </span>
+              <span className="grow" />
+              <span className="muted" style={{ fontSize: 12, whiteSpace: "nowrap" }}>{"profile" in r ? r.profile : r.date && ago(r.date)}</span>
+              <Busy on={busy && picked === r.path}><Icon name="plus" size={12} stroke={1.6} /></Busy>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {!all && rows.length > SHOWN_OFFERS && <button type="button" className="link-btn muted" style={{ alignSelf: "flex-start" }} onClick={() => setAll(true)}>{tn(rows.length, "Show all {n}", "Show all {n}")}</button>}
+    </>
+  );
+}
+
+export function Welcome() {
+  const nav = useNav();
+  const projects = useProjects();
+  // To add in one click: in place of an empty list, else only the other profiles' projects, under it.
+  const { recent, found } = useOffers();
   const remove = useAction("projects.remove", { invalidate: [["projects"], ["config"]] });
   const reopen = useAction("projects.setHidden", { invalidate: [["projects"], ["config"]] });
 
@@ -55,11 +216,7 @@ export function Welcome() {
       nav.go({ name: "workspace" });
     }
   };
-  const addPaths = (paths: string[]) => {
-    if (paths.length) add.mutate({ paths }, { onSuccess: openFirst });
-  };
-
-  useEffect(() => onPathDrop(addPaths, setOver), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const add = useAddProjects(openFirst);
 
   const list = projects.data ?? [];
   // Where clones go: next to the first project by default, where this user keeps their repositories.
@@ -104,37 +261,8 @@ export function Welcome() {
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   });
-  const cloneButton = (
-    <button type="button" className="btn btn-md" onClick={() => setCloning(true)}>
-      <Icon name="download" />
-      <span>{t("Git clone…")}</span>
-    </button>
-  );
-  const offer = !list.length && recent.length > 0;
-  const recentList = (
-    <ul className="list">
-      {recent.map((r) => (
-        <li key={r.path} className="row project-row" style={{ margin: 0 }}>
-          <button
-            className="row grow list-link"
-            style={{ gap: 14, minHeight: 60, padding: "0 16px", textAlign: "left", minWidth: 0 }}
-            aria-label={t("Add {project} from {profile}", { project: r.name, profile: r.profile })}
-            disabled={add.isPending}
-            onClick={() => addPaths([r.path])}
-          >
-            <ProjectBadge name={r.name} path={r.path} />
-            <span className="col" style={{ gap: 3, minWidth: 0 }}>
-              <span style={{ fontWeight: 500 }}>{r.name}</span>
-              <span className="mono faint ellipsis" style={{ fontSize: 11.5 }}>{r.path}</span>
-            </span>
-            <span className="grow" />
-            <span className="muted" style={{ fontSize: 12, whiteSpace: "nowrap" }}>{r.profile}</span>
-            <Icon name="plus" size={12} stroke={1.6} />
-          </button>
-        </li>
-      ))}
-    </ul>
-  );
+  const offers = list.length ? [] : [...recent, ...found];
+  const add1 = (r: { path: string }) => add.addPaths([r.path]);
   return (
     <>
       <header className="hdr">
@@ -158,96 +286,17 @@ export function Welcome() {
             </div>
           </div>
 
-          <div className="dropzone" data-over={over || undefined}>
-            <span className="dropzone-icon" aria-hidden="true">
-              <Icon name="folder" size={26} stroke={1.3} />
-            </span>
-            {isLocal ? (
-              <>
-                <div className="col dropzone-text">
-                  <span style={{ fontSize: 15, fontWeight: 500 }}>{over ? t("Release to add these folders") : t("Drag project folders here")}</span>
-                  <span className="muted" style={{ fontSize: 12.5 }}>{t("Drop several at once to add them all")}</span>
-                </div>
-                <div className="row wrap" style={{ justifyContent: "center" }}>
-                  <button className="btn btn-primary btn-md" disabled={add.isPending} onClick={async () => addPaths((await pickFolders()) ?? [])}>
-                    <Busy on={add.isPending}><Icon name="folder" /></Busy>
-                    <span>{t("Choose folders…")}</span>
-                  </button>
-                  {cloneButton}
-                </div>
-              </>
-            ) : (
-              <form
-                className="row wrap"
-                style={{ width: "100%", maxWidth: 480, justifyContent: "center" }}
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  addPaths([manual]);
-                }}
-              >
-                <label htmlFor="add-path" className="sr-only">{t("Path on the computer")}</label>
-                <input id="add-path" className="input mono grow" placeholder={t("~/code/my-repo (path on the computer)")} value={manual} onChange={(e) => setManual(e.target.value)} />
-                <button className="btn btn-primary btn-md" disabled={!manual || add.isPending}>{t("Add")}</button>
-                {cloneButton}
-              </form>
-            )}
-          </div>
-          {noRepo && (
-            <Modal
-              title={t("Create a Git repository here?")}
-              sub={<span className="mono">{noRepo.path}</span>}
-              onClose={() => setNoRepo(null)}
-              hint={<EnterHint verb={t("create")} />}
-              footer={
-                <>
-                  <button
-                    className="btn btn-primary btn-md"
-                    autoFocus
-                    disabled={add.isPending}
-                    onClick={() =>
-                      add.mutate(
-                        { paths: [noRepo.path], init: true },
-                        {
-                          onSuccess: (r) => {
-                            setNoRepo(null);
-                            // Dropped with others: those go in after it, each folder without a repository asked about in turn.
-                            if (noRepo.paths.length > 1) addPaths(noRepo.paths);
-                            else openFirst(r);
-                          },
-                        },
-                      )
-                    }
-                  >
-                    <Busy on={add.isPending}><Icon name="plus" /></Busy>
-                    {t("Create repository")}
-                  </button>
-                </>
-              }
-            >
-              <p className="m-text">
-                {tx("This folder is not a Git repository yet. Creating one adds a hidden {git} folder and leaves your files as they are. You name the first branch next.", { git: <span className="mono">.git</span> })}
-              </p>
-            </Modal>
-          )}
-          {cloning && (
-            <CloneModal
-              base={parent}
-              onClose={() => setCloning(false)}
-              onDone={(r) => {
-                setCloning(false);
-                openFirst(r);
-              }}
-            />
-          )}
+          <AddFolders add={add} into={parent} />
+          {add.dialogs}
 
           <div className="welcome-lists">
             <div className="col" style={{ gap: 40, minWidth: 0 }}>
-              <section aria-label={offer ? t("Recent projects") : t("Your projects")} className="col">
+              <section aria-label={offers.length ? t("Recent projects") : t("Your projects")} className="col">
                 <div className="row" style={{ justifyContent: "space-between" }}>
-                  <h2 className="label">{offer ? t("Recent projects") : missing.length ? t("On this computer") : t("Your projects")}</h2>
-                  <span className="faint" style={{ fontSize: 12 }}>{offer ? t("From your other profiles") : tn(list.length, "{n} saved", "{n} saved")}</span>
+                  <h2 className="label">{offers.length ? t("Recent projects") : missing.length ? t("On this computer") : t("Your projects")}</h2>
+                  <span className="faint" style={{ fontSize: 12 }}>{!offers.length ? tn(list.length, "{n} saved", "{n} saved") : recent.length ? t("From your other profiles") : t("repos|Found on this computer")}</span>
                 </div>
-                {offer ? recentList : list.length === 0 ? (
+                {offers.length > 0 ? <Offers rows={offers} busy={add.busy} onPick={add1} /> : list.length === 0 ? (
                   <div className="empty card">{t("Nothing here yet.")}</div>
                 ) : (
                   <ul className="list">
@@ -286,7 +335,7 @@ export function Welcome() {
               {list.length > 0 && recent.length > 0 && (
                 <section aria-label={t("From your other profiles")} className="col">
                   <h2 className="label">{t("From your other profiles")}</h2>
-                  {recentList}
+                  <Offers rows={recent} busy={add.busy} onPick={add1} />
                 </section>
               )}
             </div>

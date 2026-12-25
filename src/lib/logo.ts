@@ -1,7 +1,7 @@
 // Gitnetix's mark: a faceted G on a 64 grid, in one color shaded facet by facet, so it takes each theme's accent.
 
 /** Each facet's corners, and the white (> 0) or black (< 0) laid over it, as an opacity. Light comes from the top left. */
-const FACETS: [string, number][] = [
+export const FACETS: [string, number][] = [
   // upper arm, cut toward the bar
   ["42,8 52,18 45,25.1", 0.15],
   ["42,8 45,25.1 37.9,18", -0.25],

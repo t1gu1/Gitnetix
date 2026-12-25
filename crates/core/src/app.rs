@@ -77,6 +77,8 @@ pub struct Gitnetix {
     publishing: std::sync::Mutex<std::collections::HashSet<String>>,
     /// Rebases AI is carrying through, by checkout.
     runs: Runs,
+    /// The repositories last offered by [`Gitnetix::found_repos`]: like a saved project's, their icon can be asked for.
+    offered: std::sync::Mutex<Vec<String>>,
 }
 
 /// [`tickets::jira_sprints`]'s answer.
@@ -3113,7 +3115,7 @@ impl Gitnetix {
         let shells = crate::shell::Shells::new(events.clone());
         crate::log::attach(events.clone(), dir);
         crate::log::started();
-        let k = Arc::new_cyclic(|me| Gitnetix { me: me.clone(), store, agents, shells, events, dir: dir.to_path_buf(), dictation: Default::default(), protected: Default::default(), watcher: Default::default(), commits: CommitCache::open(dir), views: ViewCache::open(dir.join("overview-cache")), history: Default::default(), building: Default::default(), rewriting: Default::default(), cleaning: Default::default(), usage: Default::default(), shipped: Default::default(), hosted: Default::default(), auto_fetch: Default::default(), worktrees: LastCache::open(dir.join("worktrees-cache.json")), drafts: Default::default(), sprint_fetches: Default::default(), runs: Default::default(), publishing: Default::default() });
+        let k = Arc::new_cyclic(|me| Gitnetix { me: me.clone(), store, agents, shells, events, dir: dir.to_path_buf(), dictation: Default::default(), protected: Default::default(), watcher: Default::default(), commits: CommitCache::open(dir), views: ViewCache::open(dir.join("overview-cache")), history: Default::default(), building: Default::default(), rewriting: Default::default(), cleaning: Default::default(), usage: Default::default(), shipped: Default::default(), hosted: Default::default(), auto_fetch: Default::default(), worktrees: LastCache::open(dir.join("worktrees-cache.json")), drafts: Default::default(), sprint_fetches: Default::default(), runs: Default::default(), publishing: Default::default(), offered: Default::default() });
         k.rewatch();
         Ok(k)
     }
@@ -3681,13 +3683,31 @@ impl Gitnetix {
             .collect()
     }
 
-    /// A saved or recent project's own icon (favicon, app or PWA icon, logo) among its tracked files: (repo path, base64).
+    /// Repositories the user's other tools opened ([`crate::found`]) that no profile has yet, 30 at most.
+    pub async fn found_repos(&self) -> Result<Vec<crate::found::Found>> {
+        // A folder on a network drive that doesn't answer can hold the read for a minute: nothing is offered then.
+        let mut found = match tokio::time::timeout(std::time::Duration::from_secs(5), tokio::task::spawn_blocking(crate::found::list)).await {
+            Ok(list) => list.map_err(|e| Error::Other(e.to_string()))?,
+            Err(_) => vec![],
+        };
+        let mut known: Vec<String> = self.store.read(|c| c.projects.iter().map(|p| p.path.clone()).collect());
+        known.extend(self.recent_projects().into_iter().map(|r| r.path));
+        // Compared as paths: Git writes a saved one with `/` on Windows.
+        found.retain(|f| !known.iter().any(|k| Path::new(k) == Path::new(&f.path)));
+        found.truncate(30);
+        // Without the unread ones: git reading one would have macOS ask the user about its folder.
+        *self.offered.lock().unwrap() = found.iter().filter(|f| f.date.is_some()).map(|f| f.path.clone()).collect();
+        Ok(found)
+    }
+
+    /// The own icon (favicon, app or PWA icon, logo) of a project saved, recent or offered by [`Self::found_repos`], among its tracked files: (repo path, base64).
     pub async fn project_icon(&self, path: &str) -> Result<Option<(String, String)>> {
-        let known = self.store.read(|c| c.projects.iter().any(|p| p.path == path)) || self.recent_projects().iter().any(|r| r.path == path);
+        let known = self.store.read(|c| c.projects.iter().any(|p| p.path == path)) || self.offered.lock().unwrap().iter().any(|p| p == path) || self.recent_projects().iter().any(|r| r.path == path);
         if !known {
             return Err(Error::Invalid(msg!("{path} is not a saved project", path)));
         }
-        let pathspecs = ["ls-files", "-z", "--", ":(icase)*icon*", ":(icase)*logo*", ":(icase)*pwa*", ":(icase)*android-chrome*"];
+        // Without its file watcher, a command its own settings name: nobody picked an offered repository yet.
+        let pathspecs = ["-c", "core.fsmonitor=false", "ls-files", "-z", "--", ":(icase)*icon*", ":(icase)*logo*", ":(icase)*pwa*", ":(icase)*android-chrome*"];
         let Ok((true, out, _)) = Git::new(path).try_run(&pathspecs).await else {
             return Ok(None);
         };
@@ -11858,6 +11878,34 @@ mod tests {
         files.retain(|f| icon_rank(f).is_some());
         files.sort_by_key(|f| icon_rank(f));
         assert_eq!(files, ["web/Favicon.svg", "web/favicon.ico", "public/apple-touch-icon.png", "src-tauri/icons/icon.png", "docs/logo.svg", "logo-dark.png", "logo192.png"]);
+    }
+
+    /// Its settings can name a command git starts by itself, as in an archive someone sent.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_offered_repositorys_icon_starts_nothing_of_its_own() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let (repo, ran, watcher) = (tmp.path().join("repo"), tmp.path().join("ran"), tmp.path().join("watcher.sh"));
+        std::fs::create_dir_all(&repo).unwrap();
+        let git = |args: &[&str]| assert!(std::process::Command::new("git").current_dir(&repo).args(args).output().unwrap().status.success(), "{args:?}");
+        git(&["init", "-q", "-b", "main"]);
+        std::fs::write(repo.join("icon.png"), "x").unwrap();
+        git(&["add", "icon.png"]);
+        std::fs::write(&watcher, format!("#!/bin/sh\ntouch '{}'\nprintf 't\\0/\\0'\n", ran.display())).unwrap();
+        std::fs::set_permissions(&watcher, std::fs::Permissions::from_mode(0o755)).unwrap();
+        git(&["config", "core.fsmonitor", &watcher.to_string_lossy()]);
+        git(&["update-index", "--fsmonitor"]);
+        git(&["ls-files"]);
+        assert!(ran.exists(), "git starts it on a plain read");
+        std::fs::remove_file(&ran).unwrap();
+
+        let k = Gitnetix::open(&tmp.path().join("home")).unwrap();
+        let path = repo.to_string_lossy().into_owned();
+        assert!(k.project_icon(&path).await.is_err(), "neither saved nor offered");
+        k.offered.lock().unwrap().push(path.clone());
+        assert_eq!(k.project_icon(&path).await.unwrap().unwrap().0, "icon.png");
+        assert!(!ran.exists());
     }
 
     #[test]

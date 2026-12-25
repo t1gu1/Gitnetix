@@ -14,6 +14,7 @@ pub mod conflicts;
 pub mod dictation;
 pub mod error;
 pub mod events;
+pub mod found;
 pub mod git;
 pub mod hooks;
 pub mod i18n;

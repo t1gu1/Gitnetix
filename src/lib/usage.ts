@@ -32,13 +32,14 @@ export function trackDialog(title: ReactNode) {
   };
 }
 
-/** Each click on a button, a link, a menu item or a tab, by its label. Called once, at start. */
+/** Each click on a button, a link, a menu item or a tab, by its label, or by its `data-track` where the label is the
+ * user's data. Called once, at start. */
 export function trackClicks() {
   if (!isLocal) return;
   const PICK = "button, a[href], [role=button], [role=menuitem], [role=tab], [role=option]";
   document.addEventListener("click", (e) => {
     const el = e.target instanceof Element ? e.target.closest(PICK) : null;
-    if (el) track(`click: ${scrub(el.getAttribute("aria-label") || el.textContent || el.getAttribute("data-tip") || "") || "…"}`);
+    if (el) track(`click: ${scrub(el.getAttribute("data-track") || el.getAttribute("aria-label") || el.textContent || el.getAttribute("data-tip") || "") || "…"}`);
   }, true);
 }
 

@@ -36,7 +36,8 @@ pub const METHODS: &[(&str, &str, &str)] = &[
     ("server.set", "Configure the companion API", "enabled?, port?, regenerateToken?"),
     ("projects.list", "List saved projects", ""),
     ("projects.recent", "Projects saved in the other profiles and not in this one, to add back", ""),
-    ("projects.icon", "A saved or recent project's own icon (favicon, app or PWA icon, logo) from its tracked files: { path, data (base64) } or null", "path"),
+    ("projects.found", "Repositories the user's editors and coding agents opened on this computer and no profile has, to add in one step, the ones worked in last first: name, path, date (null when it sits in a folder macOS guards, so it was not read)", ""),
+    ("projects.icon", "The own icon (favicon, app or PWA icon, logo) of a project that is saved, recent or listed by projects.found, from its tracked files: { path, data (base64) } or null", "path"),
     ("projects.add", "Add local Git repositories; a folder holding none is refused with code not_repo (and `path`), unless init creates one there", "paths: string[], init?"),
     ("projects.clone", "Clone a Git repository into a new folder and add it", "url, path"),
     ("projects.remove", "Remove a project from the list (files untouched)", "projectId"),
@@ -770,6 +771,7 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
         // ---- projects & profiles ----
         "projects.list" => to(k.projects().await),
         "projects.recent" => to(k.recent_projects()),
+        "projects.found" => to(k.found_repos().await?),
         "projects.icon" => to(k.project_icon(&s(&p, "path")?).await?.map(|(path, data)| json!({ "path": path, "data": data }))),
         "projects.add" => {
             let paths = list(&p, "paths")?;

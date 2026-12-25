@@ -1,4 +1,4 @@
-import { Fragment, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 
 import { useAction, useAiCatalog, useAiModels, useConfig } from "../api/hooks";
 import { isLocal } from "../api/transport";
@@ -7,7 +7,7 @@ import { t, tn, tx } from "../i18n";
 import { PageTools, SheetBox, SheetLink, SheetRow, SheetSwitch } from "../components/Sheet";
 import { Seg } from "../components/ui";
 import { BUILT_IN, comboOf, DEFAULTS, groupNames, keyCaps, SHORTCUTS, showKeys, usedBy, useKeys, useSetKeys } from "../lib/keys";
-import { ANIMATIONS, useAnimations } from "../lib/motion";
+import { ANIMATIONS, morph, useAnimations } from "../lib/motion";
 import { useNav } from "../lib/nav";
 import type { Notify } from "../lib/news";
 import { useNotify } from "../lib/useNews";
@@ -26,9 +26,6 @@ export function Appearance() {
   const nav = useNav();
   const [search, setSearch] = useState("");
   const shown = resolveTheme(nav.themePref, nav.theme);
-  const system = nav.themePref === "system";
-  // Dark and Light move within the shown theme's family, like the light / dark toggle.
-  const setMode = (m: string) => nav.setThemePref(m === "system" ? "system" : (m === "light") === shown.light ? shown.id : otherMode(shown));
   const term = search.trim().toLowerCase();
   const list = THEMES.filter((t) => !term || t.name.toLowerCase().includes(term));
   // A search hides a group with no match; the first group shown names the bar with the search.
@@ -46,7 +43,7 @@ export function Appearance() {
           <h2 className="thm-name">{shown.name}</h2>
           <p className="hint">{t("For every project. System follows your computer's light or dark mode, in Gitnetix Black & White or its light version.")}</p>
           <div className="thm-mode">
-            <Seg label={t("Mode")} value={system ? "system" : shown.light ? "light" : "dark"} onChange={setMode} options={[{ value: "system", label: t("theme|System") }, { value: "dark", label: t("theme|Dark") }, { value: "light", label: t("theme|Light") }]} />
+            <ThemeMode onPick={nav.setThemePref} />
             <span className="hint">{t("Dark and Light pick this theme's other version, or Black & White's when it has none.")}</span>
           </div>
         </div>
@@ -62,15 +59,7 @@ export function Appearance() {
         <Fragment key={title}>
           {i > 0 && <h3 className="label thm-group">{title}</h3>}
           <div role="radiogroup" aria-label={title} className="thm-tiles">
-            {g.map((t) => (
-              <button key={t.id} className="thm-tile" role="radio" aria-checked={t.id === shown.id} onClick={() => nav.setThemePref(t.id)}>
-                <ThemePreview t={t} />
-                <span className="thm-tile-name">
-                  {t.id === shown.id && <Icon name="check" size={12} />}
-                  <span className="ellipsis">{t.name}</span>
-                </span>
-              </button>
-            ))}
+            {g.map((t) => <ThemeTile key={t.id} t={t} on={t.id === shown.id} onPick={nav.setThemePref} />)}
           </div>
         </Fragment>
       ))}
@@ -111,48 +100,51 @@ function ThemePreview({ t }: { t: Theme }) {
   );
 }
 
-/** Every theme with its colors, System first; a pick applies at once. Also the first step of the first-run setup. */
-export function ThemeChoices() {
+/** Dark, Light, or as the computer is. Dark and Light move within the shown theme's family, like the light / dark toggle. */
+function ThemeMode({ onPick }: { onPick: (pref: string) => void }) {
   const nav = useNav();
-  const card = (id: string, label: string, preview: ReactNode) => (
-    <button key={id} className="radio-card" role="radio" aria-checked={nav.themePref === id} style={{ alignItems: "center" }} onClick={() => nav.setThemePref(id)}>
-      {preview}
-      <span>{label}</span>
-    </button>
-  );
-  const grid = { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 8 };
+  const shown = resolveTheme(nav.themePref, nav.theme);
+  const pick = (m: string) => onPick(m === "system" ? "system" : (m === "light") === shown.light ? shown.id : otherMode(shown));
+  return <Seg label={t("Mode")} value={nav.themePref === "system" ? "system" : shown.light ? "light" : "dark"} onChange={pick} options={[{ value: "system", label: t("theme|System") }, { value: "dark", label: t("theme|Dark") }, { value: "light", label: t("theme|Light") }]} />;
+}
+
+function ThemeTile({ t, on, onPick }: { t: Theme; on: boolean; onPick: (pref: string) => void }) {
   return (
-    <div role="radiogroup" aria-label={t("Theme")} className="col" style={{ gap: 20 }}>
-      <section className="section">
-        <h2>{t("Gitnetix Original themes")}</h2>
-        <div style={grid}>
-          {card(
-            "system",
-            t("theme|System"),
-            <span className="row" style={{ gap: 4, margin: 0 }}>
-              {(["dark", "light"] as const).map((m) => <Swatch key={m} t={resolveTheme("system", m)} />)}
-            </span>,
-          )}
-          {THEMES.filter(original).map((t) => card(t.id, t.name, <Swatch t={t} />))}
-        </div>
-      </section>
-      <section className="section">
-        <h2>{t("Other popular themes")}</h2>
-        <div style={grid}>{THEMES.filter((t) => !original(t)).map((t) => card(t.id, t.name, <Swatch t={t} />))}</div>
-      </section>
-    </div>
+    <button type="button" className="thm-tile" role="radio" aria-checked={on} onClick={() => onPick(t.id)}>
+      <ThemePreview t={t} />
+      <span className="thm-tile-name">
+        {on && <Icon name="check" size={12} />}
+        <span className="ellipsis">{t.name}</span>
+      </span>
+    </button>
   );
 }
 
-/** A theme in small: its panel, with dots for its text, accent and added / deleted / warning / changed colors. */
-function Swatch({ t }: { t: Theme }) {
-  const a = ansi(t);
+/** The first-run setup's themes: one per family in the mode shown, then all of them. A pick spreads over the window from the click. */
+export function ThemeChoices() {
+  const nav = useNav();
+  const [all, setAll] = useState(false);
+  const shown = resolveTheme(nav.themePref, nav.theme);
+  const mode = THEMES.filter((t) => t.light === shown.light);
+  // The family of the one shown is that one: it can be any of its versions.
+  const list = all ? mode : mode.filter((t) => (t.family === shown.family ? t.id === shown.id : mode.find((x) => x.family === t.family) === t));
+  const pick = (pref: string) => morph("theme", () => nav.setThemePref(pref));
+  // Where the new colours spread from, and how far the last corner is. A key press has no place: the middle of what it pressed.
+  const from = (e: MouseEvent) => {
+    const r = (e.target as Element).getBoundingClientRect();
+    const [x, y] = e.detail ? [e.clientX, e.clientY] : [r.left + r.width / 2, r.top + r.height / 2];
+    const root = document.documentElement.style;
+    root.setProperty("--from", `${x}px ${y}px`);
+    root.setProperty("--reach", `${Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y))}px`);
+  };
   return (
-    <span aria-hidden="true" style={{ display: "grid", gridTemplateColumns: "repeat(3, 8px)", gap: 3, padding: 5, flex: "none", borderRadius: "var(--r-sm)", border: "1px solid var(--line)", background: t.panel }}>
-      {[t.fg, t.accent, a[10], a[9], a[11], a[12]].map((c, i) => (
-        <i key={i} style={{ width: 8, height: 8, borderRadius: 4, background: c }} />
-      ))}
-    </span>
+    <div className="col" style={{ gap: 20 }} onClickCapture={from}>
+      <div className="row" style={{ margin: 0 }}><ThemeMode onPick={pick} /></div>
+      <div role="radiogroup" aria-label={t("Theme")} className="thm-tiles">
+        {list.map((t) => <ThemeTile key={t.id} t={t} on={t.id === shown.id} onPick={pick} />)}
+      </div>
+      {!all && <button type="button" className="link-btn muted" style={{ alignSelf: "flex-start" }} onClick={() => setAll(true)}>{tn(mode.length, "Show all {n}", "Show all {n}")}</button>}
+    </div>
   );
 }
 
@@ -356,19 +348,6 @@ export function DictationSection({ open }: { open: (id: string) => void }) {
         {tx("Parakeet Ultra by Moondream, built on NVIDIA Parakeet TDT 0.6B v3, both under CC BY 4.0 ({license}), quantized to 8 bits for transcribe.cpp.", { license: <span className="mono">creativecommons.org/licenses/by/4.0</span> })}
       </p>
     </>
-  );
-}
-
-/** The dictation shortcut as a list row: click it, then press the new keys. Also in the first-run setup. */
-export function DictationKeys() {
-  return (
-    <li className="list-row">
-      <span className="col grow" style={{ gap: 2 }}>
-        <span style={{ fontWeight: 500 }}>{t("Shortcut")}</span>
-        <span className="hint">{t("Click it, then press the new keys. They need Ctrl, Alt or ⌘. Esc keeps the current one.")}</span>
-      </span>
-      <KeysButton id="dictation" />
-    </li>
   );
 }
 

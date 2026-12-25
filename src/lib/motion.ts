@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { useConfig } from "../api/hooks";
@@ -31,6 +32,22 @@ export const ANIMATIONS: { id: string; label: string; hint: string }[] = [
 export function animates(id: string) {
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
   return !(document.documentElement.dataset.animOff ?? "").split(" ").includes(id);
+}
+
+let morphing: ViewTransition | undefined;
+
+/** Runs `update`, which changes the whole page, as a view transition: the stylesheet moves the old page into the new one under
+ *  `:root[data-morph="<kind>"]`. Just runs it in a webview without them (Safari got them in 18), or when pages don't animate. */
+export function morph(kind: string, update: () => void) {
+  if (!document.startViewTransition || !animates("pages")) return update();
+  const root = document.documentElement;
+  root.dataset.morph = kind;
+  const now = (morphing = document.startViewTransition(() => flushSync(update)));
+  // One started meanwhile keeps the mark.
+  const done = () => {
+    if (morphing === now) delete root.dataset.morph;
+  };
+  now.finished.then(done, done);
 }
 
 /** A dialog as it stood just before it closed: where, and a copy of its box. */

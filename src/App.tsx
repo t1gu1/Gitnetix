@@ -1,9 +1,10 @@
 import { Activity, type ReactNode, useEffect, useRef, useState } from "react";
 
-import { useAction, useConfig, useEngineEvents, useProjects } from "./api/hooks";
+import { queryClient, useAction, useConfig, useEngineEvents, useProjects } from "./api/hooks";
 import { currentRelay, currentRemote, isLocal, rpc, subscribe } from "./api/transport";
 import { ContextMenu, type Entry, type MenuItem } from "./components/ContextMenu";
 import { AgentConsent } from "./components/AgentConsent";
+import { gitIdentityQuery } from "./components/Avatar";
 import { ProjectLanguage } from "./components/ProjectLanguage";
 import { ForkPush } from "./components/ForkPush";
 import { NewTicket } from "./components/NewTicket";
@@ -74,7 +75,10 @@ function Engine({ onUnpair }: { onUnpair: () => void }) {
     // A first run follows the OS language: saved, so the engine's messages and AI's first texts follow it too.
     const first = isLocal && cfg.data?.ui.onboarding && language === "en" ? firstRunLang() : undefined;
     if (first) setUi.mutate({ language: first });
-    void setLang(chosen(first ?? language)).catch(() => {}).finally(() => setLangLoaded(true));
+    // A first run greets by the name Git commits with, and asks for one when there is none: read ahead, so its first
+    // screen doesn't change once shown.
+    const named = cfg.data?.ui.onboarding && queryClient.prefetchQuery(gitIdentityQuery);
+    void Promise.all([setLang(chosen(first ?? language)), named]).catch(() => {}).finally(() => setLangLoaded(true));
   }, [cfg.isLoading, language]);
   useLang();
   if (cfg.isLoading || !langLoaded) return <Loading />;

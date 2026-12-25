@@ -14,6 +14,18 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Added (App)
+
+- Open your first project in one click: the setup, and the page with no project, list the repositories your tools opened last (VS Code, Cursor, Windsurf, JetBrains IDEs, Claude Code, Codex and others). Gitnetix reads the list from those tools' files, on your computer only.
+- A "Get started" list on your first map: start an agent on its own branch, connect your Git provider, connect Jira, Trello, Asana or Linear. Each line opens the right page and is ticked once done. You can close the list.
+
+### Changed (App)
+
+- The first-run setup goes from seven steps to four: language, theme, agent, first project. Beside them, it is drawn as a branch on a map: each choice lands on it as a commit. Opening a project merges that branch, and the drawing becomes the project's own map.
+- One button connects the agent found on your computer, and you can go on while it connects. If it isn't signed in, sign in from the same place: Gitnetix tests it again when you come back.
+- The setup asks for your commit name and email only when Git has none on your computer. The Git provider and the ticket trackers moved to the "Get started" list. The dictation shortcut stays in Settings › Voice dictation.
+- "Page fade" in Settings › Animations also turns off the setup's animations.
+
 ## [0.51.0] - 2026-12-25
 
 ### Added (App)

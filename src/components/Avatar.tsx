@@ -59,9 +59,8 @@ export function useGravatar(email: string | undefined, size: number) {
 const same = (a?: string, b?: string) => !!a && a.trim().toLowerCase() === b?.trim().toLowerCase();
 
 /** The name and email Git commits with where a profile leaves its identity empty. */
-export function useGitIdentity() {
-  return useQuery({ queryKey: ["gitIdentity"], queryFn: () => rpc<{ name: string; email: string }>("git.identity"), staleTime: Infinity }).data;
-}
+export const gitIdentityQuery = { queryKey: ["gitIdentity"], queryFn: () => rpc<{ name: string; email: string }>("git.identity"), staleTime: Infinity };
+export const useGitIdentity = () => useQuery(gitIdentityQuery).data;
 
 /**
  * The round picture of a person, the one avatar of the app: their Gravatar, else their two initials.

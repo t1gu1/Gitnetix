@@ -133,6 +133,34 @@ export function useProfileForm(init: { name: string; avatar: string; git?: GitPr
   }, [fromGit]);
   const email = git.email.trim();
   const badEmail = !!email && !EMAIL.test(email);
+  const identity = (
+    <div className="field">
+      <span className="flabel">{t("Git identity")}</span>
+      <div className="profile-git">
+        <input className="input" aria-label={t("Author name")} placeholder={t("Author name")} autoComplete="name" value={git.name} onChange={(e) => setGit({ ...git, name: e.target.value })} />
+        <input className="input" type="email" aria-label={t("Email")} aria-invalid={badEmail || undefined} placeholder={t("Email")} autoComplete="email" value={git.email} onChange={(e) => setGit({ ...git, email: e.target.value })} />
+      </div>
+      {/* Wrapped: a label right under .field takes the field-label look. */}
+      <div>
+        <label className="check">
+          <input type="checkbox" checked={git.sign} onChange={() => setGit({ ...git, sign: !git.sign })} />
+          <span>{t("Sign commits with my SSH key")}</span>
+        </label>
+      </div>
+      {git.sign && (
+        <input
+          className="input mono"
+          aria-label={t("SSH public key")}
+          // Left empty, the first of id_ed25519, id_ecdsa, id_rsa in ~/.ssh.
+          placeholder="~/.ssh/id_ed25519.pub"
+          value={git.signingKey}
+          onChange={(e) => setGit({ ...git, signingKey: e.target.value })}
+        />
+      )}
+      {/* Agents and the terminal run git themselves: their commits follow the Git config. */}
+      <span className="hint">{badEmail ? t("Finish the email to save.") : t("On the commits Gitnetix makes in this profile's projects. Left empty, your Git config decides.")}</span>
+    </div>
+  );
   const fields = (
     <>
       <div className="profile-form-top">
@@ -143,32 +171,7 @@ export function useProfileForm(init: { name: string; avatar: string; git?: GitPr
           <input id="profile-name" className="input" autoFocus maxLength={40} placeholder={t("Work, Personal, a client…")} value={name} onChange={(e) => setName(e.target.value)} />
         </div>
       </div>
-      <div className="field">
-        <span className="flabel">{t("Git identity")}</span>
-        <div className="profile-git">
-          <input className="input" aria-label={t("Author name")} placeholder={t("Author name")} autoComplete="name" value={git.name} onChange={(e) => setGit({ ...git, name: e.target.value })} />
-          <input className="input" type="email" aria-label={t("Email")} aria-invalid={badEmail || undefined} placeholder={t("Email")} autoComplete="email" value={git.email} onChange={(e) => setGit({ ...git, email: e.target.value })} />
-        </div>
-        {/* Wrapped: a label right under .field takes the field-label look. */}
-        <div>
-          <label className="check">
-            <input type="checkbox" checked={git.sign} onChange={() => setGit({ ...git, sign: !git.sign })} />
-            <span>{t("Sign commits with my SSH key")}</span>
-          </label>
-        </div>
-        {git.sign && (
-          <input
-            className="input mono"
-            aria-label={t("SSH public key")}
-            // Left empty, the first of id_ed25519, id_ecdsa, id_rsa in ~/.ssh.
-            placeholder="~/.ssh/id_ed25519.pub"
-            value={git.signingKey}
-            onChange={(e) => setGit({ ...git, signingKey: e.target.value })}
-          />
-        )}
-        {/* Agents and the terminal run git themselves: their commits follow the Git config. */}
-        <span className="hint">{badEmail ? t("Finish the email to save.") : t("On the commits Gitnetix makes in this profile's projects. Left empty, your Git config decides.")}</span>
-      </div>
+      {identity}
       <div className="field">
         <span className="flabel">{t("Avatar")}</span>
         <span className="hint">{t("The picture set for the email above on gravatar.com, else the author name's initials.")}</span>
@@ -194,6 +197,8 @@ export function useProfileForm(init: { name: string; avatar: string; git?: GitPr
     ready: !badEmail,
     touched: name !== init.name || authorGravatars !== init.authorGravatars || JSON.stringify(git) !== JSON.stringify(start),
     fields,
+    /** Its Git identity alone, for the first-run setup. */
+    identity,
   };
 }
 

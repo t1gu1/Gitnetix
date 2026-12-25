@@ -639,7 +639,7 @@ Rules:
 - The Meaning Rule. Branch type, trunk, release, props and people carry no hue; a hue answers added, deleted, warning or conflict, is the red dot of something new, or is the Agent Working rainbow.
 - The Agent Working Rule. Anything an agent is working on flows with the incumbent rainbow (`--g1` to `--g4`), and nothing else may, except a skill called in a prompt box; this includes the current commit's station in the AI rebase dialog. A waiting agent is Warn.
 - The Theme Rule. Black & White is the default and what System follows; the other 36 themes keep their own ground, panel, text and accent, get the derived steps mixed from their colours, and take the same shapes, type, hairlines and map structure.
-- The One Loud Voice Rule. Antonio is used only for screen and page titles, the welcome heading, the next release, headline numerals and the current theme's name on Appearance; dialog titles are Inter 15px 600.
+- The One Loud Voice Rule. Antonio is used only for screen and page titles, the welcome and first-run setup headings, the next release, headline numerals and the current theme's name on Appearance; dialog titles are Inter 15px 600.
 - The Hairline Rule. Every map line is a hairline: 1.5px route, 1px other links, dashed 3/4 when falling behind.
 - The Mono Rule. Mono is for what a machine hands back: paths, SHAs, refs, URLs and code, plus the Count role's tabular numbers and key caps; plain words (menu hints, captions, route labels) are Inter.
 - The Station Action Rule. On a station line each action sits under the stop it moves the subject to, and exactly one white primary goes on the stop that fixes the state.
@@ -649,7 +649,7 @@ Don't:
 - Don't use the working hues for anything but an agent working; a waiting agent is Warn.
 - Don't use pills (999px radius) or radii above 3px on rectangles.
 - Don't give branch types, roles or sections their own hue.
-- Don't use spring or bounce easing; motion is short ease-out, under 200ms.
+- Don't use spring or bounce easing; motion is short ease-out, under 200ms. Only the first-run setup plays longer, once, up to 0.8s.
 - Don't put a shadow on a resting surface or on a modal; a modal is a hairline panel over the scrim.
 - Don't set functional text below 11px.
 - Don't draw thick transit lines or a coloured route on the branch map.

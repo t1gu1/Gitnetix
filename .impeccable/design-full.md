@@ -675,7 +675,7 @@ Character: one loud condensed voice for the few numbers and versions that matter
 ### Hierarchy
 - **Display** (Antonio 600, 30px, line-height 1): the next release in its box on the branch map (`v0.6.0`) and on a ticket's Release station; uppercase with 0.02em tracking, the current theme's name on the Appearance page.
 - **Display Title** (Antonio 600, 18px, line-height 1, 0.06em tracking, uppercase): screen titles at the left of the toolbar (BRANCH MAP).
-- **Page Title** (Antonio 600, 24px, line-height 1, 0.05em tracking, uppercase): the title of a full page (Analytics, Tickets, Templates, AI setup). **Hero Title** (Antonio 600, 32px, 0.04em, uppercase): the welcome screen's heading.
+- **Page Title** (Antonio 600, 24px, line-height 1, 0.05em tracking, uppercase): the title of a full page (Analytics, Tickets, Templates, AI setup). **Hero Title** (Antonio 600, 32px, 0.04em, uppercase): the heading of the welcome screen and of each first-run setup step.
 - **Display Numeral** (Antonio 600, 44px, line-height 1): headline counts with a Label caption under them (Ahead / Behind / WIP files on the selected card; KPI values in Analytics, Sprints, Weekly).
 - **Body** (Inter 13px/18px, 400; 500 for tabs and segments): all UI text.
 - **Meta** (Inter 12px/16px): secondary lines on cards and rows, floating commit subjects, release dates on the trunk, context-menu hints (faint).
@@ -692,7 +692,7 @@ Character: one loud condensed voice for the few numbers and versions that matter
 All numbers use `font-variant-numeric: tabular-nums`. Nothing functional is set below 11px.
 
 ### Named Rules
-**The One Loud Voice Rule.** Antonio is used only for screen and page titles, the welcome heading, the next release, headline numerals and the current theme's name on the Appearance page. Shipped versions read in Mono. Never Antonio for body, buttons, labels or branch names.
+**The One Loud Voice Rule.** Antonio is used only for screen and page titles, the welcome and first-run setup headings, the next release, headline numerals and the current theme's name on the Appearance page. Shipped versions read in Mono. Never Antonio for body, buttons, labels or branch names.
 
 **The Mono Rule.** Mono is for what a machine hands back: paths, SHAs, refs, URLs and code, plus the Count role's tabular numbers and key caps. Plain words are never Mono: menu hints, captions and sentences are Inter, and a hint or sentence that holds a SHA or path wraps only that string in Mono (the menus' Copy SHA hint, the stale-remote box's submodule names).
 
@@ -869,6 +869,14 @@ Every page the sheet opens (`SettingsPage` in `Menu.tsx`) is built from the same
 - **Logs (`.lgs-*`):** this run and the file on disk side by side, then the entries box filling the rest of the panel height, scrolled inside, with an All / Errors segment and Find in its head; entries are Mono 12px rows of time, level and message.
 - **Search fields** on these pages carry `data-no-mic`, so dictation adds no mic to a search bar.
 
+### First-run setup
+Two panes split by a hairline (`.ob` in `app.css`, `Onboarding.tsx`): the step at the left (40%, 440px at least), the map the setup draws at the right. Under 1000px only the step stays, in a 640px column.
+- **Step:** the stations of the route on top (a 1px ink line runs to the current one), a Hero Title, one muted sentence of 14px, the choice, then a footer that never moves: Back at the left, the one loud control at the right, focused, so Enter goes on.
+- **Its map (`SetupMap.tsx`):** the branch map's own classes, 620 by 280, at 1.2 where there is room. `main`, one branch `feat my-setup`, and a commit per choice, newest first. A 14px muted caption under it says how to read it. The first step shows the website's film in its place.
+- **Agent:** while its test runs the branch reads "{agent} working" under the Agent Working Rule: it is an agent at work. Its card reads "Connecting…", and the main button already goes on.
+- **Motion:** the mark assembles facet by facet (0.8s), the map draws itself trunk first (0.8s), a theme spreads from the click (0.5s), the branch folds back into `main` (0.3s), and `main` flies to its place on the project's map, whose branches rise after it (0.7s). Each plays once and holds nothing back. "Page fade" and reduced motion turn them all off.
+- **Get started (`GetStarted.tsx`):** a 330px hairline panel over the map's legend, four rows of 34px: a 16px ring that takes a green check once done, the label, a chevron. It leaves with the last row or on close, and does not show on phones.
+
 ### Deliberate omissions from the mock
 Not built, by choice, and not components: counts on the section tabs, "fetched Xm ago" by the fetch control, the 44px icon rail beside the diff, and the agent's duration on map boxes.
 
@@ -899,7 +907,7 @@ Not built, by choice, and not components: counts on the section tabs, "fetched X
 - **Don't** use the working hues for anything but an agent working; a waiting agent is Warn.
 - **Don't** use pills (999px radius) or radii above 3px on rectangles.
 - **Don't** give branch types, roles or sections their own hue.
-- **Don't** use spring or bounce easing; motion is short ease-out, under 200ms.
+- **Don't** use spring or bounce easing; motion is short ease-out, under 200ms. Only the first-run setup plays longer, once, up to 0.8s.
 - **Don't** put a shadow on a resting surface.
 - **Don't** set functional text below 11px.
 - **Don't** draw thick transit lines or a coloured route on the branch map; the red route of the trunk reference is not adopted.
