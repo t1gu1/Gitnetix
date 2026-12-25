@@ -14,6 +14,8 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+## [0.51.0] - 2026-12-25
+
 ### Added (App)
 
 - Resolve conflicts by hand. A branch stopped on conflicts opens its files with both sides next to each other, each under its branch's name: keep one, keep both, or write the lines yourself, then continue. It covers rebases, merges, cherry-picks, reverts and uncommitted changes put back with conflicts, in a worktree and on a phone too. Images, binary files, submodules and files one side deleted have their own choice. "Start over" brings a file's conflicts back.
