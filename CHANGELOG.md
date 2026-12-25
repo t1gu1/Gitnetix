@@ -14,6 +14,9 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Fixed (App)
+- Show why Claude Code failed, such as a usage limit and when it resets, instead of its warning about a sign-in that ends soon.
+
 ## [0.50.2] - 2026-12-24
 
 ### Changed (App)

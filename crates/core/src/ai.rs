@@ -803,12 +803,19 @@ async fn complete_cli(r: &Resolved, prompt: &str, cwd: Option<&Path>) -> Result<
         .await
         .map_err(|_| Error::Ai(format!("{bin} timed out after 10 minutes")))??;
     if !out.status.success() {
-        let err = String::from_utf8_lossy(&out.stderr);
-        let msg = if err.trim().is_empty() { String::from_utf8_lossy(&out.stdout).to_string() } else { err.to_string() };
-        flag_signed_out(&r.provider, &msg);
-        return Err(Error::Ai(format!("{bin}: {}", msg.trim())));
+        let (said, err) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        let msg = failure(&r.provider, &said, &err);
+        flag_signed_out(&r.provider, msg);
+        return Err(Error::Ai(format!("{bin}: {msg}")));
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// Why a one-shot run of `provider`'s CLI failed, from what it printed. Claude Code says it on stdout, and stderr may
+/// hold only warnings, such as a sign-in about to end. The others say it on stderr.
+fn failure<'a>(provider: &str, stdout: &'a str, stderr: &'a str) -> &'a str {
+    let (first, second) = if provider == "claude" { (stdout, stderr) } else { (stderr, stdout) };
+    if first.trim().is_empty() { second.trim() } else { first.trim() }
 }
 
 /// The CLI says its own sign-in expired or is missing: signing in again fixes it.
@@ -1131,6 +1138,17 @@ mod tests {
         assert_eq!(fit_effort(&list, "gemini-3.8-flash", "high", false), "high");
         assert_eq!(fit_effort(&list, "gemini-3.8-flash", "max", false), "");
         assert_eq!(fit_effort(&list, "claude-opus-4-6-thinking", "medium", false), "");
+    }
+
+    #[test]
+    fn a_claude_warning_does_not_hide_why_it_failed() {
+        let limit = "You've hit your 5-hour limit · resets 6:10am (America/Toronto)\n";
+        let warning = "Warning: this sign-in ends between 2026-12-28 and 2026-12-31 (in 3 days at the earliest).\n";
+        assert_eq!(failure("claude", limit, warning), limit.trim());
+        // A bad option leaves stdout empty.
+        assert_eq!(failure("claude", "\n", "error: unknown option '--nope'\n"), "error: unknown option '--nope'");
+        assert_eq!(failure("codex", "partial answer", "ERROR: usage limit"), "ERROR: usage limit");
+        assert_eq!(failure("codex", "said here", ""), "said here");
     }
 
     #[test]
