@@ -14,6 +14,8 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+## [0.52.0] - 2026-12-25
+
 ### Added (App)
 
 - Open your first project in one click: the setup, and the page with no project, list the repositories your tools opened last (VS Code, Cursor, Windsurf, JetBrains IDEs, Claude Code, Codex and others). Gitnetix reads the list from those tools' files, on your computer only.
