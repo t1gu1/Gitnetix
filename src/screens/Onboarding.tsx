@@ -10,7 +10,7 @@ import { useProfileForm, useProfiles } from "../components/Profiles";
 import { LangCards, Loading } from "../components/ui";
 import { useKeys } from "../lib/keys";
 import { useNav } from "../lib/nav";
-import { useStored } from "../lib/stored";
+import { useStored, useStoredFlag } from "../lib/stored";
 import { GitHosts, TicketConnections } from "./Connections";
 import { DictationKeys, ThemeChoices } from "./Settings";
 
@@ -20,8 +20,8 @@ type Steps = { back?: () => void; next: () => void; name?: string };
 const STEPS = [LanguageStep, ThemeStep, AgentStep, ProfileStep, GitHostStep, TicketsStep, ExtrasStep];
 
 /**
- * First launch, and each fresh profile: language and film, theme, agent, profile, Git host, tickets, extras. Only the agent
- * can't be skipped; it also shows alone at launch while no agent has answered (App's Shell).
+ * First launch, and each fresh profile: language and film, theme, agent, profile, Git host, tickets, extras. The agent also
+ * shows alone at launch while none has answered and it was not skipped (App's Shell).
  * The first project is added after, on Welcome.
  */
 export function Onboarding() {
@@ -29,12 +29,12 @@ export function Onboarding() {
   // Another profile exists: the New profile dialog made this one and already asked its name and identity, and the film was shown.
   const [added] = useState(() => list.length > 1);
   const steps = added ? STEPS.filter((s) => s !== LanguageStep && s !== ProfileStep) : STEPS;
-  const ready = agentReady(useConfig().data!);
+  const cfg = useConfig().data!;
   // Saved for a restart (the phone card asks for one) to come back to the same step. Read once: a config
   // refetch started by a step's own save can land after the new step was saved, with the one before.
-  // Never past the agent step without an agent, e.g. a setup left further on before that step existed.
+  // Never past the agent step without having answered it, e.g. a setup left further on before that step existed.
   const [saved, save] = useStored("onboarding.step", 0);
-  const [at, go] = useState(() => Math.min(saved, steps.length - 1, ready ? Infinity : steps.indexOf(AgentStep)));
+  const [at, go] = useState(() => Math.min(saved, steps.length - 1, agentAnswered(cfg) ? Infinity : steps.indexOf(AgentStep)));
   const setAt = (i: number) => {
     go(i);
     save(i);
@@ -63,12 +63,11 @@ function Page({ children }: { children: ReactNode }) {
   );
 }
 
-function Head({ title, tag, children }: { title: string; tag?: string; children: ReactNode }) {
+function Head({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="welcome-hero">
       <Logo size={56} />
       <div className="col" style={{ gap: 8 }}>
-        {tag && <span className="tag accent" style={{ alignSelf: "flex-start" }}>{tag}</span>}
         <h1>{title}</h1>
         <p className="muted">{children}</p>
       </div>
@@ -197,8 +196,13 @@ const INSTALL: Record<string, string> = {
 /** A provider whose CLI answered a test: agents only run through a CLI. */
 const cliOk = (c?: ProviderConf | null) => !!c?.connected && c.method === "cli";
 
-/** Whether an agent CLI answered a test. Without one, the app opens on Agent setup. */
+/** Whether an agent CLI answered a test. */
 export const agentReady = (cfg: Config) => Object.values(cfg.ai.providers).some(cliOk);
+
+/** Set once the user goes on without an agent: Agent setup is not asked again. */
+const AGENT_SKIPPED = "onboarding.agentSkipped";
+/** Whether Agent setup has nothing left to ask: an agent answered, or the user goes on without one. Until then the app opens on it. */
+export const agentAnswered = (cfg: Config) => agentReady(cfg) || cfg.ui.view?.[AGENT_SKIPPED] === "1";
 
 /** Agent setup on its own, at launch, for a profile past its first-run setup without an agent. */
 export function AgentSetup({ onDone }: { onDone: () => void }) {
@@ -209,12 +213,13 @@ export function AgentSetup({ onDone }: { onDone: () => void }) {
   );
 }
 
-/** The one required step: an agent CLI that answers. */
+/** An agent CLI that answers, or none for now. */
 function AgentStep(s: Steps) {
   const ai = useAiCatalog();
   const cat = ai.data;
   const ready = agentReady(useConfig().data!);
   const setMain = useAction("ai.setDefault", { invalidate: [["ai"], ["config"]] });
+  const [, setSkipped] = useStoredFlag(AGENT_SKIPPED);
   // Back from installing or signing in, in another window: the query's own refetch only follows the page's visibility.
   useEffect(() => {
     const check = () => void ai.refetch();
@@ -225,8 +230,8 @@ function AgentStep(s: Steps) {
   const mainOk = cliOk(cat?.providers.find((p) => p.info.id === cat.defaultProvider)?.conf);
   return (
     <>
-      <Head title={t("Agent setup")} tag={t("The only required step")}>
-        {t("Gitnetix works through an AI coding agent's CLI on this computer. It writes your commits, branch names, pull requests and release notes, fixes conflicts, and builds features in their own worktrees. Connect at least one to start. Everything after this step is optional.")}
+      <Head title={t("Agent setup")}>
+        {t("An AI coding agent's CLI on this computer writes your commits, branch names, pull requests and release notes, fixes conflicts, and builds features in their own worktrees. Without one, Gitnetix does the rest: branches, commits, merges, conflicts by hand. You can add one later in Settings › AI setup.")}
       </Head>
       {cat ? (
         // One grid for all rows (card | Sign in | Test or Install) so every card gets the same width.
@@ -242,7 +247,14 @@ function AgentStep(s: Steps) {
       ) : (
         <Loading />
       )}
-      <Foot {...s} entered ready={ready} onNext={s.next} />
+      <Foot
+        {...s}
+        entered={ready}
+        onNext={() => {
+          if (!ready) setSkipped(true);
+          s.next();
+        }}
+      />
     </>
   );
 }

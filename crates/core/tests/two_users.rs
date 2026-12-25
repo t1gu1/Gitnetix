@@ -283,9 +283,10 @@ async fn tu03_both_commit_the_later_push_is_refused_and_pull_puts_it_on_top() {
 
 /// TU-04: Ada and Bob change the same line of `app.txt` on the branch they share, and Ada pushes first. Bob's pull
 /// cannot put his commit on top cleanly, and AI is off: it is refused and his branch stays as it was, not stuck in a
-/// rebase. He rebases onto origin's copy himself, resolves, continues and pushes. Ada's map shows ↓1 and she takes it.
+/// rebase. "Resolve by hand" on that error pulls again and stops on `app.txt`: he keeps his line, continues and pushes.
+/// Ada's map shows ↓1 and she takes it.
 #[tokio::test]
-async fn tu04_same_line_changed_by_both_pull_is_refused_then_rebased_by_hand() {
+async fn tu04_same_line_changed_by_both_pull_is_refused_then_resolved_by_hand() {
     let t = shared_branch().await;
     let (ada, bob) = (&t.ada, &t.bob);
     ada.commit("feat/shared", "app.txt", "timeout = 45\n", "timeout 45").await;
@@ -300,14 +301,13 @@ async fn tu04_same_line_changed_by_both_pull_is_refused_then_rebased_by_hand() {
     let v = bob.view("feat/shared").await;
     assert_eq!((&v["inProgress"], &v["conflict"], &v["wip"]), (&Value::Null, &json!(false), &json!(0)), "{v:#}");
 
-    // No dialog offers origin's copy of the branch itself yet (F-6): the call its rebase dialog would send for it.
-    let r = bob.call("workspace.rebase", json!({ "branch": "feat/shared", "onto": "origin/feat/shared" })).await;
+    let r = bob.call("branches.pull", json!({ "branch": "feat/shared", "byHand": true })).await;
     assert_eq!(r["conflicts"], json!(["app.txt"]), "{r:#}");
     let v = bob.view("feat/shared").await;
     assert_eq!((&v["inProgress"], &v["conflict"]), (&json!("rebase"), &json!(true)), "{v:#}");
-    std::fs::write(bob.dir.join("app.txt"), "timeout = 60\n").unwrap();
-    bob.call("workspace.stage", json!({ "branch": "feat/shared", "paths": ["app.txt"] })).await;
-    let r = bob.call("workspace.rebaseContinue", json!({ "branch": "feat/shared" })).await;
+    let file = bob.call("conflicts.get", json!({ "branch": "feat/shared", "path": "app.txt" })).await;
+    bob.call("conflicts.resolve", json!({ "branch": "feat/shared", "path": "app.txt", "hash": file["hash"], "take": "incoming" })).await;
+    let r = bob.call("conflicts.continue", json!({ "branch": "feat/shared" })).await;
     assert_eq!(r["conflicts"], json!([]), "{r:#}");
     bob.call("workspace.push", json!({ "branch": "feat/shared" })).await;
 

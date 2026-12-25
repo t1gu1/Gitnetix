@@ -25,15 +25,17 @@ import { newsPages } from "./lib/news";
 import { useNews, useNotify, useUnread } from "./lib/useNews";
 import { Toasts } from "./lib/toast";
 import { trackScreen } from "./lib/usage";
+import { useAsksOpen } from "./lib/workspaceAsk";
 import { useZoomKeys } from "./lib/zoom";
 import { Analytics } from "./screens/Analytics";
 import { Menu, PushAsk } from "./screens/Menu";
 import { NewItem } from "./screens/NewItem";
-import { AgentSetup, agentReady, Onboarding } from "./screens/Onboarding";
+import { agentAnswered, AgentSetup, Onboarding } from "./screens/Onboarding";
 import { openedWith, Pair, useComputerItems } from "./screens/Pair";
 import { RebaseRuns } from "./screens/RebaseRun";
 import { PullRequests } from "./screens/PullRequests";
 import { ReleaseNotes } from "./screens/ReleaseNotes";
+import { Search } from "./screens/Search";
 import { Submodules } from "./screens/Submodules";
 import { Tickets } from "./screens/Tickets";
 import { Welcome } from "./screens/Welcome";
@@ -129,12 +131,13 @@ function Shell({ onUnpair }: { onUnpair: () => void }) {
   const r = nav.route;
   useAppKeys();
   useOpenRequests();
+  useAsksOpen();
   useNews();
   const projects = useProjects().data;
   const cfg = useConfig().data;
   // Asked at launch and on each profile (this remounts with it), not mid-session: a Settings change can't hide the app.
   // The first-run setup asks for the agent itself, after the theme.
-  const [setup, setSetup] = useState(() => !!cfg && !cfg.ui.onboarding && !agentReady(cfg));
+  const [setup, setSetup] = useState(() => !!cfg && !cfg.ui.onboarding && !agentAnswered(cfg));
   // Every project opened this session keeps its screens mounted (hidden while another is open),
   // so coming back to it finds the same page, dialog, scroll and filters.
   const open = new Set(projects?.filter((p) => !p.hidden).map((p) => p.id));
@@ -172,6 +175,7 @@ function Shell({ onUnpair }: { onUnpair: () => void }) {
             <RebaseRuns />
             {each(() => <NewItemDialogs />, nav.projectId ?? "")}
           </div>
+          {!setup && <Search />}
           <UpdatePrompt />
           <GitLogin />
           <MakeRoom />
@@ -330,7 +334,7 @@ function Screen({ onUnpair }: { onUnpair: () => void }) {
   return (
     <>
       {screen}
-      {nav.menuOpen && <Menu onUnpair={onUnpair} />}
+      {nav.menuOpen && <Menu key={nav.menuAsks} onUnpair={onUnpair} />}
     </>
   );
 }

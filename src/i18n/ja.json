@@ -86,8 +86,7 @@
   "Create your profile": "プロフィールを作成",
   "Your commit name and email, projects, connections and settings live in it. Left empty, it stays Default; add others later, for work or a client.": "コミットに使う名前とメールアドレス、プロジェクト、接続、設定がここに保存されます。空欄のままにすると名前は Default のままです。仕事用やクライアント用に、あとからほかのプロフィールも追加できます。",
   "Agent setup": "エージェントの設定",
-  "The only required step": "必須の手順はここだけ",
-  "Gitnetix works through an AI coding agent's CLI on this computer. It writes your commits, branch names, pull requests and release notes, fixes conflicts, and builds features in their own worktrees. Connect at least one to start. Everything after this step is optional.": "Gitnetix は、このコンピューターにインストールされた AI コーディングエージェントの CLI を通じて動作します。エージェントは、コミット、ブランチ名、プルリクエスト、リリースノートを書き、競合を解決し、専用のワークツリーで機能を開発します。開始するには、少なくとも 1 つ接続してください。この手順より後はすべて任意です。",
+  "An AI coding agent's CLI on this computer writes your commits, branch names, pull requests and release notes, fixes conflicts, and builds features in their own worktrees. Without one, Gitnetix does the rest: branches, commits, merges, conflicts by hand. You can add one later in Settings › AI setup.": "このコンピューターにインストールされた AI コーディングエージェントの CLI が、コミット、ブランチ名、プルリクエスト、リリースノートを書き、競合を解決し、専用のワークツリーで機能を開発します。エージェントがなくても、ブランチ、コミット、マージ、競合の手動解決など、残りの機能は使えます。エージェントは後から「設定 › AI の設定」で追加できます。",
   "Main agent": "メインのエージェント",
   "Install one, sign in with it, then press Test. API keys and a model per task: Settings › AI setup.": "いずれかをインストールしてサインインし、「テスト」を押してください。API キーやタスクごとのモデルは「設定 › AI の設定」で指定できます。",
   "{name} responded in {seconds} s": "{name} が {seconds} 秒で応答しました",
@@ -519,7 +518,6 @@
   "AI is rebasing it onto {onto}. Click to see how far it is.": "AI が {onto} にリベースしています。クリックすると進行状況を確認できます。",
   "AI rebase {step}/{steps}": "AI リベース {step}/{steps}",
   "AI rebase": "AI リベース",
-  "Its operation stopped on conflicts": "操作が競合で停止しました",
   "conflict": "競合",
   "{agent} working": "{agent} が作業中",
   "{agent} waiting for you": "{agent} が入力待ち",
@@ -554,7 +552,6 @@
   "Parent": "親ブランチ",
   "AI rebasing onto {onto}, {step} of {steps}": "AI が {onto} にリベース中（{step}/{steps}）",
   "AI rebasing onto {onto}": "AI が {onto} にリベース中",
-  "Operation": "操作",
   "stopped on conflicts": "競合で停止",
   "paused in the middle": "途中で一時停止",
   "Likely in": "マージ先（推定）",
@@ -959,7 +956,7 @@
   "Replaying commits": "コミットを再適用中",
   "Conflicted files in this commit": "このコミットで競合したファイル",
   "second pass": "再処理",
-  "Nothing is lost: the commits rebased and the files resolved so far stay. Try again, or abort to put {branch} back as it was.": "失われるものはありません。これまでにリベースしたコミットと解決したファイルは残ります。再試行するか、中止して {branch} を元の状態に戻してください。",
+  "Nothing is lost: the commits rebased and the files resolved so far stay. Try again, resolve the rest by hand, or abort to put {branch} back as it was.": "失われるものはありません。これまでにリベースしたコミットと解決したファイルは残ります。再試行するか、残りを手動で解決するか、中止して {branch} を元の状態に戻してください。",
   "Every commit goes through without you. Click outside to keep working: it carries on from the chip in the corner, and {branch} stays locked until it is done.": "すべてのコミットがあなたの操作なしで処理されます。外側をクリックすると作業を続けられます。処理は隅のチップで続き、完了するまで {branch} はロックされます。",
   "Rebased, but your uncommitted changes conflict in {n} files. They are also in the \"autostash\" stash. Force push to update {upstream}": {
     "other": "リベースしましたが、未コミットの変更が {n} 件のファイルで競合しています。変更は「autostash」スタッシュにも保存されています。{upstream} を更新するには強制プッシュしてください"
@@ -967,8 +964,8 @@
   "Rebased, but your uncommitted changes conflict in {n} files. They are also in the \"autostash\" stash": {
     "other": "リベースしましたが、未コミットの変更が {n} 件のファイルで競合しています。変更は「autostash」スタッシュにも保存されています"
   },
-  "Rebase stopped on {n} conflicts: resolve with AI, or abort": {
-    "other": "リベースが {n} 件の競合で停止しました。AI で解決するか、中止してください"
+  "The rebase stopped on conflicts in {n} files: resolve them, or abort": {
+    "other": "リベースが {n} 件のファイルの競合で停止しました。解決するか、中止してください"
   },
   "Rebased, AI resolved {n} conflicted files. Force push to update {upstream}": {
     "other": "リベースしました。競合した {n} 件のファイルを AI が解決しました。{upstream} を更新するには強制プッシュしてください"
@@ -1036,7 +1033,6 @@
   "merge stopped on a conflict": "マージが競合で停止",
   "cherry-pick stopped on a conflict": "チェリーピックが競合で停止",
   "revert stopped on a conflict": "リバートが競合で停止",
-  "operation stopped on a conflict": "操作が競合で停止",
   "{agent} idle": "{agent} はアイドル状態",
   "merged into {base}": "{base} にマージ済み",
   "AI is rebasing this branch": "AI がこのブランチをリベースしています",
@@ -1243,7 +1239,6 @@
   "Rebase onto {onto}": "{onto} にリベース",
   "Replays the commits of {branch} on top of {onto}, AI resolving the conflicts on the way.": "{branch} のコミットを {onto} の上に再適用し、途中の競合は AI が解決します。",
   "Already pushed: it then needs a force push.": "プッシュ済みのため、その後に強制プッシュが必要です。",
-  "{branch} could not target {target}: {error}": "{branch} のターゲットを {target} にできませんでした：{error}",
   "Force pushed {branch} to {upstream}": "{branch} を {upstream} に強制プッシュしました",
   "Pushed {branch} to {upstream}": "{branch} を {upstream} にプッシュしました",
   "Rebased {branch}, but pushing it failed: {error}": "{branch} をリベースしましたが、プッシュに失敗しました：{error}",
@@ -1321,7 +1316,7 @@
   "The branch on origin is kept.": "origin のブランチは残ります。",
   "Deletes {branch} on origin, for everyone who uses it.": "origin の {branch} を削除します。使っている全員に影響します。",
   "Also delete it on origin": "origin でも削除する",
-  "Delete even if not merged into {base} (its commits are lost)": "{base} にマージされていなくても削除する（コミットは失われます）",
+  "Delete even if not merged into {base}": "{base} にマージされていなくても削除する",
   "The branch no longer exists. This removes it from its release.": "このブランチはもう存在しません。リリースから削除します。",
   "They are deleted locally and on origin, and worktrees they have go too.": "ローカルと origin で削除され、ワークツリーも削除されます。",
   "Clean up branches falling behind": "遅れているブランチのクリーンアップ",
@@ -1425,17 +1420,17 @@
   "all {n} commits": {
     "other": "全 {n} 件のコミット"
   },
-  "The rebase onto {base} stopped on {n} conflicts.": {
-    "other": "{base} へのリベースが {n} 件の競合で停止しました。"
+  "The rebase onto {base} stopped on conflicts in {n} files.": {
+    "other": "{base} へのリベースが {n} 件のファイルの競合で停止しました。"
   },
-  "The merge stopped on {n} conflicts.": {
-    "other": "マージが {n} 件の競合で停止しました。"
+  "The merge stopped on conflicts in {n} files.": {
+    "other": "マージが {n} 件のファイルの競合で停止しました。"
   },
-  "The cherry-pick stopped on {n} conflicts.": {
-    "other": "チェリーピックが {n} 件の競合で停止しました。"
+  "The cherry-pick stopped on conflicts in {n} files.": {
+    "other": "チェリーピックが {n} 件のファイルの競合で停止しました。"
   },
-  "The revert stopped on {n} conflicts.": {
-    "other": "リバートが {n} 件の競合で停止しました。"
+  "The revert stopped on conflicts in {n} files.": {
+    "other": "リバートが {n} 件のファイルの競合で停止しました。"
   },
   "Past {n} files, lines are not counted: it would slow the list down.": {
     "other": "ファイルが {n} 件を超えると、行数は数えません。一覧の表示が遅くなるためです。"
@@ -1497,8 +1492,8 @@
   "The {n} local commits not on origin are dropped.": {
     "other": "origin にないローカルの {n} 件のコミットは破棄されます。"
   },
-  "Uncommitted changes in its checkout are lost ({n} files).": {
-    "other": "チェックアウト内の未コミットの変更は失われます（{n} 件のファイル）。"
+  "Uncommitted changes in its checkout are dropped too ({n} files).": {
+    "other": "チェックアウト内の未コミットの変更も破棄されます（{n} 件のファイル）。"
   },
   "Replaces {upstream} with {branch}: the {n} commits only on origin go away.": {
     "other": "{upstream} を {branch} で置き換えます。origin にのみある {n} 件のコミットはなくなります。"
@@ -1570,11 +1565,11 @@
   "Moves {branch} back to this commit. The {n} newer commits leave the branch. If they were pushed, the next push must be forced.": {
     "other": "{branch} をこのコミットに戻します。より新しい {n} 件のコミットはブランチから外れます。プッシュ済みの場合、次回のプッシュは強制プッシュが必要です。"
   },
-  "{n} commits on {branch} never pushed: a hard reset loses them.": {
-    "other": "{branch} の {n} 件のコミットは一度もプッシュされていません。hard リセットでは失われます。"
+  "{n} commits on {branch} never pushed: only an undo brings them back.": {
+    "other": "{branch} の {n} 件のコミットは一度もプッシュされていません。リセットを元に戻さない限り復元できません。"
   },
-  "These {n} commits were never pushed: a hard reset loses them.": {
-    "other": "この {n} 件のコミットは一度もプッシュされていません。hard リセットでは失われます。"
+  "These {n} commits were never pushed: only an undo brings them back.": {
+    "other": "この {n} 件のコミットは一度もプッシュされていません。リセットを元に戻さない限り復元できません。"
   },
   "name": "名前",
   "Create tag & Update changelog": "タグを作成して変更履歴を更新",
@@ -2808,7 +2803,7 @@
   "Closed #{number}, but the branch was kept: {error}": "#{number} をクローズしましたが、ブランチは削除されずに残りました：{error}",
   "Close and delete branch": "クローズしてブランチを削除",
   "Close without merging": "マージせずにクローズ",
-  "Abandons the pull request on {host} and deletes {branch} here and on origin, with its worktree. Commits not merged elsewhere are lost.": "{host} のプルリクエストを取り下げ、{branch} をワークツリーとともにローカルと origin で削除します。ほかのブランチにマージされていないコミットは失われます。",
+  "Abandons the pull request on {host} and deletes {branch} here and on origin, with its worktree. You can undo the deletion for 30 days.": "{host} のプルリクエストを取り下げ、{branch} をワークツリーとともにローカルと origin で削除します。削除は 30 日間元に戻せます。",
   "Abandons the pull request on {host}. The branch {branch} and its commits stay, and you can reopen it later.": "{host} のプルリクエストを取り下げます。ブランチ {branch} とそのコミットは残り、あとで再オープンできます。",
   "Also delete {branch}, locally and on origin": "{branch} もローカルと origin で削除する",
   "Change #{number}'s target to {branch}?": "#{number} のターゲットを {branch} に変更しますか？",
@@ -5023,5 +5018,144 @@
   "AI writing options: {summary}": "AI の文章作成オプション：{summary}",
   "AI writing options": "AI の文章作成オプション",
   "Asked the first time": "初回に確認",
-  "Its own language": "現在の言語"
+  "Its own language": "現在の言語",
+  "Undo": "元に戻す",
+  "Undoing…": "元に戻しています…",
+  "{branch} is back": "{branch} を復元しました",
+  "{n} branches are back": {
+    "other": "{n} 件のブランチを復元しました"
+  },
+  "The reset of {branch} is undone": "{branch} のリセットを元に戻しました",
+  "The reset of {branch} is undone. The uncommitted changes it dropped are in the stashes": "{branch} のリセットを元に戻しました。破棄されていた未コミットの変更はスタッシュにあります",
+  "The rebase of {branch} is undone": "{branch} のリベースを元に戻しました",
+  "The rebase of {branch} is undone. Force push to update {upstream}": "{branch} のリベースを元に戻しました。{upstream} を更新するには強制プッシュしてください",
+  "The last commit of {branch} is as it was": "{branch} の最新コミットを元に戻しました",
+  "The last commit of {branch} is as it was. Force push to update {upstream}": "{branch} の最新コミットを元に戻しました。{upstream} を更新するには強制プッシュしてください",
+  "{n} branches did not come back: {reasons}": {
+    "other": "{n} 件のブランチを復元できませんでした：{reasons}"
+  },
+  "{n} branches are back here, but not on origin: {reasons}": {
+    "other": "{n} 件のブランチをローカルに復元しましたが、origin には復元できませんでした：{reasons}"
+  },
+  "Undo the deletion of {branch}": "{branch} の削除を元に戻す",
+  "Undo the deletion of {n} branches": {
+    "other": "{n} 件のブランチの削除を元に戻す"
+  },
+  "Undo the reset of {branch}": "{branch} のリセットを元に戻す",
+  "Undo the rebase of {branch}": "{branch} のリベースを元に戻す",
+  "Undo the edit of the last commit of {branch}": "{branch} の最新コミットの編集を元に戻す",
+  "You can undo it for 30 days.": "30 日間は元に戻せます。",
+  "You can undo the deletion of the branch for 30 days, but the uncommitted changes are lost.": "ブランチの削除は 30 日間元に戻せますが、未コミットの変更は失われます。",
+  "Edit the last commit": "最新コミットを編集",
+  "Edit the last commit…": "最新コミットを編集…",
+  "already shipped": "リリース済み",
+  "Edited the last commit of {branch}": "{branch} の最新コミットを編集しました",
+  "Edited the last commit of {branch}. Force push to update {upstream}": "{branch} の最新コミットを編集しました。{upstream} を更新するには強制プッシュしてください",
+  "Add {n} staged files to it": {
+    "other": "ステージ済みの {n} 件のファイルを追加する"
+  },
+  "This commit is on origin already: {branch} needs a force push after.": "このコミットはすでに origin にあります。編集後に {branch} の強制プッシュが必要です。",
+  "Its tags stay on the commit as it was: {tags}": "タグは元のコミットに残ります：{tags}",
+  "Write a commit message first": "先にコミットメッセージを入力してください",
+  "No AI agent is connected yet. Connect one, then describe its work below.": "AI エージェントがまだ接続されていません。接続してから、作業の内容を下に書いてください。",
+  "Search everywhere": "すべてを検索",
+  "Branches, files and actions, from any page": "どのページからでもブランチ、ファイル、操作を検索",
+  "Search branches, files and actions": "ブランチ、ファイル、操作を検索",
+  "Search branches, files and actions ({keys})": "ブランチ、ファイル、操作を検索（{keys}）",
+  "Results": "結果",
+  "No branch or file matches “{query}”.": "「{query}」に一致するブランチやファイルはありません。",
+  "hidden by the filter “{filter}”": "絞り込み「{filter}」で非表示",
+  "Create a branch “{name}”": "ブランチ「{name}」を作成",
+  "Start an agent on {branch}": "{branch} でエージェントを起動",
+  "Open {project}": "{project} を開く",
+  "{n} hidden by the filters": {
+    "other": "絞り込みで非表示：{n} 件"
+  },
+  "Branches the filters hide, people, files and actions": "絞り込みで非表示のブランチ、人、ファイル、操作",
+  "Added here": "ここで追加",
+  "Changed here": "ここで変更",
+  "Deleted here": "ここで削除",
+  "Deleted or renamed here": "ここで削除または名前変更",
+  "Not here": "ここにはなし",
+  "All its conflicts come back. The choices made in it and the lines typed in it since are lost.": "すべての競合が元に戻ります。これまでの選択と入力した行は失われます。",
+  "Before {sha}": "{sha} より前",
+  "Your uncommitted changes": "未コミットの変更",
+  "Both sides changed this file, and it has no lines to pick from: keep one.": "両側でこのファイルが変更されましたが、行単位では選べません。どちらかを残してください。",
+  "Both sides deleted or renamed this file.": "両側でこのファイルが削除または名前変更されました。",
+  "One side deleted this file, the other changed it.": "片側でこのファイルが削除され、もう片側で変更されました。",
+  "Only one side has this file.": "このファイルは片側にしかありません。",
+  "{n} conflicts in this file": {
+    "other": "このファイルに {n} 件の競合"
+  },
+  "No conflict is left to pick from. Check the file, then mark it as resolved.": "選ぶ競合は残っていません。ファイルを確認して、解決済みにしてください。",
+  "Mark as resolved": "解決済みにする",
+  "Put the file back with all its conflicts": "すべての競合がある状態にファイルを戻す",
+  "Start this file over?": "このファイルをやり直しますか？",
+  "start over": "やり直す",
+  "Resolved files, to start one over": "解決済みのファイル（やり直すものを選択）",
+  "{n} files resolved": {
+    "other": "{n} 件のファイルを解決済み"
+  },
+  "Every conflict is resolved.": "すべての競合が解決されました。",
+  "Conflict {n} of {total}": "競合 {n}/{total}",
+  "line {n}": "{n} 行目",
+  "Keep": "残す",
+  "Keep both": "両方を残す",
+  "Keep the file": "ファイルを残す",
+  "Delete the file": "ファイルを削除",
+  "Keep all of “{side}”": "「{side}」をすべて残す",
+  "Keep “{side}”": "「{side}」を残す",
+  "{path} on “{side}”": "「{side}」の {path}",
+  "{path} is resolved": "{path} を解決しました",
+  "This file is no longer in conflict.": "このファイルに競合はもうありません。",
+  "The lines of “{first}”, then those of “{second}”": "「{first}」の行、続けて「{second}」の行",
+  "No lines here": "ここには行がありません",
+  "Lines to put instead of conflict {n}": "競合 {n} の代わりに入れる行",
+  "Use these lines": "この行を使う",
+  "Show {n} more lines": {
+    "other": "さらに {n} 行を表示"
+  },
+  "Continue rebase": "リベースを続行",
+  "Finish merge": "マージを完了",
+  "Continue cherry-pick": "チェリーピックを続行",
+  "Continue revert": "リバートを続行",
+  "Continuing": "続行中",
+  "Resolve by hand": "手動で解決",
+  "Show the files of {branch} in conflict and choose what stays": "{branch} の競合ファイルを表示し、残す内容を選びます",
+  "No conflict is left on {branch}": "{branch} に競合は残っていません",
+  "The rebase is done": "リベースが完了しました",
+  "The rebase is done. Force push to update {upstream}": "リベースが完了しました。{upstream} を更新するには強制プッシュしてください",
+  "The merge is done": "マージが完了しました",
+  "The cherry-pick is done": "チェリーピックが完了しました",
+  "The revert is done": "リバートが完了しました",
+  "conflicts to resolve": "未解決の競合",
+  "left to resolve": "未解決",
+  "Its uncommitted changes hold conflicts": "未コミットの変更に競合があります",
+  "Locked while AI rebases": "AI のリベース中はロックされます",
+  "Resolve the conflicts first": "先に競合を解決してください",
+  "Continue the rebase to commit this": "コミットするにはリベースを続行してください",
+  "Continue the cherry-pick to commit this": "コミットするにはチェリーピックを続行してください",
+  "Continue the revert to commit this": "コミットするにはリバートを続行してください",
+  "Resolve conflicts": "競合を解決",
+  "Its title and description come from its commits.": "タイトルと説明は、含まれるコミットから作られます。",
+  "Gitnetix pushes the branch. The pull request shows here once {host} has it.": "Gitnetix がブランチをプッシュします。{host} でプルリクエストが作成されると、ここに表示されます。",
+  "Rebase {branch} onto the {n} new commits of {parent}, then force push it": {
+    "other": "{branch} を {parent} の新しい {n} 件のコミットにリベースしてから強制プッシュします"
+  },
+  "Rebase {branch} onto the {n} new commits of {parent}": {
+    "other": "{branch} を {parent} の新しい {n} 件のコミットにリベースします"
+  },
+  "Conflicts to resolve in {n} files of {branch}": {
+    "other": "{branch} の {n} 件のファイルに解決が必要な競合があります"
+  },
+  "{path} is no longer on {branch}": "{path} は {branch} にもうありません",
+  "Replays the commits of {branch} on top of {onto}.": "{branch} のコミットを {onto} の上に再適用します。",
+  "On a conflict, the rebase stops for you to resolve it by hand.": "競合があるとリベースは停止するので、手動で解決してください。",
+  "Replays the commits of {branch} on top of the branch picked.": "{branch} のコミットを選んだブランチの上に再適用します。",
+  "On a conflict, the branch goes back as it was.": "競合があると、ブランチは元の状態に戻ります。",
+  "Executable": "実行可能",
+  "Not executable": "実行不可",
+  "This file was edited since the conflict: mark it as resolved to keep it as it is, or keep one side.": "このファイルは競合の発生後に編集されています。このまま残すなら解決済みにし、そうでなければどちらか一方を残してください。",
+  "From “{first}” to “{second}”:": "「{first}」から「{second}」への変更：",
+  "The last commit of {branch} is as it was. The changes added to it are in the stashes": "{branch} の最新コミットを元に戻しました。追加されていた変更はスタッシュにあります"
 }

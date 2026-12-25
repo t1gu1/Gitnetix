@@ -1,14 +1,19 @@
-import { useState, type MouseEvent } from "react";
+import { useState, type KeyboardEvent, type MouseEvent } from "react";
 
-import { queryClient, useAction, useTagV } from "../api/hooks";
-import type { BranchView, Commit, Overview } from "../api/types";
+import { queryClient, useAction, useFiles, useOverview, useTagV } from "../api/hooks";
+import type { Amended, BranchView, Commit, Overview } from "../api/types";
 import { ContextMenu, type Entry, type MenuItem } from "../components/ContextMenu";
 import { ErrorBox, Modal } from "../components/ui";
 import { t, tn, tx, withNodes } from "../i18n";
+import { composing } from "../lib/keys";
 import { useNav } from "../lib/nav";
 import { copyToClipboard } from "../lib/toast";
+import { byHand } from "./RebaseRun";
 
 type ResetMode = "soft" | "mixed" | "hard";
+
+/** Branch `b`'s last commit is on origin, whose host refuses any push that takes it off. */
+export const tipLocked = (b?: BranchView) => !!b?.protected && !!b.upstream && !b.upstreamAhead;
 
 /**
  * The right-click menu of a branch's commits, and the dialogs it opens: copy, a new branch from the commit, revert, cherry-pick
@@ -53,9 +58,10 @@ export function useCommitMenu({
   const [reset, setReset] = useState<{ c: Commit; mode: ResetMode } | null>(null);
   const [deletingTag, setDeletingTag] = useState<string | null>(null);
   const [tagging, setTagging] = useState<Commit | null>(null);
+  const [amending, setAmending] = useState<Commit | null>(null);
   const inv = [["overview", pid], ["files", pid], ["diff", pid], ["commits", pid]];
-  const revert = useAction<{ sha: string }>("commits.revert", { invalidate: inv, success: (r) => t("Reverted · {sha}", { sha: r.sha.slice(0, 7) }) });
-  const pick = useAction<{ sha: string }>("commits.cherryPick", { invalidate: inv, success: (r) => t("Cherry-picked onto {branch} · {sha}", { branch: current ?? "", sha: r.sha.slice(0, 7) }) });
+  const revert = useAction<{ sha: string }>("commits.revert", { invalidate: inv, success: (r) => t("Reverted · {sha}", { sha: r.sha.slice(0, 7) }), onError: (e, v) => byHand(e, "commits.revert", v, pid, branch) });
+  const pick = useAction<{ sha: string }>("commits.cherryPick", { invalidate: inv, success: (r) => t("Cherry-picked onto {branch} · {sha}", { branch: current ?? "", sha: r.sha.slice(0, 7) }), onError: (e, v) => byHand(e, "commits.cherryPick", v, pid, String(v.onto)) });
   // Commits of the local branch; origin's unpulled ones are listed too: they can't be reverted, only hard reset to.
   const local = list.filter((c) => !c.unpulled);
   const unpulled = list.filter((c) => c.unpulled);
@@ -109,12 +115,15 @@ export function useCommitMenu({
     const rebaseItem: MenuItem[] = onRebase
       ? [{ id: "rebaseHere", label: tx("Rebase {branch} onto this commit…", { branch: <span className="mono">{current ?? "…"}</span> }), icon: "branch", hint: onto, disabled: !!onto, run: () => onRebase(c.sha) }]
       : [];
+    const noEdit = needCheckout ?? (tipLocked(queryClient.getQueryData<Overview>(["overview", pid])?.branches.find((b) => b.name === branch)) ? t("protected") : undefined);
+    const editItem: MenuItem[] = c.local ? [{ id: "amend", label: t("Edit the last commit…"), icon: "edit", hint: noEdit, disabled: !!noEdit, run: () => setAmending(c) }] : [];
     // A shipped commit's resets move the checked-out branch, not the list's own: named above them.
     if (shipped) return [copy, branchFrom, "sep", pickItem, "sep", ...(current ? [{ heading: tx("Resets move {branch}", { branch: <span className="mono">{current}</span> }) }] : []), ...resets, "sep", ...tags];
     return [
       copy,
       branchFrom,
       "sep",
+      ...editItem,
       { id: "revert", label: t("Revert commit"), icon: "undo", hint: needLocal, disabled: !!needLocal, run: () => revert.mutate({ projectId: pid, branch, sha: c.sha }) },
       pickItem,
       ...rebaseItem,
@@ -163,6 +172,7 @@ export function useCommitMenu({
       )}
       {deletingTag && <DeleteTagModal pid={pid} tag={deletingTag} onClose={() => setDeletingTag(null)} />}
       {tagging && <TagModal pid={pid} commit={tagging} onClose={() => setTagging(null)} />}
+      {amending && <AmendModal pid={pid} branch={branch} commit={amending} onClose={() => setAmending(null)} />}
     </>
   );
   return { open, reset: (c: Commit, mode: ResetMode) => setReset({ c, mode }), el };
@@ -201,7 +211,7 @@ function ResetModal({
   dropped: number;
   /** Origin's commits a reset forward brings onto the branch (0: a reset back). */
   restored: number;
-  /** Never pushed commits that leave the branch: a hard reset loses them. */
+  /** Never pushed commits that leave the branch: after a hard reset, only an undo brings them back. */
   lost: Commit[];
   /** `commit` is one shipped release `tag` holds: the branch moves there to try it, losing its `unpushed` commits on a hard reset. */
   shipped?: { tag: string; unpushed: number; upstream: boolean };
@@ -230,6 +240,7 @@ function ResetModal({
     <Modal
       title={t("Reset {branch}", { branch })}
       sub={<><span className="mono">{short}</span> {commit.subject}</>}
+      hint={t("You can undo it for 30 days.")}
       onClose={onClose}
       footer={
         <>
@@ -292,12 +303,12 @@ function ResetModal({
       )}
       {shipped && mode === "hard" && shipped.unpushed > 0 && (
         <div className="err-box warn">
-          {withNodes(tn(shipped.unpushed, "{n} commit on {branch} never pushed: a hard reset loses it.", "{n} commits on {branch} never pushed: a hard reset loses them."), { branch: mono })}
+          {withNodes(tn(shipped.unpushed, "{n} commit on {branch} never pushed: only an undo brings it back.", "{n} commits on {branch} never pushed: only an undo brings them back."), { branch: mono })}
         </div>
       )}
       {mode === "hard" && lost.length > 0 && (
         <div className="err-box warn">
-          {tn(lost.length, "This commit was never pushed: a hard reset loses it.", "These {n} commits were never pushed: a hard reset loses them.")}
+          {tn(lost.length, "This commit was never pushed: only an undo brings it back.", "These {n} commits were never pushed: only an undo brings them back.")}
           <ul className="lost-commits">
             {lost.map((c) => (
               <li key={c.sha} className="ellipsis">
@@ -315,6 +326,69 @@ function ResetModal({
       )}
       {reset.error && <ErrorBox error={reset.error} />}
       {push.error && <ErrorBox error={push.error} />}
+    </Modal>
+  );
+}
+
+/** Rewrites `commit`, `branch`'s last one: its message, and with what is staged when asked. */
+export function AmendModal({ pid, branch, commit, onClose }: { pid: string; branch: string; commit: Commit; onClose: () => void }) {
+  const was = { summary: commit.subject, body: commit.body.trim() };
+  const [summary, setSummary] = useState(was.summary);
+  const [body, setBody] = useState(was.body);
+  const [withStaged, setWithStaged] = useState(false);
+  const staged = useFiles(pid, branch, "wip").data?.filter((f) => f.staged).length ?? 0;
+  const upstream = useOverview(pid).data?.branches.find((b) => b.name === branch)?.upstream;
+  const amend = useAction<Amended>("commits.amend", {
+    invalidate: [["overview", pid], ["files", pid], ["diff", pid], ["commits", pid], ["undo", pid]],
+    success: ({ forcePushTo }) => (forcePushTo ? t("Edited the last commit of {branch}. Force push to update {upstream}", { branch, upstream: forcePushTo }) : t("Edited the last commit of {branch}", { branch })),
+  });
+  const adds = withStaged && staged > 0;
+  const same = summary.trim() === was.summary && body.trim() === was.body && !adds;
+  const off = !summary.trim() || same || amend.isPending;
+  const save = () => {
+    if (!off) amend.mutate({ projectId: pid, branch, sha: commit.sha, message: [summary.trim(), body.trim()].filter(Boolean).join("\n\n"), staged: adds }, { onSuccess: onClose });
+  };
+  // A summary is one line: Enter has nothing else to do in it.
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key !== "Enter" || composing(e)) return;
+    e.preventDefault();
+    save();
+  };
+  return (
+    <Modal
+      title={t("Edit the last commit")}
+      sub={<span className="mono">{commit.sha.slice(0, 7)} · {branch}</span>}
+      hint={t("You can undo it for 30 days.")}
+      onClose={onClose}
+      footer={
+        <>
+          <button className="btn btn-md" onClick={onClose}>
+            {t("Back")}
+          </button>
+          <button className="btn btn-md btn-primary" disabled={off} onClick={save}>
+            {amend.isPending && <span className="spinner" />}
+            {t("Save")}
+          </button>
+        </>
+      }
+    >
+      <div className="field">
+        <label htmlFor="amend-summary">{t("Summary")}</label>
+        <input id="amend-summary" className="input" autoFocus value={summary} onChange={(e) => setSummary(e.target.value)} onKeyDown={onKey} />
+      </div>
+      <div className="field">
+        <label htmlFor="amend-body">{t("Description (optional)")}</label>
+        <textarea id="amend-body" className="textarea" rows={6} value={body} onChange={(e) => setBody(e.target.value)} />
+      </div>
+      {staged > 0 && (
+        <label className="check">
+          <input type="checkbox" checked={withStaged} onChange={() => setWithStaged(!withStaged)} />
+          <span>{tn(staged, "Add {n} staged file to it", "Add {n} staged files to it")}</span>
+        </label>
+      )}
+      {(commit.origin || (upstream && !commit.unpushed)) && <p className="hint" style={{ margin: 0 }}>{t("This commit is on origin already: {branch} needs a force push after.", { branch })}</p>}
+      {commit.tags.length > 0 && <p className="hint" style={{ margin: 0 }}>{t("Its tags stay on the commit as it was: {tags}", { tags: commit.tags.join(", ") })}</p>}
+      {amend.error && <ErrorBox error={amend.error} />}
     </Modal>
   );
 }

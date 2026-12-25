@@ -194,7 +194,7 @@ export interface BranchView {
   running: boolean;
   /** An agent on it stopped and waits for the user. */
   waiting: boolean;
-  /** Its checkout is stopped in a rebase, merge, cherry-pick or revert with conflicts left. */
+  /** Its checkout has files in conflict: a rebase, merge, cherry-pick or revert stopped on them, or a stash put back clashed (`inProgress` tells which). */
   conflict: boolean;
   /** The rebase, merge, cherry-pick or revert its checkout is stopped in the middle of. */
   inProgress?: InProgress | null;
@@ -294,6 +294,38 @@ export interface FileCommit extends Commit {
 export interface CleanupResult {
   deleted: string[];
   skipped: { branch: string; reason: string }[];
+  /** Id for `undo.run`: it brings them all back. */
+  undo?: string | null;
+}
+
+/** An operation `undo.run` can take back. */
+export interface Undoable {
+  id: string;
+  kind: "delete" | "reset" | "rebase" | "amend";
+  branches: string[];
+  at: string;
+}
+
+/** What an undo put back. */
+export interface Undone {
+  kind: Undoable["kind"];
+  branches: string[];
+  /** Deleted branches still gone, and why. */
+  skipped: { branch: string; reason: string }[];
+  /** Back here, but not on origin where they were deleted too, and why. */
+  notPushed: { branch: string; reason: string }[];
+  /** Origin has the branch as the operation left it: only a force push takes that back too. */
+  forcePushTo?: string | null;
+  /** The uncommitted changes it took are in the stashes: the branch is not checked out, or files made since are where they go. */
+  stashed: boolean;
+}
+
+/** The last commit, rewritten. */
+export interface Amended {
+  sha: string;
+  /** Upstream that now needs a force push: the commit was on origin already. */
+  forcePushTo?: string | null;
+  undo?: string | null;
 }
 
 export interface MergeResult {
@@ -315,6 +347,8 @@ export interface MergeResult {
   retagged?: string | null;
   /** Why moving or pushing the tag failed (the merge itself went through). */
   tagError?: string | null;
+  /** Files it stopped on, left in `into`'s checkout to resolve by hand. */
+  conflicts?: string[];
 }
 
 export interface RenameResult {
@@ -346,6 +380,58 @@ export interface RebaseResult {
   resolved: number;
   /** Stopped by an abort: the branch is back where it was. */
   aborted: boolean;
+  /** Id for `undo.run`, once it is done. */
+  undo?: string | null;
+}
+
+/** Where one side of a conflict comes from. Nothing known: the user's uncommitted changes. */
+export interface ConflictSide {
+  /** Its branch, or the short SHA of what a rebase goes onto when no branch is there. */
+  branch?: string | null;
+  /** The commit brought in, shortened, and its subject. */
+  sha?: string | null;
+  subject?: string | null;
+}
+
+/** What is left to resolve in a branch's checkout. */
+export interface Conflicts {
+  /** What the checkout is stopped in; none for uncommitted changes put back (a stash). */
+  op?: InProgress | null;
+  current: ConflictSide;
+  incoming: ConflictSide;
+  files: string[];
+  /** Files resolved since the operation stopped on them, which can still go back to their conflicts. */
+  resolved: string[];
+}
+
+export interface ConflictBlock {
+  /** Line of the file it starts on, from 1. */
+  line: number;
+  current: string[];
+  incoming: string[];
+  /** The lines around it, up to the next conflict. */
+  before: string[];
+  after: string[];
+}
+
+/** One conflicted file, to resolve by hand. */
+export interface ConflictFile {
+  /** `lines`: conflicts between lines, in `blocks` (none left once edited by hand). `whole`: git merged no lines (a binary file, one told to stay whole, a link, a submodule), one side's version stays. `presence`: at most one side has the file. */
+  kind: "lines" | "whole" | "presence";
+  /** `whole` only: the file in the folder is neither side's, the user's own to keep. */
+  edited: boolean;
+  /** Names what the file holds now: a choice is refused once that changed. */
+  hash: string;
+  blocks: ConflictBlock[];
+  /** Lines can be typed in it (UTF-8). */
+  typed: boolean;
+  /** The sides that have the file, with what a link points to, the commit a submodule is on, or the mode of a file (`100755`) both have word for word. */
+  current?: string | null;
+  incoming?: string | null;
+  /** The file was there before both sides changed it. */
+  base: boolean;
+  /** `presence`: what the side that has the file changed in it, or all of it when it is new there. `whole`: from the current text to the incoming one. */
+  hunks: Hunk[];
 }
 
 /** A rebase AI carries through every commit of, as the engine last told. */

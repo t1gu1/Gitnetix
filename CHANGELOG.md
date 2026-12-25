@@ -14,8 +14,28 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Added (App)
+
+- Resolve conflicts by hand. A branch stopped on conflicts opens its files with both sides next to each other, each under its branch's name: keep one, keep both, or write the lines yourself, then continue. It covers rebases, merges, cherry-picks, reverts and uncommitted changes put back with conflicts, in a worktree and on a phone too. Images, binary files, submodules and files one side deleted have their own choice. "Start over" brings a file's conflicts back.
+- A pull, an update from the parent, a cherry-pick or a revert refused for its conflicts has a "Resolve by hand" button on its error. It used to be a dead end without AI.
+- Undo a deleted branch, a cleanup, a reset, a rebase or an edited commit, from the message that says it is done, or from the search for 30 days. A deleted branch comes back with its target and its ticket, on origin too. After a hard reset, the uncommitted changes come back as well; the reset is refused when git can't set them aside. An undo that would lose later work is refused.
+- Search everywhere with ⌘K (Ctrl+K on Windows and Linux) or the search button: branches, files, pages, settings and actions, in every project. It finds the branches the map's filters hide, says which filter hides them, and shows them on the map. The map's own search says how many it hides.
+- "Edit the last commit…" in the last commit's menu changes its message, and adds what is staged if you want.
+- Agent setup can be skipped: Gitnetix works without an AI agent, and says what one adds.
+
+### Changed (App)
+
+- Errors stay on screen until you close them or try again, and their text can be selected and copied. Several identical errors show once.
+- Without AI set up, a pull request takes its title and description from its commits, and the app no longer says AI will write or resolve something it can't.
+- The checked-out branch is always on the map, whatever the filters.
+
 ### Fixed (App)
+
 - Show why Claude Code failed, such as a usage limit and when it resets, instead of its warning about a sign-in that ends soon.
+- A file in conflict shows its conflicts instead of an empty diff.
+- Lines of a commit message that start with `#`, such as "#42 fix login", are kept when a rebase, a merge, a cherry-pick or a revert goes on after its conflicts. Git takes them for comments and dropped them.
+- A cherry-pick, a revert or a merge started on a branch already stopped in one is refused. It used to give up the first one, with the conflicts already resolved in it.
+- On a phone, picking a branch from another screen scrolls the map to it, a file an agent names opens full screen, errors no longer cover the tabs, and the map's search field keeps its width.
 
 ## [0.50.2] - 2026-12-24
 

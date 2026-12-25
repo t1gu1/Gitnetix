@@ -11,12 +11,14 @@ import { showRun, useLocks, useRebasing } from "../lib/rebaseRuns";
 import { call, runTask, wtKey } from "../lib/tasks";
 import { openNewTicket } from "../lib/newTicket";
 import { copyToClipboard, toast } from "../lib/toast";
+import { undoAction } from "../lib/undo";
 import { publishName } from "./Publish";
 import { openPrOf } from "./PullRequests";
-import { startRebase } from "./RebaseRun";
+import { useAiResolves } from "./Conflicts";
+import { byHand, carryOn, clashToast, startRebase } from "./RebaseRun";
 import { childrenOf } from "./UpdateChildren";
 
-export type BranchDialog = "commit" | "merge" | "delete" | "rename" | "continue" | "reset" | "forcePush" | "publish" | "target" | "rebase" | "rebaseOnto" | "dropOnto" | "abortSwitch" | "abort" | "switchWip" | "pullWip" | "children";
+export type BranchDialog = "commit" | "resolve" | "merge" | "delete" | "rename" | "continue" | "reset" | "forcePush" | "publish" | "target" | "rebase" | "rebaseOnto" | "dropOnto" | "abortSwitch" | "abort" | "switchWip" | "pullWip" | "children";
 
 export interface BranchTarget {
   view: BranchView;
@@ -69,6 +71,7 @@ const work = (): Readonly<Record<string, string>> => ({
   "branches.publish": t("Publishing"),
   "workspace.rebase": t("Rebasing"),
   "workspace.rebaseContinue": t("Rebasing"),
+  "conflicts.continue": t("Continuing"),
 });
 
 // The texts naming the operation a checkout is stopped in: one whole sentence per operation, as the words around it
@@ -85,6 +88,8 @@ const finishFirstOn = (op: InProgress, branch: string) =>
 const inProgressHint = (op: InProgress) => ({ rebase: t("rebase in progress"), merge: t("merge in progress"), "cherry-pick": t("cherry-pick in progress"), revert: t("revert in progress") })[op];
 const abortLabel = (op?: InProgress | null) =>
   op ? { rebase: t("Abort rebase…"), merge: t("Abort merge…"), "cherry-pick": t("Abort cherry-pick…"), revert: t("Abort revert…") }[op] : t("Abort operation…");
+const carryOnLabel = (op?: InProgress | null) =>
+  op ? { rebase: t("Continue rebase"), merge: t("Finish merge"), "cherry-pick": t("Continue cherry-pick"), revert: t("Continue revert") }[op] : t("Continue");
 const abortedAndSwitched = (op: InProgress | null | undefined, branch: string) =>
   op
     ? {
@@ -152,18 +157,18 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
     patch: (qc, v) => patchOverview(qc, pid, v.branch, (b) => ({ ...b, upstreamBehind: 0 })),
     // Uncommitted changes in the way: ask whether they stay or wait in a stash.
     onError: (e, v) => {
-      if (!(e instanceof RpcError && e.code === "would_overwrite")) return false;
+      if (!(e instanceof RpcError && e.code === "would_overwrite")) return byHand(e, "branches.pull", v, pid, v.branch);
       openDialog("pullWip", v.branch);
       return true;
     },
   });
   const push = useAction<{ output: string }, { projectId: string; branch: string }>("workspace.push", { invalidate: inv, patch: (qc, v) => patchOverview(qc, pid, v.branch, pushed) });
   // The suggested reset: no dialog, the server refuses it if the branch has gained commits of its own since, and puts uncommitted changes back on top.
-  const reset = useAction<{ conflicts: string[] }, { projectId: string; branch: string; safe: boolean }>("branches.reset", {
+  const reset = useAction<{ conflicts: string[]; undo?: string | null }, { projectId: string; branch: string; safe: boolean }>("branches.reset", {
     invalidate: inv,
     patch: (qc, v) => patchOverview(qc, pid, v.branch, (b) => ({ ...b, upstreamAhead: 0, upstreamBehind: 0, upstreamRewritten: false })),
   });
-  const sync = useAction<MergeResult, { projectId: string; branch: string }>("branches.sync", { invalidate: inv });
+  const sync = useAction<MergeResult, { projectId: string; branch: string }>("branches.sync", { invalidate: inv, onError: (e, v) => byHand(e, "branches.sync", v, pid, v.branch) });
   const stash = useAction<unknown, { projectId: string; branch: string }>("branches.stash", {
     invalidate: inv,
     patch: (qc, v) => {
@@ -191,6 +196,7 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
   const { label } = useTagV(pid);
   // Changelog entries are written by the AI that writes release notes.
   const canChangelog = useAiOn("release") && hasChangelog;
+  const aiResolves = useAiResolves(pid);
   const move = useAction("branches.setParent", { invalidate: inv });
   const follow = useAction<RenameResult, { projectId: string; branch: string; name: string }>("branches.rename", { invalidate: [...inv, ["worktrees"], ["agents"]] });
   const [menu, setMenu] = useState<{ x: number; y: number; alignRight: boolean; t: BranchTarget } | null>(null);
@@ -224,7 +230,7 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
       {
         onSuccess: (r) =>
           r.conflicts.length
-            ? toast(tn(r.conflicts.length, "Switched to {branch} with {n} conflict: resolve them in the WIP files. The stash is kept.", "Switched to {branch} with {n} conflicts: resolve them in the WIP files. The stash is kept.", { branch: b }), "error")
+            ? clashToast(pid, b, tn(r.conflicts.length, "Switched to {branch} with {n} conflict: resolve them in the WIP files. The stash is kept.", "Switched to {branch} with {n} conflicts: resolve them in the WIP files. The stash is kept.", { branch: b }))
             : toast(wip === "carry" ? t("Switched to {branch}, your changes came along", { branch: b }) : t("Stashed your changes, switched to {branch}", { branch: b }), "ok"),
       },
     );
@@ -234,7 +240,7 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
       { projectId: pid, branch: b, wip },
       {
         onSuccess: (r) => {
-          if (r.conflicts.length) toast(tn(r.conflicts.length, "Pulled {branch} with {n} conflict: resolve them in the WIP files. The stash is kept.", "Pulled {branch} with {n} conflicts: resolve them in the WIP files. The stash is kept.", { branch: b }), "error");
+          if (r.conflicts.length) clashToast(pid, b, tn(r.conflicts.length, "Pulled {branch} with {n} conflict: resolve them in the WIP files. The stash is kept.", "Pulled {branch} with {n} conflicts: resolve them in the WIP files. The stash is kept.", { branch: b }));
           else toast(wip === "carry" ? t("Pulled {branch}, your changes are back on top", { branch: b }) : t("Stashed your changes, pulled {branch}", { branch: b }), "ok");
           // Git only stops a pull that brings commits: the branch moved.
           offerChildren(b);
@@ -400,7 +406,7 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
             { projectId: pid, branch: b, sha: bt.latestStash.sha, pop: true },
             {
               onSuccess: (r) =>
-                r.conflicts.length > 0 && toast(tn(r.conflicts.length, "Popped with {n} conflict: resolve them in the WIP files. The stash is kept.", "Popped with {n} conflicts: resolve them in the WIP files. The stash is kept."), "error"),
+                r.conflicts.length > 0 && clashToast(pid, b, tn(r.conflicts.length, "Popped with {n} conflict: resolve them in the WIP files. The stash is kept.", "Popped with {n} conflicts: resolve them in the WIP files. The stash is kept.")),
             },
           ),
       },
@@ -459,9 +465,13 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
           ? locked(b)
           : !v.behind
             ? t("{branch} already has everything in {parent}", { branch: b, parent })
-            : v.upstream
-              ? tn(v.behind, "Rebase {branch} onto the {n} new commit of {parent}, AI resolving the conflicts, then force push it", "Rebase {branch} onto the {n} new commits of {parent}, AI resolving the conflicts, then force push it", { branch: b, parent })
-              : tn(v.behind, "Rebase {branch} onto the {n} new commit of {parent}, AI resolving the conflicts", "Rebase {branch} onto the {n} new commits of {parent}, AI resolving the conflicts", { branch: b, parent }),
+            : !aiResolves.ai
+              ? v.upstream
+                ? tn(v.behind, "Rebase {branch} onto the {n} new commit of {parent}, then force push it", "Rebase {branch} onto the {n} new commits of {parent}, then force push it", { branch: b, parent })
+                : tn(v.behind, "Rebase {branch} onto the {n} new commit of {parent}", "Rebase {branch} onto the {n} new commits of {parent}", { branch: b, parent })
+              : v.upstream
+                ? tn(v.behind, "Rebase {branch} onto the {n} new commit of {parent}, AI resolving the conflicts, then force push it", "Rebase {branch} onto the {n} new commits of {parent}, AI resolving the conflicts, then force push it", { branch: b, parent })
+                : tn(v.behind, "Rebase {branch} onto the {n} new commit of {parent}, AI resolving the conflicts", "Rebase {branch} onto the {n} new commits of {parent}, AI resolving the conflicts", { branch: b, parent }),
         icon: "refresh",
         hint: v.protected ? t("protected") : v.behind ? `↓${v.behind}` : undefined,
         disabled: !bt.base || !v.behind || v.protected,
@@ -514,6 +524,22 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
         tip: t("AI resolves the conflicts with {parent} and carries the rebase through every commit", { parent }),
         icon: "sparkle",
         run: () => void startRebase(pid, b, { resume: true }),
+      },
+      resolve: {
+        id: "resolve",
+        label: t("Resolve by hand"),
+        short: t("Resolve"),
+        tip: t("Show the files of {branch} in conflict and choose what stays", { branch: b }),
+        icon: "edit",
+        run: () => openDialog("resolve", b),
+      },
+      carryOn: {
+        id: "carryOn",
+        label: carryOnLabel(v.inProgress),
+        short: v.inProgress === "merge" ? t("Finish merge") : t("Continue"),
+        tip: t("No conflict is left on {branch}", { branch: b }),
+        icon: "play",
+        run: () => v.inProgress && void carryOn(pid, b, v.inProgress),
       },
       progress: {
         id: "progress",
@@ -651,9 +677,12 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
     if (locks.has(v.name)) return [a.progress, "sep", a.copy];
     if (moving.has(v.name) || busy.has(v.name)) return [a.copy];
     const list: MenuItem[] = bt.extra?.length ? [...bt.extra, "sep"] : [];
-    // The conflict dialog carries a rebase on; other operations are finished from the WIP files.
-    if (v.conflict && v.inProgress === "rebase") list.push(a.conflicts);
-    if (v.inProgress) list.push(a.abort, "sep");
+    // AI carries a rebase through; the other operations, and uncommitted changes put back, are resolved by hand.
+    if (v.conflict && v.inProgress === "rebase" && aiResolves.ai) list.push(a.conflicts);
+    if (v.conflict) list.push(a.resolve);
+    else if (v.inProgress) list.push(a.carryOn);
+    if (v.inProgress) list.push(a.abort);
+    if (v.conflict || v.inProgress) list.push("sep");
     if (v.renamedTo) list.push(a.follow, "sep");
     if (!v.checkedOut) list.push(a.switch, a.worktree);
     else if (v.worktree) list.push(a.continue);
@@ -722,7 +751,9 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
     const v = bt.view;
     if (!v.exists) return a.delete;
     if (locks.has(v.name)) return a.progress;
-    if (v.conflict && v.inProgress === "rebase") return a.conflicts;
+    // AI only when the project leaves conflicts to it.
+    if (v.conflict) return v.inProgress === "rebase" && aiResolves.auto ? a.conflicts : a.resolve;
+    if (v.inProgress) return a.carryOn;
     // A rebased work branch: pulling would bring the old commits back, so suggest replacing origin's copy.
     const forcePush = v.role === "branch" && !v.protected && v.rewritten;
     // Origin moved on and the branch has no commits of its own: take origin's copy as is, uncommitted changes put back on top.
@@ -747,8 +778,8 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
             {
               onSuccess: (r) =>
                 r.conflicts.length
-                  ? toast(tn(r.conflicts.length, "Reset {branch} to {upstream} with {n} conflict: resolve them in the WIP files. The stash is kept.", "Reset {branch} to {upstream} with {n} conflicts: resolve them in the WIP files. The stash is kept.", { branch: v.name, upstream: v.upstream ?? "" }), "error")
-                  : toast(v.wip ? t("Reset {branch} to {upstream}, your changes are back on top", { branch: v.name, upstream: v.upstream ?? "" }) : t("Reset {branch} to {upstream}", { branch: v.name, upstream: v.upstream ?? "" }), "ok"),
+                  ? clashToast(pid, v.name, tn(r.conflicts.length, "Reset {branch} to {upstream} with {n} conflict: resolve them in the WIP files. The stash is kept.", "Reset {branch} to {upstream} with {n} conflicts: resolve them in the WIP files. The stash is kept.", { branch: v.name, upstream: v.upstream ?? "" }))
+                  : toast(v.wip ? t("Reset {branch} to {upstream}, your changes are back on top", { branch: v.name, upstream: v.upstream ?? "" }) : t("Reset {branch} to {upstream}", { branch: v.name, upstream: v.upstream ?? "" }), "ok", undefined, { action: undoAction(pid, r.undo) }),
             },
           ),
       };

@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode } from "react";
 
 import {
   deletedOverview,
@@ -19,6 +19,8 @@ import {
   useAutoFetch,
   useBlame,
   useBlobs,
+  useConfig,
+  useConflicts,
   useDiff,
   useFiles,
   useFilesProgress,
@@ -29,9 +31,10 @@ import {
   useSubmoduleFiles,
   useTagV,
   useWorktrees,
+  conflictsQuery,
 } from "../api/hooks";
 import { isLocal, revealPath, rpc } from "../api/transport";
-import type { AgentLimit, AgentSession, Blobs, BranchView, Commit, FileChange, FileCommit, Hunk, InProgress, LinePick, MergeResult, Overview, RenameResult, Stash } from "../api/types";
+import type { AgentLimit, AgentSession, Blobs, BranchView, Commit, Conflicts, FileChange, FileCommit, Hunk, InProgress, LinePick, MergeResult, Overview, RenameResult, Stash } from "../api/types";
 import { AgentInput, AgentLog, type Choice, type Upload } from "../components/AgentLog";
 import { AgentPicker, useAgentPick, type AgentPick } from "../components/AgentPicker";
 import { Avatar } from "../components/Avatar";
@@ -54,14 +57,18 @@ import { showRun, useLocks, useRebasing } from "../lib/rebaseRuns";
 import { useStoredChoice, useStoredFlag } from "../lib/stored";
 import { agentKey, branchKey, call, runTask, useHidden, wtKey } from "../lib/tasks";
 import { copyToClipboard, toast } from "../lib/toast";
+import { undoAction } from "../lib/undo";
 import { composing } from "../lib/keys";
+import { useWorkspaceAsk } from "../lib/workspaceAsk";
 import { AbortModal } from "./AbortModal";
 import { agentWords, BranchMap, BranchTags, lineageOf, lookItem, originOf, revealBranch, useAgentOf, useMapLayout, type AgentInfo, type FocusItem } from "./BranchMap";
 import { offersRebase, useBranchActions, useCommit, type BranchDialog, type BranchTarget } from "./BranchMenu";
-import { DeleteTagModal } from "./CommitMenu";
+import { AmendModal, DeleteTagModal, tipLocked } from "./CommitMenu";
+import { ConflictView, PausedBanner, useAiResolves } from "./Conflicts";
 import { Docs } from "./Docs";
 import { FileHistory } from "./FileHistory";
 import { FirstBranch } from "./FirstBranch";
+import { agentReady } from "./Onboarding";
 import { PublishModal } from "./Publish";
 import { startRebase } from "./RebaseRun";
 import { StashList } from "./StashList";
@@ -77,6 +84,8 @@ const HUGE_DIFF = 20_000;
 const BIG_FOLDER = 200;
 /** The phone layout, where the agent panel sits under the map (the reverse of the `.ws-body` row query in app.css). */
 const STACKED = "(max-width: 900px) and (pointer: coarse), (max-width: 480px)";
+/** The map with no room for a branch's files (`.map-files` in app.css): they show full screen. */
+const NO_MAP_FILES = "(max-width: 720px)";
 /** Window event sent when the phone's Branch map tab is tapped while already shown: the open agent panel folds to show the map. */
 export const SHOW_MAP = "gnx:show-map";
 /** The flat list draws this many files until "Show all". */
@@ -146,6 +155,7 @@ export function Workspace() {
   const actions = useBranchActions(pid, (kind, branch, onto) => {
     // Committing everything with no AI to write the message: the branch's uncommitted work, its message box open.
     if (kind === "commit") return openFocus(branch, "wip");
+    if (kind === "resolve") return void openConflicts(branch);
     // A worktree's branch ends the way its worktree session does: delete is "Cancel and Delete all", merge drops the worktree once merged.
     const wt = byName.get(branch)?.worktree;
     if (wt && kind === "merge") finish.merge({ projectId: pid, branch, cwd: wt }, true);
@@ -163,9 +173,6 @@ export function Workspace() {
   }, [termOpen]);
   const rebasing = useRebasing(pid);
   const locks = useLocks(pid);
-  // Asked to rebase or resolve, before AI has anything to say.
-  const startingRebase = usePendingBranches(["workspace.rebase", "workspace.rebaseContinue"], pid);
-
   const hidden = useHidden();
   // Branches a background action is deleting leave the map at the click; they come back if it fails.
   const o = useMemo(() => {
@@ -178,6 +185,10 @@ export function Workspace() {
   const layout = useMapLayout(focused ? o : undefined);
   const agentOf = useAgentOf(pid, o?.branches);
   const branch = nav.selectedBranch ?? o?.currentBranch ?? o?.defaultBranch ?? undefined;
+  const selected = useNow(branch);
+  // The file on screen, full screen or over the map: what a conflict's answer moves on from, unless the user left it by then.
+  const spot = focused ? `${branch} ${commit?.sha ?? stash?.sha ?? mode} ${file?.slice(2)}` : `map ${mapAt.branch} ${mapAt.file?.slice(2)}`;
+  const onScreen = useNow(spot);
   /** What a branch's actions merge into and rebase onto: its parent. Not for the default branch, even filed under a less
    * advanced trunk (main under prod); that trunk, the map's root, keeps the default branch. */
   const baseFor = (b: string) => {
@@ -244,18 +255,29 @@ export function Workspace() {
     setFocused(false);
   };
   // Set until the reset of the file and its history on a new branch or mode has run (see below).
-  const mapHistory = useRef<{ branch: string; mode: Mode }>(undefined);
+  const keepFile = useRef<{ branch: string; mode: Mode }>(undefined);
   /** The history of the map's open `file` of `b`, `path` in its `mode` list: `b` full screen, on commit `sha` if given. */
   const openMapHistory = (b: string, mode: Mode, file: string, path: string, sha?: string) => {
     openFocus(b, mode === "branch" ? "all" : mode);
     setFile(file);
     openFileLog(path, sha);
-    mapHistory.current = { branch: b, mode };
+    keepFile.current = { branch: b, mode };
   };
-  /** A file an agent on `b` names in a reply, open over the map. */
-  const openAgentFile = async (b: string, path: string) => {
+  /** File `path` of `b`, open over the map; full screen where the map has no room for it, or with `stay` when a branch already is. */
+  const openFile = async (b: string, path: string, stay = false) => {
     const at = await mapFileOf(pid, b, path);
     if (!at) return false;
+    // On another branch by now: the user stays there.
+    if (selected.current !== b) return true;
+    if ((focused && stay) || matchMedia(NO_MAP_FILES).matches) {
+      openFocus(b, at.mode === "branch" ? "all" : at.mode);
+      setFile(at.file);
+      setPane("code");
+      keepFile.current = { branch: b, mode: at.mode };
+      // The agent panel covers it on a phone, as it does the map.
+      if (matchMedia(STACKED).matches) setTermOpen(false, false);
+      return true;
+    }
     closeFocus();
     // On a phone the open agent panel covers the map, so it folds to show the file. Not saved, like foldAgent.
     if (matchMedia(STACKED).matches) setTermOpen(false, false);
@@ -264,6 +286,25 @@ export function Workspace() {
     if (at.mode !== "wip") setMapFiles(b);
     setMapAt({ branch: b, ...at });
     return true;
+  };
+  /** Conflicted file `path` of `b` full screen; none: the first one, which the view shows by itself. */
+  const focusConflict = (b: string, path?: string) => {
+    openFocus(b, "wip");
+    setFile(path && conflictKey(path));
+    setPane("code");
+    keepFile.current = { branch: b, mode: "wip" };
+  };
+  /** `b`'s files in conflict, to resolve by hand, `path` or the first one open: over the map, or full screen when a branch already is or the map has no room. */
+  const openConflicts = async (b: string, path?: string) => {
+    if (focused || matchMedia(NO_MAP_FILES).matches) return focusConflict(b, path);
+    if (matchMedia(STACKED).matches) setTermOpen(false, false);
+    nav.selectBranch(b);
+    const files = (await queryClient.fetchQuery({ ...conflictsQuery(pid, b), staleTime: 0 }).catch(() => undefined))?.files ?? [];
+    const first = files.find((f) => f === path) ?? files[0];
+    // On another branch by now: the user stays there.
+    if (selected.current !== b) return;
+    if (first) setMapAt({ branch: b, mode: "wip", file: conflictKey(first) });
+    else openFocus(b, "wip");
   };
   /** `b` = the stashes made on that branch, none = every stash. */
   const openStashes = (b?: string) => {
@@ -306,13 +347,18 @@ export function Workspace() {
   // The files in the order the list shows them, for [ and ].
   const listed = useMemo(() => fileOrder(list, asTree), [list, asTree]);
   const picked = list.find((f) => fileKey(f) === file);
+  // On a phone a conflict scrolls with what is over it: another file starts from the top.
+  const codePane = useRef<HTMLElement>(null);
+  useEffect(() => {
+    codePane.current?.scrollTo(0, 0);
+  }, [file]);
   // Until a file is picked, the focus view shows the first one: in the project's files, a changed one, else the README.
   const current =
     picked ??
     (focused && !file
       ? mode === "project" && !stash
         ? (listed.find((f) => f.status !== " ") ?? listed.find((f) => /^readme\.md$/i.test(f.path)) ?? listed[0])
-        : listed[0]
+        : ((isWip && listed.find((f) => f.status === "C")) || listed[0])
       : undefined);
   const fileAt = current ? listed.indexOf(current) : -1;
   // The diff shows the commit picked in a file's history, else the file picked in the list.
@@ -323,17 +369,19 @@ export function Workspace() {
   // Project view lists untouched files too: those show as the plain file, no diff.
   const unchanged = mode === "project" && !shownCommit && !shownStash && shown?.status === " ";
   const markdown = MARKDOWN.test(shown?.path ?? "");
+  // A file in conflict shows its conflicts to resolve, not a diff.
+  const conflicted = isWip && checkedOut && !logged && current?.status === "C";
   // The file whose large diff the user asked to see anyway. One with a huge known line count isn't even fetched before that.
   const [anyway, setAnyway] = useState<string>();
   const forced = !!shown && anyway === fileKey(shown);
   const changedLines = shown ? shown.additions + shown.deletions : 0;
   const huge = !forced && changedLines > HUGE_DIFF;
   const showAnyway = () => shown && setAnyway(fileKey(shown));
-  const diff = useDiff(pid, branch, mode, unchanged || huge ? undefined : shown?.path, shown?.staged, shownCommit, shownStash, diffMode === "full", logged?.from);
+  const diff = useDiff(pid, branch, mode, unchanged || huge || conflicted ? undefined : shown?.path, shown?.staged, shownCommit, shownStash, diffMode === "full", logged?.from);
   const svg = /\.svg$/i.test(shown?.path ?? "");
   // An SVG is text too: its Code view drops the image preview and shows it like any other file.
-  const image = isImage(shown?.path) && !(svg && svgCode);
-  const blobs = useBlobs(pid, branch, mode, shown?.path, shown?.staged, shownCommit, shownStash, image || unchanged || markdown);
+  const image = isImage(shown?.path) && !(svg && svgCode) && !conflicted;
+  const blobs = useBlobs(pid, branch, mode, shown?.path, shown?.staged, shownCommit, shownStash, (image || unchanged || markdown) && !conflicted);
   const text = useMemo(() => !image && decodeText(blobs.data?.new ?? blobs.data?.old), [blobs.data, image]);
   // Memoized: a new array would re-render every row and re-measure the heatmap.
   const raw = useMemo<Hunk[] | undefined>(
@@ -347,7 +395,7 @@ export function Workspace() {
   // A blamed line's author opens its commit in the file's history.
   const canBlame = !!shown && !image && !shownStash && !binary && !diff.isLoading && !submodule && blameFor === fileKey(shown);
   const blame = useDiffBlame(pid, branch, mode, canBlame ? shown : undefined, diff.data, shownCommit, logged?.from, (sha) => openFileLog(fileLog ?? shown?.path ?? "", sha));
-  const showPreview = markdown && preview && shown !== undefined && typeof text === "string";
+  const showPreview = markdown && preview && shown !== undefined && !conflicted && typeof text === "string";
   const staging = useLineStaging(pid, mode === "wip" && !commit && !stash && checkedOut ? branch : undefined, shown, !!(o?.inProgress || view?.inProgress));
   const [discarding, setDiscarding] = useState<{ staged: boolean; paths: string[] } | null>(null);
   // The main checkout has no worktree path: it lives at the project's own path.
@@ -391,19 +439,30 @@ export function Workspace() {
   };
 
   useEffect(() => {
-    // Unless the map's file asked for its history (openMapHistory): that history is for this branch and mode.
-    const next = mapHistory.current;
-    mapHistory.current = undefined;
+    // Unless that file was just opened (openFile), or its history (openMapHistory): they are of this branch and mode.
+    const next = keepFile.current;
+    keepFile.current = undefined;
     if (next && next.branch === branch && next.mode === mode && !commit && !stash) return;
     setFile(undefined);
     closeFileLog();
   }, [branch, mode, commit, stash]);
-  // A file history asked from another page (historyLater), once this project's Workspace shows; after the reset above.
-  useEffect(() => {
-    const h = historyNext.get(pid);
-    if (!h) return;
-    historyNext.delete(pid);
-    openMapHistory(h.branch, h.mode, h.file, h.path, h.sha);
+  // Asked from a toast or another page (askWorkspace); after the reset above.
+  useWorkspaceAsk(pid, (a) => {
+    // Nothing keeps it out of sight: a filter, the docs, the agent panel on a phone (not saved, like foldAgent).
+    revealBranch(pid, a.branch);
+    setDocsOf(undefined);
+    if (matchMedia(STACKED).matches) setTermOpen(false, false);
+    if (a.show === "history") openMapHistory(a.branch, a.mode, a.file, a.path, a.sha);
+    else if (a.show === "conflicts") void openConflicts(a.branch, a.path);
+    else if (a.show === "file")
+      openFile(a.branch, a.path, true).then(
+        (there) => there || toast(t("{path} is no longer on {branch}", { path: a.path, branch: labelOf(a.branch) })),
+        (e: Error) => toast(e.message, "error"),
+      );
+    else {
+      closeFocus();
+      setMapAt({ branch: a.branch });
+    }
   });
   // A WIP file whose last lines on its side were staged (or unstaged) lives on the other side now: follow it there.
   useEffect(() => {
@@ -454,13 +513,10 @@ export function Workspace() {
   /** The rebase, merge, cherry-pick or revert `b`'s checkout is stopped in the middle of. */
   const opOf = (b: string) => byName.get(b)?.inProgress ?? (b === o?.currentBranch ? o?.inProgress : null) ?? null;
   const op = branch ? opOf(branch) : null;
-  // The main checkout's conflicts; another checkout's aren't counted.
-  const opConflicts = branch === o?.currentBranch ? (o?.conflicts.length ?? 0) : 0;
   // AI carrying the branch's rebase through: its files stay as they are until it is done.
   const running = branch ? rebasing.get(branch) : undefined;
   // The branch another one is being rebased onto: locked as well, so what it replays onto stays put.
   const held = branch && !running ? locks.get(branch) : undefined;
-  const starting = !!branch && startingRebase.includes(branch);
   /** Where `b` is being replayed: the checked-out branch's paused rebase may go elsewhere than its target. */
   const rebasingOnto = (b: string) => labelOf(b === o?.currentBranch && o?.rebaseOnto ? o.rebaseOnto : baseFor(b));
 
@@ -599,8 +655,6 @@ export function Workspace() {
               : unchanged
                 ? t("unchanged on this branch")
                 : t("changed on this branch");
-  const paused = op && branch ? pausedOp(op, branch, opConflicts, !!view?.conflict, <span className="mono">{rebasingOnto(branch)}</span>) : undefined;
-
   return (
     <>
       <KeepWipCount pid={pid} branch={o?.currentBranch ?? undefined} />
@@ -666,7 +720,7 @@ export function Workspace() {
                               ? t("cherry-pick stopped on a conflict")
                               : op === "revert"
                                 ? t("revert stopped on a conflict")
-                                : t("operation stopped on a conflict")}
+                                : t("conflicts to resolve")}
                       </span>
                     )}
                     {agent &&
@@ -750,9 +804,9 @@ export function Workspace() {
                         mode={m.mode}
                         file={file}
                         startPreview={m.preview}
-                        onPick={(f) => setMapAt({ branch: b.name, mode: m.mode, file: fileKey(f) })}
+                        onPick={(f) => onScreen.current === spot && setMapAt({ branch: b.name, mode: m.mode, file: fileKey(f) })}
                         onHistory={(path, sha) => openMapHistory(b.name, m.mode, file, path, sha)}
-                        onClose={() => setMapAt({ branch: b.name, mode: m.mode })}
+                        onClose={() => onScreen.current === spot && setMapAt({ branch: b.name, mode: m.mode })}
                       />
                     )
                   );
@@ -908,6 +962,7 @@ export function Workspace() {
                             branch={branch}
                             enabled={checkedOut && !running && !held}
                             locked={running ? t("AI is rebasing this branch") : held ? t("Locked while AI rebases a branch onto this one") : undefined}
+                            stopped={!!op || !!view?.conflict}
                             staged={stagedCount}
                             changed={wipCount}
                           />
@@ -916,7 +971,7 @@ export function Workspace() {
                     )}
                   </aside>
                   <Resizer pane={railW} label={t("Resize the files panel")} />
-                  <section aria-label={t("Code")} className="focus-code" data-pane data-active={pane === "code"}>
+                  <section ref={codePane} aria-label={t("Code")} className="focus-code" data-pane data-active={pane === "code"}>
                     {eyebrow && (
                       <div className="code-top">
                         <div className="code-title">
@@ -956,23 +1011,8 @@ export function Workspace() {
                         </button>
                       </div>
                     ) : (
-                      paused &&
-                      branch && (
-                        <div className={`code-banner ${opConflicts || view?.conflict ? "c-del" : "c-warn"}`}>
-                          <Icon name="alert" size={13} />
-                          <span className="grow">{paused.text}</span>
-                          <button className="btn btn-sm" disabled={starting} data-tip={paused.tip} onClick={() => setDialog({ kind: "abort", branch })}>
-                            <Icon name="undo" size={12} />
-                            {paused.abort}
-                          </button>
-                          {op === "rebase" && (
-                            <button className="btn btn-primary btn-sm" disabled={starting} data-tip={t("AI resolves every conflict and carries the rebase through every commit")} onClick={() => void startRebase(pid, branch, { resume: true })}>
-                              {starting ? <span className="spinner" /> : <Icon name="sparkle" size={12} />}
-                              {t("Resolve with AI")}
-                            </button>
-                          )}
-                        </div>
-                      )
+                      op &&
+                      branch && <PausedBanner pid={pid} branch={branch} op={op} away={!conflicted} onNext={(path) => onScreen.current === spot && focusConflict(branch, path)} />
                     )}
                     <div className="code-file">
                       {shown ? (
@@ -1003,7 +1043,7 @@ export function Workspace() {
                           </button>
                         </span>
                       )}
-                      {shown && (
+                      {shown && !conflicted && (
                         <FileModes
                           path={shown.path}
                           blobs={blobs.data}
@@ -1033,7 +1073,10 @@ export function Workspace() {
                     </div>
                     {/* Over the diff, not in it: the diff pane fills .diff. */}
                     {mode === "wip" && !commit && !stash && checkedOut && branch && shown && changedInside(submodule) && <SubmoduleCommit key={shown.path} pid={pid} branch={branch} path={shown.path} />}
-                    {/* Blame loads once the pointer is over the file's lines. */}
+                    {conflicted && branch && shown ? (
+                      <ConflictView pid={pid} branch={branch} path={shown.path} locked={running || held ? t("Locked while AI rebases") : undefined} onNext={(path) => onScreen.current === spot && setFile(conflictKey(path))} />
+                    ) : (
+                    /* Blame loads once the pointer is over the file's lines. */
                     <div className="diff" onPointerOver={() => shown && blameFor !== fileKey(shown) && setBlameFor(fileKey(shown))}>
                       {(diff.isLoading || (unchanged && blobs.isLoading)) && shown && <Loading />}
                       {diff.error && <div style={{ padding: 16 }}><ErrorBox error={diff.error} /></div>}
@@ -1064,6 +1107,7 @@ export function Workspace() {
                         </div>
                       )}
                     </div>
+                    )}
                     <div className="code-foot">
                       <span><kbd>[</kbd><kbd>]</kbd>{t("previous and next file")}</span>
                       <span><kbd>S</kbd>{t("split or unified")}</span>
@@ -1082,7 +1126,7 @@ export function Workspace() {
               open={termOpen}
               setOpen={setTermOpen}
               onCloseWorktree={setClosingSession}
-              onOpenFile={openAgentFile}
+              onOpenFile={openFile}
             />
           </div>
         </main>
@@ -1218,41 +1262,6 @@ export function Workspace() {
   );
 }
 
-/** The banner of `op`, paused in `branch`'s checkout, and its Abort button: whole sentences per operation, which each language
- *  words its own way. `conflicts`: how many the main checkout counts; `conflicted`: there are some; `onto`: where a rebase goes. */
-function pausedOp(op: InProgress, branch: string, conflicts: number, conflicted: boolean, onto: ReactNode) {
-  switch (op) {
-    case "rebase":
-      return {
-        text: conflicts
-          ? withNodes(tn(conflicts, "The rebase onto {base} stopped on {n} conflict.", "The rebase onto {base} stopped on {n} conflicts."), { base: onto })
-          : conflicted
-            ? tx("The rebase onto {base} stopped on conflicts.", { base: onto })
-            : tx("The rebase onto {base} is paused.", { base: onto }),
-        tip: t("Put {branch} back to where it was before the rebase", { branch }),
-        abort: t("Abort rebase"),
-      };
-    case "merge":
-      return {
-        text: conflicts ? tn(conflicts, "The merge stopped on {n} conflict.", "The merge stopped on {n} conflicts.") : conflicted ? t("The merge stopped on conflicts.") : t("The merge is paused."),
-        tip: t("Put {branch} back to where it was before the merge", { branch }),
-        abort: t("Abort merge"),
-      };
-    case "cherry-pick":
-      return {
-        text: conflicts ? tn(conflicts, "The cherry-pick stopped on {n} conflict.", "The cherry-pick stopped on {n} conflicts.") : conflicted ? t("The cherry-pick stopped on conflicts.") : t("The cherry-pick is paused."),
-        tip: t("Put {branch} back to where it was before the cherry-pick", { branch }),
-        abort: t("Abort cherry-pick"),
-      };
-    case "revert":
-      return {
-        text: conflicts ? tn(conflicts, "The revert stopped on {n} conflict.", "The revert stopped on {n} conflicts.") : conflicted ? t("The revert stopped on conflicts.") : t("The revert is paused."),
-        tip: t("Put {branch} back to where it was before the revert", { branch }),
-        abort: t("Abort revert"),
-      };
-  }
-}
-
 function synthetic(name: string, checkedOut: boolean): BranchView {
   return {
     name,
@@ -1283,10 +1292,22 @@ function synthetic(name: string, checkedOut: boolean): BranchView {
   };
 }
 
+/** `value` as it is on screen now, none once this left it: for an answer that comes back after the user moved on. */
+export function useNow<T>(value: T) {
+  const now = useRef<T>(undefined);
+  useLayoutEffect(() => {
+    now.current = value;
+    return () => void (now.current = undefined);
+  }, [value]);
+  return now;
+}
+
 /** WIP files appear once per side, so the side is part of the identity. */
-export function fileKey(f: FileChange) {
+export function fileKey(f: Pick<FileChange, "path" | "staged">) {
   return f.staged === undefined ? f.path : `${f.staged ? "s" : "u"}:${f.path}`;
 }
+/** A file in conflict, in the WIP list: always on the unstaged side. */
+export const conflictKey = (path: string) => fileKey({ path, staged: false });
 
 function WipList({
   pid,
@@ -1789,6 +1810,7 @@ function MapFiles({
           branch={b.name}
           enabled={!locked}
           locked={locked}
+          stopped={!!b.inProgress || b.conflict}
           staged={list.filter((f) => f.staged).length}
           changed={new Set(list.map((f) => f.path)).size}
         />
@@ -1798,15 +1820,6 @@ function MapFiles({
       )}
     </section>
   );
-}
-
-type HistoryAsk = { branch: string; mode: Mode; file: string; path: string; sha?: string };
-/** Per project, a MapDiff file's history to open once its Workspace shows. */
-const historyNext = new Map<string, HistoryAsk>();
-/** From a page with no focus view (Worktrees): `h.file` of `h.branch` in its `h.mode` list, full screen in project `pid`'s
- *  Workspace with `h.path`'s history beside it, on commit `h.sha` if given. The caller then goes to that Workspace. */
-export function historyLater(pid: string, h: HistoryAsk) {
-  historyNext.set(pid, h);
 }
 
 /** Where `path` of `branch` opens in MapDiff: its uncommitted change, else the project's file (with the branch's changes,
@@ -1820,6 +1833,9 @@ export async function mapFileOf(pid: string, branch: string, path: string): Prom
   if (wip.length) return { mode: "wip", file: fileKey(wip.find((f) => !f.staged) ?? wip[0]), preview };
   return (await list("project")).some((f) => f.path === path) ? { mode: "project", file: path, preview } : null;
 }
+
+/** Conflicted file `path`, as the WIP list has it. */
+const inConflict = (path: string): FileChange => ({ path, status: "C", additions: 0, deletions: 0, staged: false });
 
 /** A file of the map's files panel, floating over the map. [ and ] go through the list, S switches split and unified,
  *  Esc or the close button puts it away. */
@@ -1839,6 +1855,7 @@ export function MapDiff({
   file: string;
   /** A Markdown file opened from a link: it starts on Preview. */
   startPreview?: boolean;
+  /** Another file to show. It and `onClose` may come from an answer that took its time: nothing to do once the user left `file`. */
   onPick: (f: FileChange) => void;
   /** Opens `path`'s history, on commit `sha` if given. None: no History button and no blame (nowhere to show it). */
   onHistory?: (path: string, sha?: string) => void;
@@ -1862,11 +1879,13 @@ export function MapDiff({
   const root = useCheckoutPath(pid, branch);
   const lines = f ? f.additions + f.deletions : 0;
   const huge = !forced && lines > HUGE_DIFF;
-  const image = isImage(f?.path) && !(/\.svg$/i.test(f?.path ?? "") && svgCode);
-  const markdown = MARKDOWN.test(f?.path ?? "");
+  // In conflict, it shows its conflicts to resolve, not a diff.
+  const conflicted = mode === "wip" && f?.status === "C";
+  const image = isImage(f?.path) && !(/\.svg$/i.test(f?.path ?? "") && svgCode) && !conflicted;
+  const markdown = MARKDOWN.test(f?.path ?? "") && !conflicted;
   // Project lists untouched files too: those show as the plain file, no diff.
   const unchanged = f?.status === " ";
-  const diff = useDiff(pid, branch, mode, f && !huge && !image && !unchanged ? f.path : undefined, f?.staged, undefined, undefined, diffMode === "full");
+  const diff = useDiff(pid, branch, mode, f && !huge && !image && !unchanged && !conflicted ? f.path : undefined, f?.staged, undefined, undefined, diffMode === "full");
   const blobs = useBlobs(pid, branch, mode, f?.path, f?.staged, undefined, undefined, image || unchanged || markdown);
   const text = useMemo(() => !image && decodeText(blobs.data?.new ?? blobs.data?.old), [blobs.data, image]);
   const showPreview = markdown && preview && f !== undefined && typeof text === "string";
@@ -1875,7 +1894,11 @@ export function MapDiff({
     [unchanged, text],
   );
   const ov = useOverview(pid).data;
-  const staging = useLineStaging(pid, mode === "wip" ? branch : undefined, f, !!ov?.inProgress || !!ov?.branches.find((x) => x.name === branch)?.inProgress);
+  const view = ov?.branches.find((x) => x.name === branch);
+  const op = view?.inProgress ?? (branch === ov?.currentBranch ? ov?.inProgress : null);
+  // Carried through by AI, or what AI rebases another branch onto.
+  const locked = useLocks(pid).has(branch);
+  const staging = useLineStaging(pid, mode === "wip" ? branch : undefined, f, !!ov?.inProgress || !!view?.inProgress);
   // Like the code view's: loads once the pointer reaches the lines.
   const [blameFor, setBlameFor] = useState<string>();
   const binary = unchanged ? text === null : diff.data?.length === 0 && f?.status !== "R";
@@ -1941,7 +1964,7 @@ export function MapDiff({
               </button>
             </span>
           )}
-          {f && <FileModes path={f.path} blobs={blobs.data} image={image} unchanged={unchanged} {...{ imageMode, setImageMode, diffMode, setDiffMode, preview, setPreview, setSvgCode }} />}
+          {f && !conflicted && <FileModes path={f.path} blobs={blobs.data} image={image} unchanged={unchanged} {...{ imageMode, setImageMode, diffMode, setDiffMode, preview, setPreview, setSvgCode }} />}
           {f && <RevealFile root={f.status === "D" ? undefined : root} path={f.path} />}
           {f && onHistory && (
             <button className="btn btn-sm" aria-label={t("File history")} data-tip={t("Commits that changed this file")} onClick={() => onHistory(f.path)}>
@@ -1954,7 +1977,13 @@ export function MapDiff({
           <Icon name="close" size={12} />
         </button>
       </div>
+      {mode === "wip" && op && !locked && (
+        <PausedBanner pid={pid} branch={branch} op={op} away={!conflicted} onNext={(path) => onPick(inConflict(path))} onDone={onClose} />
+      )}
       {mode === "wip" && f && changedInside(submodule) && <SubmoduleCommit key={f.path} pid={pid} branch={branch} path={f.path} />}
+      {conflicted ? (
+        <ConflictView pid={pid} branch={branch} path={f.path} locked={locked ? t("Locked while AI rebases") : undefined} onNext={(path) => onPick(inConflict(path))} />
+      ) : (
       <div className="diff" onPointerOver={() => blameFor !== file && setBlameFor(file)}>
         {(diff.isLoading || blobs.isLoading) && <Loading />}
         {diff.error && <div style={{ padding: 16 }}><ErrorBox error={diff.error} /></div>}
@@ -1975,6 +2004,7 @@ export function MapDiff({
           </div>
         ) : null}
       </div>
+      )}
     </section>
   );
 }
@@ -2095,6 +2125,7 @@ export function MergeModal({
 }) {
   // The options picked last time, saved with the project.
   const { merge: opts, setMerge: set } = useProjectPrefs(pid);
+  const aiResolves = useAiResolves(pid).auto;
   const [base, setBase] = useState(defaultBase);
   const [pick, setPick] = useState<{ x: number; y: number } | null>(null);
   const nav = useNav();
@@ -2247,7 +2278,7 @@ export function MergeModal({
       <div className="m-row">
         <span>{t("Conflicts")}</span>
         <p className="m-text">
-          {opts.resolveConflicts ? t("AI resolves them, which can take a few minutes. If it can't, nothing changes.") : tx("Nothing changes: rebase onto {branch} and resolve first.", { branch: <span className="mono">{base}</span> })}
+          {aiResolves ? t("AI resolves them, which can take a few minutes. If it can't, nothing changes.") : tx("Nothing changes: rebase onto {branch} and resolve first.", { branch: <span className="mono">{base}</span> })}
         </p>
       </div>
     </>
@@ -2371,7 +2402,7 @@ function ResetBranchModal({ pid, view, onClose }: { pid: string; view: BranchVie
     <Modal
       title={t("Reset to origin")}
       route={<Route from={branch} to={upstream} label={t("moves to")} />}
-      hint={t("This cannot be undone.")}
+      hint={t("You can undo it for 30 days.")}
       onClose={onClose}
       footer={
         <>
@@ -2397,7 +2428,7 @@ function ResetBranchModal({ pid, view, onClose }: { pid: string; view: BranchVie
               : tn(view.upstreamAhead, "The {n} local commit not on origin is dropped.", "The {n} local commits not on origin are dropped.")}
           </>
         )}
-        {view.checkedOut && view.wip > 0 && <> {tn(view.wip, "Uncommitted changes in its checkout are lost ({n} file).", "Uncommitted changes in its checkout are lost ({n} files).")}</>}
+        {view.checkedOut && view.wip > 0 && <> {tn(view.wip, "Uncommitted changes in its checkout are dropped too ({n} file).", "Uncommitted changes in its checkout are dropped too ({n} files).")}</>}
       </p>
       {reset.error && <ErrorBox error={reset.error} />}
     </Modal>
@@ -2592,6 +2623,7 @@ function BranchPicker({ choices, labelOf, picked, onPick }: { choices: BranchVie
 
 /** Asked right after `branch` got a new target: replay it on top of that target now? */
 function RebaseOntoModal({ pid, branch, onto, onClose }: { pid: string; branch: string; onto: string; onClose: () => void }) {
+  const { auto } = useAiResolves(pid);
   return (
     <Modal
       title={t("Rebase onto the new target?")}
@@ -2608,7 +2640,10 @@ function RebaseOntoModal({ pid, branch, onto, onClose }: { pid: string; branch: 
         </>
       }
     >
-      <p className="muted" style={{ margin: 0 }}>{t("Replays the commits of {branch} on top of {onto}, AI resolving the conflicts on the way.", { branch, onto })} {t("Already pushed: it then needs a force push.")}</p>
+      <p className="muted" style={{ margin: 0 }}>
+        {auto ? t("Replays the commits of {branch} on top of {onto}, AI resolving the conflicts on the way.", { branch, onto }) : <>{t("Replays the commits of {branch} on top of {onto}.", { branch, onto })} {t("On a conflict, the rebase stops for you to resolve it by hand.")}</>}{" "}
+        {t("Already pushed: it then needs a force push.")}
+      </p>
     </Modal>
   );
 }
@@ -2620,6 +2655,7 @@ function RebaseOntoBranchModal({ pid, branch, onto, retarget, branches, defaultB
   const [picked, setPicked] = useState<string | null>(onto ?? null);
   const [push, setPush] = useState(true);
   const [move, setMove] = useState(!!retarget);
+  const { ai } = useAiResolves(pid);
   const choices = useMemo(() => branches.filter((b) => b.exists && b.name !== branch), [branches, branch]);
   const view = branches.find((b) => b.name === branch);
   const parent = view?.parent;
@@ -2636,15 +2672,7 @@ function RebaseOntoBranchModal({ pid, branch, onto, retarget, branches, defaultB
   const canMove = !!retarget && !!picked && picked !== parent;
   const go = async (target: string) => {
     onClose();
-    // The target first: a rebase that stops on conflicts still ends up on it once they are resolved.
-    if (canMove && move) {
-      const ok = await call("branches.setParent", { projectId: pid, branch, parent: target }).then(
-        () => true,
-        (e: Error) => (toast(t("{branch} could not target {target}: {error}", { branch: name, target: nameOf(target), error: e.message }), "error"), false),
-      );
-      if (!ok) return;
-    }
-    const r = await startRebase(pid, branch, { onto: target, resolve: true });
+    const r = await startRebase(pid, branch, { onto: target, target: canMove && move, resolve: true });
     // Stopped on conflicts, or aborted: nothing moved for good yet.
     if (!r || r.aborted || r.conflicts.length) return;
     if (pushing && upstream) {
@@ -2674,8 +2702,10 @@ function RebaseOntoBranchModal({ pid, branch, onto, retarget, branches, defaultB
     >
       {!onto && <BranchPicker choices={choices} labelOf={labelOf} picked={picked} onPick={setPicked} />}
       <p className="muted" style={{ margin: 0 }}>
-        {to ? t("Replays the commits of {branch} on top of {onto}, AI resolving the conflicts on the way.", { branch: name, onto: to }) : t("Replays the commits of {branch} on top of the branch picked, AI resolving the conflicts on the way.", { branch: name })}
-        {!view?.checkedOut && <> {t("If AI can't resolve a conflict, the branch goes back as it was.")}</>}
+        {ai
+          ? to ? t("Replays the commits of {branch} on top of {onto}, AI resolving the conflicts on the way.", { branch: name, onto: to }) : t("Replays the commits of {branch} on top of the branch picked, AI resolving the conflicts on the way.", { branch: name })
+          : to ? t("Replays the commits of {branch} on top of {onto}.", { branch: name, onto: to }) : t("Replays the commits of {branch} on top of the branch picked.", { branch: name })}
+        {!view?.checkedOut ? <> {ai ? t("If AI can't resolve a conflict, the branch goes back as it was.") : t("On a conflict, the branch goes back as it was.")}</> : !ai && <> {t("On a conflict, the rebase stops for you to resolve it by hand.")}</>}
         {canMove && move ? <> {t("{branch} then targets {onto}.", { branch: name, onto: to ?? "" })}</> : stacks ? <> {t("{branch} then sits under {onto}.", { branch: name, onto: to ?? "" })}</> : parent && <> {t("{branch} keeps targeting {onto}.", { branch: name, onto: labelOf(parent) })}</>}
         {upstream && <> {locked ? t("The git host protects it: origin keeps its own copy.") : pushing ? t("Then it is force pushed: anyone with work on it rebases it too. Origin refuses it if it has commits {branch} never had.", { branch: name }) : t("Already pushed: it then needs a force push.")}</>}
       </p>
@@ -2712,7 +2742,8 @@ export function DiscardWorktreeModal({ branch, path, onClose, onConfirm }: { bra
       }
     >
       <p style={{ margin: 0, lineHeight: 1.55 }}>
-        {tx("The agent stops and the worktree at {path} is deleted with its uncommitted changes, then the local branch {branch}, even unmerged. The branch on origin is kept.", { path: <span className="mono">{path}</span>, branch: <span className="mono">{branch}</span> })}
+        {tx("The agent stops and the worktree at {path} is deleted with its uncommitted changes, then the local branch {branch}, even unmerged. The branch on origin is kept.", { path: <span className="mono">{path}</span>, branch: <span className="mono">{branch}</span> })}{" "}
+        {t("You can undo the deletion of the branch for 30 days, but the uncommitted changes are lost.")}
       </p>
     </Modal>
   );
@@ -2911,10 +2942,12 @@ function DeleteBranchModal({
           await settle(queryClient, [["overview", pid]], () => queryClient.setQueryData<Overview>(["overview", pid], (o) => o && switchedOverview(o, base)));
           say(t("Deleting {branch}…", { branch }));
         }
-        await call("branches.delete", { projectId: pid, branch, force, remote: onOrigin });
+        const r = await call<{ undo?: string | null }>("branches.delete", { projectId: pid, branch, force, remote: onOrigin });
         await droppedBranch(queryClient, pid, branch, onOrigin);
+        return r;
       },
       done: () => t("Deleted {branch}", { branch }),
+      action: (r) => undoAction(pid, r.undo),
     });
   };
   const names = { branch: <span className="mono">{branch}</span>, base: <span className="mono">{base}</span>, worktree: <span className="mono">{worktree}</span>, remote: <span className="mono">origin/{branch}</span> };
@@ -2923,7 +2956,7 @@ function DeleteBranchModal({
       title={t("Delete branch")}
       route={base ? <Route from={base} to={branch} lose /> : undefined}
       sub={base ? undefined : <span className="mono">{branch}</span>}
-      hint={t("This cannot be undone.")}
+      hint={exists ? t("You can undo it for 30 days.") : t("This cannot be undone.")}
       onClose={onClose}
       footer={
         <>
@@ -2976,7 +3009,7 @@ function DeleteBranchModal({
           )}
           <label className="check">
             <input type="checkbox" checked={force} onChange={() => setForce(!force)} />
-            <span>{tx("Delete even if not merged into {base} (its commits are lost)", names)}</span>
+            <span>{tx("Delete even if not merged into {base}", names)}</span>
           </label>
         </>
       ) : (
@@ -3120,8 +3153,20 @@ function BehindCleanupModal({
 
 const MSG_OPEN_KEY = "gitnetix.commitMessageOpen";
 
-/** `locked`: why nothing gets committed for now (AI rebasing the branch, or a branch onto it). */
-function CommitBox({ pid, branch, enabled, locked, staged, changed }: { pid: string; branch: string; enabled: boolean; locked?: string; staged: number; changed: number }) {
+/** Why a commit waits: conflicts are left, or the operation makes the commit itself, with the message it has. */
+const commitLater = (c: Conflicts) =>
+  c.files.length
+    ? t("Resolve the conflicts first")
+    : !c.resolved.length || !c.op || c.op === "merge"
+      ? undefined
+      : { rebase: t("Continue the rebase to commit this"), "cherry-pick": t("Continue the cherry-pick to commit this"), revert: t("Continue the revert to commit this") }[c.op];
+
+/** `locked`: why nothing gets committed for now (AI rebasing the branch, or a branch onto it). `stopped`: its checkout is in the
+ *  middle of a rebase, a merge or the like, or has conflicts. */
+function CommitBox({ pid, branch, enabled: free, locked: why, stopped, staged, changed }: { pid: string; branch: string; enabled: boolean; locked?: string; stopped: boolean; staged: number; changed: number }) {
+  const conflicts = useConflicts(pid, stopped ? branch : undefined).data;
+  const locked = why ?? (conflicts && commitLater(conflicts));
+  const enabled = free && !locked;
   const [summary, setSummary] = useState("");
   const [body, setBody] = useState("");
   const aiOn = useAiOn("commit");
@@ -3144,7 +3189,13 @@ function CommitBox({ pid, branch, enabled, locked, staged, changed }: { pid: str
   // Per branch, from the shared cache: a commit running on another worktree doesn't block this one.
   const busy = [...usePendingBranches("workspace.commit", pid), ...usePendingBranches("workspace.push", pid)].includes(branch);
   const [more, setMore] = useState<{ x: number; y: number } | null>(null);
-  const canCommit = canType && !orphanBody && !busy;
+  const view = useOverview(pid).data?.branches.find((b) => b.name === branch);
+  // Its own commits only: with none, the last one is its base's, or the last release's on the trunk.
+  const noEdit = !view?.checkedOut ? t("check out first") : tipLocked(view) ? t("protected") : view.parent ? (view.ahead ? undefined : t("no commits yet")) : view.unreleased ? undefined : t("already shipped");
+  const commits = useAction<Commit[]>("workspace.commits");
+  const [amending, setAmending] = useState<Commit | null>(null);
+  const noMessage = !aiOn && !message;
+  const canCommit = canType && !orphanBody && !noMessage && !busy;
   const doCommit = () => commit(branch, message, all).then(clear, () => {});
   // Ctrl/⌘+Enter in the message commits, like most editors' "submit".
   const onKey = (e: ReactKeyboardEvent) => {
@@ -3161,7 +3212,7 @@ function CommitBox({ pid, branch, enabled, locked, staged, changed }: { pid: str
           <span className="ellipsis">{t("section|Commit message")}</span>
         </button>
         <span className="split-btn">
-          {open && <button className="btn btn-sm split-main" style={{ height: 24, padding: "0 8px" }} disabled={!enabled || !staged || draft.isPending}
+          {open && aiOn && <button className="btn btn-sm split-main" style={{ height: 24, padding: "0 8px" }} disabled={!enabled || !staged || draft.isPending}
             title={staged ? t("AI drafts a message from the staged files") : t("Stage files first")} onClick={() => draft.mutate({ projectId: pid, branch }, { onSuccess: (r) => {
               const [first, ...rest] = r.message.split("\n");
               setSummary(first);
@@ -3178,7 +3229,7 @@ function CommitBox({ pid, branch, enabled, locked, staged, changed }: { pid: str
           id="ag-summary"
           className="input"
           style={{ height: 32, fontSize: 12.5, padding: "0 10px" }}
-          placeholder={locked ?? (!enabled ? t("Check out this branch to commit") : !changed ? t("No changes to commit") : t("Summary — leave empty for AI"))}
+          placeholder={locked ?? (!enabled ? t("Check out this branch to commit") : !changed ? t("No changes to commit") : aiOn ? t("Summary — leave empty for AI") : t("Commit summary"))}
           aria-label={t("Summary")}
           value={summary}
           disabled={!canType}
@@ -3199,9 +3250,9 @@ function CommitBox({ pid, branch, enabled, locked, staged, changed }: { pid: str
       </div>}
       <span className="split-btn" style={{ display: "flex", width: "100%" }}>
         <button className="btn btn-primary split-main commit-btn" style={{ flex: "1 1 auto" }} disabled={!canCommit}
-          title={orphanBody ? t("Add a summary to go with the description") : open ? t("Commit (Ctrl+Enter in the message)") : undefined}
+          title={locked ?? (orphanBody ? t("Add a summary to go with the description") : noMessage && canType ? t("Write a commit message first") : open ? t("Commit (Ctrl+Enter in the message)") : undefined)}
           onClick={doCommit}>
-          <Busy on={busy}><Icon name="sparkle" size={12} /></Busy>
+          <Busy on={busy}><Icon name={aiOn ? "sparkle" : "commit"} size={12} /></Busy>
           <span>{all ? t("Stage all & Commit") : t("Commit")}<span style={{ fontWeight: 400, opacity: 0.7, marginLeft: 6 }}>{all ? changed || null : staged}</span></span>
         </button>
         <button
@@ -3224,6 +3275,8 @@ function CommitBox({ pid, branch, enabled, locked, staged, changed }: { pid: str
           alignRight
           label={t("Commit options")}
           items={[
+            { id: "amend", label: t("Edit the last commit…"), icon: "edit", hint: noEdit, disabled: !enabled || !!noEdit, run: () => commits.mutate({ projectId: pid, branch }, { onSuccess: (l) => setAmending(l.find((c) => c.local && !c.base) ?? null) }) },
+            "sep",
             { id: "push", label: t("Auto push commits"), icon: autoPush ? "check" : undefined, hint: autoPush ? t("on") : t("off"), run: () => setCommit({ autoPush: !autoPush }) },
             "sep",
             { id: "templates", label: t("Show AI templates"), icon: "sparkle", run: () => nav.go({ name: "menu", section: "templates" }) },
@@ -3231,6 +3284,7 @@ function CommitBox({ pid, branch, enabled, locked, staged, changed }: { pid: str
           onClose={() => setMore(null)}
         />
       )}
+      {amending && <AmendModal pid={pid} branch={branch} commit={amending} onClose={() => setAmending(null)} />}
     </div>
   );
 }
@@ -3262,6 +3316,7 @@ function Terminal({ pid, branch, cwd, worktree, away, open, setOpen, onCloseWork
   const start = useAction<{ id: string }>("agents.start", { invalidate: [["agents"], ["worktrees"], ["overview", pid]] });
   const reserved = useReservedStart(pid);
   const nav = useNav();
+  const cfg = useConfig().data;
   const message = useAction("agents.message", { invalidate: [["agents"]] });
   const configure = useAction("agents.configure", { invalidate: [["agents"]] });
   const stop = useAction("agents.stop", { invalidate: [["agents"]] });
@@ -3397,6 +3452,16 @@ function Terminal({ pid, branch, cwd, worktree, away, open, setOpen, onCloseWork
                     )
                   : leaving
                     ? t("Deleting this worktree…")
+                    // Skipped at the first launch.
+                    : cfg && !agentReady(cfg)
+                    ? (
+                      <>
+                        <p>{t("No AI agent is connected yet. Connect one, then describe its work below.")}</p>
+                        <button type="button" className="btn btn-md" onClick={() => nav.go({ name: "menu", section: "ai" })}>
+                          {t("Agent setup")}
+                        </button>
+                      </>
+                    )
                     : reserved.is(branch)
                       ? t("{branch} is reserved: describe the work below and the agent starts on a new branch off it, in its own worktree.", { branch: branch! })
                       : branch
@@ -3545,12 +3610,14 @@ export function useFinishHandlers(
         run: async () => {
           await call("worktrees.remove", { projectId: s.projectId, branch: s.branch, path: s.cwd, force: true });
           await droppedWorktree(queryClient, s.projectId, s.branch, s.cwd);
-          await call("branches.delete", { projectId: s.projectId, branch: s.branch, force: true }).catch((e: Error) => {
+          const r = await call<{ undo?: string | null }>("branches.delete", { projectId: s.projectId, branch: s.branch, force: true }).catch((e: Error) => {
             throw new Error(t("Worktree deleted, but deleting {branch} failed: {error}", { branch: s.branch, error: e.message }));
           });
           await droppedBranch(queryClient, s.projectId, s.branch, false);
+          return r;
         },
         done: () => t("Deleted {branch} and its worktree", { branch: s.branch }),
+        action: (r) => undoAction(s.projectId, r.undo),
       });
     },
     continue: (s, sw) => {

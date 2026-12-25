@@ -3,8 +3,6 @@
 ## What's next
 
 - Rework the worktrees & agent section and how it works.
-- Add Undo
-- Add a conflict manager and resolver (If AI, simply fix the conflit automatically with AI)
 - Add more analytics (Possibility to target one of few person)
 - Add Launchpad(Dashboard) a Cross-repo dashboard to manage PRs and get some analytics
 

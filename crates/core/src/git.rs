@@ -3,7 +3,7 @@
 //! We shell out instead of linking libgit2: worktrees, rebases, signing and
 //! credential helpers then behave exactly like the user's own `git`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -112,6 +112,18 @@ pub struct Git {
     /// The enterprise whose policy keeps the default branch and release branches for pull requests, see [`Git::protected_by`].
     protected: Option<String>,
 }
+
+/// One version of a conflicted file, as the index holds it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Stage {
+    /// 1 the common base, 2 the checkout's side, 3 the side brought in.
+    pub n: u8,
+    pub mode: String,
+    pub sha: String,
+}
+
+/// Mode of a submodule's pin in the index and in trees.
+pub const GITLINK: &str = "160000";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct FileChange {
@@ -414,7 +426,7 @@ fn gitlinks(out: &str) -> Vec<(&str, &str)> {
         .filter_map(|e| {
             let (meta, path) = e.split_once('\t')?;
             match meta.split(' ').collect::<Vec<_>>()[..] {
-                ["160000", _, sha] => Some((path, sha)),
+                [GITLINK, _, sha] => Some((path, sha)),
                 _ => None,
             }
         })
@@ -663,7 +675,7 @@ impl Git {
         if !out.status.success() {
             crate::log::error(format!("git {} failed: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim()));
             return Err(Error::Git {
-                cmd: args.first().copied().unwrap_or("").to_string(),
+                cmd: args.get(verb_at(args)).copied().unwrap_or("").to_string(),
                 stderr: String::from_utf8_lossy(&out.stderr).trim().to_string(),
             });
         }
@@ -831,8 +843,38 @@ impl Git {
 
     /// Settle conflicted `path` on one side: stage 2 (the checkout's version) or 3 (the one brought in).
     pub async fn take_stage(&self, path: &str, stage: u8) -> Result<()> {
-        self.run(&["checkout", if stage == 2 { "--ours" } else { "--theirs" }, "--", path]).await?;
+        let stages = self.conflicts(false).await?.remove(path).unwrap_or_default();
+        // A submodule's pin: `checkout` leaves its clone alone, and `add` would then take the commit that clone is on.
+        if let Some(pin) = stages.iter().find(|s| s.n == stage && s.mode == GITLINK) {
+            self.run(&["update-index", "--cacheinfo", &format!("{GITLINK},{},{path}", pin.sha)]).await?;
+            for was in &stages {
+                self.follow_pin(path, &pin.sha, &was.sha, &mut None).await?;
+            }
+            return Ok(());
+        }
+        self.run(&["checkout", if stage == 2 { "--ours" } else { "--theirs" }, "--", &literal(path)]).await?;
         self.add(path).await
+    }
+
+    /// Put `path` back in conflict, with its markers, as git left it when it stopped there: what was done to it since
+    /// goes, also once staged, for as long as the operation has not moved on.
+    pub async fn restore_conflict(&self, path: &str) -> Result<()> {
+        let mut stages = self.conflicts(false).await?.remove(path);
+        if stages.is_none() {
+            stages = self.settled_conflicts().await?.remove(path);
+            if stages.is_some() {
+                self.run(&["update-index", "--unresolve", "--", path]).await?;
+            }
+        }
+        let stages = stages.ok_or_else(|| Error::Invalid(msg!("{path} has no conflict to bring back", path)))?;
+        let text = |n| stages.iter().any(|s| s.n == n && s.mode.starts_with("100"));
+        if text(2) && text(3) {
+            return self.run(&["checkout", "-m", "--", &literal(path)]).await.map(|_| ());
+        }
+        match stages.iter().find(|s| s.n > 1 && s.mode != GITLINK) {
+            Some(s) => self.run(&["checkout", if s.n == 2 { "--ours" } else { "--theirs" }, "--", &literal(path)]).await.map(|_| ()),
+            None => Ok(()),
+        }
     }
 
     /// Commit the paused rebase replays onto.
@@ -1183,52 +1225,34 @@ impl Git {
         self.push_atomic(&[&format!("--force-with-lease={from}:{sha}"), &format!("--force-with-lease={to}:"), &format!("{sha}:{to}"), &format!(":{from}")]).await
     }
 
-    pub async fn delete_remote_branch(&self, name: &str, expect: &str) -> Result<()> {
+    /// Delete `name` on origin; false when origin had dropped it already.
+    pub async fn delete_remote_branch(&self, name: &str, expect: &str) -> Result<bool> {
         // Lease on `expect`, the commit the caller checked: a push made since, even one a background fetch already
         // brought here, is never deleted unseen. Full ref: a bare name also matching a tag on origin is refused as ambiguous.
         let r = format!("refs/heads/{name}");
         let lease = format!("--force-with-lease={r}:{expect}");
         let (ok, _, err) = self.try_run(&["push", &lease, "origin", "--delete", &r]).await?;
         if ok {
-            return Ok(());
+            return Ok(true);
         }
         // The lease reads "stale info" when origin already dropped the branch (e.g. deleted on PR merge):
         // nothing left to delete, only our leftover tracking ref.
         if err.contains("stale info") && self.run(&["ls-remote", "origin", &r]).await?.trim().is_empty() {
-            return self.run(&["update-ref", "-d", &format!("refs/remotes/origin/{name}")]).await.map(|_| ());
+            return self.run(&["update-ref", "-d", &format!("refs/remotes/origin/{name}")]).await.map(|_| false);
         }
         Err(Error::Git { cmd: "push".into(), stderr: err.trim().into() })
     }
 
     /// Delete branches on origin in as few pushes as it takes (100 each), each leased on the commit the caller checked
     /// (name, commit); a push per branch was a connection to origin each, minutes for a big cleanup. Returns why each
-    /// one not deleted was refused; a branch origin had dropped already only loses its tracking ref, as deleted.
-    pub async fn delete_remote_branches(&self, branches: &[(String, String)]) -> Result<HashMap<String, String>> {
-        let mut refused = HashMap::new();
+    /// one not deleted was refused, and the ones origin had dropped already: these only lose their tracking ref.
+    pub async fn delete_remote_branches(&self, branches: &[(String, String)]) -> Result<(HashMap<String, String>, HashSet<String>)> {
+        let (mut refused, mut dropped) = (HashMap::new(), HashSet::new());
         for chunk in branches.chunks(100) {
-            let mut args = vec!["push".to_string(), "--porcelain".into()];
-            args.extend(chunk.iter().map(|(name, sha)| format!("--force-with-lease=refs/heads/{name}:{sha}")));
-            args.push("origin".into());
-            args.extend(chunk.iter().map(|(name, _)| format!(":refs/heads/{name}")));
-            let (_, out, err) = self.try_run(&args.iter().map(String::as_str).collect::<Vec<_>>()).await?;
-            // A line a ref: `-\t:refs/heads/x\t[deleted]`, or `!` and why (`(delete):refs/heads/x\t[rejected] (stale info)`:
-            // origin moved or dropped it).
-            let mut seen: HashMap<&str, (char, &str)> = HashMap::new();
-            for l in out.lines() {
-                let mut f = l.splitn(3, '\t');
-                let (Some(flag), Some(spec)) = (f.next().and_then(|f| f.chars().next()), f.next()) else { continue };
-                if let Some(name) = spec.split_once(':').and_then(|(_, to)| to.strip_prefix("refs/heads/")) {
-                    seen.insert(name, (flag, f.next().unwrap_or("")));
-                }
-            }
             let mut stale = Vec::new();
-            for (name, _) in chunk {
-                match seen.get(name.as_str()) {
-                    Some(('-', _)) => {}
-                    Some(('!', why)) if why.contains("stale info") => stale.push(name.clone()),
-                    Some((_, why)) => _ = refused.insert(name.clone(), format!("origin refused it: {}", why.trim())),
-                    None => _ = refused.insert(name.clone(), err.trim().to_string()),
-                }
+            for (name, why) in self.push_each(chunk.iter().map(|(name, sha)| (name.as_str(), sha.as_str(), ""))).await? {
+                // Origin moved or dropped it.
+                if why.contains("stale info") { stale.push(name) } else { refused.insert(name, why); }
             }
             if stale.is_empty() {
                 continue;
@@ -1242,10 +1266,47 @@ impl Git {
                     refused.insert(name, "origin has commits pushed since it was checked".into());
                 } else {
                     self.run(&["update-ref", "-d", &format!("refs/remotes/origin/{name}")]).await?;
+                    dropped.insert(name);
                 }
             }
         }
+        Ok((refused, dropped))
+    }
+
+    /// Put branches back on origin at the commits they were deleted at (name, commit), 100 a push. Why each one that is
+    /// still not there was refused: origin has one of that name again, say.
+    pub async fn restore_remote_branches(&self, branches: &[(String, String)]) -> Result<HashMap<String, String>> {
+        let mut refused = HashMap::new();
+        for chunk in branches.chunks(100) {
+            refused.extend(self.push_each(chunk.iter().map(|(name, sha)| (name.as_str(), "", sha.as_str()))).await?);
+        }
         Ok(refused)
+    }
+
+    /// Push branches (name, the commit origin must have them at, `""` for none; the commit they go to, `""` to delete) to
+    /// origin in one go, each on its own. Why each one it did not take was refused.
+    async fn push_each<'a>(&self, branches: impl Iterator<Item = (&'a str, &'a str, &'a str)> + Clone) -> Result<HashMap<String, String>> {
+        let mut args = vec!["push".to_string(), "--porcelain".into()];
+        args.extend(branches.clone().map(|(name, lease, _)| format!("--force-with-lease=refs/heads/{name}:{lease}")));
+        args.push("origin".into());
+        args.extend(branches.clone().map(|(name, _, to)| format!("{to}:refs/heads/{name}")));
+        let (_, out, err) = self.try_run(&args.iter().map(String::as_str).collect::<Vec<_>>()).await?;
+        // A line a ref: `-\t:refs/heads/x\t[deleted]`, or `!` and why (`!\t(delete):refs/heads/x\t[rejected] (stale info)`).
+        let mut seen: HashMap<&str, (char, &str)> = HashMap::new();
+        for l in out.lines() {
+            let mut f = l.splitn(3, '\t');
+            let (Some(flag), Some(spec)) = (f.next().and_then(|f| f.chars().next()), f.next()) else { continue };
+            if let Some(name) = spec.split_once(':').and_then(|(_, to)| to.strip_prefix("refs/heads/")) {
+                seen.insert(name, (flag, f.next().unwrap_or("")));
+            }
+        }
+        Ok(branches
+            .filter_map(|(name, _, _)| match seen.get(name) {
+                Some(('!', why)) => Some((name.to_string(), format!("origin refused it: {}", why.trim()))),
+                Some(_) => None,
+                None => Some((name.to_string(), err.trim().to_string())),
+            })
+            .collect())
     }
 
     /// Delete local `names` in as few git calls as it takes (`branch -D` takes many); why each one kept was refused.
@@ -1399,8 +1460,14 @@ impl Git {
 
     /// Number of files with uncommitted changes (staged, unstaged or untracked), each counted once.
     pub async fn wip_count(&self) -> Result<u32> {
+        Ok(self.wip_state().await?.0)
+    }
+
+    /// How many files have uncommitted changes, untracked ones included, and whether one of them is in conflict.
+    pub async fn wip_state(&self) -> Result<(u32, bool)> {
         let status = self.run(&["status", "--porcelain=v1", "-z", "-uall"]).await?;
-        Ok(parse_status_z(&status).len() as u32)
+        let files = parse_status_z(&status);
+        Ok((files.len() as u32, files.iter().any(|f| f.status == 'C')))
     }
 
     /// Set aside every uncommitted change, untracked files included; returns the new stash's sha, or None when git
@@ -1410,6 +1477,135 @@ impl Git {
         self.run(&["stash", "push", "--include-untracked", "-m", message]).await?;
         let now = self.stash_top().await?;
         Ok(if now == top { None } else { now })
+    }
+
+    /// The untracked files here, ignored ones included, that going from commit `from` to `to` writes over: at the path of
+    /// one only `to` has, in a folder there, or where one of its folders goes.
+    pub async fn written_over(&self, from: &str, to: &str) -> Result<Vec<String>> {
+        // `:<mode> <mode there> …`, then the path. A submodule's folder stays as it is.
+        let new = self.run(&["diff-tree", "-r", "--raw", "-z", "--no-renames", "--diff-filter=A", from, to]).await?;
+        let fields: Vec<&str> = new.split_terminator('\0').collect();
+        self.untracked_at(fields.chunks_exact(2).filter(|f| f[0].split(' ').nth(1) != Some(GITLINK)).map(|f| f[1])).await
+    }
+
+    /// The untracked files here, ignored ones included, that stand where the files `paths` go.
+    async fn untracked_at(&self, paths: impl Iterator<Item = &str>) -> Result<Vec<String>> {
+        let there: Vec<&str> = paths.filter_map(|p| self.standing_at(p)).collect::<BTreeSet<_>>().into_iter().collect();
+        let mut untracked = Vec::new();
+        if there.is_empty() {
+            return Ok(untracked);
+        }
+        // macOS and Windows: a file named `Notes.md` is the one `notes.md` overwrites.
+        let any_case = self.try_run(&["config", "--type=bool", "core.ignorecase"]).await?.1.trim() == "true";
+        for some in there.chunks(500) {
+            let specs: Vec<String> = some.iter().map(|p| if any_case { format!(":(literal,icase){p}") } else { literal(p) }).collect();
+            let args: Vec<&str> = ["ls-files", "--others", "-z", "--"].into_iter().chain(specs.iter().map(String::as_str)).collect();
+            untracked.extend(self.run(&args).await?.split_terminator('\0').map(String::from));
+        }
+        Ok(untracked)
+    }
+
+    /// What is on the disk where the file `path` goes: something of that name, or a file in place of one of its folders.
+    fn standing_at<'a>(&self, path: &'a str) -> Option<&'a str> {
+        for end in path.match_indices('/').map(|(i, _)| i).chain([path.len()]) {
+            let folder = self.cwd.join(&path[..end]).symlink_metadata().ok()?.is_dir();
+            if !folder || end == path.len() {
+                return Some(&path[..end]);
+            }
+        }
+        None
+    }
+
+    /// What a hard reset to commit `to` takes from this checkout, as a stash's commit in no list, the files left alone:
+    /// the changes of tracked files, and the untracked files `to` writes over. None when there is nothing. Refused when some
+    /// of it can't be kept.
+    pub async fn snapshot(&self, to: &str) -> Result<Option<String>> {
+        self.try_snapshot(to).await.map_err(|e| {
+            let why = if let Error::Git { stderr, .. } = e { stderr } else { e.to_string() };
+            Error::Invalid(msg!("Nothing was reset: git can't set your uncommitted changes aside. Discard them first if you don't need them. {why}", why))
+        })
+    }
+
+    async fn try_snapshot(&self, to: &str) -> Result<Option<String>> {
+        let head = self.rev_parse("HEAD").await?;
+        let mut untracked = self.written_over(&head, to).await?;
+        // A tracked file the user put something else in place of: the reset brings it back over that.
+        let gone = self.run(&["diff-files", "--name-only", "-z", "--diff-filter=D", "--ignore-submodules=dirty"]).await?;
+        let gone: Vec<String> = gone.split_terminator('\0').filter(|p| self.standing_at(p).is_some()).map(literal).collect();
+        for some in gone.chunks(500) {
+            let args: Vec<&str> = ["ls-tree", "-r", "--name-only", "-z", to, "--"].into_iter().chain(some.iter().map(String::as_str)).collect();
+            untracked.extend(self.untracked_at(self.run(&args).await?.split_terminator('\0')).await?);
+        }
+        let copy = std::env::temp_dir().join(format!("gitnetix-{}.index", crate::store::new_id()));
+        let mut by_hand = self.clone().with_index(&copy);
+        // Line endings `core.safecrlf` refuses in a commit are no reason to lose a change.
+        by_hand.config.push(("core.safecrlf".into(), "false".into()));
+        let index = self.git_paths(&["index"]).await?.remove(0);
+        let out = async {
+            tokio::fs::copy(&index, &copy).await?;
+            // Edits git was told to leave out of its status (`--assume-unchanged`) go with the reset as well.
+            by_hand.try_run(&["update-index", "-q", "--really-refresh"]).await?;
+            let (ok, made, _) = by_hand.try_run(&["stash", "create"]).await?;
+            let made = Some(made.trim()).filter(|m| ok && !m.is_empty());
+            if ok && untracked.is_empty() {
+                return Ok(made.map(String::from));
+            }
+            let staged = match made {
+                Some(made) => format!("{made}^2"),
+                None => self.loose_commit(&format!("{head}^{{tree}}"), &[&head]).await?,
+            };
+            let tree = match made {
+                Some(made) if gone.is_empty() => format!("{made}^{{tree}}"),
+                // Git's own fails on a file in conflict, or added with `add -N`, and keeps in it the file something else
+                // took the place of: the files as they are then, the ones only taken out of the index too.
+                _ => {
+                    let out_of_it = self.run(&["diff-index", "--cached", "--name-only", "-z", "--no-renames", "--diff-filter=D", &head]).await?;
+                    let there = |p: &&str| self.cwd.join(p).symlink_metadata().is_ok_and(|m| !m.is_dir());
+                    let kept: Vec<String> = out_of_it.split_terminator('\0').filter(there).map(String::from).collect();
+                    let (ok, _, why) = by_hand.try_run(&["add", "-u", "--ignore-errors"]).await?;
+                    // A file git can't read, or whose filter fails: the reset would take what no undo could bring back.
+                    if !ok && !by_hand.run(&["diff-files", "--name-only", "--ignore-submodules=all"]).await?.is_empty() {
+                        return Err(Error::Git { cmd: "add".into(), stderr: why.trim().into() });
+                    }
+                    by_hand.stage(&kept, &|_, _| {}).await?;
+                    by_hand.run(&["write-tree"]).await?
+                }
+            };
+            if untracked.is_empty() {
+                return self.loose_commit(&tree, &[&head, &staged]).await.map(Some);
+            }
+            by_hand.run(&["read-tree", "--empty"]).await?;
+            by_hand.stage(&untracked, &|_, _| {}).await?;
+            let files = self.loose_commit(&by_hand.run(&["write-tree"]).await?, &[]).await?;
+            self.loose_commit(&tree, &[&head, &staged, &files]).await.map(Some)
+        }
+        .await;
+        let _ = tokio::fs::remove_file(&copy).await;
+        out
+    }
+
+    /// What commit `from` has that `onto` has not, as a stash's commit made on `onto`, all of it staged. None when their
+    /// files are the same.
+    pub async fn stash_between(&self, onto: &str, from: &str) -> Result<Option<String>> {
+        let tree = self.rev_parse(&format!("{from}^{{tree}}")).await?;
+        if tree == self.rev_parse(&format!("{onto}^{{tree}}")).await? {
+            return Ok(None);
+        }
+        let staged = self.loose_commit(&tree, &[onto]).await?;
+        self.loose_commit(&tree, &[onto, &staged]).await.map(Some)
+    }
+
+    /// Lists the stash's commit `sha` with the stashes, as one of `branch`.
+    pub async fn stash_store(&self, sha: &str, branch: &str, message: &str) -> Result<()> {
+        self.run(&["stash", "store", "-m", &format!("On {branch}: {message}"), sha]).await.map(|_| ())
+    }
+
+    /// A commit holding `tree`, on no branch.
+    async fn loose_commit(&self, tree: &str, parents: &[&str]) -> Result<String> {
+        // Git may not know who the user is yet.
+        let mut args = vec!["-c", "user.name=gitnetix", "-c", "user.email=gitnetix@localhost", "commit-tree", tree.trim(), "-m", "uncommitted changes"];
+        args.extend(parents.iter().flat_map(|p| ["-p", *p]));
+        self.run(&args).await.map(|out| out.trim().to_string())
     }
 
     /// The newest stash's sha, if any.
@@ -1546,12 +1742,77 @@ impl Git {
         Ok(out.split('\0').filter(|s| !s.is_empty()).map(String::from).collect())
     }
 
-    /// Index stages conflicted `path` has, in order: 1 the common base, 2 the checkout's side, 3 the side
-    /// brought in. Base and one side only: changed on that side, deleted on the other.
+    /// Index stages conflicted `path` has, in order (see [`Stage`]). Base and one side only: changed on that side,
+    /// deleted on the other.
     pub async fn conflict_stages(&self, path: &str) -> Result<Vec<u8>> {
-        let out = self.run(&["ls-files", "-u", "-z", "--", path]).await?;
+        Ok(self.conflicts(false).await?.remove(path).unwrap_or_default().iter().map(|s| s.n).collect())
+    }
+
+    /// The versions the index holds of each conflicted file, by path; with `settled`, of the ones staged since, which
+    /// git remembers until something else moves the index.
+    pub async fn conflicts(&self, settled: bool) -> Result<BTreeMap<String, Vec<Stage>>> {
+        let out = self.run(&["ls-files", if settled { "--resolve-undo" } else { "-u" }, "-z"]).await?;
+        let mut files: BTreeMap<String, Vec<Stage>> = BTreeMap::new();
         // "<mode> <sha> <stage>\t<path>"
-        Ok(out.split('\0').filter_map(|e| e.split_once('\t').filter(|(_, p)| *p == path)?.0.rsplit(' ').next()?.parse().ok()).collect())
+        for (entry, path) in out.split('\0').filter_map(|e| e.split_once('\t')) {
+            if let [mode, sha, n] = entry.split(' ').collect::<Vec<_>>()[..] {
+                files.entry(path.into()).or_default().push(Stage { n: n.parse().unwrap_or(0), mode: mode.into(), sha: sha.into() });
+            }
+        }
+        Ok(files)
+    }
+
+    /// The conflicts staged since git stopped on them, by path: they can still come back ([`Git::restore_conflict`]).
+    /// Git leaves them in the index after a commit too: only those whose side in the checkout is still what HEAD has, at
+    /// that path or, when the other side renamed the file, at the one it had.
+    pub async fn settled_conflicts(&self) -> Result<BTreeMap<String, Vec<Stage>>> {
+        let mut files = self.conflicts(true).await?;
+        if files.is_empty() {
+            return Ok(files);
+        }
+        // `<mode> <type> <object>\t<path>`
+        let tree = self.run(&["ls-tree", "-r", "-z", "HEAD"]).await?;
+        let head: HashMap<&str, &str> = tree.split('\0').filter_map(|e| e.split_once('\t')).filter_map(|(e, p)| Some((p, e.rsplit(' ').next()?))).collect();
+        let blobs: HashSet<&str> = head.values().copied().collect();
+        files.retain(|path, stages| match (stages.iter().find(|s| s.n == 2).map(|s| s.sha.as_str()), head.get(path.as_str())) {
+            (Some(ours), None) => blobs.contains(ours),
+            // Git moved the checkout's file aside (`logo~HEAD`): the other side has a link or a folder at its path.
+            (None, Some(there)) => stages.iter().all(|s| s.sha != *there),
+            (ours, there) => ours == there.copied(),
+        });
+        Ok(files)
+    }
+
+    /// Of the conflicts git remembers as staged, the files staged with lines that look like markers, each with its
+    /// versions. Their text is searched, not their diff: an attribute can hide that.
+    pub async fn settled_with_markers(&self) -> Result<Vec<(String, Vec<Stage>)>> {
+        let mut files = self.conflicts(true).await?;
+        let mut out = Vec::new();
+        for some in files.keys().cloned().collect::<Vec<_>>().chunks(500) {
+            let mut args = vec!["grep", "--cached", "--files-with-matches", "--null", "--text", "--no-color", "--no-recurse-submodules", "--extended-regexp", "-e", "^<{7}", "-e", "^>{7}", "--"];
+            let paths: Vec<String> = some.iter().map(|p| literal(p)).collect();
+            args.extend(paths.iter().map(String::as_str));
+            // Exits with 1 when none has any.
+            let (_, found, _) = self.try_run(&args).await?;
+            out.extend(found.split_terminator('\0').filter_map(|p| files.remove_entry(p)));
+        }
+        Ok(out)
+    }
+
+    /// The object `path` would be staged as, its line endings and its filters applied; None when it is not in the folder.
+    /// `write`: it can then be read.
+    pub async fn clean_sha(&self, path: &str, write: bool) -> Result<Option<String>> {
+        let mut args = vec!["hash-object"];
+        args.extend(write.then_some("-w"));
+        args.extend(["--", path]);
+        let (ok, sha, _) = self.try_run(&args).await?;
+        Ok(ok.then(|| sha.trim().to_string()))
+    }
+
+    /// Tracked files whose changes are not all staged, the submodules' aside.
+    pub async fn unstaged_files(&self) -> Result<Vec<String>> {
+        let out = self.run(&["diff", "--name-only", "-z", "--ignore-submodules"]).await?;
+        Ok(out.split('\0').filter(|s| !s.is_empty()).map(String::from).collect())
     }
 
     pub async fn ls_files(&self) -> Result<Vec<String>> {
@@ -1615,11 +1876,32 @@ impl Git {
         let out = if staged {
             self.run(&["diff", ctx, "--cached", "-M", "--submodule=short", "--", path]).await?
         } else if self.is_tracked(path).await? {
-            self.run(&["diff", ctx, "--submodule=short", "--", path]).await?
+            // `--ours`: a conflicted file against the checkout's version, markers included. Git's own diff of it compares
+            // both sides at once (`@@@` hunks). Any other file's is the same with or without.
+            self.run(&["diff", ctx, "--ours", "--submodule=short", "--", path]).await?
         } else {
             self.try_run(&["diff", ctx, "--no-index", "--", "/dev/null", path]).await?.1
         };
         Ok(parse_unified(&out))
+    }
+
+    /// What changed from blob `old` to blob `new`, all of it without an `old`.
+    pub async fn blob_diff(&self, old: Option<&str>, new: &str) -> Result<Vec<Hunk>> {
+        // Written by this call when the repository has no empty file.
+        let empty = self.run_stdin(&["hash-object", "-w", "--stdin"], "").await?;
+        // Fails on a submodule, whose commit is no object here: nothing to show then.
+        let (_, out, _) = self.try_run(&["diff", "--no-color", "--no-ext-diff", old.unwrap_or(empty.trim()), new]).await?;
+        Ok(parse_unified(&out))
+    }
+
+    /// The bytes of blob `sha`.
+    pub async fn object(&self, sha: &str) -> Result<Vec<u8>> {
+        self.run_raw(&["cat-file", "blob", sha], false).await
+    }
+
+    /// Delete `path` from the checkout and the index, conflicted or not.
+    pub async fn remove(&self, path: &str) -> Result<()> {
+        self.run(&["rm", "-q", "--", &literal(path)]).await.map(|_| ())
     }
 
     /// Raw bytes of one version of a file; None when it doesn't exist there.
@@ -1846,7 +2128,7 @@ impl Git {
     }
 
     pub async fn add(&self, path: &str) -> Result<()> {
-        self.run(&["add", "--", path]).await.map(|_| ())
+        self.run(&["add", "--", &literal(path)]).await.map(|_| ())
     }
 
     pub async fn has_staged(&self) -> Result<bool> {
@@ -2079,42 +2361,52 @@ impl Git {
     async fn try_follow_pins(&self, old: &str) -> Result<()> {
         let mut checkouts = None;
         for (path, sha, was) in self.moved_pins(old, "HEAD").await? {
-            let dir = self.cwd.join(&path);
             // A submodule new here has no clone to move: `git submodule update --init` fetches it when asked.
-            let Some(was) = was.filter(|_| dir.join(".git").exists()) else { continue };
-            let sub = Git { cwd: dir, index: None, protected: None, ..self.clone() };
-            // Moved or changed inside, the clone is the user's work: it stays.
-            let (_, head, _) = sub.try_run(&["rev-parse", "HEAD"]).await?;
-            let (_, changed, _) = sub.try_run(&["status", "--porcelain", "--untracked-files=no"]).await?;
-            if head.trim() != was || !changed.trim().is_empty() {
-                continue;
+            if let Some(was) = was {
+                self.follow_pin(&path, &sha, &was, &mut checkouts).await?;
             }
-            let commit = format!("{sha}^{{commit}}");
-            let mut here = sub.try_run(&["cat-file", "-e", &commit]).await?.0;
-            // Merged before any push, the commit may be only in the clone that made it, in another checkout.
-            if !here {
-                if checkouts.is_none() {
-                    checkouts = Some(self.worktrees().await?);
+        }
+        Ok(())
+    }
+
+    /// The clone of the submodule at `path` goes from pin `was` to `sha`. `checkouts`: the project's, once listed.
+    async fn follow_pin(&self, path: &str, sha: &str, was: &str, checkouts: &mut Option<Vec<WorktreeInfo>>) -> Result<()> {
+        let dir = self.cwd.join(path);
+        if !dir.join(".git").exists() {
+            return Ok(());
+        }
+        let sub = Git { cwd: dir, index: None, protected: None, ..self.clone() };
+        // Moved or changed inside, the clone is the user's work: it stays.
+        let (_, head, _) = sub.try_run(&["rev-parse", "HEAD"]).await?;
+        let (_, changed, _) = sub.try_run(&["status", "--porcelain", "--untracked-files=no"]).await?;
+        if head.trim() != was || !changed.trim().is_empty() {
+            return Ok(());
+        }
+        let commit = format!("{sha}^{{commit}}");
+        let mut here = sub.try_run(&["cat-file", "-e", &commit]).await?.0;
+        // Merged before any push, the commit may be only in the clone that made it, in another checkout.
+        if !here {
+            if checkouts.is_none() {
+                *checkouts = Some(self.worktrees().await?);
+            }
+            for w in checkouts.iter().flatten() {
+                let other = Path::new(&w.path).join(path);
+                if other.join(".git").exists() && Git::new(&other).try_run(&["cat-file", "-e", &commit]).await?.0 {
+                    here = sub.try_run(&["fetch", "-q", &other.to_string_lossy(), sha]).await?.0;
+                    break;
                 }
-                for w in checkouts.iter().flatten() {
-                    let other = Path::new(&w.path).join(&path);
-                    if other.join(".git").exists() && Git::new(&other).try_run(&["cat-file", "-e", &commit]).await?.0 {
-                        here = sub.try_run(&["fetch", "-q", &other.to_string_lossy(), &sha]).await?.0;
-                        break;
-                    }
-                }
             }
-            // Here already, it needs no fetch: one by its id leaves no ref on it, and `submodule update` would then fetch
-            // from the remote, which may not have it yet.
-            let mut update = vec!["submodule", "update"];
-            if here {
-                update.push("--no-fetch");
-            }
-            update.extend(["--", &path]);
-            let (ok, _, err) = self.try_run(&update).await?;
-            if !ok {
-                crate::log::info(format!("{path} in {} stays on {}: {}", self.cwd.display(), &was[..was.len().min(7)], err.trim()));
-            }
+        }
+        // Here already, it needs no fetch: one by its id leaves no ref on it, and `submodule update` would then fetch
+        // from the remote, which may not have it yet.
+        let mut update = vec!["submodule", "update"];
+        if here {
+            update.push("--no-fetch");
+        }
+        update.extend(["--", path]);
+        let (ok, _, err) = self.try_run(&update).await?;
+        if !ok {
+            crate::log::info(format!("{path} in {} stays on {}: {}", self.cwd.display(), &was[..was.len().min(7)], err.trim()));
         }
         Ok(())
     }
@@ -2246,34 +2538,59 @@ impl Git {
     /// `git <op> --continue` once its conflicts are staged (rebase, merge, cherry-pick, revert),
     /// keeping the prepared message. Returns false when it stopped on conflicts again (a rebase's next commit).
     pub async fn continue_op(&self, op: &str) -> Result<bool> {
-        if op == "rebase" {
-            self.commit_commented_pick().await?;
+        // The patch backend refuses a commit that has nothing left, which the other one leaves out by itself.
+        if op == "rebase" && self.git_paths(&["rebase-apply"]).await?[0].exists() && !self.has_staged().await? {
+            return self.skip_op(op).await;
         }
-        let (ok, _, err) = self.try_run(&["-c", "core.editor=true", op, "--continue"]).await?;
-        if ok {
+        let committed = self.commit_commented(op).await?;
+        // Commits picked one after the other: the next ones still have to go on.
+        if committed && op != "rebase" && !self.git_paths(&["sequencer"]).await?[0].exists() {
+            self.try_run(&["update-index", "--clear-resolve-undo"]).await?;
             return Ok(true);
         }
-        if !self.conflicted_files().await?.is_empty() {
-            return Ok(false);
-        }
-        Err(Error::Git { cmd: op.into(), stderr: err.trim().into() })
+        self.step_op(op, "--continue").await
     }
 
-    /// A paused rebase pick whose message is all `#` lines (`#42 fix login`): `--continue` takes them for
-    /// comments, finds the message empty and refuses. Commit it here instead, message and author as they were.
-    async fn commit_commented_pick(&self) -> Result<()> {
-        let paths = self.git_paths(&["rebase-merge/done", "rebase-merge/message"]).await?;
-        let (Ok(done), Ok(message)) = (std::fs::read_to_string(&paths[0]), std::fs::read_to_string(&paths[1])) else {
-            return Ok(());
-        };
-        // Squash, fixup and edit steps make their commit differently: git's own path for those.
-        let pick = done.lines().rev().find(|l| !l.trim().is_empty()).is_some_and(|l| l.starts_with("pick ") || l.starts_with("p "));
-        let commented = message.lines().all(|l| l.trim().is_empty() || l.starts_with('#'));
-        if pick && commented && self.conflicted_files().await?.is_empty() && self.has_staged().await? {
-            // No hooks, as git's own continue commits it.
-            self.run(&["commit", "--no-verify", "-C", "REBASE_HEAD"]).await?;
+    /// Leave out the commit a cherry-pick or revert is stopped on, and go on like [`Git::continue_op`].
+    pub async fn skip_op(&self, op: &str) -> Result<bool> {
+        self.step_op(op, "--skip").await
+    }
+
+    async fn step_op(&self, op: &str, step: &str) -> Result<bool> {
+        let (ok, _, err) = self.try_run(&["-c", "core.editor=true", op, step]).await?;
+        if !ok && self.conflicted_files().await?.is_empty() {
+            return Err(Error::Git { cmd: op.into(), stderr: err.trim().into() });
         }
-        Ok(())
+        // What was resolved is in the commit now: git would still bring its conflicts back.
+        self.try_run(&["update-index", "--clear-resolve-undo"]).await?;
+        Ok(ok)
+    }
+
+    /// Commits what `op` is stopped on when its message has lines that start with `#` (`#42 fix login`): `--continue`
+    /// takes them for comments and leaves them out, or refuses when nothing else is left. Whether it did.
+    async fn commit_commented(&self, op: &str) -> Result<bool> {
+        let (_, set, _) = self.try_run(&["config", "--get-regexp", r"^core\.comment(char|string)$"]).await?;
+        let mark = set.lines().last().and_then(|l| l.split_once(' ')).map(|(_, mark)| mark).filter(|m| *m != "auto").unwrap_or("#");
+        let commented = |text: &str| text.lines().any(|l| l.starts_with(mark));
+        if op == "rebase" {
+            let done = std::fs::read_to_string(&self.git_paths(&["rebase-merge/done"]).await?[0]).unwrap_or_default();
+            // Squash, fixup and edit steps make their commit differently: git's own path for those.
+            let pick = done.lines().rev().find(|l| !l.trim().is_empty()).is_some_and(|l| l.starts_with("pick ") || l.starts_with("p "));
+            let (_, message, _) = self.try_run(&["log", "-1", "--format=%B", "REBASE_HEAD"]).await?;
+            if !pick || !commented(&message) || !self.conflicted_files().await?.is_empty() || !self.has_staged().await? {
+                return Ok(false);
+            }
+            // No hooks, as git's own continue commits it. Message and author as they were.
+            self.run(&["commit", "--no-verify", "-C", "REBASE_HEAD"]).await?;
+            return Ok(true);
+        }
+        let message = std::fs::read_to_string(&self.git_paths(&["MERGE_MSG"]).await?[0]).unwrap_or_default();
+        let message = own_message(&message, mark);
+        if !commented(message) || !self.conflicted_files().await?.is_empty() {
+            return Ok(false);
+        }
+        self.run_stdin(&["commit", "--cleanup=whitespace", "-F", "-"], message).await?;
+        Ok(true)
     }
 
     pub async fn abort_op(&self, op: &str) -> Result<()> {
@@ -2282,14 +2599,19 @@ impl Git {
 
     /// Staged files whose changes add conflict markers (`<<<<<<<` / `>>>>>>>` lines).
     pub async fn staged_with_conflict_markers(&self) -> Result<Vec<String>> {
-        let out = self.run(&["diff", "--cached", "-U0", "--no-color", "--no-ext-diff"]).await?;
+        // The names as they are (an accent is quoted otherwise) and after `b/`, whatever the user's diff settings.
+        let out = self.run(&["-c", "core.quotepath=off", "diff", "--cached", "-U0", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/"]).await?;
         let mut files: Vec<String> = Vec::new();
-        let mut file = "";
+        let mut file = String::new();
+        // Before a file's first `@@`: past it, `+++ ` is an added line that starts with `++ `.
+        let mut header = true;
         for l in out.lines() {
-            if let Some(f) = l.strip_prefix("+++ b/") {
-                file = f;
-            } else if (l.starts_with("+<<<<<<< ") || l.starts_with("+>>>>>>> ")) && files.last().map(String::as_str) != Some(file) {
-                files.push(file.to_string());
+            if l.starts_with("diff --git ") || l.starts_with("@@ ") {
+                header = l.starts_with('d');
+            } else if let (true, Some(f)) = (header, l.strip_prefix("+++ ")) {
+                file = patch_name(f);
+            } else if (l.starts_with("+<<<<<<< ") || l.starts_with("+>>>>>>> ")) && files.last() != Some(&file) {
+                files.push(file.clone());
             }
         }
         Ok(files)
@@ -2331,7 +2653,40 @@ impl Git {
         if !matches!(mode, "soft" | "mixed" | "hard" | "keep") {
             return Err(Error::Invalid(msg!("unknown reset mode {mode}", mode = format!("{:?}", mode))));
         }
-        self.run(&["reset", &format!("--{mode}"), sha]).await.map(|_| ())
+        // With `submodule.recurse` on, git would drop the work in the submodules too. Their clones follow as they do after a
+        // switch instead, those with work in them left alone.
+        let mut old = if matches!(mode, "hard" | "keep") { self.pinned_head().await } else { None };
+        if old.is_some() && self.try_run(&["config", "--type=bool", "submodule.recurse"]).await?.1.trim() != "true" {
+            old = None;
+        }
+        self.run(&["-c", "submodule.recurse=false", "reset", &format!("--{mode}"), sha]).await?;
+        self.follow_pins(old).await;
+        Ok(())
+    }
+
+    /// What is staged in the files that are the same in commits `a` and `b`, for [`Git::stage_again`].
+    pub async fn staged_beside(&self, a: &str, b: &str) -> Result<String> {
+        let staged = self.run(&["diff-index", "--cached", "--raw", "-z", "--no-renames", "--ita-invisible-in-index", "HEAD"]).await?;
+        if staged.is_empty() {
+            return Ok(staged);
+        }
+        let moved = self.run(&["diff-tree", "-r", "--name-only", "-z", "--no-renames", a, b]).await?;
+        let moved: HashSet<&str> = moved.split_terminator('\0').collect();
+        // `:<mode> <mode staged> <sha> <sha staged> <status>`, then the path.
+        let fields: Vec<&str> = staged.split_terminator('\0').collect();
+        let entries = fields.chunks_exact(2).filter(|f| !moved.contains(f[1])).filter_map(|f| {
+            let meta: Vec<&str> = f[0].split(' ').collect();
+            Some(format!("{} {}\t{}\0", meta.get(1)?, meta.get(3)?, f[1]))
+        });
+        Ok(entries.collect())
+    }
+
+    /// Stages what [`Git::staged_beside`] read, once a reset took it out of the index.
+    pub async fn stage_again(&self, staged: &str) -> Result<()> {
+        if staged.is_empty() {
+            return Ok(());
+        }
+        self.run_stdin(&["update-index", "-z", "--index-info"], staged).await.map(|_| ())
     }
 
     pub async fn merge_ff_only(&self, from: &str) -> Result<()> {
@@ -2726,6 +3081,53 @@ pub fn parse_file_log(s: &str) -> Vec<FileCommit> {
             Some(FileCommit { commit: commit_of(&f), path, from, status, additions: count(0), deletions: count(1) })
         })
         .collect()
+}
+
+/// The message git prepared for the commit it stopped on, without the list of conflicts it ends it with, commented out by
+/// `mark` (under a cut line with `commit.cleanup=scissors`).
+fn own_message<'a>(prepared: &'a str, mark: &str) -> &'a str {
+    let list = format!("{mark} Conflicts:");
+    let cut = format!("{mark} ------------------------ >8 ------------------------");
+    let mut at = 0;
+    for l in prepared.split_inclusive('\n') {
+        if l.trim_end() == cut || (l.trim_end() == list && prepared[at..].lines().all(|l| l.starts_with(mark))) {
+            return &prepared[..at];
+        }
+        at += l.len();
+    }
+    prepared
+}
+
+/// The file a patch's `+++ ` line names: git puts it after `b/`, ends one with a space in it with a tab, and writes one
+/// with a quote, a backslash or a control character as a C string.
+fn patch_name(name: &str) -> String {
+    let plain = |n: &str| n.strip_prefix("b/").unwrap_or(n).to_string();
+    let Some(quoted) = name.strip_prefix('"').and_then(|n| n.strip_suffix('"')) else {
+        return plain(name.strip_suffix('\t').unwrap_or(name));
+    };
+    let (mut out, mut rest) = (Vec::new(), quoted.bytes());
+    while let Some(b) = rest.next() {
+        let escaped = if b == b'\\' { rest.next() } else { None };
+        out.push(match escaped {
+            None => b,
+            Some(b'a') => 7,
+            Some(b'b') => 8,
+            Some(b't') => b'\t',
+            Some(b'n') => b'\n',
+            Some(b'v') => 11,
+            Some(b'f') => 12,
+            Some(b'r') => b'\r',
+            // Three octal digits.
+            Some(d @ b'0'..=b'3') => [Some(d), rest.next(), rest.next()].into_iter().flatten().fold(0, |n, d| n << 3 | (d & 7)),
+            Some(b) => b,
+        });
+    }
+    plain(&String::from_utf8_lossy(&out))
+}
+
+/// `path` as a pathspec that names this file only: in `src/[id].tsx`, git takes the brackets for a pattern.
+fn literal(path: &str) -> String {
+    format!(":(literal){path}")
 }
 
 /// Context flag for a file diff: enough lines to cover any file, or git's default
@@ -3727,6 +4129,36 @@ fn changes_repo(args: &[&str]) -> bool {
         "stash" | "worktree" => !matches!(sub, "list" | "show"),
         "tag" => matches!(sub, "-a" | "-d" | "-f"),
         _ => ["clone", "merge", "rebase", "cherry-pick", "revert", "commit", "push", "pull", "reset", "checkout", "switch", "update-ref", "add", "rm", "restore", "clean", "apply"].contains(&verb),
+    }
+}
+
+#[cfg(test)]
+mod names_and_messages {
+    use super::{own_message, patch_name};
+
+    #[test]
+    fn a_patch_names_its_files_in_three_ways() {
+        for (line, name) in [
+            ("b/src/app.ts", "src/app.ts"),
+            ("b/b/x.txt", "b/x.txt"),
+            ("b/my file.txt\t", "my file.txt"),
+            (r#""b/we\"ird\\.txt""#, r#"we"ird\.txt"#),
+            (r#""b/tab\there \303\251t\303\251.txt""#, "tab\there \u{e9}t\u{e9}.txt"),
+        ] {
+            assert_eq!(patch_name(line), name);
+        }
+    }
+
+    #[test]
+    fn the_message_without_what_git_adds() {
+        let list = "\n# Conflicts:\n#\ta.txt\n#\tb.txt\n";
+        assert_eq!(own_message(&format!("#42 fix login\n{list}"), "#"), "#42 fix login\n\n");
+        let cut = "# ------------------------ >8 ------------------------\n# Do not modify or remove the line above.\n#\n";
+        assert_eq!(own_message(&format!("#42 fix login\n\n{cut}{list}"), "#"), "#42 fix login\n\n");
+        // The user's own, not at the end.
+        let own = "Merge main\n\n# Conflicts:\n# none, really\nDone.\n";
+        assert_eq!(own_message(own, "#"), own);
+        assert_eq!(own_message("; a\n\n; Conflicts:\n;\ta.txt\n", ";"), "; a\n\n");
     }
 }
 

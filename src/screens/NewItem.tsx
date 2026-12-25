@@ -46,8 +46,8 @@ export function NewItem({ draft, min, onMinimize, onClose }: { draft: NewItemDra
   const [agent, setAgent] = useState(dialogs.newAgent);
   const [pick, setPick] = useAgentPick(pid);
   const [files, setFiles] = useState<Attachment[]>([]);
-  const [name, setName] = useState("");
-  const [named, setNamed] = useState<"ai" | "auto" | "you" | null>(null);
+  const [name, setName] = useState(draft.name ?? "");
+  const [named, setNamed] = useState<"ai" | "auto" | "you" | null>(draft.name ? "you" : null);
   const [naming, setNaming] = useState(false);
   const kind = picked === "release" ? "release" : typeOfName(branchTypes.list, name, picked);
   // The branch types editor, in place of the form until Done.
@@ -62,7 +62,7 @@ export function NewItem({ draft, min, onMinimize, onClose }: { draft: NewItemDra
   };
   // Filled: a field differs from what the dialog opened with (a ticket's key and title, say), or files are attached.
   const filled =
-    !!name.trim() || ticket.trim() !== (draft.ticket ?? "").trim() || desc.trim() !== (draft.description ?? "").trim() || !!typedVersion?.trim() || files.length > 0;
+    name.trim() !== (draft.name ?? "") || ticket.trim() !== (draft.ticket ?? "").trim() || desc.trim() !== (draft.description ?? "").trim() || !!typedVersion?.trim() || files.length > 0;
   const dismiss = () => (filled ? minimize() : onClose());
   useLayoutEffect(() => {
     if (min && shot.current && chip.current) flyIntoChip(shot.current, chip.current);

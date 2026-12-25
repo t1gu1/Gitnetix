@@ -10,6 +10,7 @@ import { t, tn, tx } from "../i18n";
 import { ago, stashCount } from "../lib/format";
 import { copyToClipboard, toast } from "../lib/toast";
 import { stamp } from "./FileHistory";
+import { clashToast } from "./RebaseRun";
 
 /**
  * Stashes, in place of the focus view's timeline: one branch's, or every one. Picking a
@@ -59,7 +60,7 @@ export function StashList({
       {
         onSuccess: (r) => {
           if (r.conflicts.length) {
-            toast(tn(r.conflicts.length, "Applied onto {branch} with {n} conflict: resolve it in its WIP files. The stash is kept.", "Applied onto {branch} with {n} conflicts: resolve them in its WIP files. The stash is kept.", { branch: onto }), "error");
+            clashToast(pid, onto, tn(r.conflicts.length, "Applied onto {branch} with {n} conflict: resolve it in its WIP files. The stash is kept.", "Applied onto {branch} with {n} conflicts: resolve them in its WIP files. The stash is kept.", { branch: onto }));
             return;
           }
           toast(r.dropped ? t("Popped onto {branch}", { branch: onto }) : t("Applied onto {branch}, stash kept", { branch: onto }), "ok");

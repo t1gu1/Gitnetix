@@ -3320,6 +3320,10 @@ button.map-line-chip[aria-disabled] {
 .map-diff > .code-file {
   background: var(--panel);
 }
+/* What the branch is stopped in the middle of, between the file's bar and its lines. */
+.map-diff > .code-banner {
+  margin-bottom: 12px;
+}
 /* Everything but close; a narrow panel scrolls it sideways instead of squeezing the path away. */
 .code-file-scroll {
   flex: 1;
@@ -3569,6 +3573,19 @@ button.map-card-key:hover {
   }
   .map-bar > * {
     flex: none;
+  }
+  /* The search's field keeps its room: what it looks through goes under it. */
+  .map-find {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .map-find > .input {
+    flex-basis: 90px;
+  }
+  .map-find-kinds {
+    order: 1;
+    flex: 1 0 100%;
+    flex-wrap: wrap;
   }
   .map-title,
   .map-bar > .grow,
@@ -3931,6 +3948,140 @@ button.map-card-key:hover {
   border-color: var(--fg);
   background: var(--sel);
   color: var(--fg);
+}
+/* A conflicted file, resolved by hand (Conflicts.tsx): each conflict's two sides beside each other, blue for what is there,
+   violet for what comes in. */
+.cf-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  min-height: 40px;
+  padding: 6px 12px 6px 16px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12.5px;
+}
+.cf-bar .btn {
+  max-width: 280px;
+}
+.cf {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 16px 24px;
+  container-type: inline-size;
+}
+.cf-block {
+  padding-bottom: 20px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 220px;
+}
+.cf-block + .cf-block {
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+.cf-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  padding-bottom: 8px;
+  font-size: 12.5px;
+}
+.cf-sides {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+@container (max-width: 640px) {
+  .cf-sides {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.cf-side {
+  --side: var(--mod-fg);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--side) 45%, var(--line));
+  border-radius: var(--r);
+  background: var(--panel);
+}
+.cf-side[data-side="incoming"] {
+  --side: var(--release-fg);
+}
+.cf-side > header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 5px 6px 5px 10px;
+  background: color-mix(in srgb, var(--side) 10%, transparent);
+  font-size: 12px;
+}
+.cf-name {
+  flex: 0 1 auto;
+  min-width: 48px;
+  font-weight: 500;
+  color: var(--side);
+}
+.cf-commit {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.cf-side > header .btn {
+  flex: none;
+}
+.cf-lines {
+  padding: 6px 10px;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 20px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* An empty line keeps its height. */
+.cf-lines > div {
+  min-height: 20px;
+}
+/* The lines around a conflict: there to place it. */
+.cf-block > .cf-lines {
+  opacity: 0.6;
+}
+.cf-what {
+  padding: 10px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.cf-what > img {
+  display: block;
+  max-width: 100%;
+  max-height: 320px;
+  margin: 0 auto;
+}
+/* What the diff under the two boxes goes from and to. */
+.cf-from {
+  margin: 12px 0 0;
+  font-size: 12.5px;
+}
+.cf-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cf-edit > .textarea {
+  font-size: 12px;
+  line-height: 20px;
+  white-space: pre;
+  overflow-x: auto;
+}
+/* Over the diff of the side that has the file: only as tall as its two boxes. */
+.cf-fit {
+  flex: none;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
 }
 .code-foot {
   flex: none;
@@ -11581,6 +11732,13 @@ label.sheet-row {
   padding: 16px 20px 20px;
   overflow-y: auto;
 }
+/* Nothing to pick (its fields need an AI set up): the head and the footer meet on one line. */
+.modal-body:empty {
+  display: none;
+}
+.modal-body:empty + .modal-foot {
+  border-top: 0;
+}
 /* Stacked checkboxes read as one list, not separate sections. */
 .modal-body > .check + .check {
   margin-top: -14px;
@@ -11804,6 +11962,9 @@ label.sheet-row {
   white-space: nowrap;
   font-size: 12px;
   color: var(--faint);
+}
+.modal-hint:empty {
+  display: none;
 }
 .modal-btns {
   flex: 1 1 auto;
@@ -12077,6 +12238,30 @@ label.sheet-row {
 .toast > svg {
   flex: none;
   margin-top: 2px;
+}
+/* A long error (what git or a hook printed) scrolls in its toast. */
+.toast-text {
+  min-width: 0;
+  max-height: 40vh;
+  overflow-y: auto;
+}
+.toast.error {
+  user-select: text;
+  -webkit-user-select: text;
+}
+.toast > .btn {
+  flex: none;
+  margin: -4px -6px -4px 0;
+}
+/* An error is long more often than not: its button goes under the text instead of squeezing it. */
+.toast.error:has(> .btn:not(.btn-icon)) {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+}
+.toast.error > .btn:not(.btn-icon) {
+  grid-area: 2 / 2;
+  justify-self: start;
+  margin: 0 0 2px;
 }
 /* Work running in the background: stays until it is done, a click does nothing. */
 .toast.busy {
@@ -14367,6 +14552,22 @@ label.sheet-row {
   .code-banner {
     margin: 10px 12px 0;
   }
+  /* A conflict scrolls with all that is over it, which would leave it no room. */
+  .focus-code:has(> .cf, > .cf-bar) {
+    overflow-y: auto;
+  }
+  .focus-code:has(> .cf, > .cf-bar) > .code-top {
+    display: none;
+  }
+  .focus-code > .cf {
+    flex: none;
+    overflow: visible;
+  }
+  .focus-code > :is(.cf, .cf-bar) ~ .diff {
+    flex: none;
+    min-height: 40dvh;
+    max-height: 75dvh;
+  }
   .page {
     padding: 20px 16px 48px;
   }
@@ -14651,6 +14852,10 @@ label.sheet-row {
   /* Above the bottom tabs. */
   .start-chips {
     bottom: calc(70px + env(safe-area-inset-bottom));
+  }
+  /* Above the Files | Code switch too: an error stays there until clicked. */
+  .toasts {
+    bottom: calc(118px + env(safe-area-inset-bottom));
   }
   .mobile-tabs button > span {
     display: flex;
@@ -17622,4 +17827,149 @@ label.sheet-row {
 }
 .field-ai > button:hover:not(:disabled) {
   background: var(--sel);
+}
+
+/* ---------- the search over everything (Search.tsx) ---------- */
+/* Its head stays where it opened while the list under it grows and shrinks. */
+.srch-scrim {
+  align-items: flex-start;
+  padding-top: min(14vh, 130px);
+}
+.srch {
+  width: 640px;
+  max-height: min(560px, 100%);
+}
+.srch-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 52px;
+  padding: 0 10px 0 16px;
+  border-bottom: 1px solid var(--line);
+}
+.srch-head > svg {
+  flex: none;
+  color: var(--faint);
+}
+.srch-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--fg);
+  font: 400 16px/1.4 var(--sans);
+  text-overflow: ellipsis;
+}
+.srch-input::placeholder {
+  color: var(--faint);
+}
+.srch kbd {
+  flex: none;
+  font: 500 11px/16px var(--mono);
+  color: var(--faint);
+}
+.srch-list {
+  padding: 4px 0 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.srch-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 16px 6px;
+  color: var(--faint);
+  font-size: 11.5px;
+}
+.srch-title > .label {
+  flex: none;
+}
+.srch-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  padding: 0 16px;
+  /* Reached with the arrow keys, a group's first row brings its title along. */
+  scroll-margin: 36px 0 8px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.srch-row[aria-selected="true"] {
+  background: var(--sel);
+}
+.srch-row > svg {
+  flex: none;
+}
+.srch-label {
+  flex: 1 1 auto;
+  min-width: 40%;
+  display: flex;
+}
+.srch-label b,
+.srch-aside b {
+  font-weight: 700;
+  color: var(--fg);
+}
+.srch-label > .mono {
+  font-size: 12.5px;
+}
+.srch-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+}
+.srch-aside {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.srch-off {
+  flex: none;
+  color: var(--warn-fg);
+}
+.srch-none {
+  margin: 0;
+  padding: 14px 16px 4px;
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+/* A phone: under the top edge, over the keyboard; what is said of a row under its name. */
+@media (max-width: 640px) {
+  .srch-scrim {
+    padding: max(8px, env(safe-area-inset-top)) 8px 8px;
+  }
+  .srch-row {
+    flex-wrap: wrap;
+    gap: 2px 10px;
+    min-height: 44px;
+    padding-block: 6px;
+  }
+  .srch-label {
+    flex: 1 1 0;
+  }
+  .srch-aside {
+    flex: 1 0 100%;
+    padding-left: 24px;
+  }
+}
+/* No keyboard to press them on. */
+@media (hover: none) and (pointer: coarse) {
+  .srch-row kbd {
+    display: none;
+  }
+  .srch-aside:has(> kbd) {
+    display: none;
+  }
 }

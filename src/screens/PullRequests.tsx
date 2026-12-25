@@ -1,7 +1,7 @@
 import { useMutationState, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
-import { prRefs, useAction, useAgents, useCommits, useOverview, usePendingBranches, usePr, usePrBlobs, usePrDiff, usePrFiles, useProjectPrefs, usePrs, useRuns } from "../api/hooks";
+import { prRefs, useAction, useAgents, useAiOn, useCommits, useOverview, usePendingBranches, usePr, usePrBlobs, usePrDiff, usePrFiles, useProjectPrefs, usePrs, useRuns } from "../api/hooks";
 import { openExternal, rpc, RpcError } from "../api/transport";
 import type { Blobs, BranchView, Overview, PrDetail, PrFork, PrSummary, PrThread } from "../api/types";
 import { MenuChoice } from "../components/AgentPicker";
@@ -66,6 +66,7 @@ export function PullRequests({ initial }: { initial?: number }) {
   // Pull requests opening here, from the New pull request button or a branch's menu: each a row, then picked once open.
   const { runs, shown, show } = useRuns<{ branch: string; base?: string }, PrSummary>("prs.create", pid, !!initial, () => setPane("detail"));
   const opening = runs.filter((r) => r.status === "pending");
+  const aiWrites = useAiOn("pr");
   const listW = usePaneWidth("gnx.pane.prs", 380, 280, 720);
   const all = prs.data?.items ?? [];
   const fork = prs.data?.fork ?? undefined;
@@ -271,7 +272,9 @@ export function PullRequests({ initial }: { initial?: number }) {
                     {shown.vars.base && ` → ${shown.vars.base}`}
                   </span>
                   <br />
-                  {t("Gitnetix pushes the branch, then AI writes the title and description from its commits. It shows here once {host} has it.", { host })}
+                  {aiWrites
+                    ? t("Gitnetix pushes the branch, then AI writes the title and description from its commits. It shows here once {host} has it.", { host })
+                    : t("Gitnetix pushes the branch. The pull request shows here once {host} has it.", { host })}
                 </EmptyState>
               ) : current ? <Detail key={current} pid={pid} number={current} /> : <EmptyState icon="pr" title={t("No pull request selected")}>{t("Pick one from the list to read its description, checks and reviews.")}</EmptyState>}
             </main>
@@ -336,16 +339,17 @@ function NewPr({ pid, repo, fork, onOpened }: { pid: string; repo?: string; fork
   // From the mutation cache, so it still shows after leaving the page and coming back.
   const creating = usePendingBranches("prs.create", pid).length > 0;
   const viaFork = !!fork && !fork.canPush;
+  const aiWrites = useAiOn("pr");
   if (!ov) return null;
   return (
     <>
       <button
         className="btn btn-sm btn-primary pr-new-btn"
         aria-disabled={creating || undefined}
-        data-tip={creating ? undefined : t("Pick its branches; AI writes its title and description")}
+        data-tip={creating || !aiWrites ? undefined : t("Pick its branches; AI writes its title and description")}
         onClick={() => !creating && setAsking(true)}
       >
-        <Busy on={creating}><Icon name={viaFork ? "branch" : "sparkle"} size={13} /></Busy>
+        <Busy on={creating}><Icon name={viaFork ? "branch" : aiWrites ? "sparkle" : "pr"} size={13} /></Busy>
         <span>{creating ? (viaFork ? t("Forking and pushing…") : t("Opening pull request…")) : t("New pull request")}</span>
         {!creating && branch && <span className="pr-new-from mono ellipsis">{branch}</span>}
       </button>
@@ -402,6 +406,7 @@ function NewPrModal({ pid, repo, fork, start, onClose, onShow, onCreate }: {
   // Null: the From branch's parent, following it when From changes.
   const [picked, setPicked] = useState<string | null>(null);
   const bv = ov.branches.find((b) => b.name === from);
+  const aiWrites = useAiOn("pr");
   const viaFork = !!fork && !fork.canPush;
   // Origin is your fork of a repository: the pull request opens there (to contribute) or in the fork itself.
   const repos = fork?.parent && fork.canPush ? { parent: fork.parent, origin: fork.origin } : null;
@@ -432,14 +437,14 @@ function NewPrModal({ pid, repo, fork, start, onClose, onShow, onCreate }: {
   return (
     <Modal
       title={t("New pull request")}
-      sub={t("AI writes its title and description from the changes.")}
+      sub={aiWrites ? t("AI writes its title and description from the changes.") : t("Its title and description come from its commits.")}
       hint={<WriteOptions pid={pid} kind="pr" leave={onClose} />}
       onClose={onClose}
       width={580}
       footer={
         <>
           <button className="btn btn-md btn-primary" disabled={!ready} onClick={() => onCreate({ branch: from, base: to, ...(repos && { to: on }) })}>
-            <Icon name={viaFork ? "branch" : "sparkle"} size={13} />
+            <Icon name={viaFork ? "branch" : aiWrites ? "sparkle" : "pr"} size={13} />
             {viaFork ? t("Fork and open pull request") : t("Open pull request")}
           </button>
         </>
@@ -545,7 +550,7 @@ function Detail({ pid, number }: { pid: string; number: number }) {
     select: (m) => m.state.variables as { projectId?: string; number?: number } | undefined,
   }).some((v) => v?.projectId === pid && v.number === number);
   const update = useAction("prs.update", { invalidate: inv, success: t("Saved to {host}", { host }) });
-  const close = useAction<{ deleteError: string | null }>("prs.close", {
+  const close = useAction<{ deleteError: string | null; undo?: string | null }>("prs.close", {
     invalidate: [...inv, ["overview", pid], ["files", pid], ["worktrees"]],
     success: (r) => (r.deleteError ? undefined : t("Closed #{number}", { number })),
   });
@@ -557,6 +562,8 @@ function Detail({ pid, number }: { pid: string; number: number }) {
   // The ⋯ menu of a narrow pane, under its button.
   const [more, setMore] = useState<{ x: number; y: number } | null>(null);
   const [rewrite, setRewrite] = useState(true);
+  const aiWrites = useAiOn("pr");
+  const aiResolves = useAiOn("conflict");
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
@@ -607,8 +614,8 @@ function Detail({ pid, number }: { pid: string; number: number }) {
           nav.go({ name: "workspace" });
         }}
       >
-        <Icon name="sparkle" size={12} />
-        {t("Resolve conflicts with AI")}
+        <Icon name={aiResolves ? "sparkle" : "edit"} size={12} />
+        {aiResolves ? t("Resolve conflicts with AI") : t("Resolve conflicts")}
       </button>
     ) : d.state === "closed" ? (
       <button className="btn btn-primary btn-sm" disabled={reopen.isPending} onClick={() => reopen.mutate({ projectId: pid, number, reopen: true })}>
@@ -649,7 +656,7 @@ function Detail({ pid, number }: { pid: string; number: number }) {
             {open && (
               <button className="btn btn-sm" aria-expanded={reviewOpen} onClick={() => setReviewOpen(!reviewOpen)}>{t("Review")}</button>
             )}
-            {open && (
+            {open && aiWrites && (
               <span className="split-btn">
                 <button
                   className="btn btn-sm split-main"
@@ -763,7 +770,7 @@ function Detail({ pid, number }: { pid: string; number: number }) {
         >
           <p style={{ margin: 0, lineHeight: 1.55 }}>
             {deleteBranch
-              ? tx("Abandons the pull request on {host} and deletes {branch} here and on origin, with its worktree. Commits not merged elsewhere are lost.", { host, branch: <span className="mono">{d.head}</span> })
+              ? tx("Abandons the pull request on {host} and deletes {branch} here and on origin, with its worktree. You can undo the deletion for 30 days.", { host, branch: <span className="mono">{d.head}</span> })
               : tx("Abandons the pull request on {host}. The branch {branch} and its commits stay, and you can reopen it later.", { host, branch: <span className="mono">{d.head}</span> })}
           </p>
           {/* A fork's branch lives in the fork: one of that name here is someone else's work. */}
@@ -794,7 +801,7 @@ function Detail({ pid, number }: { pid: string; number: number }) {
                       onSuccess: () => {
                         toast(t("#{number} now merges into {branch}", { number, branch: retarget }));
                         // Rewritten into the editor: saved only once looked at.
-                        if (rewrite)
+                        if (rewrite && aiWrites)
                           gen.mutate(
                             { projectId: pid, branch: d.head, base: retarget },
                             {
@@ -817,13 +824,15 @@ function Detail({ pid, number }: { pid: string; number: number }) {
             </>
           }
         >
-          <label className="check pr-rewrite">
-            <input type="checkbox" checked={rewrite} onChange={() => setRewrite(!rewrite)} />
-            <span>
-              {t("Rewrite the title and description with AI")}
-              <small>{t("They were written from the changes against {base}. You see the new ones before they are saved.", { base: d.base })}</small>
-            </span>
-          </label>
+          {aiWrites && (
+            <label className="check pr-rewrite">
+              <input type="checkbox" checked={rewrite} onChange={() => setRewrite(!rewrite)} />
+              <span>
+                {t("Rewrite the title and description with AI")}
+                <small>{t("They were written from the changes against {base}. You see the new ones before they are saved.", { base: d.base })}</small>
+              </span>
+            </label>
+          )}
         </Modal>
       )}
 

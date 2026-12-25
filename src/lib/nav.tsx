@@ -43,6 +43,8 @@ export interface NewItemDraft {
   at?: { sha: string; subject: string; shipped?: boolean };
   ticket?: string;
   description?: string;
+  /** Its name, with a prefix (`feat/`) or not. */
+  name?: string;
   /** A branch type, or "release" to cut a release instead. */
   kind?: Kind | "release";
 }
@@ -63,6 +65,8 @@ interface Nav {
   menuOpen: boolean;
   /** The settings page the menu was opened on, if any. */
   menuSection?: string;
+  /** How many times the menu was asked for: again while open (from the search), it starts over on the page asked. */
+  menuAsks: number;
   closeMenu: () => void;
   projectId?: string;
   setProject: (id: string | undefined) => void;
@@ -89,6 +93,7 @@ interface View {
   route: Route;
   menuOpen: boolean;
   menuSection?: string;
+  menuAsks: number;
   newItems: NewItemEntry[];
   selectedBranch?: string;
   /** Page a detour screen goes back to. */
@@ -99,7 +104,7 @@ interface View {
 const NONE = "";
 /** Key of the worktrees & agents view: a tab of its own beside the projects, so opening it leaves their pages as they were. */
 export const WORKTREES = "\0worktrees";
-const freshView = (key: string): View => ({ route: key === WORKTREES ? { name: "worktrees" } : key ? { name: "workspace" } : { name: "home" }, menuOpen: false, newItems: [], returnTo: null });
+const freshView = (key: string): View => ({ route: key === WORKTREES ? { name: "worktrees" } : key ? { name: "workspace" } : { name: "home" }, menuOpen: false, menuAsks: 0, newItems: [], returnTo: null });
 let lastNewItem = 0;
 
 const Ctx = createContext<Nav | null>(null);
@@ -167,7 +172,7 @@ export function NavProvider({ children, initialProject, initialTheme }: { childr
       if (wt && !worktreesRef.current) update((v) => ({ ...v, menuOpen: false }));
       showWorktrees(wt);
       update((v) => {
-        if (r.name === "menu") return { ...v, menuOpen: true, menuSection: r.section };
+        if (r.name === "menu") return { ...v, menuOpen: true, menuSection: r.section, menuAsks: v.menuAsks + 1 };
         return { ...v, menuOpen: false, route: r, returnTo: DETOURS.has(v.route.name) ? v.returnTo : v.route };
       }, shownKey());
     },
@@ -213,6 +218,7 @@ export function NavProvider({ children, initialProject, initialTheme }: { childr
       back,
       menuOpen: shown.menuOpen,
       menuSection: shown.menuSection,
+      menuAsks: shown.menuAsks,
       closeMenu,
       projectId,
       setProject,
@@ -256,7 +262,7 @@ export function ProjectView({ projectKey, children }: { projectKey: string; chil
   const v = views[projectKey] ?? freshView(projectKey);
   const value = useMemo<Nav>(
     // The worktrees view works on the open project (its new session's default, its links).
-    () => ({ ...base, projectId: projectKey === WORKTREES ? base.projectId : projectKey || undefined, route: v.route, menuOpen: v.menuOpen, menuSection: v.menuSection, newItems: v.newItems, selectedBranch: v.selectedBranch }),
+    () => ({ ...base, projectId: projectKey === WORKTREES ? base.projectId : projectKey || undefined, route: v.route, menuOpen: v.menuOpen, menuSection: v.menuSection, menuAsks: v.menuAsks, newItems: v.newItems, selectedBranch: v.selectedBranch }),
     [base, projectKey, v],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

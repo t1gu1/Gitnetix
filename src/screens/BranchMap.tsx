@@ -1,5 +1,5 @@
 import { useIsFetching, useQuery } from "@tanstack/react-query";
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode, type Ref } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type PointerEvent, type ReactNode, type Ref } from "react";
 import { createPortal } from "react-dom";
 
 import { useCleanupLeft } from "../lib/cleanups";
@@ -13,10 +13,11 @@ import { FindBar, LONG_PRESS, Modal, releaseTagLabel, Seg, useFindKey } from "..
 import { locale, num, t, tn, tx } from "../i18n";
 import { lastWorkIn, shownStatus, subagents, subState, worktreeTask, type ShownStatus } from "../lib/agentLog";
 import { ago, stashCount } from "../lib/format";
-import { showKeys, useKeys } from "../lib/keys";
+import { keyTip, showKeys, useKeys } from "../lib/keys";
 import { useNav } from "../lib/nav";
 import { prTone, prToneLabel, type PrTone } from "../lib/prStatus";
 import { lockTip, showRun, useRebasing } from "../lib/rebaseRuns";
+import { fold, openSearch, rank, wordsOf } from "../lib/search";
 import { useStored, useStoredChoice } from "../lib/stored";
 import { teamLine, type TeamLine } from "../lib/team";
 import { copyToClipboard } from "../lib/toast";
@@ -109,18 +110,32 @@ function useMe() {
   return { name: prof?.name || git?.name || t("You"), email: (prof?.email || git?.email || "").toLowerCase() };
 }
 
-/** Per project, a branch to scroll into view once the map shows it (one just created). */
+/** Per project, a branch to scroll into view once the map shows it (one just created, or picked in the search). */
 const toReveal = new Map<string, string>();
+/** Per project, those branches: on the map whatever the filters, until one of them changes. */
+const asked = new Map<string, ReadonlySet<string>>();
+const askedListeners = new Set<() => void>();
+const NONE_ASKED: ReadonlySet<string> = new Set();
 export function revealBranch(pid: string, branch: string) {
   toReveal.set(pid, branch);
+  asked.set(pid, new Set([...(asked.get(pid) ?? []), branch]));
+  askedListeners.forEach((l) => l());
 }
+function forgetAsked() {
+  asked.clear();
+  askedListeners.forEach((l) => l());
+}
+const onAsked = (l: () => void) => {
+  askedListeners.add(l);
+  return () => void askedListeners.delete(l);
+};
 
 /**
  * Who comes from whom: every branch under its parent (a gone parent hands its children to the default branch), in display
  * order: releases (oldest version first, as they ship), trunks, then work by recency. Shipped release branches nothing
- * live still sits on leave for the shipped history.
+ * live still sits on leave for the shipped history, but those `asks` holds.
  */
-function familyOf(o: Overview) {
+function familyOf(o: Overview, asks: ReadonlySet<string>) {
   const names = new Set(o.branches.map((b) => b.name));
   const kids = new Map<string, BranchView[]>();
   const roots: BranchView[] = [];
@@ -140,7 +155,7 @@ function familyOf(o: Overview) {
   const forkOrder = (b: BranchView) => (b.fork ? -o.releases.findIndex((r) => r.tagName === b.fork!.tag) : 0);
   const order = (a: BranchView, b: BranchView) => rank(a) - rank(b) || forkOrder(a) - forkOrder(b) || relOrder(a) - relOrder(b) || time(b) - time(a) || a.name.localeCompare(b.name);
   const listed = new Set(o.releases.filter((r) => !r.open).map((r) => r.version));
-  const inUse = (b: BranchView): boolean => b.name === o.currentBranch || (kids.get(b.name) ?? []).some((c) => !c.merged || inUse(c));
+  const inUse = (b: BranchView): boolean => b.name === o.currentBranch || asks.has(b.name) || (kids.get(b.name) ?? []).some((c) => !c.merged || inUse(c));
   const shipped = new Map<string, BranchView>();
   for (const b of o.branches) if (b.shipped && listed.has(b.shipped) && !inUse(b)) shipped.set(b.shipped, b);
   const kept = (b: BranchView) => !(b.shipped && shipped.get(b.shipped) === b);
@@ -203,6 +218,8 @@ export interface MapLayout {
   parent: (n: string) => string | undefined;
   kids: (n: string) => BranchView[];
   stale: (b: BranchView) => boolean;
+  /** The name of the filter keeping a branch off the map. */
+  hiddenBy: (b: BranchView) => string | undefined;
   /** Open work branches, the user's own among them; merged ones; ones falling behind. */
   counts: { open: number; mine: number; merged: number; behind: number };
   /** Per release: its work branches still open and those merged in. */
@@ -238,20 +255,21 @@ type ReleaseCounts = Record<string, ReleaseCount>;
  * folded or unfolded (by name), their earlier commits listed too (`all:<name>`), merged groups shown whole (`merged:<name>`),
  * and every shipped release (`shipped:all`). A shipped release's commits unfold under its station (`rel:<tag>`), all of them
  * with `relall:<tag>`; `counts` sizes them, and `forkRows` (by tag) the rows branches started from. `mates`: what teammates
- * do on the branches (Team plan).
+ * do on the branches (Team plan). `asks`: the branches asked for by name.
  */
-function layoutMap(o: Overview, prefs: Pick<MapPrefs, "who" | "merged" | "behind" | "shipped">, me: string, toggles: ReadonlyMap<string, boolean>, counts?: ReleaseCounts, forkRows: ReadonlyMap<string, number[]> = NO_FORKS, mates: TeamMate[] = []): MapLayout {
-  const fam = familyOf(o);
+function layoutMap(o: Overview, prefs: Pick<MapPrefs, "who" | "merged" | "behind" | "shipped">, me: string, toggles: ReadonlyMap<string, boolean>, counts?: ReleaseCounts, forkRows: ReadonlyMap<string, number[]> = NO_FORKS, mates: TeamMate[] = [], asks: ReadonlySet<string> = NONE_ASKED): MapLayout {
+  const fam = familyOf(o, asks);
   const root = fam.roots.find(isRoot)?.name ?? o.defaultBranch;
   // Mine: yours, and those a teammate worked on lately, so you see whose work you would step on.
   const mine = (b: BranchView) => (!!me && b.email.toLowerCase() === me) || mates.some((m) => m.branch === b.name);
   // One started from a shipped release is behind on purpose, to try that release.
   const stale = (b: BranchView) => b.role === "branch" && b.exists && !b.merged && !b.fork && b.behind >= BEHIND_LIMIT;
   // A branch open in a worktree or with an agent session is listed on Worktrees & agents, and one started from a shipped
-  // release hangs on the trunk: the map shows them whatever the filters.
+  // release hangs on the trunk: the map shows them whatever the filters, like the checked-out one and those asked for by name.
   // A teammate's agent working on it now counts too.
-  const inUse = (b: BranchView) => !!b.worktree || b.running || b.waiting || !!b.fork || mates.some((m) => m.agent && m.branch === b.name);
-  const passes = (b: BranchView) => inUse(b) || ((prefs.behind || !stale(b)) && (prefs.who === "all" || mine(b)));
+  const inUse = (b: BranchView) => b.checkedOut || !!b.worktree || b.running || b.waiting || !!b.fork || asks.has(b.name) || mates.some((m) => m.agent && m.branch === b.name);
+  const whose = (b: BranchView) => prefs.who === "all" || mine(b);
+  const passes = (b: BranchView) => inUse(b) || ((prefs.behind || !stale(b)) && whose(b));
   // A merged branch with nothing live left on it is a station under its base, not a box.
   const chip = (b: BranchView) => b.merged && !inUse(b) && fam.kids(b.name).every((k) => !inUse(k) && k.merged);
   const live = (b: BranchView) => fam.kids(b.name).filter((k) => !chip(k));
@@ -278,7 +296,7 @@ function layoutMap(o: Overview, prefs: Pick<MapPrefs, "who" | "merged" | "behind
     if (!n || !open(b)) return 0;
     return FLOAT_TOP + n * ROW + (commitRows(b) > COMMITS_SHOWN ? ROW : 0) + (endsOnTag(b, n) ? ROW : 0);
   };
-  const mergedOf = (b: BranchView) => (prefs.merged ? fam.kids(b.name).filter((k) => chip(k) && (prefs.who === "all" || mine(k))) : []);
+  const mergedOf = (b: BranchView) => (prefs.merged ? fam.kids(b.name).filter((k) => chip(k) && whose(k)) : []);
   // Protected and checked-out branches stay put, and so do the ones only likely merged.
   const removableOf = (all: BranchView[]) => all.filter((c) => !c.protected && !c.checkedOut && !c.likelyMerged);
   const shownMerged = (b: BranchView, all: BranchView[]) => (toggles.get(`merged:${b.name}`) ? all.length : 0);
@@ -358,6 +376,16 @@ function layoutMap(o: Overview, prefs: Pick<MapPrefs, "who" | "merged" | "behind
     count(r.b.name);
     work.set(r.b.name, c);
   }
+  const hiddenBy = (b: BranchView): string | undefined => {
+    if (vis.has(b.name)) return undefined;
+    if (b.shipped && fam.shipped.get(b.shipped) === b) return prefs.shipped ? undefined : t("Shipped");
+    if (chip(b) && !prefs.merged) return t("Merged");
+    if (!whose(b)) return t("Mine");
+    if (!chip(b)) return stale(b) ? t("Falling behind") : undefined;
+    // A merged branch is listed under its base: gone from the map with it.
+    const base = o.branches.find((x) => x.name === fam.parent(b.name));
+    return base && !chip(base) ? hiddenBy(base) : undefined;
+  };
   const live2 = o.branches.filter((b) => b.role === "branch" && b.exists && !b.merged);
   const trunkAnchor = trunk ? trunk.y + trunk.a : TOP;
   return {
@@ -377,6 +405,7 @@ function layoutMap(o: Overview, prefs: Pick<MapPrefs, "who" | "merged" | "behind
     parent: fam.parent,
     kids: fam.kids,
     stale,
+    hiddenBy,
     counts: { open: live2.length, mine: live2.filter(mine).length, merged: o.branches.filter((b) => b.merged && b.role === "branch").length, behind: live2.filter(stale).length },
     work,
   };
@@ -466,8 +495,9 @@ export function useMapLayout(o: Overview | undefined, toggles: ReadonlyMap<strin
   const [prefs] = useMapPrefs();
   const me = useMe().email;
   const mates = useTeamActivity(o?.project.id).data;
+  const asks = useSyncExternalStore(onAsked, () => asked.get(o?.project.id ?? "")) ?? NONE_ASKED;
   const { who, merged, behind, shipped } = prefs;
-  return useMemo(() => o && layoutMap(o, { who, merged, behind, shipped }, me, toggles, counts, forkRows, mates), [o, who, merged, behind, shipped, me, toggles, counts, forkRows, mates]);
+  return useMemo(() => o && layoutMap(o, { who, merged, behind, shipped }, me, toggles, counts, forkRows, mates, asks), [o, who, merged, behind, shipped, me, toggles, counts, forkRows, mates, asks]);
 }
 const NO_TOGGLES = new Map<string, boolean>();
 const NO_FORKS = new Map<string, number[]>();
@@ -703,6 +733,10 @@ export function BranchMap({
   const mates = useTeamActivity(pid).data;
   const teamOf = (b: BranchView) => teamLine(b, mates, me.email);
   const zoom = prefs.zoom;
+  const setFilter = (p: Partial<Pick<MapPrefs, "who" | "merged" | "behind" | "shipped">>) => {
+    forgetAsked();
+    setPrefs(p);
+  };
   const [toggles, setToggles] = useState<ReadonlyMap<string, boolean>>(NO_TOGGLES);
 
   // The search, on Ctrl+F (Cmd+F): it marks what matches, branch and tag names, commits, and steps through them, hiding none.
@@ -736,6 +770,8 @@ export function BranchMap({
     () => findHits(base, qb, qc, qc ? found.data : undefined, prefs.shipped, label, sha ? holders.data : undefined),
     [base, qb, qc, found.data, prefs.shipped, tagV, sha, holders.data],
   );
+  // Branches with that name the filters keep off the map: the bar counts them, and opens the search over everything on them.
+  const offMap = useMemo(() => (qb ? o.branches.filter((b) => base.hiddenBy(b) && rank(wordsOf(qb), fold(b.name)) >= 0).length : 0), [o, base, qb]);
   const atHit = hits.find((h) => h.key === hitKey) ?? hits[0];
   // The map as shown: unfolded where the match the search is on has to be.
   const shownToggles = useMemo(() => (atHit?.needs.length ? new Map([...toggles, ...atHit.needs]) : toggles), [toggles, atHit?.key]);
@@ -799,6 +835,8 @@ export function BranchMap({
     if (!el) return;
     el.scrollLeft += pad.x - was.x;
     el.scrollTop += pad.y - was.y;
+    // That stops a smooth scroll halfway (on a phone, the card of the branch it goes to changes the map's height): on to it again.
+    if (performance.now() < aim.current.until) scrollTo(aim.current.name, true);
   }, [pad]);
   // Tiles near the view now (anything of theirs: box, commits, merged stations): only those fetch the commits they list
   // and refetch them when the project changes, and on a big map only those are drawn. One scrolled past stops, else a
@@ -831,8 +869,11 @@ export function BranchMap({
   };
   useLayoutEffect(look);
 
+  // The tile a smooth scroll is on its way to, and until when at most.
+  const aim = useRef({ name: "", until: 0 });
   /** Brings tile `name` into view, unless it is already, out from under the card. */
   const scrollTo = (name: string, smooth = false) => {
+    aim.current = { name, until: smooth ? performance.now() + 600 : 0 };
     const el = scroller.current;
     const t = at.get(name) ?? (layout.parent(name) ? at.get(layout.parent(name)!) : undefined);
     if (!el || !t) return;
@@ -1155,7 +1196,7 @@ export function BranchMap({
     );
   };
   const toggleBtn = (key: "merged" | "behind" | "shipped", text: string, n: number) => (
-    <button key={key} className="map-toggle" aria-pressed={prefs[key]} onClick={() => setPrefs({ [key]: !prefs[key] })}>
+    <button key={key} className="map-toggle" aria-pressed={prefs[key]} onClick={() => setFilter({ [key]: !prefs[key] })}>
       <span className="map-box" aria-hidden><Icon name="check" size={10} stroke={2.4} /></span>
       <span>{text}</span>
       <span className="faint">{n}</span>
@@ -1177,7 +1218,7 @@ export function BranchMap({
           <button className="btn btn-sm btn-icon" aria-label={t("Fetch origin")} data-tip={t("Fetch origin")} disabled={fetchOrigin.isPending || !o.remote} onClick={() => fetchOrigin.mutate({ projectId: pid })}>
             {fetchOrigin.isPending ? <span className="spinner" /> : <Icon name="refresh" size={14} />}
           </button>
-          <button className="btn btn-sm btn-icon" aria-label={t("Search the map")} data-tip={t("Search branches, tags and commits ({keys})", { keys: showKeys(keys.find) })} onClick={openFind}>
+          <button className="btn btn-sm btn-icon" aria-label={t("Search the map")} data-tip={keyTip(t("Search branches, tags and commits ({keys})", { keys: showKeys(keys.find) }))} onClick={openFind}>
             <Icon name="search" size={14} />
           </button>
         </span>
@@ -1185,7 +1226,7 @@ export function BranchMap({
         <Seg<Who>
           label={t("Branches by person")}
           value={prefs.who}
-          onChange={(who) => setPrefs({ who })}
+          onChange={(who) => setFilter({ who })}
           options={[
             { value: "all", label: <>{t("Everyone")} <span className="faint">{layout.counts.open}</span></> },
             { value: "me", label: <><Avatar name={me.name} email={me.email} size={16} />{t("Mine")} <span className="faint">{layout.counts.mine}</span></> },
@@ -1255,6 +1296,11 @@ export function BranchMap({
             <span className="map-find-kinds" role="group" aria-label={t("Search in")}>
               {findKind("findBranches", t("Branches"), hits.filter((h) => !h.commit).length)}
               {findKind("findCommits", t("Commits"), hits.filter((h) => h.commit).length, !!qc && (found.isFetching || holders.isFetching))}
+              {!!q && (offMap > 0 || !(hits.length || found.isFetching || holders.isFetching)) && (
+                <button className="map-toggle map-find-off" data-tip={t("Branches the filters hide, people, files and actions")} onClick={() => openSearch(query.trim())}>
+                  {offMap ? tn(offMap, "{n} hidden by the filters", "{n} hidden by the filters") : t("Search everywhere")}
+                </button>
+              )}
             </span>
           }
         />
@@ -1776,7 +1822,7 @@ function TileView({
     );
   else if (b.conflict)
     info.push(
-      <span key="op" className="c-del" title={b.inProgress ? opWords(b.inProgress).conflicts : t("Its operation stopped on conflicts")}>
+      <span key="op" className="c-del" title={b.inProgress ? opWords(b.inProgress).conflicts : t("Its uncommitted changes hold conflicts")}>
         <Icon name="alert" size={12} />
         {t("conflict")}
       </span>,
@@ -2222,7 +2268,7 @@ function SelectedCard({
   const rows: [string, ReactNode, string?][] = [];
   if (b.parent) rows.push([t("Parent"), labelOf(b.parent)]);
   if (run) rows.push([t("noun|Rebase"), run.steps ? t("AI rebasing onto {onto}, {step} of {steps}", { onto: labelOf(run.onto), step: run.step, steps: run.steps }) : t("AI rebasing onto {onto}", { onto: labelOf(run.onto) })]);
-  else if (b.conflict) rows.push([b.inProgress ? opWords(b.inProgress).label : t("Operation"), t("stopped on conflicts"), "c-del"]);
+  else if (b.conflict) rows.push(b.inProgress ? [opWords(b.inProgress).label, t("stopped on conflicts"), "c-del"] : [t("Conflicts"), t("left to resolve"), "c-del"]);
   else if (b.inProgress) rows.push([opWords(b.inProgress).label, t("paused in the middle"), "c-warn"]);
   if (b.merged) rows.push([b.likelyMerged ? t("Likely in") : t("Merged into"), target.baseLabel]);
   else if (b.role === "release" && b.release) rows.push([t("Ships as"), labelOf(b.name)]);

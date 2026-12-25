@@ -374,6 +374,7 @@ export function DictationKeys() {
 
 /** A shortcut as key caps. */
 export function Keys({ keys }: { keys: string }) {
+  if (!keys) return <span className="faint">{t("none")}</span>;
   return (
     <span className="keys">
       {keyCaps(keys).map((k, i) => (

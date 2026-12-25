@@ -4,6 +4,8 @@ import { useAction } from "../api/hooks";
 import type { InProgress } from "../api/types";
 import { Confirm } from "../components/ui";
 import { t, tx } from "../i18n";
+import { forget } from "../lib/toast";
+import { opToasts } from "./RebaseRun";
 
 /**
  * Confirms aborting the rebase, merge, cherry-pick or revert `branch`'s checkout is stopped in. `base`: where a rebase goes.
@@ -13,7 +15,7 @@ export function AbortModal({ pid, branch, op: opened, base, onBack, onDone }: { 
   // The one it opened on: once aborted, the refreshed overview has none left before this closes.
   const [op] = useState(opened);
   const abort = useAction("workspace.abort", {
-    invalidate: [["overview", pid], ["files", pid], ["diff", pid], ["commits", pid]],
+    invalidate: [["overview", pid], ["conflicts", pid], ["files", pid], ["diff", pid], ["commits", pid]],
     // One whole sentence per operation: the words around it change with it in other languages.
     success: op
       ? { rebase: t("Aborted the rebase of {branch}", { branch }), merge: t("Aborted the merge of {branch}", { branch }), "cherry-pick": t("Aborted the cherry-pick of {branch}", { branch }), revert: t("Aborted the revert of {branch}", { branch }) }[op]
@@ -35,7 +37,10 @@ export function AbortModal({ pid, branch, op: opened, base, onBack, onDone }: { 
       action={title}
       busy={abort.isPending}
       onBack={onBack}
-      onConfirm={() => abort.mutate({ projectId: pid, branch }, { onSuccess: onDone })}
+      onConfirm={() => {
+        forget(opToasts(pid, branch));
+        abort.mutate({ projectId: pid, branch }, { onSuccess: onDone });
+      }}
     >
       {back} {t("Every conflict resolved so far is lost.")}
     </Confirm>

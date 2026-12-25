@@ -21,11 +21,13 @@ import { copyToClipboard } from "../lib/toast";
 import { useNav } from "../lib/nav";
 import { showRun, useLocks } from "../lib/rebaseRuns";
 import { useStored } from "../lib/stored";
+import { askWorkspace } from "../lib/workspaceAsk";
 import { useBranchActions } from "./BranchMenu";
 import { revealBranch } from "./BranchMap";
 import { AbortModal } from "./AbortModal";
-import { startRebase } from "./RebaseRun";
-import { clearSession, CloseWorktreeModal, DiscardWorktreeModal, fileKey, FinishWorktreeCard, historyLater, MapDiff, mapFileOf, MergeModal, mergeTargets, TargetBranchModal, useFinishHandlers, usePrepareCommit, useReservedStart, type Mode } from "./Workspace";
+import { useAiResolves } from "./Conflicts";
+import { carryOn, CARRYING_ON, startRebase } from "./RebaseRun";
+import { clearSession, CloseWorktreeModal, DiscardWorktreeModal, fileKey, FinishWorktreeCard, MapDiff, mapFileOf, MergeModal, mergeTargets, TargetBranchModal, useFinishHandlers, useNow, usePrepareCommit, useReservedStart, type Mode } from "./Workspace";
 
 type Filter = "all" | "running" | "needs";
 
@@ -102,9 +104,7 @@ export function Worktrees({ route }: { route: { key?: string } }) {
     setPane("detail");
   }, [route]); // eslint-disable-line react-hooks/exhaustive-deps
   const listW = usePaneWidth("gnx.pane.worktrees", 400, 280, 720);
-  const session = useDraft<Session>(START);
-  // On project `pid`: a session left open or minimized comes back with its request, otherwise a new one.
-  const openStart = (pid?: string) => session.setForm(session.form ? reopen(session.form, pid) : { pid: pid ?? "", min: false });
+  const openStart = useOpenStart();
   // Right-click or "…" selects the row and opens its actions: they and their modals live in its Detail.
   const [menu, setMenu] = useState<{ key: string; x: number; y: number; alignRight?: boolean } | null>(null);
   const openMenu = (r: Row, e: MouseEvent<HTMLElement>) => {
@@ -427,6 +427,7 @@ function Detail({ r, menu, onMenuClose, onSelect }: { r: Row; menu?: { x: number
   const { text, setText, files, setFiles } = useDraft(`${r.projectId}:${r.branch}`);
   const [picks, setPicks] = useState<Choice[]>([]);
   const actions = useBranchActions(r.projectId, () => {});
+  const aiResolves = useAiResolves(r.projectId);
   const ov = useOverview(r.projectId);
   // Merging deletes the worktree at `cwd` once done; `stay` leaves the main checkout where it is.
   const [merging, setMerging] = useState<{ cwd: string; stay: boolean; into?: string } | null>(null);
@@ -462,7 +463,7 @@ function Detail({ r, menu, onMenuClose, onSelect }: { r: Row; menu?: { x: number
   const doneReady = isWorktree && !!a && shownStatus(a, view) === "done";
   usePrepareCommit(r.projectId, r.branch, doneReady);
   // Rebasing: asked, or AI carrying it (or a branch onto it) through. Nothing else touches the worktree meanwhile.
-  const asked = usePendingBranches(["workspace.rebase", "workspace.rebaseContinue"], r.projectId).includes(r.branch);
+  const asked = usePendingBranches(CARRYING_ON, r.projectId).includes(r.branch);
   const lock = useLocks(r.projectId).get(r.branch);
   const rebasing = !!lock || asked;
   const wtOps = isWorktree && !rebasing;
@@ -512,7 +513,9 @@ function Detail({ r, menu, onMenuClose, onSelect }: { r: Row; menu?: { x: number
     isWorktree && "sep",
     wtOps && { id: "continue", label: t("Continue on branch"), icon: "swap", run: () => finish.continue(session, true) },
     isWorktree && lock && { id: "progress", label: t("Show rebase progress"), icon: "sparkle", run: () => showRun(lock.projectId, lock.branch) },
-    wtOps && view?.conflict && view.inProgress === "rebase" && { id: "conflicts", label: t("Resolve with AI"), icon: "sparkle", run: () => void startRebase(r.projectId, r.branch, { resume: true }).then(afterRebase) },
+    wtOps && view?.conflict && view.inProgress === "rebase" && aiResolves.ai && { id: "conflicts", label: t("Resolve with AI"), icon: "sparkle", run: () => void startRebase(r.projectId, r.branch, { resume: true }).then(afterRebase) },
+    wtOps && view?.conflict && { id: "resolve", label: t("Resolve by hand"), icon: "edit", run: () => askWorkspace(r.projectId, { show: "conflicts", branch: r.branch }) },
+    wtOps && view?.inProgress && !view.conflict && { id: "carryOn", label: { rebase: t("Continue rebase"), merge: t("Finish merge"), "cherry-pick": t("Continue cherry-pick"), revert: t("Continue revert") }[view.inProgress], icon: "play", run: () => void carryOn(r.projectId, r.branch, view.inProgress!) },
     wtOps && view?.inProgress && { id: "abort", label: { rebase: t("Abort rebase…"), merge: t("Abort merge…"), "cherry-pick": t("Abort cherry-pick…"), revert: t("Abort revert…") }[view.inProgress], icon: "undo", danger: true, run: () => setAborting(true) },
     wtOps && view?.exists && r.branch !== ov.data?.defaultBranch && { id: "target", label: t("Change target branch…"), icon: "merged", run: () => setTargeting(true) },
     // Work branches only: shared ones (releases, dev) catch up by merging. Not under a working agent.
@@ -652,6 +655,17 @@ export function useStartOn() {
     d.setForm({ min: false, pid, mode: "existing", branch });
     d.setText(request);
     d.setFiles([]);
+  };
+}
+
+/** Opens the new agent session modal on project `pid`, on its existing `branch` if given. A session left open or minimized
+ *  comes back with its request, otherwise a new one. */
+export function useOpenStart() {
+  const d = useDraft<Session>(START);
+  return (pid?: string, branch?: string) => {
+    const s: Session = d.form ? reopen(d.form, pid) : { pid: pid ?? "", min: false };
+    // Its ticket was for the branch picked before.
+    d.setForm(branch ? { ...s, mode: "existing", branch, ticket: branch === s.branch ? s.ticket : undefined } : s);
   };
 }
 
@@ -800,16 +814,16 @@ function StartModal({ onClose, onMinimize }: { onClose: () => void; onMinimize: 
 
 /** The map's file view over the page, for a file an agent named: no map here. Esc, its close button or a click beside it closes it. */
 export function FileOver({ pid, branch, at, onPick, onClose }: { pid: string; branch: string; at: { mode: Mode; file: string; preview?: boolean }; onPick: (file: string) => void; onClose: () => void }) {
-  const nav = useNav();
   // History lives in the Workspace's full-screen branch: the file opens there.
   const history = (path: string, sha?: string) => {
-    historyLater(pid, { branch, mode: at.mode, file: at.file, path, sha });
     onClose();
-    openInWorkspace(nav, { projectId: pid, branch });
+    askWorkspace(pid, { show: "history", branch, mode: at.mode, file: at.file, path, sha });
   };
+  const open = useNow(at.file.slice(2));
+  const still = () => open.current === at.file.slice(2);
   return createPortal(
     <div className="modal-scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <MapDiff pid={pid} branch={branch} mode={at.mode} file={at.file} startPreview={at.preview} onPick={(f) => onPick(fileKey(f))} onHistory={history} onClose={onClose} />
+      <MapDiff pid={pid} branch={branch} mode={at.mode} file={at.file} startPreview={at.preview} onPick={(f) => still() && onPick(fileKey(f))} onHistory={history} onClose={() => still() && onClose()} />
     </div>,
     document.body,
   );

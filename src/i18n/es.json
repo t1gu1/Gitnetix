@@ -92,8 +92,7 @@
   "Create your profile": "Crear tu perfil",
   "Your commit name and email, projects, connections and settings live in it. Left empty, it stays Default; add others later, for work or a client.": "Guarda tu nombre y correo para los commits, tus proyectos, conexiones y ajustes. Si lo dejas vacío, se queda como Default; luego puedes añadir otros, para el trabajo o un cliente.",
   "Agent setup": "Configuración del agente",
-  "The only required step": "El único paso obligatorio",
-  "Gitnetix works through an AI coding agent's CLI on this computer. It writes your commits, branch names, pull requests and release notes, fixes conflicts, and builds features in their own worktrees. Connect at least one to start. Everything after this step is optional.": "Gitnetix funciona con la CLI de un agente de programación con IA instalada en este equipo. El agente escribe tus commits, nombres de rama, pull requests y notas de la versión, resuelve conflictos y crea funcionalidades en sus propios worktrees. Conecta al menos uno para empezar. Todo lo que sigue a este paso es opcional.",
+  "An AI coding agent's CLI on this computer writes your commits, branch names, pull requests and release notes, fixes conflicts, and builds features in their own worktrees. Without one, Gitnetix does the rest: branches, commits, merges, conflicts by hand. You can add one later in Settings › AI setup.": "La CLI de un agente de programación con IA instalada en este equipo escribe tus commits, nombres de rama, pull requests y notas de la versión, resuelve conflictos y crea funcionalidades en sus propios worktrees. Sin agente, Gitnetix hace el resto: ramas, commits, fusiones, conflictos a mano. Podrás añadir uno más adelante en Ajustes › Configuración de IA.",
   "Main agent": "Agente principal",
   "Install one, sign in with it, then press Test. API keys and a model per task: Settings › AI setup.": "Instala uno, inicia sesión con él y pulsa Probar. Claves de API y un modelo por tarea: Ajustes › Configuración de IA.",
   "{name} responded in {seconds} s": "{name} respondió en {seconds} s",
@@ -534,7 +533,6 @@
   "AI is rebasing it onto {onto}. Click to see how far it is.": "La IA está haciendo rebase sobre {onto}. Haz clic para ver cómo va.",
   "AI rebase {step}/{steps}": "Rebase con IA {step}/{steps}",
   "AI rebase": "Rebase con IA",
-  "Its operation stopped on conflicts": "Su operación se detuvo por conflictos",
   "conflict": "conflicto",
   "{agent} working": "{agent} trabajando",
   "{agent} waiting for you": "{agent} te espera",
@@ -569,7 +567,6 @@
   "Parent": "Padre",
   "AI rebasing onto {onto}, {step} of {steps}": "La IA hace rebase sobre {onto}, {step} de {steps}",
   "AI rebasing onto {onto}": "La IA hace rebase sobre {onto}",
-  "Operation": "Operación",
   "stopped on conflicts": "se detuvo por conflictos",
   "paused in the middle": "en pausa, sin terminar",
   "Likely in": "Probablemente en",
@@ -1031,7 +1028,7 @@
   "Replaying commits": "Reaplicando commits",
   "Conflicted files in this commit": "Archivos con conflictos en este commit",
   "second pass": "segunda pasada",
-  "Nothing is lost: the commits rebased and the files resolved so far stay. Try again, or abort to put {branch} back as it was.": "No se pierde nada: los commits ya reaplicados y los archivos resueltos hasta ahora se conservan. Vuelve a intentarlo o aborta para dejar {branch} como estaba.",
+  "Nothing is lost: the commits rebased and the files resolved so far stay. Try again, resolve the rest by hand, or abort to put {branch} back as it was.": "No se pierde nada: los commits ya reaplicados y los archivos resueltos hasta ahora se conservan. Vuelve a intentarlo, resuelve el resto a mano o aborta para dejar {branch} como estaba.",
   "Every commit goes through without you. Click outside to keep working: it carries on from the chip in the corner, and {branch} stays locked until it is done.": "Todos los commits se procesan sin tu intervención. Haz clic fuera para seguir trabajando: el rebase continúa en el chip de la esquina y {branch} queda bloqueada hasta que termine.",
   "Rebased, but your uncommitted changes conflict in {n} files. They are also in the \"autostash\" stash. Force push to update {upstream}": {
     "one": "Rebase hecho, pero tus cambios sin commit tienen conflictos en {n} archivo. También están en el stash «autostash». Haz push forzado para actualizar {upstream}",
@@ -1041,9 +1038,9 @@
     "one": "Rebase hecho, pero tus cambios sin commit tienen conflictos en {n} archivo. También están en el stash «autostash»",
     "other": "Rebase hecho, pero tus cambios sin commit tienen conflictos en {n} archivos. También están en el stash «autostash»"
   },
-  "Rebase stopped on {n} conflicts: resolve with AI, or abort": {
-    "one": "Rebase detenido por {n} conflicto: resuélvelo con IA o aborta",
-    "other": "Rebase detenido por {n} conflictos: resuélvelos con IA o aborta"
+  "The rebase stopped on conflicts in {n} files: resolve them, or abort": {
+    "one": "Rebase detenido por conflictos en {n} archivo: resuélvelos o aborta",
+    "other": "Rebase detenido por conflictos en {n} archivos: resuélvelos o aborta"
   },
   "Rebased, AI resolved {n} conflicted files. Force push to update {upstream}": {
     "one": "Rebase hecho, la IA resolvió {n} archivo con conflictos. Haz push forzado para actualizar {upstream}",
@@ -1117,7 +1114,6 @@
   "merge stopped on a conflict": "fusión detenida por un conflicto",
   "cherry-pick stopped on a conflict": "cherry-pick detenido por un conflicto",
   "revert stopped on a conflict": "reversión detenida por un conflicto",
-  "operation stopped on a conflict": "operación detenida por un conflicto",
   "{agent} idle": "{agent} inactivo",
   "merged into {base}": "fusionada en {base}",
   "AI is rebasing this branch": "La IA está haciendo rebase de esta rama",
@@ -1324,7 +1320,6 @@
   "Rebase onto {onto}": "Hacer rebase sobre {onto}",
   "Replays the commits of {branch} on top of {onto}, AI resolving the conflicts on the way.": "Reaplica los commits de {branch} encima de {onto}, con la IA resolviendo los conflictos por el camino.",
   "Already pushed: it then needs a force push.": "Ya se hizo push: después necesitará un push forzado.",
-  "{branch} could not target {target}: {error}": "{branch} no pudo apuntar a {target}: {error}",
   "Force pushed {branch} to {upstream}": "Se hizo push forzado de {branch} a {upstream}",
   "Pushed {branch} to {upstream}": "Se hizo push de {branch} a {upstream}",
   "Rebased {branch}, but pushing it failed: {error}": "Rebase de {branch} hecho, pero falló el push: {error}",
@@ -1402,7 +1397,7 @@
   "The branch on origin is kept.": "La rama en origin se conserva.",
   "Deletes {branch} on origin, for everyone who uses it.": "Elimina {branch} en origin, para todos los que la usan.",
   "Also delete it on origin": "Eliminarla también en origin",
-  "Delete even if not merged into {base} (its commits are lost)": "Eliminarla aunque no esté fusionada en {base} (se pierden sus commits)",
+  "Delete even if not merged into {base}": "Eliminarla aunque no esté fusionada en {base}",
   "The branch no longer exists. This removes it from its release.": "La rama ya no existe. Esto la quita de su versión.",
   "They are deleted locally and on origin, and worktrees they have go too.": "Se eliminan en local y en origin, y sus worktrees también.",
   "Clean up branches falling behind": "Limpiar las ramas rezagadas",
@@ -1508,21 +1503,21 @@
     "one": "{n} commit",
     "other": "los {n} commits"
   },
-  "The rebase onto {base} stopped on {n} conflicts.": {
-    "one": "El rebase sobre {base} se detuvo por {n} conflicto.",
-    "other": "El rebase sobre {base} se detuvo por {n} conflictos."
+  "The rebase onto {base} stopped on conflicts in {n} files.": {
+    "one": "El rebase sobre {base} se detuvo por conflictos en {n} archivo.",
+    "other": "El rebase sobre {base} se detuvo por conflictos en {n} archivos."
   },
-  "The merge stopped on {n} conflicts.": {
-    "one": "La fusión se detuvo por {n} conflicto.",
-    "other": "La fusión se detuvo por {n} conflictos."
+  "The merge stopped on conflicts in {n} files.": {
+    "one": "La fusión se detuvo por conflictos en {n} archivo.",
+    "other": "La fusión se detuvo por conflictos en {n} archivos."
   },
-  "The cherry-pick stopped on {n} conflicts.": {
-    "one": "El cherry-pick se detuvo por {n} conflicto.",
-    "other": "El cherry-pick se detuvo por {n} conflictos."
+  "The cherry-pick stopped on conflicts in {n} files.": {
+    "one": "El cherry-pick se detuvo por conflictos en {n} archivo.",
+    "other": "El cherry-pick se detuvo por conflictos en {n} archivos."
   },
-  "The revert stopped on {n} conflicts.": {
-    "one": "La reversión se detuvo por {n} conflicto.",
-    "other": "La reversión se detuvo por {n} conflictos."
+  "The revert stopped on conflicts in {n} files.": {
+    "one": "La reversión se detuvo por conflictos en {n} archivo.",
+    "other": "La reversión se detuvo por conflictos en {n} archivos."
   },
   "Past {n} files, lines are not counted: it would slow the list down.": {
     "one": "Por encima de {n} archivo, no se cuentan las líneas: ralentizaría la lista.",
@@ -1604,9 +1599,9 @@
     "one": "Se descarta {n} commit local que no está en origin.",
     "other": "Se descartan los {n} commits locales que no están en origin."
   },
-  "Uncommitted changes in its checkout are lost ({n} files).": {
-    "one": "Se pierden los cambios sin commit de su checkout ({n} archivo).",
-    "other": "Se pierden los cambios sin commit de su checkout ({n} archivos)."
+  "Uncommitted changes in its checkout are dropped too ({n} files).": {
+    "one": "También se descartan los cambios sin commit de su checkout ({n} archivo).",
+    "other": "También se descartan los cambios sin commit de su checkout ({n} archivos)."
   },
   "Replaces {upstream} with {branch}: the {n} commits only on origin go away.": {
     "one": "Reemplaza {upstream} por {branch}: desaparece {n} commit que solo está en origin.",
@@ -1688,13 +1683,13 @@
     "one": "Devuelve {branch} a este commit. Sale de la rama {n} commit más reciente. Si se hizo push de él, el próximo push tendrá que ser forzado.",
     "other": "Devuelve {branch} a este commit. Salen de la rama los {n} commits más recientes. Si se hizo push de ellos, el próximo push tendrá que ser forzado."
   },
-  "{n} commits on {branch} never pushed: a hard reset loses them.": {
-    "one": "{n} commit en {branch} sin push: un reset hard lo pierde.",
-    "other": "{n} commits en {branch} sin push: un reset hard los pierde."
+  "{n} commits on {branch} never pushed: only an undo brings them back.": {
+    "one": "{n} commit en {branch} sin push: solo vuelve si deshaces el reset.",
+    "other": "{n} commits en {branch} sin push: solo vuelven si deshaces el reset."
   },
-  "These {n} commits were never pushed: a hard reset loses them.": {
-    "one": "Nunca se hizo push de este commit: un reset hard lo pierde.",
-    "other": "Nunca se hizo push de estos {n} commits: un reset hard los pierde."
+  "These {n} commits were never pushed: only an undo brings them back.": {
+    "one": "Nunca se hizo push de este commit: solo vuelve si deshaces el reset.",
+    "other": "Nunca se hizo push de estos {n} commits: solo vuelven si deshaces el reset."
   },
   "Create tag & Update changelog": "Crear etiqueta y actualizar el registro de cambios",
   "Updated the changelog, created {tag} and pushed it with {branch}": "Se actualizó el registro de cambios, se creó {tag} y se hizo push de ella junto con {branch}",
@@ -2993,7 +2988,7 @@
   "Closed #{number}, but the branch was kept: {error}": "Se cerró la #{number}, pero la rama se conservó: {error}",
   "Close and delete branch": "Cerrar y eliminar la rama",
   "Close without merging": "Cerrar sin fusionar",
-  "Abandons the pull request on {host} and deletes {branch} here and on origin, with its worktree. Commits not merged elsewhere are lost.": "Abandona la pull request en {host} y elimina {branch} aquí y en origin, con su worktree. Se pierden los commits que no estén fusionados en otra parte.",
+  "Abandons the pull request on {host} and deletes {branch} here and on origin, with its worktree. You can undo the deletion for 30 days.": "Abandona la pull request en {host} y elimina {branch} aquí y en origin, con su worktree. La eliminación se puede deshacer durante 30 días.",
   "Abandons the pull request on {host}. The branch {branch} and its commits stay, and you can reopen it later.": "Abandona la pull request en {host}. La rama {branch} y sus commits se conservan, y puedes reabrirla más tarde.",
   "Also delete {branch}, locally and on origin": "Eliminar también {branch}, en local y en origin",
   "Change #{number}'s target to {branch}?": "¿Cambiar el destino de la #{number} a {branch}?",
@@ -5370,5 +5365,156 @@
   "AI writing options: {summary}": "Opciones de escritura de la IA: {summary}",
   "AI writing options": "Opciones de escritura de la IA",
   "Asked the first time": "Se preguntará",
-  "Its own language": "Su idioma actual"
+  "Its own language": "Su idioma actual",
+  "Undo": "Deshacer",
+  "Undoing…": "Deshaciendo…",
+  "{branch} is back": "Rama {branch} recuperada",
+  "{n} branches are back": {
+    "one": "{n} rama recuperada",
+    "other": "{n} ramas recuperadas"
+  },
+  "The reset of {branch} is undone": "Reset de {branch} deshecho",
+  "The reset of {branch} is undone. The uncommitted changes it dropped are in the stashes": "Reset de {branch} deshecho. Los cambios sin commit que descartó están en los stashes",
+  "The rebase of {branch} is undone": "Rebase de {branch} deshecho",
+  "The rebase of {branch} is undone. Force push to update {upstream}": "Rebase de {branch} deshecho. Haz push forzado para actualizar {upstream}",
+  "The last commit of {branch} is as it was": "El último commit de {branch} está como antes",
+  "The last commit of {branch} is as it was. Force push to update {upstream}": "El último commit de {branch} está como antes. Haz push forzado para actualizar {upstream}",
+  "{n} branches did not come back: {reasons}": {
+    "one": "No se pudo recuperar {n} rama: {reasons}",
+    "other": "No se pudieron recuperar {n} ramas: {reasons}"
+  },
+  "{n} branches are back here, but not on origin: {reasons}": {
+    "one": "{n} rama recuperada aquí, pero no en origin: {reasons}",
+    "other": "{n} ramas recuperadas aquí, pero no en origin: {reasons}"
+  },
+  "Undo the deletion of {branch}": "Deshacer la eliminación de {branch}",
+  "Undo the deletion of {n} branches": {
+    "one": "Deshacer la eliminación de {n} rama",
+    "other": "Deshacer la eliminación de {n} ramas"
+  },
+  "Undo the reset of {branch}": "Deshacer el reset de {branch}",
+  "Undo the rebase of {branch}": "Deshacer el rebase de {branch}",
+  "Undo the edit of the last commit of {branch}": "Deshacer la edición del último commit de {branch}",
+  "You can undo it for 30 days.": "Se puede deshacer durante 30 días.",
+  "You can undo the deletion of the branch for 30 days, but the uncommitted changes are lost.": "La eliminación de la rama se puede deshacer durante 30 días, pero los cambios sin commit se pierden.",
+  "Edit the last commit": "Editar el último commit",
+  "Edit the last commit…": "Editar el último commit…",
+  "already shipped": "ya lanzado",
+  "Edited the last commit of {branch}": "Último commit de {branch} editado",
+  "Edited the last commit of {branch}. Force push to update {upstream}": "Último commit de {branch} editado. Haz push forzado para actualizar {upstream}",
+  "Add {n} staged files to it": {
+    "one": "Añadirle {n} archivo del stage",
+    "other": "Añadirle {n} archivos del stage"
+  },
+  "This commit is on origin already: {branch} needs a force push after.": "Este commit ya está en origin: después habrá que hacer un push forzado de {branch}.",
+  "Its tags stay on the commit as it was: {tags}": "Sus etiquetas se quedan en el commit original: {tags}",
+  "Write a commit message first": "Escribe antes un mensaje de commit",
+  "No AI agent is connected yet. Connect one, then describe its work below.": "Aún no hay ningún agente de IA conectado. Conecta uno y describe abajo su trabajo.",
+  "Search everywhere": "Buscar en todas partes",
+  "Branches, files and actions, from any page": "Ramas, archivos y acciones, desde cualquier página",
+  "Search branches, files and actions": "Buscar ramas, archivos y acciones",
+  "Search branches, files and actions ({keys})": "Buscar ramas, archivos y acciones ({keys})",
+  "Results": "Resultados",
+  "No branch or file matches “{query}”.": "Ninguna rama ni archivo coincide con «{query}».",
+  "hidden by the filter “{filter}”": "oculta por el filtro «{filter}»",
+  "Create a branch “{name}”": "Crear la rama «{name}»",
+  "Start an agent on {branch}": "Iniciar un agente en {branch}",
+  "Open {project}": "Abrir {project}",
+  "{n} hidden by the filters": {
+    "one": "{n} oculta por los filtros",
+    "other": "{n} ocultas por los filtros"
+  },
+  "Branches the filters hide, people, files and actions": "Ramas que ocultan los filtros, personas, archivos y acciones",
+  "Added here": "Añadido aquí",
+  "Changed here": "Modificado aquí",
+  "Deleted here": "Eliminado aquí",
+  "Deleted or renamed here": "Eliminado o renombrado aquí",
+  "Not here": "No está aquí",
+  "All its conflicts come back. The choices made in it and the lines typed in it since are lost.": "Vuelven todos sus conflictos. Se pierde lo que elegiste y escribiste en él desde entonces.",
+  "Before {sha}": "Antes de {sha}",
+  "Your uncommitted changes": "Tus cambios sin commit",
+  "Both sides changed this file, and it has no lines to pick from: keep one.": "Ambos lados cambiaron este archivo y no hay líneas entre las que elegir: conserva uno.",
+  "Both sides deleted or renamed this file.": "Ambos lados eliminaron o renombraron este archivo.",
+  "One side deleted this file, the other changed it.": "Un lado eliminó este archivo y el otro lo cambió.",
+  "Only one side has this file.": "Solo un lado tiene este archivo.",
+  "{n} conflicts in this file": {
+    "one": "{n} conflicto en este archivo",
+    "other": "{n} conflictos en este archivo"
+  },
+  "No conflict is left to pick from. Check the file, then mark it as resolved.": "No queda ningún conflicto por decidir. Revisa el archivo y márcalo como resuelto.",
+  "Mark as resolved": "Marcar como resuelto",
+  "Put the file back with all its conflicts": "Restaurar el archivo con todos sus conflictos",
+  "Start this file over?": "¿Empezar de cero con este archivo?",
+  "start over": "empezar de cero",
+  "Resolved files, to start one over": "Archivos resueltos, para empezar de cero con uno",
+  "{n} files resolved": {
+    "one": "{n} archivo resuelto",
+    "other": "{n} archivos resueltos"
+  },
+  "Every conflict is resolved.": "Todos los conflictos están resueltos.",
+  "Conflict {n} of {total}": "Conflicto {n} de {total}",
+  "line {n}": "línea {n}",
+  "Keep": "Conservar",
+  "Keep both": "Conservar ambos",
+  "Keep the file": "Conservar el archivo",
+  "Delete the file": "Eliminar el archivo",
+  "Keep all of “{side}”": "Conservar todo de «{side}»",
+  "Keep “{side}”": "Conservar «{side}»",
+  "{path} on “{side}”": "{path} en «{side}»",
+  "{path} is resolved": "{path} está resuelto",
+  "This file is no longer in conflict.": "Este archivo ya no tiene conflictos.",
+  "The lines of “{first}”, then those of “{second}”": "Las líneas de «{first}» y luego las de «{second}»",
+  "No lines here": "Sin líneas aquí",
+  "Lines to put instead of conflict {n}": "Líneas que reemplazan el conflicto {n}",
+  "Use these lines": "Usar estas líneas",
+  "Show {n} more lines": {
+    "one": "Mostrar {n} línea más",
+    "other": "Mostrar {n} líneas más"
+  },
+  "Continue rebase": "Continuar el rebase",
+  "Finish merge": "Terminar la fusión",
+  "Continue cherry-pick": "Continuar el cherry-pick",
+  "Continue revert": "Continuar la reversión",
+  "Continuing": "Continuando",
+  "Resolve by hand": "Resolver a mano",
+  "Show the files of {branch} in conflict and choose what stays": "Mostrar los archivos de {branch} en conflicto y elegir qué se queda",
+  "No conflict is left on {branch}": "Ya no quedan conflictos en {branch}",
+  "The rebase is done": "Rebase hecho",
+  "The rebase is done. Force push to update {upstream}": "Rebase hecho. Haz push forzado para actualizar {upstream}",
+  "The merge is done": "Fusión hecha",
+  "The cherry-pick is done": "Cherry-pick hecho",
+  "The revert is done": "Reversión hecha",
+  "conflicts to resolve": "conflictos por resolver",
+  "left to resolve": "por resolver",
+  "Its uncommitted changes hold conflicts": "Sus cambios sin commit tienen conflictos",
+  "Locked while AI rebases": "Bloqueado mientras la IA hace el rebase",
+  "Resolve the conflicts first": "Resuelve antes los conflictos",
+  "Continue the rebase to commit this": "Continúa el rebase para hacer este commit",
+  "Continue the cherry-pick to commit this": "Continúa el cherry-pick para hacer este commit",
+  "Continue the revert to commit this": "Continúa la reversión para hacer este commit",
+  "Resolve conflicts": "Resolver conflictos",
+  "Its title and description come from its commits.": "Su título y su descripción salen de sus commits.",
+  "Gitnetix pushes the branch. The pull request shows here once {host} has it.": "Gitnetix hace push de la rama. La pull request aparecerá aquí en cuanto {host} la tenga.",
+  "Rebase {branch} onto the {n} new commits of {parent}, then force push it": {
+    "one": "Hacer rebase de {branch} sobre {n} commit nuevo de {parent} y luego hacer push forzado",
+    "other": "Hacer rebase de {branch} sobre los {n} commits nuevos de {parent} y luego hacer push forzado"
+  },
+  "Rebase {branch} onto the {n} new commits of {parent}": {
+    "one": "Hacer rebase de {branch} sobre {n} commit nuevo de {parent}",
+    "other": "Hacer rebase de {branch} sobre los {n} commits nuevos de {parent}"
+  },
+  "Conflicts to resolve in {n} files of {branch}": {
+    "one": "Conflictos por resolver en {n} archivo de {branch}",
+    "other": "Conflictos por resolver en {n} archivos de {branch}"
+  },
+  "{path} is no longer on {branch}": "{path} ya no está en {branch}",
+  "Replays the commits of {branch} on top of {onto}.": "Reaplica los commits de {branch} encima de {onto}.",
+  "On a conflict, the rebase stops for you to resolve it by hand.": "Si hay un conflicto, el rebase se detiene para que lo resuelvas a mano.",
+  "Replays the commits of {branch} on top of the branch picked.": "Reaplica los commits de {branch} encima de la rama elegida.",
+  "On a conflict, the branch goes back as it was.": "Si hay un conflicto, la rama vuelve a como estaba.",
+  "Executable": "Ejecutable",
+  "Not executable": "No ejecutable",
+  "This file was edited since the conflict: mark it as resolved to keep it as it is, or keep one side.": "Este archivo se editó después del conflicto: márcalo como resuelto para conservarlo tal como está, o conserva un lado.",
+  "From “{first}” to “{second}”:": "De «{first}» a «{second}»:",
+  "The last commit of {branch} is as it was. The changes added to it are in the stashes": "El último commit de {branch} está como antes. Los cambios que se le añadieron están en los stashes"
 }

@@ -86,8 +86,7 @@
   "Create your profile": "创建个人资料",
   "Your commit name and email, projects, connections and settings live in it. Left empty, it stays Default; add others later, for work or a client.": "其中保存提交使用的姓名和邮箱、项目、连接和设置。留空则名称保持为 Default；之后可以为工作或客户添加其他个人资料。",
   "Agent setup": "智能体设置",
-  "The only required step": "唯一必需的步骤",
-  "Gitnetix works through an AI coding agent's CLI on this computer. It writes your commits, branch names, pull requests and release notes, fixes conflicts, and builds features in their own worktrees. Connect at least one to start. Everything after this step is optional.": "Gitnetix 通过这台电脑上的 AI 编程智能体 CLI 工作。智能体会编写提交、分支名称、拉取请求和发布说明，解决冲突，并在独立的工作树中开发功能。至少连接一个才能开始。此步骤之后的内容都是可选的。",
+  "An AI coding agent's CLI on this computer writes your commits, branch names, pull requests and release notes, fixes conflicts, and builds features in their own worktrees. Without one, Gitnetix does the rest: branches, commits, merges, conflicts by hand. You can add one later in Settings › AI setup.": "这台电脑上的 AI 编程智能体 CLI 会编写提交、分支名称、拉取请求和发布说明，解决冲突，并在独立的工作树中开发功能。没有智能体时，Gitnetix 仍负责其余部分：分支、提交、合并、手动解决冲突。之后可在“设置 › AI 设置”中添加智能体。",
   "Main agent": "主智能体",
   "Install one, sign in with it, then press Test. API keys and a model per task: Settings › AI setup.": "安装一个并登录，然后点击“测试”。API 密钥和每个任务的模型：设置 › AI 设置。",
   "{name} responded in {seconds} s": "{name} 已响应，用时 {seconds} 秒",
@@ -519,7 +518,6 @@
   "AI is rebasing it onto {onto}. Click to see how far it is.": "AI 正在将它变基到 {onto}。点击查看进度。",
   "AI rebase {step}/{steps}": "AI 变基 {step}/{steps}",
   "AI rebase": "AI 变基",
-  "Its operation stopped on conflicts": "操作遇到冲突，已停止",
   "conflict": "冲突",
   "{agent} working": "{agent} 工作中",
   "{agent} waiting for you": "{agent} 等待你回应",
@@ -554,7 +552,6 @@
   "Parent": "父分支",
   "AI rebasing onto {onto}, {step} of {steps}": "AI 正在变基到 {onto}（{step}/{steps}）",
   "AI rebasing onto {onto}": "AI 正在变基到 {onto}",
-  "Operation": "操作",
   "stopped on conflicts": "遇到冲突，已停止",
   "paused in the middle": "中途暂停",
   "Likely in": "可能已合并到",
@@ -958,7 +955,7 @@
   "Replaying commits": "正在重放提交",
   "Conflicted files in this commit": "此提交中有冲突的文件",
   "second pass": "第二轮",
-  "Nothing is lost: the commits rebased and the files resolved so far stay. Try again, or abort to put {branch} back as it was.": "不会丢失任何内容：目前已变基的提交和已解决的文件都会保留。重试，或中止以将 {branch} 恢复原样。",
+  "Nothing is lost: the commits rebased and the files resolved so far stay. Try again, resolve the rest by hand, or abort to put {branch} back as it was.": "不会丢失任何内容：目前已变基的提交和已解决的文件都会保留。重试，手动解决其余冲突，或中止以将 {branch} 恢复原样。",
   "Every commit goes through without you. Click outside to keep working: it carries on from the chip in the corner, and {branch} stays locked until it is done.": "每个提交都会自动完成，无需你参与。点击外部即可继续工作：它会在角落的小标签中继续运行，完成之前 {branch} 保持锁定。",
   "Rebased, but your uncommitted changes conflict in {n} files. They are also in the \"autostash\" stash. Force push to update {upstream}": {
     "other": "变基完成，但你未提交的更改在 {n} 个文件中有冲突。这些更改也保存在“autostash”储藏中。强制推送以更新 {upstream}"
@@ -966,8 +963,8 @@
   "Rebased, but your uncommitted changes conflict in {n} files. They are also in the \"autostash\" stash": {
     "other": "变基完成，但你未提交的更改在 {n} 个文件中有冲突。这些更改也保存在“autostash”储藏中"
   },
-  "Rebase stopped on {n} conflicts: resolve with AI, or abort": {
-    "other": "变基遇到 {n} 个冲突，已停止：用 AI 解决，或中止"
+  "The rebase stopped on conflicts in {n} files: resolve them, or abort": {
+    "other": "变基时 {n} 个文件出现冲突，已停止：请解决冲突，或中止"
   },
   "Rebased, AI resolved {n} conflicted files. Force push to update {upstream}": {
     "other": "变基完成，AI 解决了 {n} 个有冲突的文件。强制推送以更新 {upstream}"
@@ -1035,7 +1032,6 @@
   "merge stopped on a conflict": "合并遇到冲突，已停止",
   "cherry-pick stopped on a conflict": "拣选遇到冲突，已停止",
   "revert stopped on a conflict": "还原遇到冲突，已停止",
-  "operation stopped on a conflict": "操作遇到冲突，已停止",
   "{agent} idle": "{agent} 空闲",
   "merged into {base}": "已合并到 {base}",
   "AI is rebasing this branch": "AI 正在变基此分支",
@@ -1242,7 +1238,6 @@
   "Rebase onto {onto}": "变基到 {onto}",
   "Replays the commits of {branch} on top of {onto}, AI resolving the conflicts on the way.": "在 {onto} 之上重放 {branch} 的提交，由 AI 解决过程中遇到的冲突。",
   "Already pushed: it then needs a force push.": "已推送过：之后需要强制推送。",
-  "{branch} could not target {target}: {error}": "{branch} 无法以 {target} 为目标：{error}",
   "Force pushed {branch} to {upstream}": "已将 {branch} 强制推送到 {upstream}",
   "Pushed {branch} to {upstream}": "已将 {branch} 推送到 {upstream}",
   "Rebased {branch}, but pushing it failed: {error}": "已变基 {branch}，但推送失败：{error}",
@@ -1320,7 +1315,7 @@
   "The branch on origin is kept.": "origin 上的分支会保留。",
   "Deletes {branch} on origin, for everyone who uses it.": "删除 origin 上的 {branch}，对所有使用它的人生效。",
   "Also delete it on origin": "同时在 origin 上删除",
-  "Delete even if not merged into {base} (its commits are lost)": "即使未合并到 {base} 也删除（其提交会丢失）",
+  "Delete even if not merged into {base}": "即使未合并到 {base} 也删除",
   "The branch no longer exists. This removes it from its release.": "该分支已不存在。此操作会将其从所属版本中移除。",
   "They are deleted locally and on origin, and worktrees they have go too.": "它们会在本地和 origin 上被删除，所属的工作树也会一并删除。",
   "Clean up branches falling behind": "清理落后的分支",
@@ -1424,17 +1419,17 @@
   "all {n} commits": {
     "other": "全部 {n} 个提交"
   },
-  "The rebase onto {base} stopped on {n} conflicts.": {
-    "other": "变基到 {base} 时遇到 {n} 个冲突，已停止。"
+  "The rebase onto {base} stopped on conflicts in {n} files.": {
+    "other": "变基到 {base} 时 {n} 个文件出现冲突，已停止。"
   },
-  "The merge stopped on {n} conflicts.": {
-    "other": "合并遇到 {n} 个冲突，已停止。"
+  "The merge stopped on conflicts in {n} files.": {
+    "other": "合并时 {n} 个文件出现冲突，已停止。"
   },
-  "The cherry-pick stopped on {n} conflicts.": {
-    "other": "拣选遇到 {n} 个冲突，已停止。"
+  "The cherry-pick stopped on conflicts in {n} files.": {
+    "other": "拣选时 {n} 个文件出现冲突，已停止。"
   },
-  "The revert stopped on {n} conflicts.": {
-    "other": "还原遇到 {n} 个冲突，已停止。"
+  "The revert stopped on conflicts in {n} files.": {
+    "other": "还原时 {n} 个文件出现冲突，已停止。"
   },
   "Past {n} files, lines are not counted: it would slow the list down.": {
     "other": "超过 {n} 个文件时不统计行数：否则会拖慢列表。"
@@ -1496,8 +1491,8 @@
   "The {n} local commits not on origin are dropped.": {
     "other": "不在 origin 上的 {n} 个本地提交会被丢弃。"
   },
-  "Uncommitted changes in its checkout are lost ({n} files).": {
-    "other": "其工作目录中未提交的更改会丢失（{n} 个文件）。"
+  "Uncommitted changes in its checkout are dropped too ({n} files).": {
+    "other": "其工作目录中未提交的更改也会被放弃（{n} 个文件）。"
   },
   "Replaces {upstream} with {branch}: the {n} commits only on origin go away.": {
     "other": "用 {branch} 替换 {upstream}：仅在 origin 上的 {n} 个提交会消失。"
@@ -1569,11 +1564,11 @@
   "Moves {branch} back to this commit. The {n} newer commits leave the branch. If they were pushed, the next push must be forced.": {
     "other": "将 {branch} 移回此提交。较新的 {n} 个提交将不再属于该分支。如果这些提交已推送，下次须强制推送。"
   },
-  "{n} commits on {branch} never pushed: a hard reset loses them.": {
-    "other": "{branch} 上有 {n} 个提交从未推送：hard 模式重置会丢失它们。"
+  "{n} commits on {branch} never pushed: only an undo brings them back.": {
+    "other": "{branch} 上有 {n} 个提交从未推送：只有撤销重置才能找回。"
   },
-  "These {n} commits were never pushed: a hard reset loses them.": {
-    "other": "这 {n} 个提交从未推送：hard 模式重置会丢失它们。"
+  "These {n} commits were never pushed: only an undo brings them back.": {
+    "other": "这 {n} 个提交从未推送：只有撤销重置才能找回。"
   },
   "Create tag & Update changelog": "创建标签并写入更新日志",
   "Updated the changelog, created {tag} and pushed it with {branch}": "已写入更新日志、创建 {tag}，并将其与 {branch} 一起推送",
@@ -2808,7 +2803,7 @@
   "Closed #{number}, but the branch was kept: {error}": "已关闭 #{number}，但分支未删除：{error}",
   "Close and delete branch": "关闭并删除分支",
   "Close without merging": "关闭但不合并",
-  "Abandons the pull request on {host} and deletes {branch} here and on origin, with its worktree. Commits not merged elsewhere are lost.": "在 {host} 上放弃此拉取请求，并删除本地和 origin 上的 {branch} 及其工作树。未在其他地方合并的提交将会丢失。",
+  "Abandons the pull request on {host} and deletes {branch} here and on origin, with its worktree. You can undo the deletion for 30 days.": "在 {host} 上放弃此拉取请求，并删除本地和 origin 上的 {branch} 及其工作树。删除可在 30 天内撤销。",
   "Abandons the pull request on {host}. The branch {branch} and its commits stay, and you can reopen it later.": "在 {host} 上放弃此拉取请求。分支 {branch} 及其提交会保留，之后仍可重新打开。",
   "Also delete {branch}, locally and on origin": "同时删除本地和 origin 上的 {branch}",
   "Change #{number}'s target to {branch}?": "将 #{number} 的目标分支改为 {branch}？",
@@ -5023,5 +5018,144 @@
   "AI writing options: {summary}": "AI 写作选项：{summary}",
   "AI writing options": "AI 写作选项",
   "Asked the first time": "首次使用时询问",
-  "Its own language": "保持原语言"
+  "Its own language": "保持原语言",
+  "Undo": "撤销",
+  "Undoing…": "正在撤销…",
+  "{branch} is back": "已恢复 {branch}",
+  "{n} branches are back": {
+    "other": "已恢复 {n} 个分支"
+  },
+  "The reset of {branch} is undone": "已撤销 {branch} 的重置",
+  "The reset of {branch} is undone. The uncommitted changes it dropped are in the stashes": "已撤销 {branch} 的重置。当时丢弃的未提交更改已放入储藏",
+  "The rebase of {branch} is undone": "已撤销 {branch} 的变基",
+  "The rebase of {branch} is undone. Force push to update {upstream}": "已撤销 {branch} 的变基。强制推送以更新 {upstream}",
+  "The last commit of {branch} is as it was": "{branch} 的最新提交已恢复原样",
+  "The last commit of {branch} is as it was. Force push to update {upstream}": "{branch} 的最新提交已恢复原样。强制推送以更新 {upstream}",
+  "{n} branches did not come back: {reasons}": {
+    "other": "{n} 个分支未能恢复：{reasons}"
+  },
+  "{n} branches are back here, but not on origin: {reasons}": {
+    "other": "{n} 个分支已在本地恢复，但未能恢复到 origin：{reasons}"
+  },
+  "Undo the deletion of {branch}": "撤销对 {branch} 的删除",
+  "Undo the deletion of {n} branches": {
+    "other": "撤销对 {n} 个分支的删除"
+  },
+  "Undo the reset of {branch}": "撤销 {branch} 的重置",
+  "Undo the rebase of {branch}": "撤销 {branch} 的变基",
+  "Undo the edit of the last commit of {branch}": "撤销对 {branch} 最新提交的编辑",
+  "You can undo it for 30 days.": "30 天内可以撤销。",
+  "You can undo the deletion of the branch for 30 days, but the uncommitted changes are lost.": "分支的删除可在 30 天内撤销，但未提交的更改会丢失。",
+  "Edit the last commit": "编辑最新提交",
+  "Edit the last commit…": "编辑最新提交…",
+  "already shipped": "已发布",
+  "Edited the last commit of {branch}": "已编辑 {branch} 的最新提交",
+  "Edited the last commit of {branch}. Force push to update {upstream}": "已编辑 {branch} 的最新提交。强制推送以更新 {upstream}",
+  "Add {n} staged files to it": {
+    "other": "加入 {n} 个已暂存的文件"
+  },
+  "This commit is on origin already: {branch} needs a force push after.": "此提交已在 origin 上：之后需要强制推送 {branch}。",
+  "Its tags stay on the commit as it was: {tags}": "其标签会留在原来的提交上：{tags}",
+  "Write a commit message first": "请先填写提交信息",
+  "No AI agent is connected yet. Connect one, then describe its work below.": "尚未连接 AI 智能体。先连接一个，再在下方描述它的工作。",
+  "Search everywhere": "全局搜索",
+  "Branches, files and actions, from any page": "在任意页面搜索分支、文件和操作",
+  "Search branches, files and actions": "搜索分支、文件和操作",
+  "Search branches, files and actions ({keys})": "搜索分支、文件和操作（{keys}）",
+  "Results": "结果",
+  "No branch or file matches “{query}”.": "没有与“{query}”匹配的分支或文件。",
+  "hidden by the filter “{filter}”": "被筛选条件“{filter}”隐藏",
+  "Create a branch “{name}”": "创建分支“{name}”",
+  "Start an agent on {branch}": "在 {branch} 上启动智能体",
+  "Open {project}": "打开 {project}",
+  "{n} hidden by the filters": {
+    "other": "{n} 个被筛选条件隐藏"
+  },
+  "Branches the filters hide, people, files and actions": "被筛选条件隐藏的分支、人员、文件和操作",
+  "Added here": "在此添加",
+  "Changed here": "在此修改",
+  "Deleted here": "在此删除",
+  "Deleted or renamed here": "在此删除或重命名",
+  "Not here": "此处没有",
+  "All its conflicts come back. The choices made in it and the lines typed in it since are lost.": "其中的所有冲突都会恢复。此后所做的选择和输入的行都会丢失。",
+  "Before {sha}": "{sha} 之前",
+  "Your uncommitted changes": "你未提交的更改",
+  "Both sides changed this file, and it has no lines to pick from: keep one.": "双方都修改了此文件，但无法按行选择：请保留其中一方。",
+  "Both sides deleted or renamed this file.": "双方都删除或重命名了此文件。",
+  "One side deleted this file, the other changed it.": "一方删除了此文件，另一方修改了它。",
+  "Only one side has this file.": "只有一方有此文件。",
+  "{n} conflicts in this file": {
+    "other": "此文件中有 {n} 个冲突"
+  },
+  "No conflict is left to pick from. Check the file, then mark it as resolved.": "没有需要选择的冲突了。请检查文件，然后将其标记为已解决。",
+  "Mark as resolved": "标记为已解决",
+  "Put the file back with all its conflicts": "将文件恢复到包含所有冲突的状态",
+  "Start this file over?": "要重新处理此文件吗？",
+  "start over": "重新开始",
+  "Resolved files, to start one over": "已解决的文件，可选择一个重新开始",
+  "{n} files resolved": {
+    "other": "已解决 {n} 个文件"
+  },
+  "Every conflict is resolved.": "所有冲突均已解决。",
+  "Conflict {n} of {total}": "冲突 {n}/{total}",
+  "line {n}": "第 {n} 行",
+  "Keep": "保留",
+  "Keep both": "保留两者",
+  "Keep the file": "保留文件",
+  "Delete the file": "删除文件",
+  "Keep all of “{side}”": "全部保留“{side}”",
+  "Keep “{side}”": "保留“{side}”",
+  "{path} on “{side}”": "“{side}”中的 {path}",
+  "{path} is resolved": "{path} 已解决",
+  "This file is no longer in conflict.": "此文件已没有冲突。",
+  "The lines of “{first}”, then those of “{second}”": "先是“{first}”的行，然后是“{second}”的行",
+  "No lines here": "此处没有任何行",
+  "Lines to put instead of conflict {n}": "用来替换冲突 {n} 的行",
+  "Use these lines": "使用这些行",
+  "Show {n} more lines": {
+    "other": "再显示 {n} 行"
+  },
+  "Continue rebase": "继续变基",
+  "Finish merge": "完成合并",
+  "Continue cherry-pick": "继续拣选",
+  "Continue revert": "继续还原",
+  "Continuing": "正在继续",
+  "Resolve by hand": "手动解决",
+  "Show the files of {branch} in conflict and choose what stays": "显示 {branch} 中有冲突的文件，并选择保留的内容",
+  "No conflict is left on {branch}": "{branch} 上已没有冲突",
+  "The rebase is done": "变基完成",
+  "The rebase is done. Force push to update {upstream}": "变基完成。强制推送以更新 {upstream}",
+  "The merge is done": "合并完成",
+  "The cherry-pick is done": "拣选完成",
+  "The revert is done": "还原完成",
+  "conflicts to resolve": "有冲突待解决",
+  "left to resolve": "待解决",
+  "Its uncommitted changes hold conflicts": "其未提交的更改中有冲突",
+  "Locked while AI rebases": "AI 变基期间已锁定",
+  "Resolve the conflicts first": "请先解决冲突",
+  "Continue the rebase to commit this": "继续变基即可提交",
+  "Continue the cherry-pick to commit this": "继续拣选即可提交",
+  "Continue the revert to commit this": "继续还原即可提交",
+  "Resolve conflicts": "解决冲突",
+  "Its title and description come from its commits.": "标题和描述取自其中的提交。",
+  "Gitnetix pushes the branch. The pull request shows here once {host} has it.": "Gitnetix 会推送分支。{host} 收到拉取请求后，它就会显示在这里。",
+  "Rebase {branch} onto the {n} new commits of {parent}, then force push it": {
+    "other": "将 {branch} 变基到 {parent} 的 {n} 个新提交上，然后强制推送"
+  },
+  "Rebase {branch} onto the {n} new commits of {parent}": {
+    "other": "将 {branch} 变基到 {parent} 的 {n} 个新提交上"
+  },
+  "Conflicts to resolve in {n} files of {branch}": {
+    "other": "{branch} 有 {n} 个文件存在待解决的冲突"
+  },
+  "{path} is no longer on {branch}": "{path} 已不在 {branch} 上",
+  "Replays the commits of {branch} on top of {onto}.": "在 {onto} 之上重放 {branch} 的提交。",
+  "On a conflict, the rebase stops for you to resolve it by hand.": "遇到冲突时，变基会停下，由你手动解决。",
+  "Replays the commits of {branch} on top of the branch picked.": "在所选分支之上重放 {branch} 的提交。",
+  "On a conflict, the branch goes back as it was.": "遇到冲突时，分支会恢复原样。",
+  "Executable": "可执行",
+  "Not executable": "不可执行",
+  "This file was edited since the conflict: mark it as resolved to keep it as it is, or keep one side.": "此文件在冲突发生后被编辑过：标记为已解决可保留现状，也可以保留其中一方。",
+  "From “{first}” to “{second}”:": "从“{first}”到“{second}”的更改：",
+  "The last commit of {branch} is as it was. The changes added to it are in the stashes": "{branch} 的最新提交已恢复原样。当时加入的更改已放入储藏"
 }

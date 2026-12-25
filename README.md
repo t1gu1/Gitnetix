@@ -76,8 +76,8 @@ bun run app:build     # bundle (.app / .dmg / .msi / .deb)
 cargo test --workspace
 ```
 
-Requirements: Rust 1.80+, [Bun](https://bun.com) 1.4+ (no Node needed: the scripts run Vite, TypeScript and Tauri on Bun), `git` on PATH. The app also needs an agent CLI signed in
-(`claude`, `codex`, `agy`, `copilot` or `ollama`), and Agent setup keeps asking until one answers a test.
+Requirements: Rust 1.80+, [Bun](https://bun.com) 1.4+ (no Node needed: the scripts run Vite, TypeScript and Tauri on Bun), `git` on PATH. AI and agents need an agent CLI signed in
+(`claude`, `codex`, `agy`, `copilot` or `ollama`). Agent setup asks for one until it answers a test or you skip it.
 API keys in AI setup can run the quick AI tasks on top of it.
 Gitnetix also finds the copies that Claude Desktop, the ChatGPT and Ollama apps and `gh copilot` keep off PATH.
 

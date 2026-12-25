@@ -141,7 +141,7 @@ pub fn resolve_route(cfg: &AiConfig, route: Route, template_model: Option<&str>)
         .get(&provider)
         .cloned()
         .or_else(detected)
-        .ok_or_else(|| Error::NotConnected(msg!("AI provider {provider} is not set up", provider)))?;
+        .ok_or_else(|| Error::NotConnected(msg!("AI provider {provider} is not set up. Connect one in AI setup.", provider)))?;
     // A template's model comes from Claude's list: the provider's own name for it, or the route's model when it lacks it.
     // shortcut: kept as typed while the provider's list is unknown (not read yet, Mistral, Other); fit it there too if they break.
     let listed = known_models(&provider);

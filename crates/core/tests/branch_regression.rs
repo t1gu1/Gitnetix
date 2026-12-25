@@ -1168,3 +1168,1615 @@ async fn wt09_worktrees_page_and_map_list_the_same_worktrees() {
     assert_eq!(listed, vec![("feat/open".to_string(), open)]);
     assert_eq!(mapped_worktrees(&e).await, listed, "a removed worktree leaves both");
 }
+
+// ---------------------------------------------------------------- Conflicts settled by hand
+
+/// `files` committed on main, then changed by a commit on feat/x and by another on main. An empty text deletes the file.
+/// feat/x is checked out.
+fn diverge(e: &Env, files: &[(&str, &str, &str, &str)]) {
+    let write = |pick: fn(&(&str, &str, &str, &str)) -> String, message: &str| {
+        for f in files {
+            let (path, body) = (e.repo.join(f.0), pick(f));
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            if body.is_empty() {
+                let _ = std::fs::remove_file(path);
+            } else {
+                std::fs::write(path, body).unwrap();
+            }
+        }
+        sh(&e.repo, &["add", "-A"]);
+        sh(&e.repo, &["commit", "-qm", message]);
+    };
+    write(|f| f.1.into(), "base");
+    sh(&e.repo, &["switch", "-qc", "feat/x"]);
+    write(|f| f.2.into(), "feat side");
+    sh(&e.repo, &["switch", "-q", "main"]);
+    write(|f| f.3.into(), "main side");
+    sh(&e.repo, &["switch", "-q", "feat/x"]);
+}
+
+impl Env {
+    /// What the resolver shows of a conflicted file of feat/x.
+    async fn conflict(&self, path: &str) -> Value {
+        self.call("conflicts.get", json!({ "branch": "feat/x", "path": path })).await
+    }
+
+    /// A choice made on the file as it is now; whether it is settled.
+    async fn choose(&self, path: &str, mut choice: Value) -> bool {
+        choice["branch"] = json!("feat/x");
+        choice["path"] = json!(path);
+        choice["hash"] = self.conflict(path).await["hash"].clone();
+        self.call("conflicts.resolve", choice).await["done"].as_bool().unwrap()
+    }
+
+    fn read(&self, path: &str) -> String {
+        std::fs::read_to_string(self.repo.join(path)).unwrap()
+    }
+}
+
+/// CF-01: with AI off, a rebase stops on conflicts of every kind. Each file's diff shows them, each choice lands in the
+/// file, the last one stages it, and Continue finishes the rebase.
+#[tokio::test]
+async fn cf01_resolve_a_rebase_by_hand() {
+    let e = env().await;
+    diverge(
+        &e,
+        &[
+            // Four lines between them: git takes changes any closer for one conflict.
+            ("src/app.ts", "a\nb\n1\n2\n3\n4\nf\ng\n", "a\nB feat\n1\n2\n3\n4\nF feat\ng\n", "a\nB main\n1\n2\n3\n4\nF main\ng\n"),
+            ("src/[id].tsx", "a\n", "feat\n", "main\n"),
+            ("src/i.tsx", "a\n", "feat\n", "main\n"),
+            ("deleted.txt", "a\nb\nc\n", "a\nb\nc\nmore\n", ""),
+            ("dropped.txt", "a\nb\nc\n", "", "a\nb\nc\nmore\n"),
+            ("both.txt", "", "feat\n", "main\n"),
+        ],
+    );
+    let r = e.call("workspace.rebase", json!({ "branch": "feat/x", "onto": "main" })).await;
+    let mut files = vec!["both.txt", "deleted.txt", "dropped.txt", "src/[id].tsx", "src/app.ts", "src/i.tsx"];
+    assert_eq!(r["conflicts"], json!(files), "{r}");
+
+    // The rebase replays feat/x: main is what the files hold now, feat/x's commit what comes in.
+    let list = e.call("conflicts.list", json!({ "branch": "feat/x" })).await;
+    assert_eq!((&list["op"], &list["files"], &list["resolved"]), (&json!("rebase"), &json!(files), &json!([])), "{list}");
+    assert_eq!((&list["current"]["branch"], &list["incoming"]["branch"], &list["incoming"]["subject"]), (&json!("main"), &json!("feat/x"), &json!("feat side")), "{list}");
+
+    // The plain diff used to come back empty.
+    let diff = e.call("workspace.diff", json!({ "branch": "feat/x", "mode": "wip", "staged": false, "path": "src/app.ts" })).await;
+    let added: Vec<&str> = diff[0]["lines"].as_array().unwrap().iter().filter(|l| l["kind"] == "+").map(|l| l["text"].as_str().unwrap()).collect();
+    assert!(added.contains(&"B feat") && added.iter().any(|l| l.starts_with("<<<<<<<")), "{diff}");
+
+    let c = e.conflict("src/app.ts").await;
+    assert_eq!(c["kind"], "lines");
+    assert_eq!(c["blocks"][0], json!({ "line": 2, "current": ["B main"], "incoming": ["B feat"], "before": ["a"], "after": ["1", "2", "3"] }));
+    assert_eq!(c["blocks"][1]["before"], json!(["2", "3", "4"]));
+    assert!(!e.choose("src/app.ts", json!({ "block": 1, "take": "text", "text": "F both" })).await, "one conflict left");
+    assert_eq!(e.conflict("src/app.ts").await["blocks"].as_array().unwrap().len(), 1);
+    assert!(e.choose("src/app.ts", json!({ "block": 0, "take": "both" })).await);
+    assert_eq!(e.read("src/app.ts"), "a\nB main\nB feat\n1\n2\n3\n4\nF both\ng\n");
+    assert!(e.conflict("src/app.ts").await.is_null(), "no longer in conflict");
+
+    // The brackets of a name are no pattern: the file next to it keeps its conflict.
+    assert!(e.choose("src/[id].tsx", json!({ "take": "incoming" })).await);
+    assert!(e.read("src/i.tsx").contains("<<<<<<<"));
+    assert!(e.choose("src/i.tsx", json!({ "take": "current" })).await);
+
+    // Changed on one side, deleted on the other: what the change is, then keep or delete.
+    let c = e.conflict("deleted.txt").await;
+    assert_eq!((&c["kind"], &c["current"], &c["incoming"]), (&json!("presence"), &json!(null), &json!("")), "{c}");
+    assert_eq!(c["hunks"][0]["lines"].as_array().unwrap().last().unwrap(), &json!({ "kind": "+", "text": "more" }));
+    assert!(e.choose("deleted.txt", json!({ "take": "keep" })).await);
+    assert!(e.choose("dropped.txt", json!({ "take": "delete" })).await);
+    assert!(e.choose("both.txt", json!({ "block": 0, "take": "incoming" })).await);
+
+    let list = e.call("conflicts.list", json!({ "branch": "feat/x" })).await;
+    files.sort();
+    assert_eq!((&list["files"], &list["resolved"]), (&json!([]), &json!(files)), "{list}");
+    let v = e.view("feat/x").await;
+    assert_eq!((&v["conflict"], &v["inProgress"]), (&json!(false), &json!("rebase")), "ready to continue: {v}");
+
+    let r = e.call("conflicts.continue", json!({ "branch": "feat/x" })).await;
+    assert_eq!(r["conflicts"], json!([]), "{r}");
+    assert_eq!(e.head(&e.repo), "feat/x");
+    assert_eq!(status(&e.repo), "");
+    assert!(is_ancestor(&e.repo, "main", "feat/x"));
+    assert_eq!(git_out(&e.repo, &["log", "--format=%s", "main..feat/x"]), "feat side");
+    assert_eq!((e.read("src/[id].tsx").as_str(), e.read("src/i.tsx").as_str(), e.read("both.txt").as_str()), ("feat\n", "main\n", "feat\n"));
+    assert_eq!(e.read("deleted.txt"), "a\nb\nc\nmore\n");
+    assert!(!e.repo.join("dropped.txt").exists());
+    assert_eq!(e.call("conflicts.list", json!({ "branch": "feat/x" })).await["op"], json!(null));
+}
+
+/// CF-02: a rebase of two commits that both conflict stops twice. Continue says which files the second one stopped on.
+#[tokio::test]
+async fn cf02_continue_stops_on_the_next_commit() {
+    let e = env().await;
+    diverge(&e, &[("one.txt", "a\n", "feat\n", "main\n"), ("two.txt", "a\n", "a\n", "main\n")]);
+    commit_file(&e.repo, "two.txt", "feat\n");
+    e.call("workspace.rebase", json!({ "branch": "feat/x", "onto": "main" })).await;
+    let why = e.refused("conflicts.continue", json!({ "branch": "feat/x" })).await;
+    assert!(why.contains("one.txt"), "{why}");
+    // To what main has: the first commit has nothing left, git drops it.
+    assert!(e.choose("one.txt", json!({ "take": "current" })).await);
+    let r = e.call("conflicts.continue", json!({ "branch": "feat/x" })).await;
+    assert_eq!(r["conflicts"], json!(["two.txt"]), "{r}");
+    let list = e.call("conflicts.list", json!({ "branch": "feat/x" })).await;
+    assert_eq!((&list["files"], &list["resolved"], &list["incoming"]["subject"]), (&json!(["two.txt"]), &json!([]), &json!("edit two.txt")), "one.txt belongs to the step before: {list}");
+    let why = e.refused("conflicts.restore", json!({ "branch": "feat/x", "path": "one.txt" })).await;
+    assert!(why.contains("one.txt"), "{why}");
+    assert!(e.choose("two.txt", json!({ "take": "incoming" })).await);
+    assert_eq!(e.call("conflicts.continue", json!({ "branch": "feat/x" })).await["conflicts"], json!([]));
+    assert_eq!(git_out(&e.repo, &["log", "--format=%s", "main..feat/x"]), "edit two.txt");
+    assert_eq!((e.read("one.txt").as_str(), e.read("two.txt").as_str()), ("main\n", "feat\n"));
+    let why = e.refused("conflicts.continue", json!({ "branch": "feat/x" })).await;
+    assert!(why.contains("not in the middle"), "{why}");
+}
+
+/// CF-03: a choice made on a file that changed since it was shown is refused, and so is one that does not fit: nothing
+/// is written then.
+#[tokio::test]
+async fn cf03_a_choice_on_an_outdated_file_is_refused() {
+    let e = env().await;
+    diverge(&e, &[("a.txt", "a\nb\n", "a\nfeat\n", "a\nmain\n"), ("gone.txt", "a\n", "feat\n", "")]);
+    e.call("workspace.rebase", json!({ "branch": "feat/x", "onto": "main" })).await;
+    let c = e.conflict("a.txt").await;
+    let choice = |more: Value| {
+        let mut p = json!({ "branch": "feat/x", "path": "a.txt", "hash": c["hash"], "take": "current" });
+        p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        p
+    };
+    let before = e.read("a.txt");
+    for (bad, says) in [
+        (json!({ "block": 1 }), "choose again"),
+        (json!({ "take": "keep" }), "does not fit"),
+        (json!({ "take": "text", "text": "no block" }), "does not fit"),
+        (json!({ "take": "text", "block": 0, "text": "x\n>>>>>>> feat\n" }), "markers"),
+        (json!({ "take": "asIs" }), "markers are still in a.txt"),
+        (json!({ "take": "mine" }), "unknown choice"),
+        (json!({ "path": "README.md" }), "no longer in conflict"),
+        (json!({ "path": "gone.txt", "hash": e.conflict("gone.txt").await["hash"], "take": "both" }), "does not fit"),
+    ] {
+        let why = e.refused("conflicts.resolve", choice(bad.clone())).await;
+        assert!(why.contains(says), "{bad}: {why}");
+    }
+    assert_eq!(e.read("a.txt"), before);
+    // Settled in an editor meanwhile, down to its last marker: the outdated choice would undo that.
+    std::fs::write(e.repo.join("a.txt"), "a\nedited\n").unwrap();
+    let why = e.refused("conflicts.resolve", choice(json!({ "block": 0 }))).await;
+    assert!(why.contains("choose again"), "{why}");
+    let c = e.conflict("a.txt").await;
+    assert_eq!((&c["kind"], &c["blocks"]), (&json!("lines"), &json!([])), "{c}");
+    assert!(e.choose("a.txt", json!({ "take": "asIs" })).await);
+    assert_eq!((e.read("a.txt").as_str(), git_out(&e.repo, &["show", ":a.txt"]).as_str()), ("a\nedited\n", "a\nedited"));
+}
+
+/// CF-04: a conflict comes back as git left it, half settled, staged or its file deleted, until the rebase moves on.
+#[tokio::test]
+async fn cf04_start_a_conflict_over() {
+    let e = env().await;
+    diverge(&e, &[("a.txt", "b\n1\n2\n3\n4\nf\n", "feat\n1\n2\n3\n4\nF\n", "main\n1\n2\n3\n4\nM\n"), ("gone.txt", "a\n", "feat\n", ""), ("dropped.txt", "a\n", "", "main\n")]);
+    e.call("workspace.rebase", json!({ "branch": "feat/x", "onto": "main" })).await;
+    let restore = |path: &'static str| e.call("conflicts.restore", json!({ "branch": "feat/x", "path": path }));
+    assert!(!e.choose("a.txt", json!({ "block": 0, "take": "current" })).await);
+    restore("a.txt").await;
+    assert_eq!(e.conflict("a.txt").await["blocks"].as_array().unwrap().len(), 2, "both conflicts are back");
+    assert!(e.choose("a.txt", json!({ "take": "incoming" })).await);
+    assert!(e.choose("gone.txt", json!({ "take": "delete" })).await);
+    assert!(e.choose("dropped.txt", json!({ "take": "delete" })).await);
+    for f in ["a.txt", "gone.txt", "dropped.txt"] {
+        restore(f).await;
+    }
+    let list = e.call("conflicts.list", json!({ "branch": "feat/x" })).await;
+    assert_eq!((&list["files"], &list["resolved"]), (&json!(["a.txt", "dropped.txt", "gone.txt"]), &json!([])), "{list}");
+    assert_eq!(e.conflict("a.txt").await["blocks"][1]["incoming"], json!(["F"]));
+    assert_eq!((e.read("gone.txt").as_str(), e.read("dropped.txt").as_str()), ("feat\n", "main\n"));
+
+    for (f, take) in [("a.txt", "current"), ("gone.txt", "delete"), ("dropped.txt", "keep")] {
+        assert!(e.choose(f, json!({ "take": take })).await, "{f}");
+    }
+    // Everything as main has it: the commit goes, and none of it can come back.
+    e.call("conflicts.continue", json!({ "branch": "feat/x" })).await;
+    assert_eq!(rev(&e.repo, "feat/x"), rev(&e.repo, "main"));
+    let why = e.refused("conflicts.restore", json!({ "branch": "feat/x", "path": "a.txt" })).await;
+    assert!(why.contains("no conflict to bring back"), "{why}");
+    assert_eq!(status(&e.repo), "");
+}
+
+/// CF-05: a merge, a cherry-pick and a revert started in a terminal finish by hand too, each side named. Resolved to
+/// what the branch had, a cherry-pick has nothing to commit: it is left out instead of staying stuck.
+#[tokio::test]
+async fn cf05_finish_a_merge_a_cherry_pick_and_a_revert_by_hand() {
+    let e = env().await;
+    diverge(&e, &[("a.txt", "a\n", "feat\n", "main\n")]);
+    let git = |args: &[&str]| Command::new("git").current_dir(&e.repo).args(args).output().unwrap().status.success();
+    let go = || e.call("conflicts.continue", json!({ "branch": "feat/x" }));
+
+    assert!(!git(&["cherry-pick", "main"]));
+    let list = e.call("conflicts.list", json!({ "branch": "feat/x" })).await;
+    assert_eq!((&list["op"], &list["current"]["branch"], &list["incoming"]["subject"]), (&json!("cherry-pick"), &json!("feat/x"), &json!("main side")), "{list}");
+    let tip = rev(&e.repo, "feat/x");
+    assert!(e.choose("a.txt", json!({ "take": "current" })).await);
+    assert_eq!(go().await["conflicts"], json!([]));
+    assert_eq!((rev(&e.repo, "feat/x"), status(&e.repo)), (tip.clone(), String::new()), "nothing to copy");
+    assert!(e.view("feat/x").await["inProgress"].is_null());
+
+    assert!(!git(&["cherry-pick", "main"]));
+    assert!(e.choose("a.txt", json!({ "take": "both" })).await);
+    go().await;
+    assert_eq!(git_out(&e.repo, &["log", "-1", "--format=%s"]), "main side");
+    assert_eq!(e.read("a.txt"), "feat\nmain\n");
+
+    // Reverting the first commit: what comes in is the file as it was before it.
+    assert!(!git(&["revert", "--no-edit", &tip]));
+    let list = e.call("conflicts.list", json!({ "branch": "feat/x" })).await;
+    assert_eq!((&list["op"], &list["incoming"]["subject"]), (&json!("revert"), &json!("feat side")), "{list}");
+    assert!(e.choose("a.txt", json!({ "block": 0, "take": "text", "text": "" })).await);
+    go().await;
+    assert_eq!((git_out(&e.repo, &["log", "-1", "--format=%s"]).as_str(), e.read("a.txt").as_str()), ("Revert \"feat side\"", ""));
+
+    // On origin with a commit of someone else's: a merge is no reason to force push over it.
+    sh(&e.repo, &["reset", "-q", "--hard", "main"]);
+    sh(&e.repo, &["push", "-q", "-u", "origin", "feat/x"]);
+    sh(&e.repo, &["reset", "-q", "--hard", &tip]);
+    sh(&e.repo, &["update-ref", "refs/remotes/origin/feat/x", &git_out(&e.repo, &["commit-tree", "-p", "main", "-m", "theirs", "main^{tree}"])]);
+    assert!(!git(&["merge", "main"]));
+    let list = e.call("conflicts.list", json!({ "branch": "feat/x" })).await;
+    assert_eq!((&list["op"], &list["current"]["branch"], &list["incoming"]["branch"]), (&json!("merge"), &json!("feat/x"), &json!("main")), "{list}");
+    assert!(e.choose("a.txt", json!({ "take": "current" })).await);
+    assert!(go().await["forcePushTo"].is_null());
+    assert_eq!(git_out(&e.repo, &["log", "-1", "--format=%P"]), format!("{tip} {}", rev(&e.repo, "main")), "a merge is a merge, even when it changes nothing");
+}
+
+/// CF-06: a file staged with its markers ("Stage all") stops Continue, whatever its name and the user's diff settings.
+/// A page that shows markers as text does not.
+#[tokio::test]
+async fn cf06_continue_refuses_markers_left_in_a_file() {
+    let e = env().await;
+    let page = "Git writes:\n<<<<<<< HEAD\nyours\n=======\ntheirs\n>>>>>>> feat\n";
+    diverge(&e, &[("données/été.txt", "a\n", "feat\n", "main\n"), ("guide.md", "a\n", &format!("{page}feat\n"), "main\n")]);
+    sh(&e.repo, &["config", "diff.mnemonicPrefix", "true"]);
+    e.call("workspace.rebase", json!({ "branch": "feat/x", "onto": "main" })).await;
+    e.call("workspace.stage", json!({ "branch": "feat/x" })).await;
+    let why = e.refused("conflicts.continue", json!({ "branch": "feat/x" })).await;
+    assert!(why.contains("données/été.txt"), "{why}");
+    let list = e.call("conflicts.list", json!({ "branch": "feat/x" })).await;
+    assert_eq!((&list["files"], &list["resolved"]), (&json!([]), &json!(["données/été.txt", "guide.md"])), "{list}");
+    for f in ["données/été.txt", "guide.md"] {
+        e.call("conflicts.restore", json!({ "branch": "feat/x", "path": f })).await;
+    }
+    let c = e.conflict("guide.md").await;
+    assert_eq!((c["blocks"].as_array().unwrap().len(), &c["blocks"][0]["current"]), (1, &json!(["main"])), "{c}");
+    assert!(e.choose("guide.md", json!({ "take": "incoming" })).await);
+    assert_eq!(e.read("guide.md"), format!("{page}feat\n"));
+    assert!(e.choose("données/été.txt", json!({ "take": "incoming" })).await);
+    // Edited after it was staged: the rebase would refuse, with a message that says nothing of it.
+    std::fs::write(e.repo.join("guide.md"), format!("{page}later\n")).unwrap();
+    let why = e.refused("conflicts.continue", json!({ "branch": "feat/x" })).await;
+    assert!(why.contains("guide.md") && why.contains("stage or discard"), "{why}");
+    e.call("workspace.stage", json!({ "branch": "feat/x", "paths": ["guide.md"] })).await;
+    assert_eq!(e.call("conflicts.continue", json!({ "branch": "feat/x" })).await["conflicts"], json!([]));
+    assert_eq!(git_out(&e.repo, &["show", "feat/x:guide.md"]), format!("{page}later"));
+}
+
+/// CF-07: a binary file, a link and a submodule both sides changed: one side's version stays whole. The submodule's
+/// clone follows, and both halves of a rename are kept or deleted.
+#[cfg(unix)]
+#[tokio::test]
+async fn cf07_keep_one_side_of_what_has_no_lines() {
+    let e = env().await;
+    let lib = e.root.join("lib");
+    std::fs::create_dir(&lib).unwrap();
+    sh(&lib, &["init", "-q", "-b", "main"]);
+    config(&lib, "t@example.com");
+    for n in ["1", "2", "3"] {
+        commit_file(&lib, "lib.txt", n);
+    }
+    let pin = |n: usize| rev(&lib, &format!("main~{}", 3 - n));
+    let commit = |n: usize, link: &str, pic: &[u8], moved: &str, message: &str| {
+        std::fs::write(e.repo.join("pic.bin"), pic).unwrap();
+        let _ = std::fs::remove_file(e.repo.join("link"));
+        std::os::unix::fs::symlink(link, e.repo.join("link")).unwrap();
+        sh(&e.repo.join("lib"), &["checkout", "-q", &pin(n)]);
+        if moved != "name.txt" {
+            sh(&e.repo, &["mv", "name.txt", moved]);
+        }
+        sh(&e.repo, &["add", "-A"]);
+        sh(&e.repo, &["commit", "-qm", message]);
+    };
+    sh(&e.repo, &["-c", "protocol.file.allow=always", "submodule", "--quiet", "add", lib.to_str().unwrap(), "lib"]);
+    std::fs::write(e.repo.join("name.txt"), "a\nb\nc\nd\n").unwrap();
+    commit(1, "a", b"\0one", "name.txt", "base");
+    sh(&e.repo, &["switch", "-qc", "feat/x"]);
+    commit(2, "feat", b"\0feat", "feat.txt", "feat side");
+    sh(&e.repo, &["switch", "-q", "main"]);
+    // Two commits the clone can't go to by moving forward: git merges pins only then.
+    sh(&lib, &["checkout", "-q", "--orphan", "other"]);
+    sh(&lib, &["commit", "-qm", "unrelated"]);
+    let other = rev(&lib, "HEAD");
+    sh(&lib, &["switch", "-q", "main"]);
+    sh(&e.repo.join("lib"), &["fetch", "-q", "origin"]);
+    commit(1, "main", b"\0main", "main.txt", "main side");
+    sh(&e.repo.join("lib"), &["checkout", "-q", &other]);
+    sh(&e.repo, &["commit", "-qam", "main's pin"]);
+    e.call("workspace.switch", json!({ "branch": "feat/x" })).await;
+    let r = e.call("workspace.rebase", json!({ "branch": "feat/x", "onto": "main" })).await;
+    assert_eq!(r["conflicts"], json!(["feat.txt", "lib", "link", "main.txt", "name.txt", "pic.bin"]), "{r}");
+
+    for (f, current, incoming) in [("pic.bin", "", ""), ("link", "main", "feat"), ("lib", &other[..7], &pin(2)[..7])] {
+        let c = e.conflict(f).await;
+        assert_eq!((&c["kind"], &c["current"], &c["incoming"]), (&json!("whole"), &json!(current), &json!(incoming)), "{f}: {c}");
+        let why = e.refused("conflicts.resolve", json!({ "branch": "feat/x", "path": f, "hash": c["hash"], "take": "both" })).await;
+        assert!(why.contains("does not fit"), "{why}");
+        assert!(e.choose(f, json!({ "take": "incoming" })).await);
+    }
+    let blobs = e.call("workspace.blobs", json!({ "branch": "feat/x", "mode": "wip", "path": "feat.txt", "staged": false })).await;
+    assert!(blobs["old"].is_null() && blobs["new"].is_string(), "main has no feat.txt: {blobs}");
+    assert_eq!(std::fs::read(e.repo.join("pic.bin")).unwrap(), b"\0feat");
+    assert_eq!(std::fs::read_link(e.repo.join("link")).unwrap(), Path::new("feat"));
+    assert_eq!((git_out(&e.repo, &["rev-parse", ":lib"]), rev(&e.repo.join("lib"), "HEAD")), (pin(2), pin(2)), "the pin and its clone");
+    // A link is put back a link, not a text with markers in it.
+    e.call("conflicts.restore", json!({ "branch": "feat/x", "path": "link" })).await;
+    assert_eq!(std::fs::read_link(e.repo.join("link")).unwrap(), Path::new("main"));
+    assert!(e.choose("link", json!({ "take": "current" })).await);
+
+    assert!(e.choose("main.txt", json!({ "take": "delete" })).await);
+    assert!(e.choose("feat.txt", json!({ "take": "keep" })).await);
+    assert!(e.choose("name.txt", json!({ "take": "delete" })).await);
+    assert_eq!(e.call("conflicts.continue", json!({ "branch": "feat/x" })).await["conflicts"], json!([]));
+    assert_eq!(git_out(&e.repo, &["diff", "--name-status", "main", "feat/x"]), "R100\tmain.txt\tfeat.txt\nM\tlib\nM\tpic.bin");
+    assert_eq!(status(&e.repo), "");
+}
+
+/// CF-08: uncommitted changes put back with conflicts (a stash) have no rebase around them: resolved, they are ready to
+/// commit. In a worktree, only its own files are touched.
+#[tokio::test]
+async fn cf08_resolve_a_stash_in_a_worktree() {
+    let e = env().await;
+    commit_file(&e.repo, "a.txt", "a\n");
+    let wt = PathBuf::from(e.call("worktrees.create", json!({ "branch": "feat/x" })).await["path"].as_str().unwrap());
+    std::fs::write(wt.join("a.txt"), "mine\n").unwrap();
+    e.call("branches.stash", json!({ "branch": "feat/x" })).await;
+    commit_file(&wt, "a.txt", "committed\n");
+    let sha = e.call("stashes.list", json!({})).await[0]["sha"].as_str().unwrap().to_string();
+    let r = e.call("stashes.apply", json!({ "branch": "feat/x", "sha": sha, "pop": true })).await;
+    assert_eq!((&r["conflicts"], &r["dropped"]), (&json!(["a.txt"]), &json!(false)));
+    let state = |v: Value| (v["conflict"].clone(), v["inProgress"].clone());
+    assert_eq!(state(e.view("feat/x").await), (json!(true), json!(null)), "the map says it, with no operation under way");
+    let list = e.call("conflicts.list", json!({ "branch": "feat/x" })).await;
+    assert_eq!((&list["op"], &list["files"], &list["incoming"]["branch"], &list["incoming"]["sha"]), (&json!(null), &json!(["a.txt"]), &json!(null), &json!(null)), "{list}");
+    assert_eq!(e.call("conflicts.list", json!({ "branch": "main" })).await["files"], json!([]), "the main checkout has none");
+    assert!(e.choose("a.txt", json!({ "block": 0, "take": "both" })).await);
+    assert_eq!(std::fs::read_to_string(wt.join("a.txt")).unwrap(), "committed\nmine\n");
+    assert_eq!((status(&wt).as_str(), status(&e.repo).as_str(), e.read("a.txt").as_str()), ("M  a.txt", "", "a\n"));
+    assert_eq!(state(e.view("feat/x").await), (json!(false), json!(null)));
+    // The last conflict settled, it can still start over.
+    e.call("conflicts.restore", json!({ "branch": "feat/x", "path": "a.txt" })).await;
+    assert_eq!(status(&wt), "UU a.txt");
+    assert!(e.choose("a.txt", json!({ "block": 0, "take": "both" })).await);
+    e.call("workspace.commit", json!({ "branch": "feat/x", "message": "both" })).await;
+    // Committed, its conflict is over: nothing brings the markers back.
+    assert_eq!(e.call("conflicts.list", json!({ "branch": "feat/x" })).await["resolved"], json!([]));
+    e.refused("conflicts.restore", json!({ "branch": "feat/x", "path": "a.txt" })).await;
+    assert_eq!(e.call("conflicts.list", json!({ "branch": "nowhere" })).await["files"], json!([]));
+}
+
+/// CF-09: with AI off, an update from the parent, a cherry-pick and a revert that conflict are refused, the branch as it
+/// was. Run again by hand, each stays stopped on its files: aborted, or resolved and carried on. Uncommitted changes to
+/// other files stay where they are.
+#[tokio::test]
+async fn cf09_an_update_a_cherry_pick_and_a_revert_by_hand() {
+    let e = env().await;
+    diverge(&e, &[("a.txt", "a\n", "feat\n", "main\n")]);
+    commit_file(&e.repo, "a.txt", "feat again\n");
+    std::fs::write(e.repo.join("README.md"), "# mine\n").unwrap();
+    let (tip, main) = (rev(&e.repo, "feat/x"), rev(&e.repo, "main"));
+    for (method, vars, op, theirs) in [
+        ("branches.sync", json!({ "branch": "feat/x" }), "merge", "main\n"),
+        ("commits.cherryPick", json!({ "onto": "feat/x", "sha": main }), "cherry-pick", "main\n"),
+        ("commits.revert", json!({ "branch": "feat/x", "sha": rev(&e.repo, "feat/x~1") }), "revert", "a\n"),
+    ] {
+        let as_it_was = |when: &str| assert_eq!((rev(&e.repo, "feat/x"), e.read("a.txt").as_str(), status(&e.repo).as_str()), (tip.clone(), "feat again\n", " M README.md"), "{method} {when}");
+        let err = rpc::call(&e.k, method, e.params(vars.clone())).await.unwrap_err();
+        assert!(err.code() == "conflicts" && err.to_string().contains("a.txt"), "{method}: {err}");
+        as_it_was("refused");
+        assert!(e.view("feat/x").await["inProgress"].is_null(), "{method} refused");
+
+        let mut by_hand = vars.clone();
+        by_hand["byHand"] = json!(true);
+        for resolve in [false, true] {
+            let r = e.call(method, by_hand.clone()).await;
+            assert_eq!((&r["conflicts"], &r["sha"]), (&json!(["a.txt"]), &json!(tip)), "{method}: {r}");
+            let v = e.view("feat/x").await;
+            assert_eq!((&v["inProgress"], &v["conflict"]), (&json!(op), &json!(true)), "{method}: {v}");
+            if resolve {
+                assert!(e.choose("a.txt", json!({ "take": "both" })).await);
+                assert_eq!(e.call("conflicts.continue", json!({ "branch": "feat/x" })).await["conflicts"], json!([]));
+                assert_eq!(rev(&e.repo, "feat/x~1"), tip, "{method}");
+                assert_eq!((e.read("a.txt"), status(&e.repo).as_str()), (format!("feat again\n{theirs}"), " M README.md"), "{method}");
+                sh(&e.repo, &["reset", "-q", "--keep", &tip]);
+            } else {
+                e.call("workspace.abort", json!({ "branch": "feat/x" })).await;
+            }
+            as_it_was("taken back");
+        }
+    }
+}
+
+/// CF-10: feat/x and origin's copy both moved on the same line. With AI off the pull is refused, the uncommitted changes
+/// where they were. By hand, it stays stopped with origin's copy as the other side. Finished, the uncommitted changes are
+/// back on top, or in the stash asked for, and the pull can be undone.
+#[tokio::test]
+async fn cf10_a_pull_by_hand() {
+    let e = env().await;
+    commit_file(&e.repo, "b.txt", "1\n2\n3\n4\n5\n6\n7\n8\n9\n");
+    sh(&e.repo, &["switch", "-qc", "feat/x"]);
+    commit_file(&e.repo, "a.txt", "a\n");
+    sh(&e.repo, &["push", "-q", "-u", "origin", "feat/x"]);
+    let other = e.teammate("feat/x");
+    std::fs::write(other.join("a.txt"), "theirs\n").unwrap();
+    commit_file(&other, "b.txt", "one\n2\n3\n4\n5\n6\n7\n8\n9\n");
+    commit_file(&other, "a.txt", "theirs\n");
+    sh(&other, &["push", "-q"]);
+    commit_file(&e.repo, "a.txt", "mine\n");
+    let tip = rev(&e.repo, "feat/x");
+    let pull = |wip: Option<&str>, by_hand: bool| rpc::call(&e.k, "branches.pull", e.params(json!({ "branch": "feat/x", "wip": wip, "byHand": by_hand })));
+    let resolve = || async {
+        let list = e.call("conflicts.list", json!({ "branch": "feat/x" })).await;
+        assert_eq!((&list["op"], &list["current"]["branch"], &list["incoming"]["branch"]), (&json!("rebase"), &json!("origin/feat/x"), &json!("feat/x")), "{list}");
+        assert!(e.choose("a.txt", json!({ "take": "both" })).await);
+        let r = e.call("conflicts.continue", json!({ "branch": "feat/x" })).await;
+        assert_eq!((&r["conflicts"], &r["stashConflicts"], &r["forcePushTo"]), (&json!([]), &json!([]), &json!(null)), "{r}");
+        assert_eq!((rev(&e.repo, "feat/x~1"), e.read("a.txt").as_str()), (rev(&e.repo, "origin/feat/x"), "theirs\nmine\n"));
+        r
+    };
+
+    // Changes to a file origin's copy leaves alone: nothing to ask about them.
+    std::fs::write(e.repo.join("README.md"), "# mine\n").unwrap();
+    let err = pull(None, false).await.unwrap_err();
+    assert_eq!((err.code(), rev(&e.repo, "feat/x"), status(&e.repo).as_str()), ("conflicts", tip.clone(), " M README.md"), "{err}");
+    assert_eq!(pull(None, true).await.unwrap()["conflicts"], json!(["a.txt"]));
+    let r = resolve().await;
+    assert_eq!(status(&e.repo), " M README.md");
+    sh(&e.repo, &["checkout", "-q", "README.md"]);
+    e.undo(&r).await;
+    assert_eq!((rev(&e.repo, "feat/x"), e.read("a.txt").as_str()), (tip.clone(), "mine\n"));
+
+    // Changes to a file it changes too: they come along, or wait in a stash.
+    let changed = "1\n2\n3\n4\n5\n6\n7\n8\nnine\n";
+    for wip in ["carry", "stash"] {
+        std::fs::write(e.repo.join("b.txt"), changed).unwrap();
+        assert_eq!(pull(None, false).await.unwrap_err().code(), "would_overwrite");
+        let err = pull(Some(wip), false).await.unwrap_err();
+        assert_eq!((err.code(), rev(&e.repo, "feat/x"), e.read("b.txt").as_str()), ("conflicts", tip.clone(), changed), "{wip}: {err}");
+        assert_eq!(git_out(&e.repo, &["stash", "list"]), "", "{wip}");
+        assert_eq!(pull(Some(wip), true).await.unwrap()["conflicts"], json!(["a.txt"]), "{wip}");
+        resolve().await;
+        let (text, stashes) = if wip == "carry" { ("one\n2\n3\n4\n5\n6\n7\n8\nnine\n", 0) } else { ("one\n2\n3\n4\n5\n6\n7\n8\n9\n", 1) };
+        assert_eq!((e.read("b.txt").as_str(), git_out(&e.repo, &["stash", "list"]).lines().count()), (text, stashes), "{wip}");
+        sh(&e.repo, &["reset", "-q", "--hard", &tip]);
+    }
+
+    // Put back, they can conflict too: said, instead of a pull that looks clean.
+    sh(&e.repo, &["stash", "drop", "-q"]);
+    std::fs::write(e.repo.join("b.txt"), "mine\n2\n3\n4\n5\n6\n7\n8\n9\n").unwrap();
+    assert_eq!(pull(Some("carry"), true).await.unwrap()["conflicts"], json!(["a.txt"]));
+    assert!(e.choose("a.txt", json!({ "take": "both" })).await);
+    let r = e.call("conflicts.continue", json!({ "branch": "feat/x" })).await;
+    assert_eq!((&r["conflicts"], &r["stashConflicts"]), (&json!([]), &json!(["b.txt"])), "{r}");
+}
+
+/// CF-11: a branch with a merge of its own, in a worktree: by hand, its pull stays stopped on merging origin's copy there.
+/// Checked out nowhere, it can't stay stopped: refused with what to do, and no folder is left behind.
+#[tokio::test]
+async fn cf11_a_pull_by_hand_of_a_branch_with_merges() {
+    let e = env().await;
+    diverge(&e, &[("a.txt", "a\n", "feat\n", "a\n"), ("m.txt", "m\n", "m\n", "main\n")]);
+    sh(&e.repo, &["push", "-q", "-u", "origin", "feat/x"]);
+    let other = e.teammate("feat/x");
+    commit_file(&other, "a.txt", "theirs\n");
+    sh(&other, &["push", "-q"]);
+    commit_file(&e.repo, "a.txt", "mine\n");
+    sh(&e.repo, &["merge", "-q", "--no-edit", "main"]);
+    let tip = rev(&e.repo, "feat/x");
+    sh(&e.repo, &["switch", "-q", "main"]);
+
+    let err = rpc::call(&e.k, "branches.pull", e.params(json!({ "branch": "feat/x" }))).await.unwrap_err();
+    assert_eq!(err.code(), "conflicts", "{err}");
+    let why = e.refused("branches.pull", json!({ "branch": "feat/x", "byHand": true })).await;
+    assert!(why.contains("feat/x is not checked out"), "{why}");
+    let why = e.refused("branches.sync", json!({ "branch": "feat/x", "byHand": true })).await;
+    assert!(why.contains("feat/x is not checked out"), "{why}");
+    assert_eq!((rev(&e.repo, "feat/x"), git_out(&e.repo, &["worktree", "list"]).lines().count()), (tip.clone(), 1));
+
+    let wt = PathBuf::from(e.call("worktrees.create", json!({ "branch": "feat/x" })).await["path"].as_str().unwrap());
+    let r = e.call("branches.pull", json!({ "branch": "feat/x", "byHand": true })).await;
+    assert_eq!(r["conflicts"], json!(["a.txt"]), "{r}");
+    let list = e.call("conflicts.list", json!({ "branch": "feat/x" })).await;
+    assert_eq!((&list["op"], &list["current"]["branch"], &list["incoming"]["branch"]), (&json!("merge"), &json!("feat/x"), &json!("origin/feat/x")), "{list}");
+    assert!(e.choose("a.txt", json!({ "take": "incoming" })).await);
+    assert_eq!(e.call("conflicts.continue", json!({ "branch": "feat/x" })).await["conflicts"], json!([]));
+    assert_eq!(git_out(&wt, &["log", "-1", "--format=%P"]), format!("{tip} {}", rev(&e.repo, "origin/feat/x")));
+    assert_eq!((std::fs::read_to_string(wt.join("a.txt")).unwrap().as_str(), status(&wt).as_str()), ("theirs\n", ""));
+}
+
+/// CF-12: while feat/x is stopped on something, whatever else would start there is refused, and what is resolved stays.
+/// Git's refusal used to end in an abort: of the operation already under way, with the conflicts resolved in it.
+#[tokio::test]
+async fn cf12_nothing_gives_up_what_a_branch_is_stopped_in() {
+    let e = env().await;
+    diverge(&e, &[("a.txt", "a\n", "feat\n", "main\n"), ("b.txt", "b\n", "feat\n", "main\n")]);
+    sh(&e.repo, &["branch", "feat/y", "feat/x"]);
+    sh(&e.repo, &["switch", "-q", "feat/y"]);
+    commit_file(&e.repo, "y.txt", "y\n");
+    sh(&e.repo, &["switch", "-q", "feat/x"]);
+    let (tip, y) = (rev(&e.repo, "feat/x"), rev(&e.repo, "feat/y"));
+    for (method, vars, op) in [
+        ("commits.cherryPick", json!({ "onto": "feat/x", "sha": rev(&e.repo, "main"), "byHand": true }), "cherry-pick"),
+        ("branches.sync", json!({ "branch": "feat/x", "byHand": true }), "merge"),
+    ] {
+        assert_eq!(e.call(method, vars).await["conflicts"], json!(["a.txt", "b.txt"]));
+        for path in ["a.txt", "b.txt"] {
+            assert!(e.choose(path, json!({ "take": "both" })).await);
+            for by_hand in [false, true] {
+                for (method, vars) in [
+                    ("commits.cherryPick", json!({ "onto": "feat/x", "sha": y, "byHand": by_hand })),
+                    ("commits.revert", json!({ "branch": "feat/x", "sha": tip, "byHand": by_hand })),
+                    ("branches.merge", json!({ "branch": "feat/y", "into": "feat/x", "deleteBranch": false })),
+                ] {
+                    let why = e.refused(method, vars).await;
+                    assert!(why.contains(&format!("middle of a {op}")), "{method} during a {op}: {why}");
+                }
+            }
+            assert_eq!((e.view("feat/x").await["inProgress"].as_str(), e.read(path).as_str()), (Some(op), "feat\nmain\n"), "{path}");
+        }
+        e.call("workspace.abort", json!({ "branch": "feat/x" })).await;
+    }
+
+    // A stash put back with conflicts: no operation to name, but its files are not the next one's.
+    std::fs::write(e.repo.join("a.txt"), "wip\n").unwrap();
+    sh(&e.repo, &["stash", "-q"]);
+    commit_file(&e.repo, "a.txt", "later\n");
+    assert!(!Command::new("git").current_dir(&e.repo).args(["stash", "apply", "-q"]).status().unwrap().success());
+    let why = e.refused("commits.cherryPick", json!({ "onto": "feat/x", "sha": y, "byHand": true })).await;
+    assert!(why.contains("still conflicts in a.txt"), "{why}");
+    assert!(e.read("a.txt").contains("<<<<<<<"));
+}
+
+/// CF-13: "Stage all" takes files with their conflict markers. Continue finds them whatever the file is called, when the
+/// other side renamed it, when an attribute hides its diffs or asks for longer markers. A renamed one can be started over,
+/// and what is edited once it is settled is not left out unseen.
+#[cfg(unix)]
+#[tokio::test]
+async fn cf13_continue_finds_the_markers_of_any_file() {
+    let e = env().await;
+    commit_file(&e.repo, ".gitattributes", "package-lock.json -diff\nlong.txt conflict-marker-size=9\n");
+    let names = ["back\\slash.txt", "long.txt", "my file.txt", "package-lock.json", "tab\there.txt", "we\"ird.txt"];
+    let mut files: Vec<(&str, &str, &str, &str)> = names.iter().map(|n| (*n, "a\n", "feat\n", "main\n")).collect();
+    files.push(("old.txt", "1\n2\n3\n4\n5\n", "1\n2\n3\n4\nfeat\n", "1\n2\n3\n4\nmain\n"));
+    diverge(&e, &files);
+    sh(&e.repo, &["mv", "old.txt", "new.txt"]);
+    sh(&e.repo, &["commit", "-q", "--amend", "--no-edit"]);
+    let r = e.call("workspace.rebase", json!({ "branch": "feat/x", "onto": "main" })).await;
+    assert_eq!(r["conflicts"].as_array().unwrap().len(), 7, "{r}");
+    e.call("workspace.stage", json!({ "branch": "feat/x" })).await;
+    let list = e.call("conflicts.list", json!({ "branch": "feat/x" })).await;
+    let mut all: Vec<&str> = names.into_iter().chain(["new.txt"]).collect();
+    all.sort();
+    assert_eq!((&list["files"], &list["resolved"]), (&json!([]), &json!(all)), "{list}");
+    let why = e.refused("conflicts.continue", json!({ "branch": "feat/x" })).await;
+    assert!(all.iter().all(|f| why.contains(f)), "{why}");
+
+    for f in all {
+        e.call("conflicts.restore", json!({ "branch": "feat/x", "path": f })).await;
+        assert_eq!(e.conflict(f).await["blocks"].as_array().unwrap().len(), 1, "{f}");
+        assert!(e.choose(f, json!({ "take": "incoming" })).await, "{f}");
+    }
+    std::fs::write(e.repo.join("new.txt"), "edited since\n").unwrap();
+    let why = e.refused("conflicts.continue", json!({ "branch": "feat/x" })).await;
+    assert!(why.contains("new.txt changed since it was staged"), "{why}");
+    sh(&e.repo, &["checkout", "-q", "new.txt"]);
+    assert_eq!(e.call("conflicts.continue", json!({ "branch": "feat/x" })).await["conflicts"], json!([]));
+    assert_eq!(git_out(&e.repo, &["show", "feat/x:new.txt"]), "1\n2\n3\n4\nfeat");
+    assert_eq!(status(&e.repo), "");
+
+    // The commit box too: a stash put back with conflicts, staged as it is.
+    std::fs::write(e.repo.join("package-lock.json"), "wip\n").unwrap();
+    std::fs::write(e.repo.join("my file.txt"), "wip\n").unwrap();
+    sh(&e.repo, &["stash", "-q"]);
+    std::fs::write(e.repo.join("package-lock.json"), "later\n").unwrap();
+    commit_file(&e.repo, "my file.txt", "later\n");
+    sh(&e.repo, &["commit", "-qam", "later"]);
+    assert!(!Command::new("git").current_dir(&e.repo).args(["stash", "apply", "-q"]).status().unwrap().success());
+    let why = e.refused("workspace.commit", json!({ "branch": "feat/x", "message": "fix: all", "all": true })).await;
+    assert!(why.contains("still in my file.txt, package-lock.json: resolve them before committing"), "{why}");
+}
+
+/// CF-14: a file git merged no lines of (its attributes say so, or a filter keeps its text elsewhere) shows both sides
+/// whole, with what differs, and never reads as resolved. The side kept comes out of its filters, with its mode; the user
+/// can also put their own version in the folder.
+#[cfg(unix)]
+#[tokio::test]
+async fn cf14_a_file_git_merged_no_lines_of() {
+    use std::os::unix::fs::PermissionsExt;
+    let e = env().await;
+    // A filter like Git LFS': a pointer in the repository, the file itself in the folder.
+    let store = e.root.join("store");
+    std::fs::create_dir(&store).unwrap();
+    let script = |name: &str, body: String| {
+        let f = e.root.join(name);
+        std::fs::write(&f, format!("#!/bin/sh\nt=$(mktemp)\ncat > \"$t\"\n{body}\nrm \"$t\"\n")).unwrap();
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+        f.to_string_lossy().into_owned()
+    };
+    let at = store.display();
+    let clean = script("clean.sh", format!("if head -c 7 \"$t\" | grep -q '^version'; then cat \"$t\"; else o=$(git hash-object --no-filters \"$t\"); cp \"$t\" \"{at}/$o\"; printf 'version https://git-lfs.github.com/spec/v1\\noid sha256:%s\\nsize 9\\n' $o; fi"));
+    let smudge = script("smudge.sh", format!("o=$(sed -n 's/^oid sha256://p' \"$t\"); if [ $(wc -l < \"$t\") -eq 3 ] && [ -e \"{at}/$o\" ]; then cat \"{at}/$o\"; else cat \"$t\"; fi"));
+    sh(&e.repo, &["config", "filter.lfs.clean", &clean]);
+    sh(&e.repo, &["config", "filter.lfs.smudge", &smudge]);
+    commit_file(&e.repo, ".gitattributes", "yarn.lock merge=binary\nmine.lock merge=binary\n*.png filter=lfs diff=lfs merge=lfs -text\n*.strings text working-tree-encoding=UTF-16LE-BOM\n");
+    diverge(&e, &[("yarn.lock", "a\n", "a\nfeat\n", "a\nmain\n"), ("mine.lock", "a\n", "a\nfeat\n", "a\nmain\n"), ("logo.png", "base \0", "feat \0", "main \0"), ("both.sh", "", "feat\n", "main\n"), ("run.sh", "", "same\n", "same\n")]);
+    let utf16 = |s: &str| [0xFFu8, 0xFE].into_iter().chain(s.encode_utf16().flat_map(u16::to_le_bytes)).collect::<Vec<u8>>();
+    for (branch, text) in [("main", "main\n"), ("feat/x", "feat\n")] {
+        sh(&e.repo, &["switch", "-q", branch]);
+        std::fs::write(e.repo.join("a.strings"), utf16(text)).unwrap();
+        if branch == "feat/x" {
+            for f in ["both.sh", "run.sh"] {
+                std::fs::set_permissions(e.repo.join(f), std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
+        }
+        sh(&e.repo, &["add", "-A"]);
+        sh(&e.repo, &["commit", "-q", "--amend", "--no-edit"]);
+    }
+    let r = e.call("workspace.rebase", json!({ "branch": "feat/x", "onto": "main" })).await;
+    assert_eq!(r["conflicts"], json!(["a.strings", "both.sh", "logo.png", "mine.lock", "run.sh", "yarn.lock"]), "{r}");
+    let changed = |c: &Value| c["hunks"].as_array().unwrap().iter().flat_map(|h| h["lines"].as_array().unwrap()).filter(|l| l["kind"] != " ").map(|l| format!("{}{}", l["kind"].as_str().unwrap(), l["text"].as_str().unwrap())).collect::<Vec<_>>();
+    let resolve = |path: &'static str, hash: Value, take: &'static str| json!({ "branch": "feat/x", "path": path, "hash": hash, "take": take });
+
+    let c = e.conflict("yarn.lock").await;
+    assert_eq!((&c["kind"], &c["edited"], changed(&c)), (&json!("whole"), &json!(false), vec!["-main".to_string(), "+feat".into()]), "{c}");
+    assert!(e.choose("yarn.lock", json!({ "take": "incoming" })).await);
+    assert_eq!(e.read("yarn.lock"), "a\nfeat\n");
+
+    // The user's own version, made elsewhere.
+    std::fs::write(e.repo.join("mine.lock"), "a\nmain\nfeat\n").unwrap();
+    let c = e.conflict("mine.lock").await;
+    assert_eq!((&c["kind"], &c["blocks"]), (&json!("lines"), &json!([])), "a text: its diff shows it. {c}");
+    e.call("conflicts.resolve", resolve("mine.lock", c["hash"].clone(), "asIs")).await;
+    assert_eq!(e.read("mine.lock"), "a\nmain\nfeat\n");
+
+    let c = e.conflict("logo.png").await;
+    assert_eq!((&c["kind"], &c["edited"], changed(&c)), (&json!("whole"), &json!(false), vec![]), "{c}");
+    let why = e.refused("conflicts.resolve", resolve("logo.png", c["hash"].clone(), "asIs")).await;
+    assert!(why.contains("Conflict markers are still in logo.png"), "{why}");
+    assert!(e.choose("logo.png", json!({ "take": "incoming" })).await);
+    assert_eq!((e.read("logo.png").as_str(), git_out(&e.repo, &["show", ":logo.png"]).starts_with("version ")), ("feat \0", true), "the picture, not its pointer");
+    e.call("conflicts.restore", json!({ "branch": "feat/x", "path": "logo.png" })).await;
+    std::fs::write(e.repo.join("logo.png"), "both \0").unwrap();
+    let c = e.conflict("logo.png").await;
+    assert_eq!((&c["kind"], &c["edited"]), (&json!("whole"), &json!(true)), "{c}");
+    e.call("conflicts.resolve", resolve("logo.png", c["hash"].clone(), "asIs")).await;
+    assert_eq!(e.read("logo.png"), "both \0");
+
+    // Its markers are there, in an encoding that hides them.
+    let c = e.conflict("a.strings").await;
+    assert_eq!((&c["kind"], changed(&c)), (&json!("whole"), vec!["-main".to_string(), "+feat".into()]), "{c}");
+    e.refused("conflicts.resolve", resolve("a.strings", c["hash"].clone(), "asIs")).await;
+    assert!(e.choose("a.strings", json!({ "take": "incoming" })).await);
+    assert_eq!(std::fs::read(e.repo.join("a.strings")).unwrap(), utf16("feat\n"));
+
+    let c = e.conflict("run.sh").await;
+    assert_eq!((&c["kind"], &c["current"], &c["incoming"]), (&json!("whole"), &json!("100644"), &json!("100755")), "{c}");
+    assert!(e.choose("run.sh", json!({ "take": "incoming" })).await);
+    assert!(e.choose("both.sh", json!({ "block": 0, "take": "incoming" })).await);
+    assert_eq!(e.call("conflicts.continue", json!({ "branch": "feat/x" })).await["conflicts"], json!([]));
+    let modes = git_out(&e.repo, &["ls-tree", "--format=%(objectmode) %(path)", "feat/x", "both.sh", "run.sh"]);
+    assert_eq!((modes.as_str(), status(&e.repo).as_str()), ("100755 both.sh\n100755 run.sh", ""));
+}
+
+/// CF-15: a commit message with lines that start with `#` ("#42 fix login") stays whole through Continue, whatever is
+/// under way, commits picked one after the other in a terminal too. Git takes such lines for comments: it dropped them, or
+/// refused to go on.
+#[tokio::test]
+async fn cf15_continue_keeps_the_lines_of_a_message_that_start_with_a_hash() {
+    let long = "#42 fix login\n\n# Why\nThe session expired too soon.";
+    for (op, comment) in [("rebase", "#"), ("rebase", ";"), ("cherry-pick", "#"), ("merge", "#"), ("revert", "#")] {
+        let e = env().await;
+        sh(&e.repo, &["config", "core.commentChar", comment]);
+        let message = long.replace('#', comment);
+        diverge(&e, &[("a.txt", "a\n", "feat\n", "main\n"), ("b.txt", "b\n", "b\n", "b\n")]);
+        let replayed = if op == "rebase" { "feat/x" } else { "main" };
+        sh(&e.repo, &["switch", "-q", replayed]);
+        sh(&e.repo, &["commit", "-q", "--amend", "--cleanup=verbatim", "-m", &message]);
+        commit_file(&e.repo, "b.txt", &format!("{replayed}\n"));
+        sh(&e.repo, &["switch", "-q", "feat/x"]);
+        let git = |args: &[&str]| assert!(!Command::new("git").current_dir(&e.repo).args(args).output().unwrap().status.success(), "{args:?} went through");
+        match op {
+            "rebase" => _ = e.call("workspace.rebase", json!({ "branch": "feat/x", "onto": "main" })).await,
+            "cherry-pick" => git(&["cherry-pick", "feat/x..main"]),
+            "merge" => git(&["merge", "-m", &message, "main"]),
+            _ => {
+                // The message a revert is given is git's own: written here.
+                commit_file(&e.repo, "a.txt", "later\n");
+                git(&["revert", "--no-edit", "feat/x~1"]);
+                std::fs::write(e.repo.join(".git/MERGE_MSG"), format!("{message}\n\n# Conflicts:\n#\ta.txt\n")).unwrap();
+            }
+        }
+        assert!(e.choose("a.txt", json!({ "take": "both" })).await, "{op}");
+        let r = e.call("conflicts.continue", json!({ "branch": "feat/x" })).await;
+        assert_eq!((&r["conflicts"], &e.view("feat/x").await["inProgress"]), (&json!([]), &json!(null)), "{op}");
+        // A rebase and the picks go on to the commit after it.
+        let at = if matches!(op, "rebase" | "cherry-pick") { "feat/x~1" } else { "feat/x" };
+        assert_eq!(git_out(&e.repo, &["log", "-1", "--format=%B", at]), message, "{op} with {comment}");
+        assert_eq!(e.read("b.txt"), if op == "revert" { "b\n".into() } else { format!("{replayed}\n") }, "{op}");
+    }
+}
+
+/// CF-16: with git's older way to rebase (`rebase.backend=apply`), a commit resolved to what the base has is left out and
+/// the rebase goes on, as with the usual one.
+#[tokio::test]
+async fn cf16_a_commit_with_nothing_left_in_a_rebase_of_patches() {
+    let e = env().await;
+    sh(&e.repo, &["config", "rebase.backend", "apply"]);
+    diverge(&e, &[("a.txt", "a\n", "feat\n", "main\n")]);
+    commit_file(&e.repo, "later.txt", "later\n");
+    e.call("workspace.rebase", json!({ "branch": "feat/x", "onto": "main" })).await;
+    assert!(e.choose("a.txt", json!({ "take": "current" })).await);
+    let r = e.call("conflicts.continue", json!({ "branch": "feat/x" })).await;
+    assert_eq!((&r["conflicts"], r["undo"].is_string()), (&json!([]), true), "{r}");
+    assert_eq!((git_out(&e.repo, &["log", "--format=%s", "main..feat/x"]), e.head(&e.repo)), ("edit later.txt".to_string(), "feat/x".to_string()));
+}
+
+/// CF-17: what comes in reads as the branch merged, not as another one on the same commit. A link where the other side has a
+/// file, which git moves aside, can be started over like the rest.
+#[cfg(unix)]
+#[tokio::test]
+async fn cf17_the_branch_merged_and_a_file_moved_aside() {
+    let e = env().await;
+    diverge(&e, &[("a.txt", "a\n", "feat\n", "main\n")]);
+    std::os::unix::fs::symlink("README.md", e.repo.join("logo")).unwrap();
+    sh(&e.repo, &["add", "-A"]);
+    sh(&e.repo, &["commit", "-q", "--amend", "--no-edit"]);
+    sh(&e.repo, &["switch", "-q", "main"]);
+    commit_file(&e.repo, "logo", "a file\n");
+    for twin in ["aaa", "zzz"] {
+        sh(&e.repo, &["branch", twin, "main"]);
+    }
+    sh(&e.repo, &["switch", "-q", "feat/x"]);
+    let r = e.call("branches.sync", json!({ "branch": "feat/x", "byHand": true })).await;
+    assert_eq!(r["conflicts"], json!(["a.txt", "logo", "logo~main"]), "{r}");
+    let list = e.call("conflicts.list", json!({ "branch": "feat/x" })).await;
+    assert_eq!((&list["op"], &list["incoming"]["branch"]), (&json!("merge"), &json!("main")), "{list}");
+    for f in ["logo", "logo~main"] {
+        assert!(e.choose(f, json!({ "take": "keep" })).await);
+        e.call("conflicts.restore", json!({ "branch": "feat/x", "path": f })).await;
+        assert_eq!(e.conflict(f).await["kind"], "presence", "{f}");
+    }
+}
+
+// ---------------------------------------------------------------- Undo
+
+impl Env {
+    /// What the project saved about `branch`.
+    async fn saved(&self, branch: &str) -> Value {
+        let config = self.call("config.get", json!({})).await;
+        config["projects"].as_array().unwrap().iter().find(|p| p["id"] == self.pid.as_str()).unwrap()["branches"][branch].clone()
+    }
+
+    /// Takes back what a call that answered `r` did.
+    async fn undo(&self, r: &Value) -> Value {
+        assert!(r["undo"].is_string(), "nothing to undo: {r}");
+        self.call("undo.run", json!({ "id": r["undo"] })).await
+    }
+
+    /// The kind and branches of each operation that can be taken back, newest first.
+    async fn undoable(&self) -> Vec<(String, Vec<String>)> {
+        let list = self.call("undo.list", json!({})).await;
+        let names = |v: &Value| v.as_array().unwrap().iter().map(|b| b.as_str().unwrap().to_string()).collect();
+        list.as_array().unwrap().iter().map(|u| (u["kind"].as_str().unwrap().to_string(), names(&u["branches"]))).collect()
+    }
+
+    /// Whether origin takes what is pushed to it.
+    fn origin_takes(&self, yes: bool) {
+        let hook = self.origin.join("hooks/pre-receive");
+        std::fs::write(&hook, format!("#!/bin/sh\nexit {}\n", if yes { 0 } else { 1 })).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+}
+
+fn undoable(kind: &str, branches: &[&str]) -> (String, Vec<String>) {
+    (kind.into(), branches.iter().map(|b| b.to_string()).collect())
+}
+
+/// UN-01: a deleted branch nobody pushed comes back on its commit with its target, ticket and git settings, the branches
+/// built on it under it again, even once git threw away what nothing holds. Taken back, it is off the list.
+#[tokio::test]
+async fn un01_undo_the_deletion_of_a_branch_never_pushed() {
+    let e = env().await;
+    e.call("items.create", json!({ "from": "main", "kind": "fix", "description": "cart", "branchName": "fix/SHOP-1_cart", "where": "switch", "ticket": "SHOP-1" })).await;
+    commit_file(&e.repo, "cart.txt", "cart\n");
+    e.call("items.create", json!({ "from": "fix/SHOP-1_cart", "kind": "feat", "description": "pay", "branchName": "feat/pay", "where": "switch" })).await;
+    sh(&e.repo, &["switch", "-q", "fix/SHOP-1_cart"]);
+    commit_file(&e.repo, "more.txt", "more\n");
+    sh(&e.repo, &["config", "branch.fix/SHOP-1_cart.description", "The cart\non two lines"]);
+    sh(&e.repo, &["switch", "-q", "main"]);
+    let (tip, saved, child) = (rev(&e.repo, "fix/SHOP-1_cart"), e.saved("fix/SHOP-1_cart").await, e.saved("feat/pay").await);
+    assert_eq!((&saved["ticket"], &saved["parent"], &child["parent"]), (&json!("SHOP-1"), &json!("main"), &json!("fix/SHOP-1_cart")));
+    assert_eq!(e.undoable().await, []);
+
+    let r = e.call("branches.delete", json!({ "branch": "fix/SHOP-1_cart", "force": true })).await;
+    assert!(rev(&e.repo, "refs/heads/fix/SHOP-1_cart").is_empty());
+    assert_eq!(e.saved("feat/pay").await["parent"], "main", "filed where the deleted one was");
+    assert_eq!(e.undoable().await, [undoable("delete", &["fix/SHOP-1_cart"])]);
+    assert!(!git_out(&e.repo, &["log", "--all", "--format=%H"]).contains(&tip), "it shows in no log");
+    // Work goes on meanwhile.
+    e.call("items.create", json!({ "from": "main", "kind": "feat", "description": "new", "branchName": "feat/new", "where": "worktree" })).await;
+    sh(&e.repo, &["reflog", "expire", "--expire=now", "--expire-unreachable=now", "HEAD", "refs/heads/main", "refs/heads/feat/pay"]);
+    sh(&e.repo, &["gc", "-q", "--prune=now"]);
+
+    let back = e.undo(&r).await;
+    assert_eq!((&back["kind"], &back["branches"], &back["skipped"], &back["notPushed"]), (&json!("delete"), &json!(["fix/SHOP-1_cart"]), &json!([]), &json!([])));
+    assert_eq!(rev(&e.repo, "refs/heads/fix/SHOP-1_cart"), tip);
+    assert_eq!((e.saved("fix/SHOP-1_cart").await, e.saved("feat/pay").await), (saved, child));
+    assert_eq!(e.saved("feat/new").await["parent"], "main", "made since: left alone");
+    assert_eq!(git_out(&e.repo, &["config", "branch.fix/SHOP-1_cart.description"]), "The cart\non two lines");
+    assert_eq!(e.view("feat/pay").await["parent"], "fix/SHOP-1_cart");
+    assert_eq!(e.undoable().await, []);
+
+    // Its name taken again since, it is left alone.
+    let r = e.call("branches.delete", json!({ "branch": "fix/SHOP-1_cart", "force": true })).await;
+    sh(&e.repo, &["branch", "fix/SHOP-1_cart", "main"]);
+    assert_eq!(e.undoable().await, []);
+    e.refused("undo.run", json!({ "id": r["undo"] })).await;
+    assert_eq!(rev(&e.repo, "fix/SHOP-1_cart"), rev(&e.repo, "main"));
+    e.refused("undo.run", json!({ "id": tip })).await;
+}
+
+/// UN-02: deleted on origin too, a branch goes back there and follows its copy again. Refused by origin, it is back here
+/// only, following nothing, or it would read as deleted there. A branch only origin had goes back there.
+#[tokio::test]
+async fn un02_undo_a_deletion_on_origin() {
+    let e = env().await;
+    sh(&e.repo, &["switch", "-qc", "feat/a"]);
+    commit_file(&e.repo, "a.txt", "a\n");
+    sh(&e.repo, &["push", "-q", "-u", "origin", "feat/a"]);
+    commit_file(&e.repo, "a.txt", "a\nnot pushed\n");
+    sh(&e.repo, &["switch", "-q", "main"]);
+    let (mine, theirs) = (rev(&e.repo, "feat/a"), rev(&e.origin, "feat/a"));
+
+    let r = e.call("branches.delete", json!({ "branch": "feat/a", "force": true, "remote": true })).await;
+    assert!(rev(&e.origin, "refs/heads/feat/a").is_empty());
+    let back = e.undo(&r).await;
+    assert_eq!((&back["branches"], &back["notPushed"]), (&json!(["feat/a"]), &json!([])));
+    assert_eq!((rev(&e.repo, "refs/heads/feat/a"), rev(&e.origin, "refs/heads/feat/a")), (mine.clone(), theirs.clone()), "each where it was");
+    let v = e.view("feat/a").await;
+    assert_eq!((&v["upstream"], &v["upstreamAhead"], &v["remote"]), (&json!("origin/feat/a"), &json!(1), &json!(true)), "{v}");
+
+    let r = e.call("branches.delete", json!({ "branch": "feat/a", "force": true, "remote": true })).await;
+    e.origin_takes(false);
+    let back = e.undo(&r).await;
+    assert_eq!((&back["branches"], &back["notPushed"][0]["branch"]), (&json!(["feat/a"]), &json!("feat/a")), "{back}");
+    assert_eq!((rev(&e.repo, "refs/heads/feat/a"), rev(&e.origin, "refs/heads/feat/a")), (mine, String::new()));
+    let v = e.view("feat/a").await;
+    assert_eq!((&v["upstream"], &v["remote"]), (&json!(null), &json!(false)), "{v}");
+    e.call("branches.fetch", json!({})).await;
+    assert_eq!(rev(&e.repo, "refs/heads/feat/a").len(), 40, "a fetch does not take it for deleted on origin");
+
+    // Only on origin: nothing local to make, and refused it is not back at all.
+    e.origin_takes(true);
+    let other = e.teammate("main");
+    sh(&other, &["switch", "-qc", "feat/theirs"]);
+    commit_file(&other, "theirs.txt", "theirs\n");
+    sh(&other, &["push", "-q", "-u", "origin", "feat/theirs"]);
+    e.call("branches.fetch", json!({})).await;
+    let r = e.call("branches.delete", json!({ "branch": "feat/theirs", "force": true, "remote": true })).await;
+    e.origin_takes(false);
+    e.refused("undo.run", json!({ "id": r["undo"] })).await;
+    assert_eq!(e.undoable().await[0], undoable("delete", &["feat/theirs"]), "still to take back");
+    e.origin_takes(true);
+    e.undo(&r).await;
+    assert_eq!(rev(&e.origin, "refs/heads/feat/theirs"), rev(&other, "feat/theirs"));
+    assert!(rev(&e.repo, "refs/heads/feat/theirs").is_empty());
+}
+
+/// UN-03: one undo brings back all a cleanup deleted, a release with its version and the branches filed under it, but for
+/// the one whose name was taken again.
+#[tokio::test]
+async fn un03_undo_a_cleanup() {
+    let e = env().await;
+    for b in ["feat/a", "feat/b", "feat/c"] {
+        sh(&e.repo, &["switch", "-qc", b, "main"]);
+        commit_file(&e.repo, &format!("{}.txt", &b[5..]), "x\n");
+    }
+    sh(&e.repo, &["switch", "-q", "main"]);
+    e.call("releases.create", json!({ "version": "2.0.0", "kind": "next" })).await;
+    e.call("branches.setParent", json!({ "branch": "feat/b", "parent": "release/2.0.0" })).await;
+    let tips = ["feat/a", "feat/b", "release/2.0.0"].map(|b| (b, rev(&e.repo, b)));
+    let (saved, releases) = (e.saved("feat/b").await, |v: Value| v["releases"].as_array().unwrap().iter().map(|r| r["version"].as_str().unwrap().to_string()).collect::<Vec<_>>());
+    assert_eq!(saved["release"], "2.0.0");
+
+    let r = e.call("branches.cleanup", json!({ "branches": ["feat/a", "feat/c", "release/2.0.0"], "force": true })).await;
+    assert_eq!(r["deleted"], json!(["feat/a", "feat/c", "release/2.0.0"]), "{r}");
+    assert_eq!(e.saved("feat/b").await["release"], json!(null));
+    assert!(!releases(e.call("workspace.overview", json!({})).await).contains(&"2.0.0".to_string()));
+    assert_eq!(e.undoable().await, [undoable("delete", &["feat/a", "feat/c", "release/2.0.0"])]);
+    sh(&e.repo, &["branch", "feat/c", "main"]);
+
+    let back = e.undo(&r).await;
+    assert_eq!((&back["branches"], &back["skipped"][0]["branch"]), (&json!(["feat/a", "release/2.0.0"]), &json!("feat/c")), "{back}");
+    for (b, tip) in tips {
+        assert_eq!(rev(&e.repo, &format!("refs/heads/{b}")), tip, "{b}");
+    }
+    assert_eq!(rev(&e.repo, "feat/c"), rev(&e.repo, "main"), "taken again: left alone");
+    assert_eq!(e.saved("feat/b").await, saved);
+    assert!(releases(e.call("workspace.overview", json!({})).await).contains(&"2.0.0".to_string()));
+
+    // Nothing to write down: none of them could go.
+    let r = e.call("branches.cleanup", json!({ "branches": ["main"], "force": true })).await;
+    assert_eq!((&r["deleted"], &r["undo"]), (&json!([]), &json!(null)));
+}
+
+/// UN-04: a reset is taken back with what it dropped: the commits, and for a hard one the uncommitted changes, staged ones
+/// staged. Several are taken back one after the other, the newest first.
+#[tokio::test]
+async fn un04_undo_a_reset() {
+    let e = env().await;
+    sh(&e.repo, &["switch", "-qc", "feat/x"]);
+    for n in ["one\n", "two\n", "three\n"] {
+        commit_file(&e.repo, "a.txt", n);
+    }
+    commit_file(&e.repo, "gone.txt", "gone\n");
+    let (tip, base) = (rev(&e.repo, "feat/x"), rev(&e.repo, "feat/x~3"));
+    let reset = |mode: &'static str, sha: String| e.call("commits.reset", json!({ "branch": "feat/x", "sha": sha, "mode": mode }));
+
+    // Soft and mixed: the files never moved.
+    for (mode, after) in [("soft", "M  a.txt\nA  gone.txt"), ("mixed", " M a.txt\n?? gone.txt")] {
+        let r = reset(mode, base.clone()).await;
+        assert_eq!((rev(&e.repo, "feat/x"), status(&e.repo).trim_end()), (base.clone(), after.trim_end()), "{mode}");
+        let back = e.undo(&r).await;
+        assert_eq!((&back["kind"], &back["branches"]), (&json!("reset"), &json!(["feat/x"])));
+        assert_eq!((rev(&e.repo, "feat/x"), status(&e.repo)), (tip.clone(), String::new()), "{mode}");
+    }
+
+    // Hard, with work in progress: some staged, some not, some untracked.
+    std::fs::write(e.repo.join("README.md"), "staged\n").unwrap();
+    sh(&e.repo, &["add", "README.md"]);
+    std::fs::write(e.repo.join("a.txt"), "work\n").unwrap();
+    std::fs::write(e.repo.join("note.txt"), "note\n").unwrap();
+    let r = reset("hard", base.clone()).await;
+    assert_eq!((status(&e.repo).as_str(), e.read("a.txt").as_str()), ("?? note.txt", "one\n"));
+    assert!(git_out(&e.repo, &["stash", "list"]).is_empty());
+    e.undo(&r).await;
+    assert_eq!(rev(&e.repo, "feat/x"), tip);
+    assert_eq!(status(&e.repo), "M  README.md\n M a.txt\n?? note.txt");
+    assert_eq!((e.read("README.md").as_str(), e.read("a.txt").as_str(), e.read("gone.txt").as_str()), ("staged\n", "work\n", "gone\n"));
+
+    // To its own commit, only the changes go: back, they are off the list though the branch never moved.
+    let r = reset("hard", tip.clone()).await;
+    assert_eq!(status(&e.repo), "?? note.txt");
+    assert_eq!(e.undoable().await, [undoable("reset", &["feat/x"])]);
+    e.undo(&r).await;
+    assert_eq!(status(&e.repo), "M  README.md\n M a.txt\n?? note.txt");
+    assert_eq!(e.undoable().await, []);
+    e.refused("undo.run", json!({ "id": r["undo"] })).await;
+
+    // Nothing dropped, nothing to take back.
+    sh(&e.repo, &["reset", "-q", "--hard"]);
+    assert_eq!(reset("hard", tip.clone()).await["undo"], json!(null));
+
+    // Two in a row.
+    let middle = rev(&e.repo, "feat/x~1");
+    reset("hard", middle.clone()).await;
+    let last = reset("hard", base).await;
+    assert_eq!(e.undoable().await, [undoable("reset", &["feat/x"])], "the newest one of a branch");
+    e.undo(&last).await;
+    assert_eq!(rev(&e.repo, "feat/x"), middle);
+    let list = e.call("undo.list", json!({})).await;
+    e.call("undo.run", json!({ "id": list[0]["id"] })).await;
+    assert_eq!((rev(&e.repo, "feat/x"), e.undoable().await), (tip, vec![]));
+}
+
+/// UN-05: an undo never takes later work: refused once the branch has a new commit, over changes made since to the files it
+/// writes, over a new file in the way, and in the middle of a rebase. Those set aside, it goes through.
+#[tokio::test]
+async fn un05_an_undo_never_takes_later_work() {
+    let e = env().await;
+    sh(&e.repo, &["switch", "-qc", "feat/x"]);
+    commit_file(&e.repo, "a.txt", "one\n");
+    commit_file(&e.repo, "a.txt", "two\n");
+    commit_file(&e.repo, "new.txt", "new\n");
+    let (tip, base) = (rev(&e.repo, "feat/x"), rev(&e.repo, "feat/x~2"));
+    let hard = || e.call("commits.reset", json!({ "branch": "feat/x", "sha": base, "mode": "hard" }));
+
+    let r = hard().await;
+    let id = json!({ "id": r["undo"] });
+    std::fs::write(e.repo.join("a.txt"), "since\n").unwrap();
+    let why = e.refused("undo.run", id.clone()).await;
+    assert_eq!((rev(&e.repo, "feat/x"), e.read("a.txt").as_str()), (base.clone(), "since\n"), "{why}");
+    sh(&e.repo, &["checkout", "-q", "a.txt"]);
+    std::fs::write(e.repo.join("new.txt"), "another\n").unwrap();
+    let why = e.refused("undo.run", id.clone()).await;
+    assert_eq!((rev(&e.repo, "feat/x"), e.read("new.txt").as_str()), (base.clone(), "another\n"));
+    assert!(why.contains("overwrite untracked files: new.txt."), "{why}");
+    // A change elsewhere is in nobody's way.
+    std::fs::write(e.repo.join("README.md"), "mine\n").unwrap();
+    std::fs::remove_file(e.repo.join("new.txt")).unwrap();
+    e.undo(&r).await;
+    assert_eq!((rev(&e.repo, "feat/x"), status(&e.repo).as_str()), (tip.clone(), " M README.md"));
+
+    // The reset took changes: they only go back onto clean files.
+    let r = hard().await;
+    assert_eq!(status(&e.repo), "");
+    std::fs::write(e.repo.join("README.md"), "since\n").unwrap();
+    e.refused("undo.run", json!({ "id": r["undo"] })).await;
+    e.call("branches.stash", json!({ "branch": "feat/x" })).await;
+    e.undo(&r).await;
+    assert_eq!((rev(&e.repo, "feat/x"), e.read("README.md").as_str()), (tip.clone(), "mine\n"));
+    sh(&e.repo, &["reset", "-q", "--hard"]);
+
+    // A commit since.
+    let r = hard().await;
+    commit_file(&e.repo, "later.txt", "later\n");
+    let later = rev(&e.repo, "feat/x");
+    assert_eq!(e.undoable().await, []);
+    e.refused("undo.run", json!({ "id": r["undo"] })).await;
+    assert_eq!(rev(&e.repo, "feat/x"), later);
+
+    // A rebase stopped on the way.
+    sh(&e.repo, &["reset", "-q", "--hard", &tip]);
+    sh(&e.repo, &["switch", "-qc", "other", &base]);
+    commit_file(&e.repo, "a.txt", "other\n");
+    sh(&e.repo, &["switch", "-q", "feat/x"]);
+    let r = e.call("commits.reset", json!({ "branch": "feat/x", "sha": rev(&e.repo, "feat/x~1"), "mode": "hard" })).await;
+    e.call("workspace.rebase", json!({ "branch": "feat/x", "onto": "other" })).await;
+    e.refused("undo.run", json!({ "id": r["undo"] })).await;
+    e.call("workspace.abort", json!({ "branch": "feat/x" })).await;
+    e.undo(&r).await;
+    assert_eq!(rev(&e.repo, "feat/x"), tip);
+}
+
+/// UN-06: a hard reset gives back changes git's own stash can't take: a file in conflict, one added with `add -N`, and an
+/// ignored file the commit reset to still had.
+#[tokio::test]
+async fn un06_undo_a_hard_reset_of_what_a_stash_can_not_take() {
+    let e = env().await;
+    sh(&e.repo, &["switch", "-qc", "feat/x"]);
+    commit_file(&e.repo, ".env", "KEY=example\n");
+    commit_file(&e.repo, "a.txt", "one\n");
+    let old = rev(&e.repo, "feat/x");
+    sh(&e.repo, &["rm", "-q", "--cached", ".env"]);
+    commit_file(&e.repo, ".gitignore", ".env\n");
+    std::fs::write(e.repo.join(".env"), "KEY=mine\n").unwrap();
+    let hard = |sha: String| e.call("commits.reset", json!({ "branch": "feat/x", "sha": sha, "mode": "hard" }));
+
+    let r = hard(old.clone()).await;
+    assert_eq!(e.read(".env"), "KEY=example\n");
+    e.undo(&r).await;
+    assert_eq!((e.read(".env").as_str(), status(&e.repo).as_str()), ("KEY=mine\n", ""), "the user's own, ignored again");
+
+    // Together with a change, a file only announced to git, and one in conflict.
+    std::fs::write(e.repo.join("a.txt"), "stashed\n").unwrap();
+    e.call("branches.stash", json!({ "branch": "feat/x" })).await;
+    commit_file(&e.repo, "a.txt", "two\n");
+    let sha = e.call("stashes.list", json!({})).await[0]["sha"].clone();
+    e.call("stashes.apply", json!({ "branch": "feat/x", "sha": sha })).await;
+    let conflict = e.read("a.txt");
+    assert!(conflict.contains("<<<<<<<"));
+    std::fs::write(e.repo.join("README.md"), "changed\n").unwrap();
+    std::fs::write(e.repo.join("announced.txt"), "announced\n").unwrap();
+    sh(&e.repo, &["add", "-N", "announced.txt"]);
+    let tip = rev(&e.repo, "feat/x");
+    let r = hard(old).await;
+    assert_eq!((status(&e.repo).as_str(), e.repo.join("announced.txt").exists()), ("", false));
+    let back = e.undo(&r).await;
+    assert_eq!((rev(&e.repo, "feat/x"), &back["stashed"]), (tip, &json!(false)));
+    let read = ["a.txt", "README.md", "announced.txt", ".env"].map(|f| e.read(f));
+    assert_eq!(read, [conflict, "changed\n".into(), "announced\n".into(), "KEY=mine\n".into()]);
+}
+
+/// UN-07: a reset to origin gives back the commits origin never had and the uncommitted changes, whether the branch is
+/// checked out or not. After a safe one, the changes it carried over stay.
+#[tokio::test]
+async fn un07_undo_a_reset_to_origin() {
+    let e = env().await;
+    sh(&e.repo, &["switch", "-qc", "feat/x"]);
+    commit_file(&e.repo, "a.txt", "one\n");
+    sh(&e.repo, &["push", "-q", "-u", "origin", "feat/x"]);
+    commit_file(&e.repo, "a.txt", "two\n");
+    let tip = rev(&e.repo, "feat/x");
+    std::fs::write(e.repo.join("README.md"), "work\n").unwrap();
+
+    let r = e.call("branches.reset", json!({ "branch": "feat/x" })).await;
+    assert_eq!((rev(&e.repo, "feat/x"), status(&e.repo)), (rev(&e.origin, "feat/x"), String::new()));
+    let back = e.undo(&r).await;
+    assert_eq!((rev(&e.repo, "feat/x"), status(&e.repo).as_str()), (tip.clone(), " M README.md"));
+    assert_eq!(back["forcePushTo"], json!(null), "a push takes it to origin");
+    sh(&e.repo, &["checkout", "-q", "README.md"]);
+
+    // Elsewhere: only the branch moves.
+    sh(&e.repo, &["switch", "-q", "main"]);
+    let r = e.call("branches.reset", json!({ "branch": "feat/x" })).await;
+    assert_eq!(rev(&e.repo, "feat/x"), rev(&e.origin, "feat/x"));
+    e.undo(&r).await;
+    assert_eq!((rev(&e.repo, "feat/x"), e.head(&e.repo).as_str()), (tip.clone(), "main"));
+
+    // Safe: a teammate rewrote the branch once it was pushed.
+    sh(&e.repo, &["push", "-q", "origin", "feat/x"]);
+    let other = e.teammate("feat/x");
+    sh(&other, &["commit", "-q", "--amend", "-m", "reworded"]);
+    sh(&other, &["push", "-qf", "origin", "feat/x"]);
+    e.call("branches.fetch", json!({})).await;
+    sh(&e.repo, &["switch", "-q", "feat/x"]);
+    std::fs::write(e.repo.join("README.md"), "kept\n").unwrap();
+    let r = e.call("branches.reset", json!({ "branch": "feat/x", "safe": true })).await;
+    assert_eq!((rev(&e.repo, "feat/x"), e.read("README.md").as_str()), (rev(&other, "feat/x"), "kept\n"));
+    e.undo(&r).await;
+    assert_eq!((rev(&e.repo, "feat/x"), e.read("README.md").as_str(), status(&e.repo).as_str()), (tip, "kept\n", " M README.md"));
+}
+
+/// UN-08: a rebase is taken back wherever the branch is checked out, uncommitted changes kept, and its target too when the
+/// rebase changed it. Pushed since, a force push takes that back on origin.
+#[tokio::test]
+async fn un08_undo_a_rebase() {
+    let e = env().await;
+    diverge(&e, &[("a.txt", "a\n", "a\n", "a main\n"), ("b.txt", "b\n", "b feat\n", "b\n"), ("c.txt", "c\n", "c\n", "c\n")]);
+    sh(&e.repo, &["push", "-q", "-u", "origin", "feat/x"]);
+    let tip = rev(&e.repo, "feat/x");
+    std::fs::write(e.repo.join("c.txt"), "work\n").unwrap();
+    let r = e.call("workspace.rebase", json!({ "branch": "feat/x", "onto": "main" })).await;
+    assert!(is_ancestor(&e.repo, "main", "feat/x"));
+    e.call("workspace.push", json!({ "branch": "feat/x", "force": true })).await;
+    let back = e.undo(&r).await;
+    assert_eq!((&back["kind"], &back["forcePushTo"]), (&json!("rebase"), &json!("origin/feat/x")), "{back}");
+    assert_eq!((rev(&e.repo, "feat/x"), status(&e.repo).as_str(), e.read("a.txt").as_str()), (tip.clone(), " M c.txt", "a\n"));
+    e.call("workspace.push", json!({ "branch": "feat/x", "force": true })).await;
+    assert_eq!(rev(&e.origin, "feat/x"), tip);
+
+    // Not checked out: the files here stay as they are. Never pushed since, origin has nothing to take back.
+    sh(&e.repo, &["checkout", "-q", "c.txt"]);
+    sh(&e.repo, &["switch", "-q", "main"]);
+    let r = e.call("workspace.rebase", json!({ "branch": "feat/x", "onto": "main" })).await;
+    assert_ne!(rev(&e.repo, "feat/x"), tip);
+    assert_eq!(e.undo(&r).await["forcePushTo"], json!(null));
+    assert_eq!((rev(&e.repo, "feat/x"), e.head(&e.repo).as_str(), status(&e.repo).as_str()), (tip.clone(), "main", ""));
+
+    // In a worktree, onto another work branch: it is built on it now, and goes back under main.
+    sh(&e.repo, &["branch", "feat/base", "main"]);
+    let wt = PathBuf::from(e.call("worktrees.create", json!({ "branch": "feat/x" })).await["path"].as_str().unwrap());
+    let before = e.view("feat/x").await["parent"].clone();
+    let r = e.call("workspace.rebase", json!({ "branch": "feat/x", "onto": "feat/base" })).await;
+    assert_eq!((&before, &e.view("feat/x").await["parent"]), (&json!("main"), &json!("feat/base")));
+    e.undo(&r).await;
+    assert_eq!((rev(&e.repo, "feat/x"), rev(&wt, "HEAD"), status(&wt)), (tip.clone(), tip.clone(), String::new()));
+    assert_eq!(e.view("feat/x").await["parent"], "main");
+
+    // Nothing to replay it on: it stays where it is, and there is nothing to take back.
+    sh(&wt, &["rebase", "-q", "main"]);
+    assert_eq!(e.call("workspace.rebase", json!({ "branch": "feat/x", "onto": "main" })).await["undo"], json!(null));
+
+    // Asked to: a commit or a release becomes its target in the same go, and leaves with it.
+    e.call("releases.create", json!({ "version": "3.0.0", "kind": "next", "from": "main" })).await;
+    sh(&wt, &["reset", "-q", "--hard", &tip]);
+    let was = e.saved("feat/x").await;
+    let r = e.call("workspace.rebase", json!({ "branch": "feat/x", "onto": "release/3.0.0", "target": true })).await;
+    assert_eq!(e.saved("feat/x").await["release"], "3.0.0");
+    e.undo(&r).await;
+    assert_eq!((e.saved("feat/x").await, rev(&e.repo, "feat/x")), (was, tip));
+}
+
+/// UN-09: a rebase that stopped on conflicts, finished by hand, is taken back whole: the commits, and the target it had
+/// before it started. Aborted, there is nothing to take back.
+#[tokio::test]
+async fn un09_undo_a_rebase_finished_by_hand() {
+    let e = env().await;
+    diverge(&e, &[("a.txt", "a\n", "a feat\n", "a main\n")]);
+    sh(&e.repo, &["branch", "feat/base", "main"]);
+    let (tip, was) = (rev(&e.repo, "feat/x"), e.saved("feat/x").await);
+    assert_eq!(e.view("feat/x").await["parent"], "main");
+    let start = || e.call("workspace.rebase", json!({ "branch": "feat/x", "onto": "feat/base" }));
+
+    let r = start().await;
+    assert_eq!((&r["conflicts"], &r["undo"]), (&json!(["a.txt"]), &json!(null)));
+    assert_eq!(e.undoable().await, [], "still under way: abort does it");
+    e.choose("a.txt", json!({ "block": 0, "take": "both" })).await;
+    let r = e.call("conflicts.continue", json!({ "branch": "feat/x" })).await;
+    assert_eq!((e.view("feat/x").await["parent"].as_str(), e.read("a.txt").as_str()), (Some("feat/base"), "a main\na feat\n"));
+    assert_eq!(e.undoable().await, [undoable("rebase", &["feat/x"])]);
+    e.undo(&r).await;
+    assert_eq!((rev(&e.repo, "feat/x"), e.read("a.txt").as_str(), status(&e.repo).as_str()), (tip.clone(), "a feat\n", ""));
+    assert_eq!((e.view("feat/x").await["parent"].as_str(), e.saved("feat/x").await), (Some("main"), was));
+
+    start().await;
+    e.call("workspace.abort", json!({ "branch": "feat/x" })).await;
+    assert_eq!((rev(&e.repo, "feat/x"), e.undoable().await), (tip, vec![]));
+}
+
+/// UN-10: the last commit is reworded without what is staged, or taken with it. Taken back, the commit is as it was and
+/// what was staged is staged. Already pushed, it says so. Refused on a commit that is no longer the last, on an empty
+/// message, and in the middle of an operation.
+#[tokio::test]
+async fn un10_rewrite_the_last_commit_and_undo_it() {
+    let e = env().await;
+    sh(&e.repo, &["switch", "-qc", "feat/x"]);
+    std::fs::write(e.repo.join("a.txt"), "a\n").unwrap();
+    sh(&e.repo, &["add", "a.txt"]);
+    sh(&e.repo, &["-c", "user.name=Someone", "-c", "user.email=s@example.com", "commit", "-qm", "feat: tpyo", "--date=2020-01-02T03:04:05Z"]);
+    let tip = rev(&e.repo, "feat/x");
+    std::fs::write(e.repo.join("b.txt"), "b\n").unwrap();
+    sh(&e.repo, &["add", "b.txt"]);
+    std::fs::write(e.repo.join("a.txt"), "not staged\n").unwrap();
+    let amend = |sha: String, message: &'static str, staged: bool| e.call("commits.amend", json!({ "branch": "feat/x", "sha": sha, "message": message, "staged": staged }));
+    let files = |r: &str| git_out(&e.repo, &["show", "--name-only", "--format=", r]);
+
+    let r = amend(tip.clone(), "feat: typo\n\n# Not a comment\n- one", false).await;
+    assert_eq!((&r["sha"], &r["forcePushTo"]), (&json!(rev(&e.repo, "feat/x")), &json!(null)));
+    assert_eq!(git_out(&e.repo, &["log", "-1", "--format=%an %as%n%B"]), "Someone 2020-01-02\nfeat: typo\n\n# Not a comment\n- one", "its author and date stay");
+    assert_eq!((files("feat/x").as_str(), status(&e.repo).as_str()), ("a.txt", " M a.txt\nA  b.txt"));
+    assert_eq!(rev(&e.repo, "feat/x~1"), rev(&e.repo, "main"), "no commit added");
+    assert_eq!(e.undo(&r).await["kind"], "amend");
+    assert_eq!((rev(&e.repo, "feat/x"), status(&e.repo).as_str()), (tip.clone(), " M a.txt\nA  b.txt"));
+
+    let r = amend(tip.clone(), "feat: a and b", true).await;
+    assert_eq!((files("feat/x").as_str(), status(&e.repo).as_str()), ("a.txt\nb.txt", " M a.txt"));
+    e.undo(&r).await;
+    assert_eq!((rev(&e.repo, "feat/x"), status(&e.repo).as_str()), (tip.clone(), " M a.txt\nA  b.txt"), "staged as it was");
+
+    // On origin already.
+    sh(&e.repo, &["push", "-q", "-u", "origin", "feat/x"]);
+    let r = amend(tip.clone(), "feat: again", false).await;
+    assert_eq!(r["forcePushTo"], "origin/feat/x");
+    assert_eq!(e.undo(&r).await["forcePushTo"], json!(null), "origin never saw the new one");
+    let r = amend(tip.clone(), "feat: again", false).await;
+    e.call("workspace.push", json!({ "branch": "feat/x", "force": true })).await;
+    assert_eq!(e.undo(&r).await["forcePushTo"], "origin/feat/x");
+
+    e.refused("commits.amend", json!({ "branch": "feat/x", "sha": tip, "message": "  \n" })).await;
+    e.refused("commits.amend", json!({ "branch": "main", "sha": rev(&e.repo, "main"), "message": "not here" })).await;
+    sh(&e.repo, &["commit", "-qm", "feat: newer"]);
+    e.refused("commits.amend", json!({ "branch": "feat/x", "sha": tip, "message": "late" })).await;
+    assert_eq!(git_out(&e.repo, &["log", "-1", "--format=%s"]), "feat: newer");
+
+    // A merge keeps both its parents.
+    sh(&e.repo, &["checkout", "-q", "a.txt"]);
+    sh(&e.repo, &["switch", "-qc", "side", "main"]);
+    commit_file(&e.repo, "side.txt", "side\n");
+    sh(&e.repo, &["switch", "-q", "feat/x"]);
+    sh(&e.repo, &["merge", "-q", "--no-edit", "side"]);
+    let merge = rev(&e.repo, "feat/x");
+    amend(merge.clone(), "merge the side", false).await;
+    assert_eq!([rev(&e.repo, "feat/x^1"), rev(&e.repo, "feat/x^2")], [rev(&e.repo, &format!("{merge}^1")), rev(&e.repo, "side")]);
+
+    // In the middle of a rebase, HEAD is not the branch.
+    sh(&e.repo, &["switch", "-qc", "clash", "main"]);
+    commit_file(&e.repo, "a.txt", "clash\n");
+    sh(&e.repo, &["switch", "-q", "feat/x"]);
+    e.call("workspace.rebase", json!({ "branch": "feat/x", "onto": "clash" })).await;
+    e.refused("commits.amend", json!({ "branch": "feat/x", "sha": rev(&e.repo, "HEAD"), "message": "now" })).await;
+}
+
+/// UN-11: undone from another branch, or once its worktree's folder is gone, a reset or an edited commit gives the branch
+/// its commit back and puts the uncommitted work it took with the stashes: there is no checkout to put it in.
+#[tokio::test]
+async fn un11_undo_what_took_uncommitted_work_from_another_branch() {
+    let stashed = |e: &Env| git_out(&e.repo, &["stash", "list", "--format=%gs"]);
+    for same_commit in [false, true] {
+        let e = env().await;
+        sh(&e.repo, &["switch", "-qc", "feat/x"]);
+        commit_file(&e.repo, "a.txt", "one\n");
+        commit_file(&e.repo, "a.txt", "two\n");
+        let tip = rev(&e.repo, "feat/x");
+        std::fs::write(e.repo.join("a.txt"), "an hour of work\n").unwrap();
+        let r = e.call("commits.reset", json!({ "branch": "feat/x", "sha": rev(&e.repo, if same_commit { "feat/x" } else { "feat/x~1" }), "mode": "hard" })).await;
+        sh(&e.repo, &["switch", "-q", "main"]);
+        assert_eq!(e.undo(&r).await["stashed"], true);
+        assert_eq!((rev(&e.repo, "feat/x"), stashed(&e).as_str()), (tip, "On feat/x: dropped by a reset, then undone"));
+        assert_eq!((e.undoable().await, e.head(&e.repo).as_str()), (vec![], "main"), "offered once");
+        sh(&e.repo, &["switch", "-q", "feat/x"]);
+        sh(&e.repo, &["stash", "pop", "-q"]);
+        assert_eq!(e.read("a.txt"), "an hour of work\n");
+    }
+
+    // The last commit edited with what was staged, in a worktree whose folder is deleted since.
+    let e = env().await;
+    let wt = e.root.join("wt");
+    sh(&e.repo, &["worktree", "add", "-q", "-b", "feat/x", wt.to_str().unwrap()]);
+    commit_file(&wt, "a.txt", "one\n");
+    let tip = rev(&e.repo, "feat/x");
+    std::fs::write(wt.join("a.txt"), "staged\n").unwrap();
+    sh(&wt, &["add", "a.txt"]);
+    let r = e.call("commits.amend", json!({ "branch": "feat/x", "sha": tip, "message": "feat: one", "staged": true })).await;
+    std::fs::remove_dir_all(&wt).unwrap();
+    let back = e.undo(&r).await;
+    assert_eq!((&back["kind"], &back["stashed"], rev(&e.repo, "feat/x")), (&json!("amend"), &json!(true), tip.clone()));
+    assert_eq!((stashed(&e).as_str(), git_out(&e.repo, &["show", "stash@{0}:a.txt"]).as_str()), ("On feat/x: put in the last commit, then undone", "staged"));
+    // Only reworded, it took nothing.
+    let r = e.call("commits.reset", json!({ "branch": "main", "sha": rev(&e.repo, "main"), "mode": "soft" })).await;
+    assert_eq!(r["undo"], json!(null));
+}
+
+/// UN-12: an undo never writes over a file git does not track, ignored ones included: git would, without a word. What was
+/// staged since stays staged, in the files the undo leaves alone.
+#[tokio::test]
+async fn un12_an_undo_leaves_untracked_files_and_the_index_alone() {
+    let e = env().await;
+    commit_file(&e.repo, ".gitignore", ".env\nbuild\n");
+    commit_file(&e.repo, "notes.txt", "1\n2\n3\n");
+    sh(&e.repo, &["switch", "-qc", "feat/x"]);
+    std::fs::create_dir(e.repo.join("build")).unwrap();
+    std::fs::write(e.repo.join("build/out.txt"), "out\n").unwrap();
+    std::fs::write(e.repo.join(".env"), "KEY=committed by mistake\n").unwrap();
+    sh(&e.repo, &["add", "-f", ".env", "build"]);
+    sh(&e.repo, &["commit", "-qm", "oops"]);
+    commit_file(&e.repo, "x.txt", "x\n");
+    let tip = rev(&e.repo, "feat/x");
+    let r = e.call("commits.reset", json!({ "branch": "feat/x", "sha": rev(&e.repo, "feat/x~2"), "mode": "hard" })).await;
+    std::fs::write(e.repo.join(".env"), "KEY=typed since\n").unwrap();
+    // A file where the undo needs a folder.
+    std::fs::write(e.repo.join("build"), "mine\n").unwrap();
+    let why = e.refused("undo.run", json!({ "id": r["undo"] })).await;
+    assert!(why.contains("overwrite untracked files: .env, build."), "{why}");
+    assert_eq!((e.read(".env").as_str(), e.read("build").as_str()), ("KEY=typed since\n", "mine\n"));
+    for f in [".env", "build"] {
+        std::fs::rename(e.repo.join(f), e.root.join(f)).unwrap();
+    }
+
+    // Half of a file staged, a new one, and one taken out.
+    std::fs::write(e.repo.join("notes.txt"), "1\nstaged\n3\n").unwrap();
+    std::fs::write(e.repo.join("new.txt"), "new\n").unwrap();
+    sh(&e.repo, &["add", "notes.txt", "new.txt"]);
+    sh(&e.repo, &["rm", "-q", "--cached", "README.md"]);
+    std::fs::write(e.repo.join("notes.txt"), "1\nstaged\nnot staged\n").unwrap();
+    let was = status(&e.repo);
+    assert_eq!(was, "D  README.md\nA  new.txt\nMM notes.txt\n?? README.md");
+    e.undo(&r).await;
+    assert_eq!((rev(&e.repo, "feat/x"), status(&e.repo), git_out(&e.repo, &["show", ":notes.txt"])), (tip.clone(), was, "1\nstaged\n3".to_string()));
+
+    // A mixed one: what it had unstaged is committed again, a file staged elsewhere stays staged.
+    sh(&e.repo, &["reset", "-q", "--hard"]);
+    let r = e.call("commits.reset", json!({ "branch": "feat/x", "sha": rev(&e.repo, "feat/x~1"), "mode": "mixed" })).await;
+    std::fs::write(e.repo.join("notes.txt"), "staged\n").unwrap();
+    sh(&e.repo, &["add", "notes.txt", "x.txt"]);
+    e.undo(&r).await;
+    assert_eq!((rev(&e.repo, "feat/x"), status(&e.repo).as_str()), (tip, "M  notes.txt"));
+}
+
+/// UN-13: a hard reset is taken back with all it took: a file where the commit has a folder, a folder in place of a tracked
+/// file, edits git was told not to look at, a name that differs by its capitals only. Work in a submodule stays there, with
+/// `submodule.recurse` on too.
+#[tokio::test]
+async fn un13_undo_a_hard_reset_gives_back_all_it_took() {
+    let e = env().await;
+    sh(&e.repo, &["switch", "-qc", "feat/x"]);
+    std::fs::create_dir(e.repo.join("data")).unwrap();
+    commit_file(&e.repo, "data/x.txt", "x\n");
+    commit_file(&e.repo, "Todo.md", "old\n");
+    let old = rev(&e.repo, "feat/x");
+    sh(&e.repo, &["rm", "-rq", "data", "Todo.md"]);
+    sh(&e.repo, &["commit", "-qm", "drop them"]);
+    commit_file(&e.repo, "notes", "old notes\n");
+    commit_file(&e.repo, "conf.txt", "default\n");
+    let tip = rev(&e.repo, "feat/x");
+    std::fs::write(e.repo.join("data"), "a file of mine\n").unwrap();
+    std::fs::write(e.repo.join("TODO.md"), "my own list\n").unwrap();
+    std::fs::remove_file(e.repo.join("notes")).unwrap();
+    std::fs::create_dir(e.repo.join("notes")).unwrap();
+    std::fs::write(e.repo.join("notes/today.md"), "an hour of notes\n").unwrap();
+    sh(&e.repo, &["update-index", "--assume-unchanged", "conf.txt"]);
+    std::fs::write(e.repo.join("conf.txt"), "my settings\n").unwrap();
+    for to in [&tip, &old] {
+        let r = e.call("commits.reset", json!({ "branch": "feat/x", "sha": to, "mode": "hard" })).await;
+        assert_eq!((e.repo.join("notes/today.md").exists(), e.repo.join("data").is_dir()), (to == &old, to == &old), "what git does");
+        if to == &old {
+            // `notes` was not in that commit: its folder stayed, where the undo has a file to put back.
+            let why = e.refused("undo.run", json!({ "id": r["undo"] })).await;
+            assert!(why.contains("notes/today.md"), "{why}");
+            std::fs::rename(e.repo.join("notes"), e.root.join("notes")).unwrap();
+        }
+        assert_eq!(e.undo(&r).await["stashed"], false);
+        assert_eq!((rev(&e.repo, "feat/x"), e.read("data").as_str(), e.read("TODO.md").as_str(), e.read("conf.txt").as_str()), (tip.clone(), "a file of mine\n", "my own list\n", "my settings\n"));
+        if to == &tip {
+            assert_eq!(e.read("notes/today.md"), "an hour of notes\n");
+        }
+    }
+
+    let e = env().await;
+    let sub = e.root.join("lib-src");
+    std::fs::create_dir(&sub).unwrap();
+    sh(&sub, &["init", "-q", "-b", "main"]);
+    config(&sub, "s@example.com");
+    commit_file(&sub, "lib.txt", "lib\n");
+    sh(&e.repo, &["switch", "-qc", "feat/x"]);
+    commit_file(&e.repo, "a.txt", "a\n");
+    sh(&e.repo, &["-c", "protocol.file.allow=always", "submodule", "add", "-q", sub.to_str().unwrap(), "lib"]);
+    sh(&e.repo, &["commit", "-qam", "lib"]);
+    commit_file(&e.repo, "b.txt", "b\n");
+    sh(&e.repo, &["config", "submodule.recurse", "true"]);
+    std::fs::write(e.repo.join("lib/lib.txt"), "work in the submodule\n").unwrap();
+    let tip = rev(&e.repo, "feat/x");
+    // Past the commit that added it: its folder stays, which is in nobody's way.
+    for to in ["feat/x~1", "feat/x~2"] {
+        let r = e.call("commits.reset", json!({ "branch": "feat/x", "sha": rev(&e.repo, to), "mode": "hard" })).await;
+        assert_eq!(e.read("lib/lib.txt"), "work in the submodule\n", "{to}");
+        e.undo(&r).await;
+        assert_eq!((rev(&e.repo, "feat/x"), e.read("lib/lib.txt").as_str()), (tip.clone(), "work in the submodule\n"), "{to}");
+    }
+}
+
+/// UN-14: the undo of a rebase gives the target the branch had right before it, whatever an earlier one that was given up
+/// had changed.
+#[tokio::test]
+async fn un14_undo_a_rebase_after_one_given_up() {
+    for set_back in [false, true] {
+        let e = env().await;
+        diverge(&e, &[("a.txt", "a\n", "a feat\n", "a main\n")]);
+        sh(&e.repo, &["branch", "feat/clash", "main"]);
+        sh(&e.repo, &["branch", "-f", "main", "main~1"]);
+        sh(&e.repo, &["switch", "-qc", "feat/clean", "main"]);
+        commit_file(&e.repo, "clean.txt", "clean\n");
+        sh(&e.repo, &["switch", "-q", "feat/x"]);
+        e.call("branches.setParent", json!({ "branch": "feat/x", "parent": "main" })).await;
+        let tip = rev(&e.repo, "feat/x");
+        let onto = |b: &'static str| e.call("workspace.rebase", json!({ "branch": "feat/x", "onto": b }));
+        assert_eq!(onto("feat/clash").await["conflicts"], json!(["a.txt"]));
+        e.call("workspace.abort", json!({ "branch": "feat/x" })).await;
+        if set_back {
+            e.call("branches.setParent", json!({ "branch": "feat/x", "parent": "main" })).await;
+        }
+        let was = e.saved("feat/x").await;
+        assert_eq!(was["parent"], if set_back { "main" } else { "feat/clash" });
+        let r = onto("feat/clean").await;
+        assert_eq!(e.saved("feat/x").await["parent"], "feat/clean");
+        e.undo(&r).await;
+        assert_eq!((e.saved("feat/x").await, rev(&e.repo, "feat/x")), (was, tip));
+    }
+}
+
+/// UN-15: with `rebase.updateRefs` on, git moves the branches a rebase goes past: the undo takes them back too, and leaves
+/// one that got a commit since, with all the rest.
+#[tokio::test]
+async fn un15_undo_a_rebase_that_moved_a_stack() {
+    let e = env().await;
+    sh(&e.repo, &["config", "rebase.updateRefs", "true"]);
+    for b in ["feat/low", "feat/mid", "feat/x"] {
+        sh(&e.repo, &["switch", "-qc", b]);
+        commit_file(&e.repo, &format!("{}.txt", &b[5..]), "x\n");
+    }
+    sh(&e.repo, &["switch", "-q", "main"]);
+    commit_file(&e.repo, "m.txt", "m\n");
+    sh(&e.repo, &["switch", "-q", "feat/x"]);
+    let tips = || ["feat/low", "feat/mid", "feat/x"].map(|b| rev(&e.repo, b));
+    let was = tips();
+    let rebase = || e.call("workspace.rebase", json!({ "branch": "feat/x", "onto": "main" }));
+    let r = rebase().await;
+    let now = tips();
+    assert!(was.iter().zip(&now).all(|(a, b)| a != b));
+    assert_eq!(e.undoable().await, [undoable("rebase", &["feat/x", "feat/low", "feat/mid"])]);
+    let back = e.undo(&r).await;
+    assert_eq!((tips(), &back["branches"], &back["skipped"]), (was.clone(), &json!(["feat/x", "feat/low", "feat/mid"]), &json!([])));
+    assert_eq!(status(&e.repo), "");
+
+    // One checked out in a worktree since, with a change in the way: the others go back, and it says why.
+    let r = rebase().await;
+    let wt = e.root.join("wt");
+    sh(&e.repo, &["worktree", "add", "-q", wt.to_str().unwrap(), "feat/mid"]);
+    std::fs::write(wt.join("m.txt"), "mine\n").unwrap();
+    let back = e.undo(&r).await;
+    assert_eq!((&back["branches"], &back["skipped"][0]["branch"]), (&json!(["feat/x", "feat/low"]), &json!("feat/mid")), "{back}");
+    assert_eq!((rev(&e.repo, "feat/x"), std::fs::read_to_string(wt.join("m.txt")).unwrap().as_str()), (was[2].clone(), "mine\n"));
+
+    sh(&wt, &["checkout", "-q", "m.txt"]);
+    sh(&e.repo, &["reset", "-q", "--hard", "main"]);
+    commit_file(&wt, "later.txt", "later\n");
+    assert_eq!(e.undoable().await, [], "a commit made since is never lost");
+}
+
+/// UN-16: a deletion that git stops halfway can still be taken back on origin. One origin had already dropped is not
+/// published again, and a cleanup taken back is not offered again when one of its branches is deleted later.
+#[tokio::test]
+async fn un16_undo_a_deletion_origin_did_half_of() {
+    let on_origin = |e: &Env| git_out(&e.origin, &["for-each-ref", "--format=%(refname:short)", "refs/heads"]).replace('\n', " ");
+    let pushed = |e: &Env, b: &str| {
+        sh(&e.repo, &["switch", "-qc", b, "main"]);
+        commit_file(&e.repo, &format!("{}.txt", &b[5..]), "x\n");
+        sh(&e.repo, &["push", "-q", "-u", "origin", b]);
+        sh(&e.repo, &["switch", "-q", "main"]);
+    };
+    let ways = |b: &str| [("branches.delete", json!({ "branch": b, "force": true, "remote": true })), ("branches.cleanup", json!({ "branches": [b], "force": true, "remote": true }))];
+    for (how, params) in ways("feat/a") {
+        // Another git process holds the local branch.
+        let e = env().await;
+        pushed(&e, "feat/a");
+        let tip = rev(&e.repo, "feat/a");
+        let lock = e.repo.join(".git/refs/heads/feat/a.lock");
+        std::fs::write(&lock, "").unwrap();
+        match rpc::call(&e.k, how, e.params(params.clone())).await {
+            Ok(r) => assert_eq!((&r["deleted"], &r["skipped"][0]["branch"], r["undo"].is_string()), (&json!([]), &json!("feat/a"), true), "{r}"),
+            Err(why) => assert!(how == "branches.delete", "{why}"),
+        }
+        assert_eq!((on_origin(&e).as_str(), rev(&e.repo, "feat/a")), ("main", tip.clone()));
+        std::fs::remove_file(&lock).unwrap();
+        assert_eq!(e.undoable().await, [undoable("delete", &["feat/a"])], "{how}");
+        let id = e.call("undo.list", json!({})).await[0]["id"].clone();
+        e.call("undo.run", json!({ "id": id })).await;
+        assert_eq!((on_origin(&e).as_str(), rev(&e.origin, "feat/a"), e.undoable().await), ("feat/a main", tip, vec![]), "{how}");
+
+        // The host dropped it with its merged pull request; nothing fetched since.
+        let e = env().await;
+        pushed(&e, "feat/a");
+        sh(&e.origin, &["branch", "-D", "-q", "feat/a"]);
+        let r = e.call(how, params).await;
+        let back = e.undo(&r).await;
+        assert_eq!((&back["branches"], &back["notPushed"], on_origin(&e).as_str()), (&json!(["feat/a"]), &json!([]), "main"), "{how}");
+        assert_eq!(git_out(&e.repo, &["for-each-ref", "--format=%(refname:short)%(upstream)", "refs/heads/feat"]), "feat/a", "follows nothing");
+    }
+
+    let e = env().await;
+    pushed(&e, "feat/a");
+    pushed(&e, "feat/b");
+    let r = e.call("branches.cleanup", json!({ "branches": ["feat/a", "feat/b"], "force": true })).await;
+    e.undo(&r).await;
+    e.call("branches.delete", json!({ "branch": "feat/b", "force": true })).await;
+    assert_eq!(e.undoable().await, [undoable("delete", &["feat/b"])]);
+}
+
+/// UN-17: a commit made while the last one is being rewritten is not taken for it.
+#[cfg(unix)]
+#[tokio::test]
+async fn un17_a_commit_made_during_an_edit_of_the_last_one() {
+    use std::os::unix::fs::PermissionsExt;
+    let e = env().await;
+    sh(&e.repo, &["switch", "-qc", "feat/x"]);
+    commit_file(&e.repo, "a.bin", "one\n");
+    let was = rev(&e.repo, "feat/x");
+    // Git runs this to read the staged file, before the edit: an agent commits right then.
+    let script = e.root.join("agent.sh");
+    std::fs::write(&script, format!("#!/bin/sh\ncd '{}' && git commit -qm 'by the agent' > /dev/null 2>&1\ncat \"$1\"\n", e.repo.display())).unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(e.repo.join(".git/info/attributes"), "*.bin diff=agent\n").unwrap();
+    sh(&e.repo, &["config", "diff.agent.textconv", script.to_str().unwrap()]);
+    std::fs::write(e.repo.join("a.bin"), "two\n").unwrap();
+    sh(&e.repo, &["add", "a.bin"]);
+    let why = e.refused("commits.amend", json!({ "branch": "feat/x", "sha": was, "message": "reworded", "staged": true })).await;
+    assert!(why.contains("newer commit"), "{why}");
+    assert_eq!(git_out(&e.repo, &["log", "--format=%s", "main..feat/x"]), "by the agent\nedit a.bin");
+}
+
+/// UN-18: a hard reset keeps the changes whose line endings `core.safecrlf` refuses in a commit. It is refused, and nothing
+/// moves, when git can't set some aside, as with a filter that isn't installed. A submodule git can't read stops nothing.
+#[tokio::test]
+async fn un18_a_hard_reset_never_takes_what_it_could_not_keep() {
+    let e = env().await;
+    sh(&e.repo, &["switch", "-qc", "feat/x"]);
+    commit_file(&e.repo, "a.txt", "1\n2\n");
+    commit_file(&e.repo, "x.bin", "x\n");
+    let tip = rev(&e.repo, "feat/x");
+    let hard = json!({ "branch": "feat/x", "sha": rev(&e.repo, "feat/x~1"), "mode": "hard" });
+    let set = |k: &str, v: &str| sh(&e.repo, &["config", k, v]);
+    set("core.autocrlf", "input");
+    set("core.safecrlf", "true");
+    std::fs::write(e.repo.join("a.txt"), "1\r\nmine\r\n2\r\n").unwrap();
+    let r = e.call("commits.reset", hard.clone()).await;
+    assert_eq!(e.read("a.txt"), "1\n2\n");
+    e.undo(&r).await;
+    assert_eq!((rev(&e.repo, "feat/x"), e.read("a.txt").as_str()), (tip.clone(), "1\nmine\n2\n"));
+
+    std::fs::write(e.repo.join(".git/info/attributes"), "*.bin filter=lfs\n").unwrap();
+    set("filter.lfs.clean", "false");
+    set("filter.lfs.required", "true");
+    std::fs::write(e.repo.join("x.bin"), "mine\n").unwrap();
+    let why = e.refused("commits.reset", hard.clone()).await;
+    assert!(why.contains("Nothing was reset") && why.contains("x.bin"), "{why}");
+    assert_eq!((rev(&e.repo, "feat/x"), e.read("a.txt").as_str(), e.read("x.bin").as_str()), (tip.clone(), "1\nmine\n2\n", "mine\n"));
+
+    let e = env().await;
+    sh(&e.repo, &["switch", "-qc", "feat/x"]);
+    let main = rev(&e.repo, "main");
+    sh(&e.repo, &["update-index", "--add", "--cacheinfo", &format!("160000,{main},lib")]);
+    sh(&e.repo, &["commit", "-qm", "lib"]);
+    std::fs::create_dir(e.repo.join("lib")).unwrap();
+    std::fs::write(e.repo.join("lib/.git"), "gitdir: ../gone\n").unwrap();
+    e.call("commits.reset", json!({ "branch": "feat/x", "sha": main, "mode": "hard" })).await;
+    assert_eq!(rev(&e.repo, "feat/x"), main);
+}

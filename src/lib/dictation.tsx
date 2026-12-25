@@ -510,7 +510,7 @@ function Wave({ listening, polishing, keys }: { listening: boolean; polishing: b
         ))}
       </div>
       <div className="dictation-foot">
-        <span className="hint dictation-keys grow">{listening ? t("{keys} again to finish", { keys: showKeys(keys) }) : t("{keys} again to cancel", { keys: showKeys(keys) })}</span>
+        <span className="hint dictation-keys grow">{keys && (listening ? t("{keys} again to finish", { keys: showKeys(keys) }) : t("{keys} again to cancel", { keys: showKeys(keys) }))}</span>
         <button className="btn btn-sm" onPointerDown={(e) => e.preventDefault()} onClick={cancelDictation}>
           {t("Cancel")}
         </button>

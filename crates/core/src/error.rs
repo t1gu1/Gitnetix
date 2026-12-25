@@ -35,6 +35,9 @@ pub enum Error {
     /// Uncommitted changes a checkout would overwrite: git refused to switch.
     #[error("{0}")]
     WouldOverwrite(Msg),
+    /// Conflicts nobody resolved: what ran into them was taken back, and the app offers to resolve them by hand.
+    #[error("{0}")]
+    OnConflicts(Msg),
     /// The Gitnetix server wants a plan (Pro or Team) for this: the app offers to subscribe.
     #[error("{0}")]
     Upgrade(Msg),
@@ -86,6 +89,7 @@ impl Error {
             Error::NoPushAccess { .. } => "no_push_access",
             Error::NotRepo(_) => "not_repo",
             Error::WouldOverwrite(_) => "would_overwrite",
+            Error::OnConflicts(_) => "conflicts",
             Error::Upgrade(_) => "upgrade",
             // The account's 5 computers on the relay: the app asks which one to remove (MakeRoom.tsx).
             Error::Conflict { code, .. } if code == "too_many_devices" => "too_many_devices",
@@ -141,7 +145,7 @@ impl ErrorBody {
             Error::NotConnected(m) => msg!("not connected: {what}", what = inner(m)).in_lang(lang),
             Error::Unsupported(m) => msg!("unsupported: {what}", what = inner(m)).in_lang(lang),
             // Alone: "invalid input: " adds nothing to a sentence that says what to do.
-            Error::Invalid(m) | Error::Refused(m) | Error::WouldOverwrite(m) | Error::Upgrade(m) => m.in_lang(lang),
+            Error::Invalid(m) | Error::Refused(m) | Error::WouldOverwrite(m) | Error::OnConflicts(m) | Error::Upgrade(m) => m.in_lang(lang),
             Error::NoPushAccess { repo } => msg!("You can't push to {repo} on GitHub. Fork it to push your commits to your own copy.", repo).in_lang(lang),
             Error::NotRepo(path) => msg!("{path} is not a Git repository", path).in_lang(lang),
             // A refusal of the Gitnetix server, when it is one of the texts the app knows.

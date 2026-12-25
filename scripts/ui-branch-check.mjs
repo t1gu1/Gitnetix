@@ -1,4 +1,4 @@
-// UI checks of the branch map (list-of-test.md, UI-01 to UI-04, UI-07 and SA-11): builds a throwaway repo with one branch
+// UI checks of the branch map (list-of-test.md, UI-01 to UI-04, UI-07, UI-09 to UI-14 and SA-11): builds a throwaway repo with one branch
 // per state, opens it in the app with a headless browser, selects each branch and checks the action its card
 // suggests. Exits 1 when a check fails.
 //
@@ -64,6 +64,16 @@ git(repo, "switch", "-q", "main");
 git(repo, "merge", "-q", "--no-ff", "feat/wtdone", "-m", "Merge feat/wtdone");
 branch("feat/local", "main", ["local", "feat: dark mode"]);
 branch("feat/stack", "feat/local", ["stack", "feat: dark mode toggle"]);
+// Adds the file main is about to add, with something else in it: UI-10.
+branch("feat/clash", "main");
+writeFileSync(join(repo, "main.txt"), "clash\n");
+git(repo, "add", ".");
+git(repo, "commit", "-qm", "feat: clash");
+// Adds the two files of feat/stack, with something else in them: UI-13 and UI-14.
+branch("feat/twice", "main");
+for (const file of ["local", "stack"]) writeFileSync(join(repo, `${file}.txt`), "mine\n");
+git(repo, "add", ".");
+git(repo, "commit", "-qm", "feat: twice");
 git(repo, "switch", "-q", "main");
 commit(repo, "main", "feat: main moved on");
 git(repo, "push", "-q", "origin", "main");
@@ -72,6 +82,8 @@ git(repo, "switch", "-q", "main");
 git(repo, "worktree", "add", "-q", "../wt", "feat/wt");
 git(repo, "worktree", "add", "-q", "../wipreset", "feat/wipreset");
 git(repo, "worktree", "add", "-q", "../wtdone", "feat/wtdone");
+git(repo, "worktree", "add", "-q", "../clash", "feat/clash");
+git(repo, "worktree", "add", "-q", "../twice", "feat/twice");
 // A teammate pushes on top of feat/pulled and feat/wipreset.
 git(tmp, "clone", "-q", "origin.git", "other");
 const other = join(tmp, "other");
@@ -82,6 +94,7 @@ for (const b of ["feat/pulled", "feat/wipreset"]) {
 }
 git(repo, "fetch", "-q", "origin");
 git(repo, "switch", "-q", "feat/behind");
+writeFileSync(join(tmp, "twice", "notes.txt"), "notes\n");
 // Uncommitted work where origin moved on: SA-11.
 writeFileSync(join(tmp, "wipreset", "wipreset.txt"), "edited\n");
 
@@ -139,6 +152,8 @@ try {
   await waitFor(`${SERVER}/`, server, "gitnetix-server");
   const pid = (await rpc("projects.add", { paths: [repo] }))[0].id;
   await rpc("branches.setParent", { projectId: pid, branch: "feat/stack", parent: "feat/local" });
+  // Before the app opens: conflicts are left to the user, never sent to this machine's AI.
+  await rpc("projects.setPrefs", { projectId: pid, merge: { resolveConflicts: false } });
   const vite = start("vite", process.execPath, [join("node_modules", "vite", "bin", "vite.js"), "--port", String(vitePort), "--strictPort"], {});
   await waitFor(`http://localhost:${vitePort}/`, vite, "Vite");
 
@@ -209,7 +224,7 @@ try {
     if (name === "feat/wipreset") check(id, got.tip.includes("put back on top"), `${name} tip says the changes come back: "${got.tip}"`);
   }
   const stack = await select("feat/stack");
-  check("UI-02", stack.text.includes("merges into feat/local"), "feat/stack sits under feat/local");
+  check("UI-02", /parent\s+feat\/local/.test(stack.text), "feat/stack sits under feat/local");
   await select("feat/behind");
   const active = await page.locator(".map-crow[data-on]").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
   check("UI-03", active.length === 1 && active[0].includes("feat: login validation"), `highlighted commit is the local tip: ${JSON.stringify(active)}`);
@@ -224,9 +239,13 @@ try {
   check("UI-07", wtdone.text.includes("merged"), "feat/wtdone's card says it is merged");
   // UI-04 is about merged branches: the Merged filter on.
   await page.getByRole("button", { name: /^Merged/ }).click();
-  await page.getByText("Clean up merged", { exact: false }).first().waitFor({ timeout: 10000 }).catch(() => {});
-  const trunk = (await page.locator("body").innerText()).toLowerCase();
-  check("UI-04", trunk.includes("feat/merged") && trunk.includes("clean up merged"), "merged branch listed under the trunk with Clean up merged");
+  const merged = page.locator(".map-merged-head").first();
+  await merged.waitFor({ timeout: 10000 }).catch(() => {});
+  const fold = merged.locator(".map-merged-fold");
+  if ((await fold.getAttribute("aria-expanded")) === "false") await fold.click();
+  const listed = await page.locator(".map-merged", { hasText: "feat/merged" }).first().waitFor({ timeout: 5000 }).then(() => true, () => false);
+  check("UI-04", listed && (await merged.locator(".map-clean").count()) === 1, "merged branch listed under the trunk with Clean up");
+  await page.getByRole("button", { name: /^Merged/ }).click();
   check("UI", errors.length === 0, `no page errors ${errors.length ? JSON.stringify(errors) : ""}`);
 
   mkdirSync(out, { recursive: true });
@@ -269,6 +288,80 @@ try {
   const wt = join(tmp, "wipreset");
   const at = git(wt, "rev-parse", "HEAD") === git(wt, "rev-parse", "origin/feat/wipreset");
   check("SA-11", told && at && readFileSync(join(wt, "wipreset.txt"), "utf8") === "edited\n", `clicked: toast ${told}, on origin's tip ${at}, edit kept`);
+
+  const card = (name) => page.locator(`.map-card[aria-label="Selected branch ${name}"]`);
+  const toastSays = (text) => page.locator(".toast", { hasText: text }).last();
+  const seen = (l, timeout = 15000) => l.waitFor({ timeout }).then(() => true, () => false);
+
+  // UI-10: a rebase stops on conflicts, the project leaving them to the user: resolved from the card, then carried on.
+  await rpc("workspace.rebase", { projectId: pid, branch: "feat/clash" });
+  await select("feat/clash");
+  const resolve = card("feat/clash").locator(".split-main", { hasText: /^\s*Resolve/i });
+  check("UI-10", await seen(resolve), "stopped on conflicts, feat/clash's button is Resolve");
+  await resolve.click();
+  const sides = page.locator(".cf-side");
+  await seen(sides.nth(1));
+  const shows = (await sides.allInnerTexts()).map((s) => s.replace(/\s+/g, " ").toLowerCase());
+  check("UI-10", shows.length === 2 && shows[0].startsWith("main") && shows[1].startsWith("feat/clash"), `both sides show, named: ${JSON.stringify(shows)}`);
+  await page.screenshot({ path: join(out, "conflicts-by-hand.png") });
+  await sides.nth(1).locator(".cf-keep").click();
+  await page.locator(".code-banner .btn-primary", { hasText: "Continue rebase" }).click({ timeout: 15000 });
+  check("UI-10", (await seen(toastSays("The rebase is done"))) && git(repo, "show", "feat/clash:main.txt") === "clash\n" && git(repo, "merge-base", "main", "feat/clash") === git(repo, "rev-parse", "main"), "Keep, then Continue rebase: feat/clash is on main with its own text");
+
+  // UI-11: a branch deleted by mistake comes back from its toast, on its commit and under its parent.
+  const tip = git(repo, "rev-parse", "feat/stack");
+  await select("feat/stack");
+  await card("feat/stack").locator(".split-more").click();
+  await page.getByRole("menuitem", { name: /^Delete branch/ }).click();
+  const modal = page.locator(".modal");
+  for (const box of await modal.locator("input[type=checkbox]").all()) if (await box.isEnabled()) await box.check();
+  await modal.locator(".modal-foot .btn-danger").click();
+  const undo = toastSays("feat/stack").locator("button", { hasText: /^Undo$/ });
+  const offered = await seen(undo);
+  const gone = spawnSync("git", ["rev-parse", "-q", "--verify", "refs/heads/feat/stack"], { cwd: repo }).status !== 0;
+  if (offered) await undo.click();
+  const back = await seen(page.locator('button.map-hitbox[aria-label="Select feat/stack"]'));
+  check("UI-11", offered && gone && back && git(repo, "rev-parse", "feat/stack") === tip && /parent\s+feat\/local/.test((await select("feat/stack")).text), `deleted (${gone}), Undo offered (${offered}), back where it was (${back})`);
+
+  // UI-12: the search finds a branch the map's filters hide, says so, and shows it.
+  const hidden = await page.locator('button.map-hitbox[aria-label="Select feat/merged"]').count();
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.locator(".srch-input").fill("feat/merged");
+  const row = page.locator('.srch-row[aria-selected="true"]', { hasText: "feat/merged" });
+  const found = await seen(row);
+  check("UI-12", hidden === 0 && found, `feat/merged is hidden on the map (${hidden}) and found: ${JSON.stringify(found && (await row.innerText()).replace(/\s+/g, " "))}`);
+  await page.keyboard.press("Enter");
+  check("UI-12", await seen(card("feat/merged")), "Enter shows it");
+  await page.screenshot({ path: join(out, "search-shows-a-hidden-branch.png") });
+
+  // UI-13: the lines typed for a conflict wait while the user looks at another file.
+  await rpc("workspace.rebase", { projectId: pid, branch: "feat/twice", onto: "feat/stack" });
+  await select("feat/twice");
+  await card("feat/twice").locator(".split-main", { hasText: /^\s*Resolve/i }).click();
+  await page.getByRole("button", { name: "Edit by hand" }).click();
+  const typing = page.locator(".cf-edit textarea");
+  await typing.fill("both");
+  const file = (name) => page.locator(".map-files").getByText(name, { exact: true }).first();
+  await file("stack.txt").click();
+  await typing.waitFor({ state: "detached" });
+  await file("local.txt").click();
+  check("UI-13", (await seen(typing)) && (await typing.inputValue()) === "both", "typed in local.txt, then a look at stack.txt: the lines are still there");
+
+  // UI-14: the answer to a choice comes once the user opened another file: they stay on it, not taken to the next conflict.
+  await page.route(`${SERVER}/rpc`, async (route) => {
+    if (JSON.parse(route.request().postData() || "{}").method !== "conflicts.resolve") return route.fallback();
+    const res = await route.fetch();
+    await sleep(2000);
+    return route.fulfill({ response: res, headers: { ...res.headers(), "access-control-allow-origin": "*" } });
+  });
+  await page.getByRole("button", { name: "Use these lines" }).click();
+  await file("notes.txt").click();
+  const early = (await toastSays("local.txt is resolved").count()) === 0;
+  const answered = early && (await seen(toastSays("local.txt is resolved")));
+  await sleep(500);
+  const stayed = (await page.locator(".map-diff", { hasText: "notes.txt" }).count()) === 1 && (await page.locator(".cf-side").count()) === 0;
+  check("UI-14", answered && stayed && readFileSync(join(tmp, "twice", "local.txt"), "utf8") === "both\n", `local.txt is resolved while notes.txt is open (${answered}), which stays on screen (${stayed})`);
+  check("UI", errors.length === 0, `still no page errors ${errors.length ? JSON.stringify(errors) : ""}`);
 } finally {
   await browser?.close();
   // Only the processes started here.

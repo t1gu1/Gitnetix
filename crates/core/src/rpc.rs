@@ -7,7 +7,8 @@ use std::path::{Component, Path};
 use serde_json::{json, Value};
 
 use crate::agents::AgentStatus;
-use crate::app::{Attachment, Bump, Gitnetix, MergeOptions, NewItem, NotesInclude, PrRefs, ViewMode};
+use crate::app::{Attachment, Bump, Gitnetix, MergeOptions, NewItem, NotesInclude, PrRefs, Take, ViewMode};
+use crate::conflicts::Keep;
 use crate::error::{Error, ErrorBody, Result};
 use crate::msg;
 use crate::git::{Git, LinePick};
@@ -58,9 +59,10 @@ pub const METHODS: &[(&str, &str, &str)] = &[
     ("workspace.blame", "Who last changed each line of one file on the new side of its diff (the old side with old: true, for removed lines), sides picked like workspace.diff: lines, runs [sha, line count] in file order, and their commits (the all-zero sha is uncommitted work)", "projectId, branch, mode, path, commit?, staged?, old?"),
     ("project.authors", "Everyone who committed to the project over the last year, on any branch: name and email, once each", "projectId"),
     ("workspace.fileHistory", "Commits of a branch that changed one file, newest first, following renames: each with the file's path there, from (its old path, on a rename), status and line counts; `limit` (default 200) is raised to reach older ones", "projectId, branch, path, limit?"),
-    ("commits.revert", "Revert a commit with a new commit on its branch", "projectId, branch, sha"),
-    ("commits.cherryPick", "Copy a commit onto a checked-out branch", "projectId, onto, sha"),
-    ("commits.reset", "Reset a checked-out branch to a commit; shipped = the commit is a shipped release's, reset onto to try that release: the branch map keeps the branch in view, drawn out of that release", "projectId, branch, sha, mode: soft|mixed|hard, shipped?"),
+    ("commits.revert", "Revert a commit with a new commit on its branch. On conflicts nobody resolves nothing changes; byHand = it stays stopped on them (returned) in the branch's checkout, for conflicts.* to resolve", "projectId, branch, sha, byHand?"),
+    ("commits.cherryPick", "Copy a commit onto a checked-out branch; byHand as in commits.revert", "projectId, onto, sha, byHand?"),
+    ("commits.reset", "Reset a checked-out branch to a commit; shipped = the commit is a shipped release's, reset onto to try that release: the branch map keeps the branch in view, drawn out of that release. Returns { undo: an id for undo.run, null when it changed nothing }", "projectId, branch, sha, mode: soft|mixed|hard, shipped?"),
+    ("commits.amend", "Rewrite a checked-out branch's last commit, `sha` as it was read, with a new message; staged = with what is staged too (else it stays staged). Returns { sha, forcePushTo: its copy on origin when the old commit was pushed, undo: an id for undo.run }", "projectId, branch, sha, message, staged?"),
     ("commits.tag", "Tag a commit (annotated, message defaults to the name) and push it to origin", "projectId, sha, name, message?"),
     ("workspace.switch", "Check out a branch (uncommitted work comes along); abort = first abort the rebase/merge/cherry-pick/revert the checkout is stopped in; wip = stash|carry the uncommitted changes the checkout would overwrite (refused otherwise); returns conflicts left by carrying them", "projectId, branch, abort?, wip?"),
     ("workspace.stage", "Stage files (all when paths is empty)", "projectId, branch, paths?"),
@@ -76,10 +78,15 @@ pub const METHODS: &[(&str, &str, &str)] = &[
     ("workspace.commit", "Commit staged changes (all = stage everything first); empty message = AI writes it", "projectId, branch, message?, all?"),
     ("workspace.push", "Push a branch to origin (or to the remote of its own copy, a fork's); force = replace its upstream after a rebase (--force-with-lease --force-if-includes); refused with code no_push_access (and `repo`) when GitHub says the user can't push to origin. Submodule commits its new pins point at that no remote has go first, on their branch in the checkout whose clone has them; when that fails, nothing is pushed", "projectId, branch, force?"),
     ("workspace.pushToFork", "Fork origin to the user's GitHub account (or reuse their fork), add a remote for it and push the branch there, tracking it; returns the fork (owner/repo)", "projectId, branch"),
-    ("workspace.rebase", "Rebase a branch onto onto (a local or origin-only branch, or a commit SHA), else onto its release; its target stays; AI resolves the conflicts of every commit on the way when the project has it on (resolve = even when it is off); returns conflicts left, stashConflicts (files where the uncommitted changes it set aside conflict once it finished), errors (files AI could not resolve), resolved (files AI resolved), aborted, and forcePushTo when it was already pushed", "projectId, branch, onto?, resolve?"),
+    ("workspace.rebase", "Rebase a branch onto onto (a local or origin-only branch, or a commit SHA), else onto its release; its target stays unless target = onto becomes it; AI resolves the conflicts of every commit on the way when the project has it on (resolve = even when it is off); returns conflicts left, stashConflicts (files where the uncommitted changes it set aside conflict once it finished), errors (files AI could not resolve), resolved (files AI resolved), aborted, forcePushTo when it was already pushed, and undo (an id for undo.run) once it is done", "projectId, branch, onto?, target?, resolve?"),
     ("workspace.rebaseContinue", "AI resolves a paused rebase's conflicts and carries it through every commit left (even when the project has AI resolving off); returns like workspace.rebase", "projectId, branch"),
     ("workspace.rebaseRuns", "Rebases AI is carrying through right now: branch, onto, step of steps, subject, files being resolved, startedAt", ""),
     ("workspace.abort", "Abort the rebase, merge, cherry-pick or revert a branch's checkout is stopped in: back to where it was before it started; a rebase AI is carrying through stops first", "projectId, branch"),
+    ("conflicts.list", "What is left to resolve in a branch's checkout: op (the rebase, merge, cherry-pick or revert it is stopped in; null for uncommitted changes put back), current and incoming (where each side comes from: branch, sha, subject; in a rebase, current is what the branch goes onto and incoming its own commit), files, and resolved (files staged since, which can go back to their conflicts)", "projectId, branch"),
+    ("conflicts.get", "One conflicted file (null once resolved): kind lines, with its conflicts in blocks (their lines on each side); whole, one side's version to keep (a binary file, a link, a submodule); or presence, a file only one side has, to keep or delete. hash names what it holds, for conflicts.resolve", "projectId, branch, path"),
+    ("conflicts.resolve", "Settle a conflicted file, or one of its blocks (block, from 0): take current, incoming, both (current lines then incoming ones) or text (these lines instead, of one block); keep or delete for kind presence; asIs = the file as it is now, edited elsewhere. Refused when the file no longer matches hash. Returns done: nothing is left to settle, the file is staged", "projectId, branch, path, hash, take: current|incoming|both|text|keep|delete|asIs, block?, text?"),
+    ("conflicts.restore", "Put a file back in conflict as git left it, dropping what was done to it since, resolved or not", "projectId, branch, path"),
+    ("conflicts.continue", "Carry on the rebase, merge, cherry-pick or revert a branch's checkout is stopped in, once every conflict is resolved; returns like workspace.rebase, conflicts when a rebase stopped on the next commit's", "projectId, branch"),
     ("releases.create", "Cut a release branch", "projectId, version, kind: next|hotfix, from?"),
     ("releases.suggestVersion", "Version for a new release (no leading v): major = major bump and minor (or next) = minor bump of the highest tag or release branch, patch (or hotfix) = patch bump of the latest tag", "projectId, kind: major|minor|patch|next|hotfix"),
     ("releases.ship", "Fast-forward main to the release and tag it (v<version>, or <version> when the project's tags go without the v)", "projectId, version, push?"),
@@ -99,19 +106,21 @@ pub const METHODS: &[(&str, &str, &str)] = &[
     ("stashes.blobs", "Old and new contents of one file of a stash, base64", "projectId, sha, path"),
     ("stashes.apply", "Apply a stash onto a checked-out branch; pop = drop it once applied cleanly (kept on conflicts, which are returned)", "projectId, branch, sha, pop?"),
     ("stashes.drop", "Delete a stash for good", "projectId, sha"),
-    ("branches.pull", "Fast-forward a branch to its upstream (checked out or not); wip = stash|carry the uncommitted changes the pull would overwrite (refused otherwise); returns conflicts left by carrying them", "projectId, branch, wip?"),
+    ("branches.pull", "Fast-forward a branch to its upstream (checked out or not); wip = stash|carry the uncommitted changes the pull would overwrite (refused otherwise); returns conflicts left by carrying them. Diverged, its own commits are rebased onto the upstream; byHand as in commits.revert, for a checked-out branch", "projectId, branch, wip?, byHand?"),
     ("branches.tag", "Tag a branch's tip (annotated, message defaults to the name) and push it to origin", "projectId, branch, name, message?"),
     ("branches.publish", "Publish a branch (any, a release one too) as a version: date its CHANGELOG.md entry in a commit on it, tag its tip (\"Release <tag>\") and push the branch, under its own name (which it then tracks), and the tag to origin together (pushed = false without an origin remote). Refused before anything changes when the version is not one git can tag (a digit first, then letters, digits, dots and dashes, no \"..\", not ending in \".\" or \".lock\"; a leading v is dropped), the version is tagged already (with or without v), another open release holds it, the branch's checkout is in the middle of a rebase, merge, cherry-pick or revert, or origin has commits the branch lacks. A step failing later, a refused push too, leaves the branch, its tags and its release as they were. No other branch moves; an open release of this branch and version is marked shipped. Returns tag, pushed, changelog (a commit dated the changelog entry)", "projectId, branch, version, v? (the tag starts with v; default: the project's choice), tag? (the tag's full name, taken as written instead of version and v; the changelog dates it without a v before a digit), aiChangelog? (AI first adds the branch's changes to the Unreleased section, after every check; nothing new to add is fine), aiRequest? (what the user asks of that changelog step, added to its prompt)"),
     ("tags.checkout", "Check out a tag's commit (detached HEAD; uncommitted work comes along)", "projectId, name"),
     ("tags.delete", "Delete a tag, locally and on origin", "projectId, name"),
-    ("branches.reset", "Hard-reset a branch to its upstream, dropping local commits (and uncommitted changes when checked out); safe = nothing is lost: refused when the branch has a commit origin never had, uncommitted changes stashed and put back on top. Returns conflicts left by putting them back (the stash is kept then)", "projectId, branch, safe?"),
+    ("branches.reset", "Hard-reset a branch to its upstream, dropping local commits (and uncommitted changes when checked out); safe = nothing is lost: refused when the branch has a commit origin never had, uncommitted changes stashed and put back on top. Returns conflicts left by putting them back (the stash is kept then), and undo (an id for undo.run)", "projectId, branch, safe?"),
     ("branches.merge", "Merge a branch into its release (or parent branch, or `into`): a merge commit, or rebase = rebase it onto the target and fast-forward; squash = collapse its commits first (\"squash | <branch>\", or squashAi = AI writes the message); deleteBranch = delete it last, locally and on origin; push = push the target after; stay = don't switch the main checkout to the target", "projectId, branch, into?, deleteBranch?, squash?, squashAi?, rebase?, push?, stay?"),
-    ("branches.sync", "Merge a branch's base into it to bring it up to date", "projectId, branch"),
+    ("branches.sync", "Merge a branch's base into it to bring it up to date; byHand as in commits.revert, for a checked-out branch", "projectId, branch, byHand?"),
     ("branches.setParent", "Choose what a branch merges into (an open release branch attaches it to that release; a release branch changes the branch it was cut from)", "projectId, branch, parent"),
     ("branches.fetch", "Fetch origin, pruning deleted branches. A local branch whose origin copy it pruned (merged elsewhere) moves to the branch it merges into: checked out, the checkout switches there with its uncommitted changes; commits origin never had go on top of it; then the branch is deleted. A branchGone event says what moved, or why a branch stayed (renamed on origin, open in a worktree, an agent running on it, a rebase or merge in progress)", "projectId"),
     ("branches.autoFetch", "Fetch origin only when its branch or tag tips moved since this last fetched (asked with ls-remote, which writes nothing); returns whether it fetched. Deleted branches follow as with branches.fetch. Origin is asked less often the longer it stays unchanged; back = someone just came back to the window, ask now", "projectId, back?"),
-    ("branches.cleanup", "Delete branches, skipping the ones that can't go; force = even if unmerged, remote = on origin too", "projectId, branches: string[], force?, remote?"),
-    ("branches.delete", "Delete a local branch and its worktree; force = even if unmerged, remote = on origin too. Not the default or a host-protected branch", "projectId, branch, force?, remote?"),
+    ("branches.cleanup", "Delete branches, skipping the ones that can't go; force = even if unmerged, remote = on origin too. Returns deleted, skipped, and undo (an id for undo.run, for all of them at once)", "projectId, branches: string[], force?, remote?"),
+    ("branches.delete", "Delete a local branch and its worktree; force = even if unmerged, remote = on origin too. Not the default or a host-protected branch. Returns { undo: an id for undo.run }", "projectId, branch, force?, remote?"),
+    ("undo.list", "Deletions, resets, rebases and rewritten commits that can still be taken back, newest first, one per branch: { id, kind: delete|reset|rebase|amend, branches, at }. Git keeps them 30 days", "projectId"),
+    ("undo.run", "Take one of undo.list back: deleted branches return with their settings, here and on origin (not their worktree); a moved branch returns to its commits, with the uncommitted changes a reset dropped. Refused once the branch moved on. Returns branches, skipped, notPushed (back here but refused by origin), forcePushTo, stashed (the changes went to the stashes instead)", "projectId, id"),
     ("branches.rename", "Rename a branch; remote = on origin too, for everyone (GitHub moves its open PRs along; Azure DevOps refuses while a PR is open from or into it). An open release's branch takes the version of its new name, release/<version>, and its CHANGELOG.md section is renamed in a commit (changelog = true; not pushed; changelogError says why that commit failed, the rename done). A local branch whose upstream is gone and whose renamedTo is set follows that rename and tracks it", "projectId, branch, name, remote?"),
     ("submodules.list", "Submodules of the project: URL, tracked branch, recorded vs checked-out commit, uncommitted files, commits behind its remote", "projectId"),
     ("submodules.add", "Add a submodule (path defaults to the URL's last segment) and clone it", "projectId, url, path?, branch?"),
@@ -169,11 +178,11 @@ pub const METHODS: &[(&str, &str, &str)] = &[
     ("prs.get", "Pull request details, checks, reviews and conversations", "projectId, number"),
     ("prs.picture", "A picture of the project's Git host that needs the sign-in (private repository, GitLab or Gitea upload, Azure DevOps attachment), as a data: URL; relative links read from the host", "projectId, url"),
     ("prs.generate", "AI title and description for a branch, from its changes against base (its base by default)", "projectId, branch, base?"),
-    ("prs.create", "Push and open a PR from a branch into base (its base by default); on GitHub, when the user can't push to origin, origin is forked to their account (or their fork reused), the branch pushed there and the PR opened on origin (`fork` true in the answer); when origin is a fork, to = owner/repo it opens on (origin or its parent)", "projectId, branch, base?, to?, draft?, title?, body?"),
+    ("prs.create", "Push and open a PR from a branch into base (its base by default); without a title, AI writes the text or, with none set up, it comes from the commits; on GitHub, when the user can't push to origin, origin is forked to their account (or their fork reused), the branch pushed there and the PR opened on origin (`fork` true in the answer); when origin is a fork, to = owner/repo it opens on (origin or its parent)", "projectId, branch, base?, to?, draft?, title?, body?"),
     ("prs.update", "Edit PR title and description", "projectId, number, title, body"),
     ("prs.retarget", "Change the branch an open PR merges into", "projectId, number, base"),
     ("prs.merge", "Merge a PR", "projectId, number, method?"),
-    ("prs.close", "Close (abandon) a PR without merging, or reopen it; deleteBranch = also delete its branch, local and on origin, even if unmerged", "projectId, number, reopen?, deleteBranch? (head branch name)"),
+    ("prs.close", "Close (abandon) a PR without merging, or reopen it; deleteBranch = also delete its branch, local and on origin, even if unmerged (undo in the answer brings it back, see undo.run)", "projectId, number, reopen?, deleteBranch? (head branch name)"),
     ("prs.review", "Submit a review", "projectId, number, vote: approve|changes|comment, body?"),
     ("prs.comment", "Comment on a PR", "projectId, number, body"),
     ("prs.editComment", "Edit the text of a comment or review summary", "projectId, commentId (node id), body"),
@@ -540,7 +549,7 @@ pub async fn call(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
         Ok(_) if !quiet => crate::log::info(format!("Done {method} in {ms}ms")),
         // Not a failure: the system asks the user first, and the window reads again once they allow it (`Event::KeychainOpen`).
         Err(Error::KeychainWait) => crate::log::info(format!("{method} waits for keychain access after {ms}ms: answer the system prompt")),
-        Err(e @ Error::Refused(_)) => crate::log::info(format!("{method} refused after {ms}ms: {e}")),
+        Err(e @ (Error::Refused(_) | Error::OnConflicts(_))) => crate::log::info(format!("{method} refused after {ms}ms: {e}")),
         // Not a failure either: an account or remote the user hasn't set up. The window says what to connect, and the
         // minute-by-minute pull request and ticket reads would otherwise report it as an error on every run.
         Err(e @ Error::NotConnected(_)) => crate::log::info(format!("{method} skipped after {ms}ms: {e}")),
@@ -897,12 +906,16 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
         "workspace.blame" => to(k.blame(&s(&p, "projectId")?, &s(&p, "branch")?, mode(&p)?, &s(&p, "path")?, os(&p, "commit").as_deref(), p.get("staged").and_then(Value::as_bool), b(&p, "old")).await?),
         "project.authors" => to(k.authors(&s(&p, "projectId")?).await?),
         "workspace.fileHistory" => to(k.file_history(&s(&p, "projectId")?, &s(&p, "branch")?, &s(&p, "path")?, p.get("limit").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok())).await?),
-        "commits.revert" => to(json!({ "sha": k.revert_commit(&s(&p, "projectId")?, &s(&p, "branch")?, &s(&p, "sha")?).await? })),
-        "commits.cherryPick" => to(json!({ "sha": k.cherry_pick(&s(&p, "projectId")?, &s(&p, "onto")?, &s(&p, "sha")?).await? })),
-        "commits.reset" => {
-            k.reset_branch(&s(&p, "projectId")?, &s(&p, "branch")?, &s(&p, "sha")?, &s(&p, "mode")?, b(&p, "shipped")).await?;
-            ok()
+        "commits.revert" => {
+            let (sha, conflicts) = k.revert_commit(&s(&p, "projectId")?, &s(&p, "branch")?, &s(&p, "sha")?, b(&p, "byHand")).await?;
+            to(json!({ "sha": sha, "conflicts": conflicts }))
         }
+        "commits.cherryPick" => {
+            let (sha, conflicts) = k.cherry_pick(&s(&p, "projectId")?, &s(&p, "onto")?, &s(&p, "sha")?, b(&p, "byHand")).await?;
+            to(json!({ "sha": sha, "conflicts": conflicts }))
+        }
+        "commits.reset" => to(json!({ "undo": k.reset_branch(&s(&p, "projectId")?, &s(&p, "branch")?, &s(&p, "sha")?, &s(&p, "mode")?, b(&p, "shipped")).await? })),
+        "commits.amend" => to(k.amend_commit(&s(&p, "projectId")?, &s(&p, "branch")?, &s(&p, "sha")?, &s(&p, "message")?, b(&p, "staged")).await?),
         "commits.tag" => {
             k.tag_commit(&s(&p, "projectId")?, &s(&p, "sha")?, &s(&p, "name")?, os(&p, "message").as_deref()).await?;
             ok()
@@ -941,13 +954,36 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
         "workspace.commit" => to(k.commit(&s(&p, "projectId")?, &s(&p, "branch")?, os(&p, "message"), b(&p, "all")).await?),
         "workspace.push" => to(json!({ "output": k.push(&s(&p, "projectId")?, &s(&p, "branch")?, b(&p, "force")).await? })),
         "workspace.pushToFork" => to(json!({ "fork": k.push_via_fork(&s(&p, "projectId")?, &s(&p, "branch")?).await? })),
-        "workspace.rebase" => to(k.rebase(&s(&p, "projectId")?, &s(&p, "branch")?, os(&p, "onto").as_deref(), b(&p, "resolve")).await?),
+        "workspace.rebase" => to(k.rebase(&s(&p, "projectId")?, &s(&p, "branch")?, os(&p, "onto").as_deref(), b(&p, "target"), b(&p, "resolve")).await?),
         "workspace.rebaseContinue" => to(k.rebase_continue(&s(&p, "projectId")?, &s(&p, "branch")?).await?),
         "workspace.rebaseRuns" => to(k.rebase_runs()),
         "workspace.abort" => {
             k.abort_in_progress(&s(&p, "projectId")?, &s(&p, "branch")?).await?;
             ok()
         }
+
+        // ---- conflicts ----
+        "conflicts.list" => to(k.conflicts(&s(&p, "projectId")?, &s(&p, "branch")?).await?),
+        "conflicts.get" => to(k.conflict_file(&s(&p, "projectId")?, &s(&p, "branch")?, &s(&p, "path")?).await?),
+        "conflicts.resolve" => {
+            let take = match s(&p, "take")?.as_str() {
+                "current" => Take::Lines(Keep::Current),
+                "incoming" => Take::Lines(Keep::Incoming),
+                "both" => Take::Lines(Keep::Both),
+                "text" => Take::Text(p["text"].as_str().ok_or_else(|| Error::Invalid(msg!("missing `{k}`", k = "text")))?.into()),
+                "keep" => Take::Keep,
+                "delete" => Take::Delete,
+                "asIs" => Take::AsIs,
+                other => return Err(Error::Invalid(msg!("unknown choice {other}", other))),
+            };
+            let block = p.get("block").and_then(Value::as_u64).map(|n| n as usize);
+            to(json!({ "done": k.resolve_conflict(&s(&p, "projectId")?, &s(&p, "branch")?, &s(&p, "path")?, &s(&p, "hash")?, block, take).await? }))
+        }
+        "conflicts.restore" => {
+            k.restore_conflict(&s(&p, "projectId")?, &s(&p, "branch")?, &s(&p, "path")?).await?;
+            ok()
+        }
+        "conflicts.continue" => to(k.continue_by_hand(&s(&p, "projectId")?, &s(&p, "branch")?).await?),
 
         // ---- releases & items ----
         "releases.create" => {
@@ -1001,7 +1037,7 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
             ok()
         }
         "branches.pull" => {
-            let (output, conflicts) = k.pull_branch(&s(&p, "projectId")?, &s(&p, "branch")?, os(&p, "wip").as_deref()).await?;
+            let (output, conflicts) = k.pull_branch(&s(&p, "projectId")?, &s(&p, "branch")?, os(&p, "wip").as_deref(), b(&p, "byHand")).await?;
             to(json!({ "output": output, "conflicts": conflicts }))
         }
         "branches.tag" => {
@@ -1019,12 +1055,15 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
             k.delete_tag(&s(&p, "projectId")?, &s(&p, "name")?).await?;
             ok()
         }
-        "branches.reset" => to(json!({ "conflicts": k.reset_to_upstream(&s(&p, "projectId")?, &s(&p, "branch")?, b(&p, "safe")).await? })),
+        "branches.reset" => {
+            let (conflicts, undo) = k.reset_to_upstream(&s(&p, "projectId")?, &s(&p, "branch")?, b(&p, "safe")).await?;
+            to(json!({ "conflicts": conflicts, "undo": undo }))
+        }
         "branches.merge" => {
             let opts = MergeOptions { squash: b(&p, "squash"), squash_ai: b(&p, "squashAi"), rebase: b(&p, "rebase"), delete_after: b(&p, "deleteBranch"), push: b(&p, "push"), stay: b(&p, "stay") };
             to(k.merge_branch(&s(&p, "projectId")?, &s(&p, "branch")?, os(&p, "into").as_deref(), opts).await?)
         }
-        "branches.sync" => to(k.sync_branch(&s(&p, "projectId")?, &s(&p, "branch")?).await?),
+        "branches.sync" => to(k.sync_branch(&s(&p, "projectId")?, &s(&p, "branch")?, b(&p, "byHand")).await?),
         "branches.setParent" => {
             k.set_parent(&s(&p, "projectId")?, &s(&p, "branch")?, &s(&p, "parent")?)?;
             ok()
@@ -1039,10 +1078,9 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
             to(k.cleanup_branches(&s(&p, "projectId")?, &branches, b(&p, "force"), b(&p, "remote")).await?)
         }
         "branches.rename" => to(k.rename_branch(&s(&p, "projectId")?, &s(&p, "branch")?, &s(&p, "name")?, b(&p, "remote")).await?),
-        "branches.delete" => {
-            k.delete_branch(&s(&p, "projectId")?, &s(&p, "branch")?, b(&p, "force"), b(&p, "remote")).await?;
-            ok()
-        }
+        "branches.delete" => to(json!({ "undo": k.delete_branch(&s(&p, "projectId")?, &s(&p, "branch")?, b(&p, "force"), b(&p, "remote")).await? })),
+        "undo.list" => to(k.undoables(&s(&p, "projectId")?).await?),
+        "undo.run" => to(k.undo(&s(&p, "projectId")?, &s(&p, "id")?).await?),
 
         // ---- submodules ----
         "submodules.list" => to(k.submodules(&s(&p, "projectId")?).await?),
@@ -1405,16 +1443,16 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
             gh.set_closed(number, !b(&p, "reopen")).await?;
             // The PR is closed either way; a refused delete is reported, not raised. Only its own head branch, on origin: a
             // fork's lives in the fork, and a branch of that name here (`release/2.5`, say) is someone else's work.
-            let delete_error = match os(&p, "deleteBranch") {
+            let deleted = match os(&p, "deleteBranch") {
                 Some(branch) => match gh.detail(number).await {
-                    Ok(pr) if pr.summary.fork => Some(format!("it comes from a fork, so {branch} here is not its branch")),
-                    Ok(pr) if pr.summary.head != branch => Some(format!("its branch is {}, not {branch}", pr.summary.head)),
-                    Ok(_) => k.delete_branch(&s(&p, "projectId")?, &branch, true, true).await.err().map(|e| e.to_string()),
-                    Err(e) => Some(format!("could not tell where its branch lives: {e}")),
+                    Ok(pr) if pr.summary.fork => Err(format!("it comes from a fork, so {branch} here is not its branch")),
+                    Ok(pr) if pr.summary.head != branch => Err(format!("its branch is {}, not {branch}", pr.summary.head)),
+                    Ok(_) => k.delete_branch(&s(&p, "projectId")?, &branch, true, true).await.map_err(|e| e.to_string()),
+                    Err(e) => Err(format!("could not tell where its branch lives: {e}")),
                 },
-                None => None,
+                None => Ok(None),
             };
-            to(json!({ "deleteError": delete_error }))
+            to(json!({ "undo": deleted.as_ref().ok(), "deleteError": deleted.as_ref().err() }))
         }
         "prs.review" => {
             let gh = k.prs_host(&s(&p, "projectId")?).await?;

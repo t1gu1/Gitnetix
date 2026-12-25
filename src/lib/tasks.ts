@@ -3,7 +3,7 @@ import { useSyncExternalStore } from "react";
 
 import { queryClient } from "../api/hooks";
 import { rpc } from "../api/transport";
-import { progress } from "./toast";
+import { progress, type ToastAction } from "./toast";
 
 // Rows that actions running in the background are taking away, one list per action. Kept outside any
 // screen, like cleanups: the rows leave every list at the click, the action carries on whatever the
@@ -60,6 +60,10 @@ export interface Task<T> {
   run: (say: (text: string) => void) => Promise<T>;
   /** The toast once it worked; none: it just goes. */
   done?: (r: T) => string | undefined;
+  /** Its button. */
+  action?: (r: T) => ToastAction | undefined;
+  /** The error's button, asked for once it failed. */
+  retry?: () => Promise<ToastAction | undefined>;
 }
 
 /**
@@ -67,16 +71,16 @@ export interface Task<T> {
  * toast says how it is going until it is done, then how it went. When it fails, the rows come back and
  * the error stays until clicked. Resolves to what `run` returned, undefined once it failed.
  */
-export async function runTask<T>({ label, conflictsIn, hide = [], invalidate = [], run, done }: Task<T>): Promise<T | undefined> {
+export async function runTask<T>({ label, conflictsIn, hide = [], invalidate = [], run, done, action, retry }: Task<T>): Promise<T | undefined> {
   const toast = progress(label, conflictsIn);
   const mine = [...hide];
   setHides([...hides, mine]);
   try {
     const r = await run(toast.say);
-    toast.end(done?.(r));
+    toast.end(done?.(r), "ok", action?.(r));
     return r;
   } catch (e) {
-    toast.end(e instanceof Error ? e.message : String(e), "error");
+    toast.end(e instanceof Error ? e.message : String(e), "error", await retry?.().catch(() => undefined));
     return undefined;
   } finally {
     setHides(hides.filter((h) => h !== mine));

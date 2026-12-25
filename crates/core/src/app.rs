@@ -2,7 +2,7 @@
 //! companion HTTP API for mobile, MCP bridge). All behaviour lives here;
 //! `rpc` only maps method names onto these calls.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
@@ -15,12 +15,13 @@ use crate::agents::{AgentManager, AgentSession, AgentStatus, LogLine, StartArgs,
 use crate::ai::{self, Resolved};
 use crate::auto_resolve;
 use crate::cache::{key_of, CommitCache, LastCache, ViewCache};
+use crate::conflicts::{self, Keep, Sides};
 use crate::dictation::Audio;
 use crate::error::{Error, ErrorBody, Result};
 use crate::{i18n::Msg, msg, msgn};
 use crate::events::Event;
 use crate::hooks;
-use crate::git::{ticket_keys, Blame, Blobs, BranchInfo, Commit, FileChange, FileCommit, Git, Hunk, LinePick, PrSquash, Side, Identity, StashInfo, TagInfo, WorktreeInfo};
+use crate::git::{ticket_keys, Blame, Blobs, BranchInfo, Commit, FileChange, FileCommit, Git, Hunk, LinePick, PrSquash, Side, Identity, Stage, StashInfo, TagInfo, WorktreeInfo, GITLINK};
 use crate::project_commands::{self, Scripts};
 use crate::providers::azure::{self, MergedPr};
 use crate::providers::{self, azure_auth, github::{GitHub, UserRepo}, parse_remote, PrHost, RepoRef};
@@ -29,6 +30,7 @@ use crate::store::{new_id, now, BranchMeta, Config, Connection, ConnectMethod, G
 use crate::submodules::{self, FetchReport, Submodule};
 use crate::templates::{self, Template};
 use crate::tickets::{self, Ticket};
+use crate::undo::{Settings, Undo, UndoBranch, UndoKind};
 
 pub struct Gitnetix {
     /// This engine, for tasks that outlive the call that starts them: the relay's (live.rs).
@@ -246,7 +248,8 @@ pub struct BranchView {
     pub running: bool,
     /// An agent on it stopped and waits for the user.
     pub waiting: bool,
-    /// Its checkout is stopped in a rebase, merge, cherry-pick or revert with conflicts left.
+    /// Its checkout has files in conflict: a rebase, merge, cherry-pick or revert stopped on them, or a stash put back
+    /// clashed (`in_progress` tells which).
     pub conflict: bool,
     /// The rebase, merge, cherry-pick or revert its checkout is stopped in the middle of.
     pub in_progress: Option<String>,
@@ -538,6 +541,7 @@ pub struct NewItemResult {
 
 /// What deleting a branch has left to do once its checks passed: its local branch, and origin's copy at the commit the
 /// checks saw (the push's lease).
+#[derive(Clone)]
 struct DeletePlan {
     /// The local branch's commit (none: no local branch).
     tip: Option<String>,
@@ -619,6 +623,8 @@ impl DeleteRefs {
 pub struct CleanupResult {
     pub deleted: Vec<String>,
     pub skipped: Vec<Skipped>,
+    /// See [`Gitnetix::undo`].
+    pub undo: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -645,6 +651,96 @@ pub struct MergeOptions {
     pub stay: bool,
 }
 
+/// What is left to resolve in a branch's checkout, and between what.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Conflicts {
+    /// The rebase, merge, cherry-pick or revert the checkout is stopped in; None for uncommitted changes put back
+    /// (a stash), which conflict with nothing in progress.
+    pub op: Option<&'static str>,
+    pub current: ConflictSide,
+    pub incoming: ConflictSide,
+    pub files: Vec<String>,
+    /// Files resolved since the operation stopped on them, which can still go back to their conflicts.
+    pub resolved: Vec<String>,
+}
+
+/// Where one side of a conflict comes from. Nothing known: the user's uncommitted changes.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConflictSide {
+    /// Its branch, or the short SHA of what a rebase goes onto when no branch is there.
+    pub branch: Option<String>,
+    /// The commit brought in, shortened, and its subject.
+    pub sha: Option<String>,
+    pub subject: Option<String>,
+}
+
+/// One conflicted file, to resolve by hand.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConflictFile {
+    /// `lines`: conflicts between lines, settled one by one, in `blocks` (none left once edited by hand). `whole`: git
+    /// merged no lines (a binary file, one told to stay whole, a link, a submodule), one side's version stays. `presence`:
+    /// at most one side has the file, it stays or goes.
+    pub kind: &'static str,
+    /// `whole` only: the file in the folder is neither side's, the user's own to keep.
+    pub edited: bool,
+    /// Names what the file holds now: a choice is refused once that changed.
+    pub hash: String,
+    pub blocks: Vec<ConflictBlock>,
+    /// The file is UTF-8: lines can be typed in it.
+    pub typed: bool,
+    /// The sides that have the file, with what a link points to, the commit a submodule is on, or the mode of a file
+    /// (`100755`) both have word for word.
+    pub current: Option<String>,
+    pub incoming: Option<String>,
+    /// The file was there before both sides changed it.
+    pub base: bool,
+    /// `presence`: what the side that has the file changed in it, or all of it when it is new there. `whole`: from the
+    /// current text to the incoming one.
+    pub hunks: Vec<Hunk>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConflictBlock {
+    /// Line of the file it starts on, from 1.
+    pub line: usize,
+    pub current: Vec<String>,
+    pub incoming: Vec<String>,
+    /// The lines around it, up to the next conflict.
+    pub before: Vec<String>,
+    pub after: Vec<String>,
+}
+
+/// A conflicted file as the index holds it: each side's version and the one before both, empty where there is none.
+#[derive(Default)]
+struct SideTexts {
+    current: Vec<u8>,
+    incoming: Vec<u8>,
+    base: Vec<u8>,
+}
+
+impl SideTexts {
+    fn sides(&self) -> Sides<'_> {
+        Sides { current: conflicts::lines(&self.current), incoming: conflicts::lines(&self.incoming), base: conflicts::lines(&self.base) }
+    }
+}
+
+/// What the user makes of a conflicted file, or of one of its conflicts.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Take {
+    Lines(Keep),
+    /// These lines instead of a conflict's.
+    Text(String),
+    /// The file stays, or goes.
+    Keep,
+    Delete,
+    /// The file as it is now, its conflicts settled in an editor.
+    AsIs,
+}
+
 /// Where AI resolving an operation's conflicts got to.
 struct Resolution {
     /// The operation went all the way through.
@@ -657,11 +753,11 @@ struct Resolution {
 
 impl Resolution {
     /// Why AI did not get it through, as a sentence; empty when it was off.
-    fn why(&self) -> String {
+    fn why(&self) -> Msg {
         if self.errors.is_empty() {
-            String::new()
+            "".into()
         } else {
-            format!(" AI could not resolve {}.", self.errors.join("; "))
+            msg!(" AI could not resolve {errors}.", errors = self.errors.join("; "))
         }
     }
 }
@@ -702,6 +798,45 @@ pub struct RebaseResult {
     pub resolved: u32,
     /// Stopped by an abort: the branch is back where it was.
     pub aborted: bool,
+    /// Once done, to take it back; see [`Gitnetix::undo`].
+    pub undo: Option<String>,
+}
+
+/// An operation [`Gitnetix::undo`] can take back.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Undoable {
+    pub id: String,
+    pub kind: UndoKind,
+    pub branches: Vec<String>,
+    pub at: String,
+}
+
+/// What [`Gitnetix::undo`] put back.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Undone {
+    pub kind: UndoKind,
+    pub branches: Vec<String>,
+    /// Deleted branches still gone, and why.
+    pub skipped: Vec<Skipped>,
+    /// Back here, but not on origin where they were deleted too, and why.
+    pub not_pushed: Vec<Skipped>,
+    /// Origin has the branch as the operation left it: only a force push takes that back too.
+    pub force_push_to: Option<String>,
+    /// The uncommitted changes it took are in the stashes: the branch is not checked out, or files made since are where
+    /// they go.
+    pub stashed: bool,
+}
+
+/// A commit rewritten by [`Gitnetix::amend_commit`].
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Amended {
+    pub sha: String,
+    /// Upstream that now needs a force push: the commit was on origin already.
+    pub force_push_to: Option<String>,
+    pub undo: Option<String>,
 }
 
 /// A rebase AI carries through, as the UIs show it.
@@ -836,6 +971,9 @@ pub struct MergeResult {
     pub retagged: Option<String>,
     /// Why moving or pushing the tag failed (the merge itself went through).
     pub tag_error: Option<String>,
+    /// Files it stopped on, left in `into`'s checkout to resolve by hand ([`Gitnetix::sync_branch`]).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub conflicts: Vec<String>,
 }
 
 /// What [`Gitnetix::publish_branch`] did.
@@ -1369,6 +1507,36 @@ async fn refuse_in_progress(g: &Git, dir: &Path, branch: &str) -> Result<()> {
         Some(op) => Err(Error::Invalid(mid_op(branch, op, Some(dir)))),
         None => Ok(()),
     }
+}
+
+/// Why `from` was not merged into `into`: it conflicts in `files`. `why`: what AI could not do about it, if it was asked.
+fn merge_conflicts(from: &str, into: &str, files: &[String], why: Msg) -> Error {
+    Error::OnConflicts(msg!("Merging {from} into {into} conflicts in {files}.{why} Rebase onto the base and resolve first.", from, into, files = files.join(", ")).with("why", why))
+}
+
+/// Strikes off what a rebase of `branch` that stopped on conflicts wrote down: it was given up.
+async fn forget_stopped(git: &Git, branch: &str) {
+    for u in git.undos().await.unwrap_or_default().iter().filter(|u| u.stopped_on(branch)) {
+        if let Err(e) = git.drop_undo(&u.id).await {
+            crate::log::error(format!("Could not strike off the rebase of {branch} given up: {e}"));
+        }
+    }
+}
+
+/// Whether both sides of a conflict are what Git LFS keeps in the repository for a file: a pointer to it, not its text.
+fn large_file(sides: &Sides) -> bool {
+    [&sides.current, &sides.incoming].iter().all(|side| side.first().is_some_and(|l| l.starts_with(b"version https://git-lfs.github.com/spec/")))
+}
+
+/// Refused while `branch`'s checkout still has something to finish or conflicts to resolve: what starts there would take
+/// them for its own, and give them up with it.
+async fn refuse_unsettled(g: &Git, branch: &str) -> Result<()> {
+    refuse_in_progress(g, g.cwd(), branch).await?;
+    let left = g.conflicted_files().await?;
+    if left.is_empty() {
+        return Ok(());
+    }
+    Err(Error::Invalid(msg!("There are still conflicts in {files}: resolve them first.", files = left.join(", "))))
 }
 
 /// Refused when `version` is tagged already, with or without the "v": the other spelling would ship it twice.
@@ -4023,8 +4191,8 @@ impl Gitnetix {
                 let Some(dir) = dir.filter(|d| Path::new(d).join(".git").exists()) else { return (None, false, 0) };
                 let g = Git::new(&dir);
                 let op = g.in_progress().await.ok().flatten();
-                let conflict = op.is_some() && !g.conflicted_files().await.unwrap_or_default().is_empty();
-                (op, conflict, g.wip_count().await.unwrap_or(0))
+                let (wip, conflict) = g.wip_state().await.unwrap_or_default();
+                (op, conflict, wip)
             })
             .buffered(8)
             .collect()
@@ -4225,6 +4393,8 @@ impl Gitnetix {
                 let git = Git::new(dir);
                 match staged.filter(|_| mode == ViewMode::Wip) {
                     Some(true) => return git.blobs(Side::Rev("HEAD"), Side::Index, path).await,
+                    // In conflict, the index has no one version: the two sides.
+                    Some(false) if !git.conflict_stages(path).await?.is_empty() => return git.blobs(Side::Rev(":2"), Side::Rev(":3"), path).await,
                     Some(false) => return git.blobs(Side::Index, Side::Worktree, path).await,
                     None if mode == ViewMode::Wip || git.is_dirty(path).await? => {
                         return git.blobs(Side::Rev("HEAD"), Side::Worktree, path).await;
@@ -4543,41 +4713,53 @@ impl Gitnetix {
         git.file_log(&check_rev(git.rev_of(branch).await)?, path, limit.unwrap_or(200)).await
     }
 
-    /// Revert one commit of `branch` with a new commit on it.
-    pub async fn revert_commit(&self, project_id: &str, branch: &str, sha: &str) -> Result<String> {
-        self.apply_commit(project_id, branch, sha, "revert").await
+    /// Revert one commit of `branch` with a new commit on it. See [`Self::apply_commit`].
+    pub async fn revert_commit(&self, project_id: &str, branch: &str, sha: &str, by_hand: bool) -> Result<(String, Vec<String>)> {
+        self.apply_commit(project_id, branch, sha, "revert", by_hand).await
     }
 
-    /// Copy one commit onto `onto`.
-    pub async fn cherry_pick(&self, project_id: &str, onto: &str, sha: &str) -> Result<String> {
-        self.apply_commit(project_id, onto, sha, "cherry-pick").await
+    /// Copy one commit onto `onto`. See [`Self::apply_commit`].
+    pub async fn cherry_pick(&self, project_id: &str, onto: &str, sha: &str, by_hand: bool) -> Result<(String, Vec<String>)> {
+        self.apply_commit(project_id, onto, sha, "cherry-pick", by_hand).await
     }
 
     /// Revert or cherry-pick (`op`) one commit on checked-out `branch`, AI resolving its conflicts.
-    /// When they can't be, nothing changes. Returns the new commit.
-    async fn apply_commit(&self, project_id: &str, branch: &str, sha: &str, op: &str) -> Result<String> {
-        let p = self.store.project(project_id)?;
+    /// When they can't be, nothing changes; `by_hand`, it stays stopped on them, for the user to resolve.
+    /// Returns the branch's last commit and the files in conflict.
+    async fn apply_commit(&self, project_id: &str, branch: &str, sha: &str, op: &str, by_hand: bool) -> Result<(String, Vec<String>)> {
+        let mut p = self.store.project(project_id)?;
+        p.merge.by_hand = by_hand;
         let git = self.require_checkout(&p, branch).await?;
+        refuse_unsettled(&git, branch).await?;
         let sha = check_sha(sha)?;
         let started = if op == "revert" { git.revert(sha).await } else { git.cherry_pick(sha).await };
         let short = &sha[..sha.len().min(7)];
         let out = match started {
             Ok(true) => Ok(()),
             Ok(false) => {
-                let (verb, change) = if op == "revert" { ("Reverting", format!("the revert of commit {short}")) } else { ("Cherry-picking", format!("commit {short}")) };
-                self.resolve_or_abort(&p, &git, op, &change, branch, |r| format!("{verb} {short} conflicts in {}.{}", r.left.join(", "), r.why())).await
+                let revert = op == "revert";
+                let change = if revert { format!("the revert of commit {short}") } else { format!("commit {short}") };
+                let refusal = |r: &Resolution| {
+                    let files = r.left.join(", ");
+                    let m = if revert { msg!("Reverting {short} conflicts in {files}.{why}", short, files) } else { msg!("Cherry-picking {short} conflicts in {files}.{why}", short, files) };
+                    Error::OnConflicts(m.with("why", r.why()))
+                };
+                self.resolve_or_abort(&p, &git, op, &change, branch, refusal).await
             }
             Err(e) => Err(e),
         };
         self.changed(project_id);
-        out?;
-        git.rev_parse("HEAD").await
+        let conflicts = match out {
+            Err(Error::OnConflicts(_)) if by_hand => git.conflicted_files().await?,
+            out => out.map(|()| Vec::new())?,
+        };
+        Ok((git.rev_parse("HEAD").await?, conflicts))
     }
 
     /// Move `branch` to one of its commits: soft keeps the changes staged, mixed unstaged, hard drops them.
     /// `shipped`: `sha` is a shipped release's commit, reset onto to try that release; the branch is marked so (see
-    /// [`BranchMeta::from_shipped`]). The default branch is the trunk itself: never marked.
-    pub async fn reset_branch(&self, project_id: &str, branch: &str, sha: &str, mode: &str, shipped: bool) -> Result<()> {
+    /// [`BranchMeta::from_shipped`]). The default branch is the trunk itself: never marked. Returns its undo.
+    pub async fn reset_branch(&self, project_id: &str, branch: &str, sha: &str, mode: &str, shipped: bool) -> Result<Option<String>> {
         // Keep only serves Gitnetix's own rollbacks (see `roll_back`).
         if !matches!(mode, "soft" | "mixed" | "hard") {
             return Err(Error::Invalid(msg!("unknown reset mode {mode}", mode = format!("{:?}", mode))));
@@ -4586,7 +4768,10 @@ impl Gitnetix {
         let git = self.require_checkout(&p, branch).await?;
         // A paused rebase has HEAD detached: the reset would move HEAD, not the branch, and drop the rebase's work.
         refuse_in_progress(&git, git.cwd(), branch).await?;
-        git.reset(check_sha(sha)?, mode).await?;
+        let before = git.rev_parse("HEAD").await?;
+        let sha = check_sha(sha)?;
+        let wip = if mode == "hard" { git.snapshot(sha).await? } else { None };
+        git.reset(sha, mode).await?;
         if shipped && branch != git.default_branch().await? {
             self.store.with_project(project_id, |p| {
                 let m = p.branches.entry(branch.to_string()).or_insert_with(|| BranchMeta { created_at: now(), ..Default::default() });
@@ -4594,8 +4779,12 @@ impl Gitnetix {
                 Ok(())
             })?;
         }
+        let after = git.rev_parse("HEAD").await?;
+        // Its files went along only when they were reset too.
+        let mode = if mode == "hard" { "keep" } else { mode };
+        let undo = self.keep_undo(&git, &p, Undo { wip, mode: mode.into(), ..Undo::moved(UndoKind::Reset, branch, &before, Some(&after)) }).await;
         self.changed(project_id);
-        Ok(())
+        Ok(undo)
     }
 
     /// Check out `branch` in the main checkout; `abort` first aborts the rebase, merge, cherry-pick
@@ -4878,12 +5067,12 @@ impl Gitnetix {
     pub async fn commit(&self, project_id: &str, branch: &str, message: Option<String>, all: bool) -> Result<CommitResult> {
         let p = self.store.project(project_id)?;
         let git = self.staged_checkout(&p, branch, all).await?;
-        let mut marked = git.staged_with_conflict_markers().await?;
+        let mut marked = Self::staged_with_markers(&git).await?;
         // Uncommitted changes put back with conflicts (a stash, a rebase's autostash): AI resolves them first when on.
         if !marked.is_empty() && self.resolves_conflicts(&p) {
             let fixes = self.ask_fixes(&p, &git, &marked, "the uncommitted changes", branch, None).await;
             self.apply_fixes(&p, &git, fixes).await;
-            marked = git.staged_with_conflict_markers().await?;
+            marked = Self::staged_with_markers(&git).await?;
         }
         if !marked.is_empty() {
             return Err(Error::Invalid(msg!("Conflict markers are still in {marked}: resolve them before committing.", marked = marked.join(", "))));
@@ -4972,20 +5161,21 @@ impl Gitnetix {
 
     /// Rebase a branch onto `onto`, else onto its release. Its target stays as it was. Not checked out anywhere, it is
     /// rebased in a throwaway worktree, and conflicts AI leaves there put it back as it was.
+    /// `target`: `onto` becomes its target too, before the rebase: one that stops on conflicts still ends up on it.
     /// `resolve`: AI resolves conflicts this time even when the project's merge option leaves them to the user.
-    pub async fn rebase(&self, project_id: &str, branch: &str, onto: Option<&str>, resolve: bool) -> Result<RebaseResult> {
+    pub async fn rebase(&self, project_id: &str, branch: &str, onto: Option<&str>, target: bool, resolve: bool) -> Result<RebaseResult> {
         let mut p = self.store.project(project_id)?;
         p.merge.resolve_conflicts |= resolve;
         if self.checkout_dir(&p, branch).await?.is_some() {
             let git = self.require_checkout(&p, branch).await?;
-            return self.rebase_at(&p, &git, branch, onto).await;
+            return self.rebase_at(&p, &git, branch, onto, target).await;
         }
         self.refuse_locked(project_id, branch)?;
         let main = self.git(&p);
         let tmp = std::env::temp_dir().join(format!("gitnetix-rebase-{}", new_id()));
         main.worktree_add(&tmp, branch, None).await?;
         let git = self.git_at(&tmp);
-        let out = self.rebase_at(&p, &git, branch, onto).await;
+        let out = self.rebase_at(&p, &git, branch, onto, target).await;
         // A rebase paused there would go with the folder. The branch only moves once a rebase finishes, so it is as it was.
         let paused = git.is_rebasing().await.unwrap_or(false);
         if paused {
@@ -5003,15 +5193,18 @@ impl Gitnetix {
         }
     }
 
-    async fn rebase_at(&self, p: &Project, git: &Git, branch: &str, onto: Option<&str>) -> Result<RebaseResult> {
+    async fn rebase_at(&self, p: &Project, git: &Git, branch: &str, onto: Option<&str>, retarget: bool) -> Result<RebaseResult> {
         let default = git.default_branch().await?;
+        let before = git.ref_tips(&["refs/heads"], None).await?;
+        // One that stopped before and was given up says nothing about this one.
+        forget_stopped(git, branch).await;
         let target = self.base_of(p, branch, &default).await;
         let base = match onto {
             Some(o) => {
                 let shared = |b: &str| b == default || b.starts_with("release/") || is_trunk(b) || p.releases.iter().any(|r| r.branch == b);
                 // A work branch's target follows its history unless given: pin it, or landing on `o` would move it there.
                 let given = p.branches.get(branch).is_some_and(|m| m.parent.is_some() || m.release.is_some());
-                if !shared(branch) && !shared(o) && matches!(git.branch_rev(o).await, Ok(Some(_))) {
+                if retarget || (!shared(branch) && !shared(o) && matches!(git.branch_rev(o).await, Ok(Some(_)))) {
                     // Onto another work branch: now built on it, it sits under it (its tip can be that branch's own).
                     self.set_parent(&p.id, branch, o)?;
                 } else if o != target && !given && !shared(branch) {
@@ -5029,7 +5222,7 @@ impl Gitnetix {
             Ok(false) => self.resolve_and_continue(p, git, Some("rebase"), branch, &base, Some(&ctl)).await,
             Err(e) => Err(e),
         };
-        self.finish_rebase(p, git, branch, ctl, out).await
+        self.finish_rebase(p, git, branch, &before, ctl, out).await
     }
 
     /// AI resolves the paused rebase's conflicts and carries it on through every commit left, even when
@@ -5040,10 +5233,17 @@ impl Gitnetix {
         if !git.is_rebasing().await? {
             return Err(Error::Invalid(msg!("{branch} is not in the middle of a rebase", branch)));
         }
-        let base = self.conflict_base(&p, &git, branch).await?;
-        let ctl = self.start_run(&p, &git, branch, &base, true)?;
-        let out = self.resolve_and_continue(&p, &git, Some("rebase"), branch, &base, Some(&ctl)).await;
-        self.finish_rebase(&p, &git, branch, ctl, out).await
+        self.carry_on_rebase(&p, &git, branch, true).await
+    }
+
+    /// Carries the paused rebase of `branch` on; `forced`: AI resolves conflicts even when the project has it off.
+    async fn carry_on_rebase(&self, p: &Project, git: &Git, branch: &str, forced: bool) -> Result<RebaseResult> {
+        let base = self.conflict_base(p, git, branch).await?;
+        // The branch itself only moves once the rebase is done.
+        let before = git.ref_tips(&["refs/heads"], None).await?;
+        let ctl = self.start_run(p, git, branch, &base, forced)?;
+        let out = self.resolve_and_continue(p, git, Some("rebase"), branch, &base, Some(&ctl)).await;
+        self.finish_rebase(p, git, branch, &before, ctl, out).await
     }
 
     /// Registers the rebase of `branch` onto `onto` in `git`'s checkout; refused while another runs there.
@@ -5084,8 +5284,9 @@ impl Gitnetix {
         self.runs.lock().unwrap().get(dir).map(|s| s.run.branch.clone())
     }
 
-    /// Ends `ctl`'s run with how `out` went. Asked to stop, the rebase is aborted, unless it was already done.
-    async fn finish_rebase(&self, p: &Project, git: &Git, branch: &str, ctl: RunCtl, out: Result<Resolution>) -> Result<RebaseResult> {
+    /// Ends `ctl`'s run with how `out` went. Asked to stop, the rebase is aborted, unless it was already done. `before`:
+    /// the commits the branches were on; `p`: the project as it was, for the undo.
+    async fn finish_rebase(&self, p: &Project, git: &Git, branch: &str, before: &HashMap<String, String>, ctl: RunCtl, out: Result<Resolution>) -> Result<RebaseResult> {
         let aborted = ctl.stopped() && git.is_rebasing().await.unwrap_or(false) && git.abort_op("rebase").await.is_ok();
         // A finished rebase exits 0 even when `--autostash` could not put the uncommitted changes back: AI resolves
         // them as a stash's (the "autostash" entry stays). What it can't is left in `stash_conflicts`.
@@ -5105,24 +5306,57 @@ impl Gitnetix {
         ctl.end(state, error);
         self.changed(&p.id);
         if aborted {
-            return Ok(RebaseResult { conflicts: Vec::new(), force_push_to: None, stash_conflicts: Vec::new(), errors: Vec::new(), resolved, aborted: true });
+            forget_stopped(git, branch).await;
+            return Ok(RebaseResult { conflicts: Vec::new(), force_push_to: None, stash_conflicts: Vec::new(), errors: Vec::new(), resolved, aborted: true, undo: None });
         }
         let r = out?;
         let mut result = Self::rebase_result(git, branch, r.done).await?;
         result.errors = r.errors;
         result.resolved = resolved;
+        result.undo = self.keep_rebase(p, git, branch, before, r.done).await;
         Ok(result)
+    }
+
+    /// Writes down how to take the rebase of `branch` back once it is `done`; stopped on conflicts, what it changed in
+    /// the settings already, which the call that ends it can't see. `was`: the commits the branches were on.
+    async fn keep_rebase(&self, p: &Project, git: &Git, branch: &str, was: &HashMap<String, String>, done: bool) -> Option<String> {
+        let local = format!("refs/heads/{branch}");
+        let before = was.get(&local)?;
+        if !done {
+            self.keep_undo(git, p, Undo::moved(UndoKind::Rebase, branch, before, None)).await;
+            return None;
+        }
+        let now = git.ref_tips(&["refs/heads"], None).await.ok()?;
+        let mut undo = Undo::moved(UndoKind::Rebase, branch, before, Some(now.get(&local)?));
+        // With `rebase.updateRefs` on, git moved the branches it went past too.
+        let mut along: Vec<(&String, &String)> = was.iter().filter(|(r, sha)| **r != local && now.get(*r).is_some_and(|n| n != *sha)).collect();
+        along.sort();
+        for (r, sha) in along {
+            let how = git.run(&["reflog", "show", "-1", "--format=%gs", r]).await.unwrap_or_default();
+            if how.trim() == "rewritten during rebase" {
+                undo.branches.push(UndoBranch { name: r.trim_start_matches("refs/heads/").into(), before: Some(sha.clone()), after: now.get(r).cloned(), ..Default::default() });
+            }
+        }
+        if let Some(u) = git.undos().await.ok().and_then(|all| all.into_iter().find(|u| u.stopped_on(branch) && u.branches[0].before.as_ref() == Some(before))) {
+            undo.settings = u.settings;
+        }
+        self.keep_undo(git, p, undo).await
     }
 
     /// What a paused rebase of `branch` replays onto, as a branch: `target` when it is there, else another
     /// branch there (local first), else the commit. None when nothing is being rebased.
     async fn rebasing_onto(git: &Git, branch: &str, target: &str) -> Option<String> {
         let sha = git.rebase_onto().await.ok().flatten()?;
-        let at: Vec<String> = git.branches_at(&sha).await.unwrap_or_default().into_iter().filter(|n| n != branch).collect();
-        Some(match at.iter().find(|n| *n == target).or(at.first()) {
-            Some(n) => n.clone(),
-            None => sha.get(..7).unwrap_or(&sha).to_string(),
-        })
+        Some(Self::other_at(git, branch, &sha, &[target]).await.unwrap_or_else(|| sha.get(..7).unwrap_or(&sha).to_string()))
+    }
+
+    /// The branch at commit `sha`, which `branch` takes in or goes onto: the first of `likely` that is there, else another
+    /// one, else origin's copy of `branch` (a pull).
+    async fn other_at(git: &Git, branch: &str, sha: &str, likely: &[&str]) -> Option<String> {
+        let at = git.branches_at(sha).await.unwrap_or_default();
+        let others: Vec<&String> = at.iter().filter(|n| *n != branch).collect();
+        let other = likely.iter().find_map(|l| others.iter().find(|n| **n == l)).or(others.first()).map(|n| n.to_string());
+        other.or_else(|| at.first().map(|n| format!("origin/{n}")))
     }
 
     /// The other side of `branch`'s conflicts: where its paused rebase goes, else its target.
@@ -5132,20 +5366,24 @@ impl Gitnetix {
     }
 
     async fn rebase_result(git: &Git, branch: &str, done: bool) -> Result<RebaseResult> {
-        let mut r = RebaseResult { conflicts: Vec::new(), force_push_to: None, stash_conflicts: Vec::new(), errors: Vec::new(), resolved: 0, aborted: false };
+        let mut r = RebaseResult { conflicts: Vec::new(), force_push_to: None, stash_conflicts: Vec::new(), errors: Vec::new(), resolved: 0, aborted: false, undo: None };
         if !done {
             r.conflicts = git.conflicted_files().await?;
             return Ok(r);
         }
         // A finished rebase exits 0 even when `--autostash` could not put the uncommitted changes back.
         r.stash_conflicts = git.conflicted_files().await?;
-        // Its upstream no longer fits under it: the rewritten commits only go up forced.
-        // Only to its own copy on origin, the one `Gitnetix::push` force pushes.
-        r.force_push_to = match git.upstream(branch).await? {
+        r.force_push_to = Self::force_push_to(git, branch).await?;
+        Ok(r)
+    }
+
+    /// `branch`'s upstream when it no longer fits under it: rewritten commits only go up forced. Only its own copy on
+    /// origin, the one `Gitnetix::push` force pushes.
+    async fn force_push_to(git: &Git, branch: &str) -> Result<Option<String>> {
+        Ok(match git.upstream(branch).await? {
             Some(u) if u == format!("origin/{branch}") && git.ref_exists(&format!("refs/remotes/{u}")).await? && !git.is_ancestor(&u, branch).await? => Some(u),
             _ => None,
-        };
-        Ok(r)
+        })
     }
 
     /// Abort the rebase, merge, cherry-pick or revert `branch`'s checkout is stopped in: the branch goes
@@ -5168,8 +5406,290 @@ impl Gitnetix {
             return Err(Error::Invalid(msg!("{branch} is not in the middle of a rebase, merge, cherry-pick or revert", branch)));
         };
         let out = git.abort_op(op).await;
+        if op == "rebase" && out.is_ok() {
+            forget_stopped(&git, branch).await;
+        }
         self.changed(project_id);
         out
+    }
+
+    // ---------- conflicts settled by hand ----------
+
+    /// What is left to resolve in `branch`'s checkout, nothing when it is checked out nowhere.
+    pub async fn conflicts(&self, project_id: &str, branch: &str) -> Result<Conflicts> {
+        let p = self.store.project(project_id)?;
+        let _settled = self.rewriting(project_id).read_owned().await;
+        let Some(dir) = self.checkout_dir(&p, branch).await? else { return Ok(Conflicts::default()) };
+        let git = self.git_at(&dir);
+        let (op, files) = tokio::try_join!(git.in_progress(), git.conflicted_files())?;
+        // All over, git still remembers the last ones: nothing is left to carry on with them.
+        let settled = if op.is_some() || !files.is_empty() { git.settled_conflicts().await? } else { Default::default() };
+        let mut current = ConflictSide { branch: Some(branch.into()), ..Default::default() };
+        let mut incoming = ConflictSide::default();
+        // The commit brought in, by the ref git keeps on it meanwhile.
+        if let Some(head) = op.map(|op| match op {
+            "rebase" => "REBASE_HEAD",
+            "merge" => "MERGE_HEAD",
+            "cherry-pick" => "CHERRY_PICK_HEAD",
+            _ => "REVERT_HEAD",
+        }) {
+            let (_, out, _) = git.try_run(&["log", "-1", "--format=%H%x09%h%x09%s", head]).await?;
+            if let [full, sha, subject] = out.trim_end().splitn(3, '\t').collect::<Vec<_>>()[..] {
+                incoming = ConflictSide { branch: None, sha: Some(sha.into()), subject: Some(subject.into()) };
+                if op == Some("merge") {
+                    let default = git.default_branch().await?;
+                    let target = self.base_of(&p, branch, &default).await;
+                    incoming.branch = Self::other_at(&git, branch, full, &[&target, &default]).await;
+                }
+            }
+        }
+        // A rebase replays the branch's own commits: git's "ours" is what they go onto.
+        if op == Some("rebase") {
+            current.branch = Some(self.conflict_base(&p, &git, branch).await?);
+            incoming.branch = Some(branch.into());
+        }
+        Ok(Conflicts { op, current, incoming, files, resolved: settled.into_keys().collect() })
+    }
+
+    /// Conflicted file `path` of `branch`'s checkout, to resolve by hand. None once it is no longer in conflict.
+    pub async fn conflict_file(&self, project_id: &str, branch: &str, path: &str) -> Result<Option<ConflictFile>> {
+        let p = self.store.project(project_id)?;
+        let _settled = self.rewriting(project_id).read_owned().await;
+        let Some(dir) = self.checkout_dir(&p, branch).await? else { return Ok(None) };
+        let git = self.git_at(&dir);
+        let Some(stages) = git.conflicts(false).await?.remove(path) else { return Ok(None) };
+        let (work, texts) = Self::conflict_text(&git, path).await?;
+        let (lines, sides) = (conflicts::lines(&work), texts.sides());
+        let blocks = conflicts::blocks(&lines, &sides);
+        let (kind, edited) = Self::conflict_kind(&git, path, &stages, &sides, &work, !blocks.is_empty()).await?;
+        const AROUND: usize = 3;
+        let text = |from: usize, to: usize| lines[from..to].iter().map(|l| conflicts::shown(l)).collect::<Vec<_>>();
+        let shown = blocks.iter().enumerate().map(|(i, b)| {
+            let from = if i == 0 { 0 } else { blocks[i - 1].all.end };
+            let to = blocks.get(i + 1).map_or(lines.len(), |n| n.all.start);
+            ConflictBlock {
+                line: b.all.start + 1,
+                current: text(b.current.start, b.current.end),
+                incoming: text(b.incoming.start, b.incoming.end),
+                before: text(b.all.start.saturating_sub(AROUND).max(from), b.all.start),
+                after: text(b.all.end, (b.all.end + AROUND).min(to)),
+            }
+        });
+        let detail = |n: u8| {
+            stages.iter().find(|s| s.n == n).map(|s| match s.mode.as_str() {
+                GITLINK => s.sha[..s.sha.len().min(7)].to_string(),
+                "120000" => String::from_utf8_lossy(if n == 2 { &texts.current } else { &texts.incoming }).into_owned(),
+                mode if stages.iter().all(|o| o.n < 2 || (o.sha == s.sha && o.mode.starts_with("100"))) && kind == "whole" => mode.to_string(),
+                _ => String::new(),
+            })
+        };
+        let sha = |n: u8| stages.iter().find(|s| s.n == n && s.mode != GITLINK).map(|s| s.sha.as_str());
+        let hunks = match kind {
+            "presence" => match sha(2).or(sha(3)) {
+                Some(there) => git.blob_diff(sha(1), there).await?,
+                None => Vec::new(),
+            },
+            "whole" if stages.iter().all(|s| s.mode.starts_with("100")) && !large_file(&sides) => git.blob_diff(sha(2), sha(3).unwrap_or_default()).await?,
+            _ => Vec::new(),
+        };
+        Ok(Some(ConflictFile { kind, edited, hash: conflicts::hash(&work), blocks: shown.collect(), typed: std::str::from_utf8(&work).is_ok(), current: detail(2), incoming: detail(3), base: stages.iter().any(|s| s.n == 1), hunks }))
+    }
+
+    /// Conflicted `path` as it is in the folder (empty when it is not there, or is no file), and as the index holds it.
+    async fn conflict_text(git: &Git, path: &str) -> Result<(Vec<u8>, SideTexts)> {
+        let (work, current, incoming, base) = tokio::try_join!(git.blob(Side::Worktree, path), git.blob(Side::Rev(":2"), path), git.blob(Side::Rev(":3"), path), git.blob(Side::Rev(":1"), path))?;
+        Ok((work.unwrap_or_default(), SideTexts { current: current.unwrap_or_default(), incoming: incoming.unwrap_or_default(), base: base.unwrap_or_default() }))
+    }
+
+    /// [`ConflictFile::kind`] and [`ConflictFile::edited`] of `path`. `blocks`: `work`, what the folder has, holds conflicts
+    /// between lines.
+    async fn conflict_kind(git: &Git, path: &str, stages: &[Stage], sides: &Sides<'_>, work: &[u8], blocks: bool) -> Result<(&'static str, bool)> {
+        let [.., current, incoming] = stages else { return Ok(("presence", false)) };
+        if (current.n, incoming.n) != (2, 3) {
+            return Ok(("presence", false));
+        }
+        if !current.mode.starts_with("100") || !incoming.mode.starts_with("100") {
+            return Ok(("whole", false));
+        }
+        // Git's own test for a binary file: a zero byte near its start.
+        let binary = |side: &[&[u8]]| side.iter().flat_map(|l| l.iter()).take(8000).any(|&b| b == 0);
+        let whole = large_file(sides) || binary(&sides.current) || binary(&sides.incoming) || binary(&[work]);
+        if blocks && !whole {
+            return Ok(("lines", false));
+        }
+        // Left as the current side has it, git merged no lines (its attributes say so, or only its mode changed). None: it
+        // is not in the folder any more.
+        let Some(now) = git.clean_sha(path, false).await? else { return Ok(("whole", false)) };
+        if now == current.sha {
+            return Ok(("whole", false));
+        }
+        let marked = conflicts::marked(&conflicts::lines(work), sides);
+        Ok(if whole { ("whole", now != incoming.sha && !marked) } else { ("lines", false) })
+    }
+
+    /// The user's choice for conflicted `path`: for all of it, or for its conflict number `block` (from 0). `hash`: the
+    /// file as they saw it. Nothing left to choose, the file is staged. Returns whether it is.
+    pub async fn resolve_conflict(&self, project_id: &str, branch: &str, path: &str, hash: &str, block: Option<usize>, take: Take) -> Result<bool> {
+        let p = self.store.project(project_id)?;
+        let git = self.require_checkout(&p, branch).await?;
+        // One choice at a time, and nothing reads the file halfway through one.
+        let rewriting = self.rewriting(project_id).write_owned().await;
+        let out = Self::settle_by_hand(&git, path, hash, block, take).await;
+        drop(rewriting);
+        self.changed(project_id);
+        out
+    }
+
+    async fn settle_by_hand(git: &Git, path: &str, hash: &str, block: Option<usize>, take: Take) -> Result<bool> {
+        let stages = git.conflicts(false).await?.remove(path).ok_or_else(|| Error::Invalid(msg!("{path} is no longer in conflict", path)))?;
+        let stale = || Error::Invalid(msg!("{path} changed since it was shown: choose again", path));
+        let (work, texts) = Self::conflict_text(git, path).await?;
+        if conflicts::hash(&work) != hash {
+            return Err(stale());
+        }
+        let (lines, sides) = (conflicts::lines(&work), texts.sides());
+        let blocks = conflicts::blocks(&lines, &sides);
+        let (kind, _) = Self::conflict_kind(git, path, &stages, &sides, &work, !blocks.is_empty()).await?;
+        let file = git.cwd().join(path);
+        let unfit = || Error::Invalid(msg!("That choice does not fit the conflict in {path}", path));
+        let new = match (kind, take) {
+            ("presence", Take::Delete) => {
+                git.remove(path).await?;
+                return Ok(true);
+            }
+            ("presence", Take::Keep) => {
+                let kept = stages.iter().find(|s| s.n > 1).ok_or_else(unfit)?;
+                // As it is in the folder, edits included; a submodule, or a file no longer there, as its side has it.
+                if kept.mode != GITLINK && std::fs::symlink_metadata(&file).is_ok() {
+                    git.add(path).await?;
+                } else {
+                    git.take_stage(path, kept.n).await?;
+                }
+                return Ok(true);
+            }
+            ("whole", Take::Lines(side @ (Keep::Current | Keep::Incoming))) => {
+                git.take_stage(path, if side == Keep::Current { 2 } else { 3 }).await?;
+                return Ok(true);
+            }
+            ("lines", Take::Lines(keep)) if !blocks.is_empty() => {
+                let picked = match block {
+                    Some(i) => vec![blocks.get(i).ok_or_else(stale)?.clone()],
+                    None => blocks.clone(),
+                };
+                picked.into_iter().map(|b| { let kept = conflicts::kept(&lines, &b, keep, &sides); (b, kept) }).collect()
+            }
+            // Its conflicts already gone, edited by hand: one side's version replaces the whole file.
+            ("lines", Take::Lines(side @ (Keep::Current | Keep::Incoming))) => {
+                git.take_stage(path, if side == Keep::Current { 2 } else { 3 }).await?;
+                return Ok(true);
+            }
+            ("lines", Take::Text(text)) => {
+                // Typed text is UTF-8: in a file that is not, it would come out garbled.
+                std::str::from_utf8(&work).map_err(|_| unfit())?;
+                let b = blocks.get(block.ok_or_else(unfit)?).ok_or_else(stale)?;
+                let text = conflicts::typed(&lines, &text);
+                if conflicts::marked(&conflicts::lines(&text), &Sides::default()) {
+                    return Err(Error::Invalid(msg!("The text still holds conflict markers (<<<<<<< or >>>>>>>)")));
+                }
+                vec![(b.clone(), text)]
+            }
+            ("lines" | "whole", Take::AsIs) => {
+                not_a_link(&file)?;
+                // As it would be staged: an encoding can hide the markers of what is in the folder.
+                let clean = git.clean_sha(path, true).await?.ok_or_else(unfit)?;
+                if conflicts::marked(&conflicts::lines(&git.object(&clean).await?), &sides) {
+                    return Err(Error::Invalid(msg!("Conflict markers are still in {path}", path)));
+                }
+                git.add(path).await?;
+                return Ok(true);
+            }
+            _ => return Err(unfit()),
+        };
+        let out = conflicts::swap(&lines, &new);
+        // One side's to the letter: git writes that one, with its mode and through its filters.
+        if let Some(side) = [(2, &texts.current), (3, &texts.incoming)].into_iter().find(|(_, text)| **text == out) {
+            git.take_stage(path, side.0).await?;
+            return Ok(true);
+        }
+        not_a_link(&file)?;
+        std::fs::write(&file, &out)?;
+        if conflicts::marked(&conflicts::lines(&out), &sides) {
+            return Ok(false);
+        }
+        git.add(path).await?;
+        Ok(true)
+    }
+
+    /// Files staged with conflict markers in them ("Stage all" takes them): those whose changes add some, and those whose
+    /// conflicts git still knows, read as they are staged.
+    async fn staged_with_markers(git: &Git) -> Result<Vec<String>> {
+        let mut marked: BTreeSet<String> = git.staged_with_conflict_markers().await?.into_iter().collect();
+        marked.extend(Self::settled_with_markers(git).await?);
+        Ok(marked.into_iter().collect())
+    }
+
+    /// The files whose conflicts were staged with markers still in them.
+    async fn settled_with_markers(git: &Git) -> Result<Vec<String>> {
+        let mut marked = Vec::new();
+        for (path, stages) in git.settled_with_markers().await? {
+            let staged = git.blob(Side::Index, &path).await?.unwrap_or_default();
+            let mut texts = SideTexts::default();
+            for s in stages.iter().filter(|s| s.mode != GITLINK) {
+                match s.n {
+                    2 => texts.current = git.object(&s.sha).await?,
+                    3 => texts.incoming = git.object(&s.sha).await?,
+                    _ => {}
+                }
+            }
+            if conflicts::marked(&conflicts::lines(&staged), &texts.sides()) {
+                marked.push(path);
+            }
+        }
+        Ok(marked)
+    }
+
+    /// Put `path` back in conflict as git left it, what was done to it since gone.
+    pub async fn restore_conflict(&self, project_id: &str, branch: &str, path: &str) -> Result<()> {
+        let p = self.store.project(project_id)?;
+        let git = self.require_checkout(&p, branch).await?;
+        let rewriting = self.rewriting(project_id).write_owned().await;
+        let out = git.restore_conflict(path).await;
+        drop(rewriting);
+        self.changed(project_id);
+        out
+    }
+
+    /// Carries on the rebase, merge, cherry-pick or revert `branch`'s checkout is stopped in, once its conflicts are
+    /// resolved. A rebase can stop on the next commit's; AI resolves those only when the project has it on.
+    pub async fn continue_by_hand(&self, project_id: &str, branch: &str) -> Result<RebaseResult> {
+        let p = self.store.project(project_id)?;
+        let git = self.require_checkout(&p, branch).await?;
+        let Some(op) = git.in_progress().await? else {
+            return Err(Error::Invalid(msg!("{branch} is not in the middle of a rebase, merge, cherry-pick or revert", branch)));
+        };
+        let left = git.conflicted_files().await?;
+        if !left.is_empty() {
+            return Err(Error::Invalid(msg!("There are still conflicts in {files}: resolve them first.", files = left.join(", "))));
+        }
+        let settled = git.settled_conflicts().await?;
+        let marked = Self::settled_with_markers(&git).await?;
+        if !marked.is_empty() {
+            return Err(Error::Invalid(msg!("Conflict markers are still in {marked}: resolve them first.", marked = marked.join(", "))));
+        }
+        // Edited after they were staged: a rebase refuses to go on, anything else would leave the edits out unseen.
+        let unstaged: Vec<String> = git.unstaged_files().await?.into_iter().filter(|f| op == "rebase" || settled.contains_key(f)).collect();
+        if !unstaged.is_empty() {
+            return Err(Error::Invalid(msg!("{files} changed since it was staged: stage or discard those changes first.", files = unstaged.join(", "))));
+        }
+        if op == "rebase" {
+            return self.carry_on_rebase(&p, &git, branch, false).await;
+        }
+        // Resolved to what the branch had: there is nothing to commit, which `--continue` refuses.
+        let empty = op != "merge" && !git.has_staged().await?;
+        let done = if empty { git.skip_op(op).await } else { git.continue_op(op).await };
+        self.changed(project_id);
+        // Only a rebase rewrites what origin has: after the others, a branch origin moved past needs a pull.
+        Ok(RebaseResult { force_push_to: None, ..Self::rebase_result(&git, branch, done?).await? })
     }
 
     /// Conflicted file `path` in `git`'s checkout with every conflict settled by [`auto_resolve`], in milliseconds:
@@ -5261,14 +5781,17 @@ impl Gitnetix {
         git.add(path).await
     }
 
-    /// AI resolves this project's conflicts on its own: turned on, with an AI set up to run the conflict
-    /// template (a CLI one found on this computer), so that every conflict isn't a call bound to fail.
+    /// AI resolves this project's conflicts on its own: turned on, with one set up, so that every conflict isn't a call
+    /// bound to fail.
     fn resolves_conflicts(&self, p: &Project) -> bool {
-        p.merge.resolve_conflicts
-            && self
-                .template("conflict", None, Some(&p.id))
-                .and_then(|t| self.route("conflict", Some(&t)))
-                .is_ok_and(|r| r.method != ConnectMethod::Cli || ai::cli_path(&r.provider).is_ok())
+        p.merge.resolve_conflicts && !p.merge.by_hand && self.has_ai("conflict", &p.id)
+    }
+
+    /// An AI is set up to run this project's `task` template (a CLI one found on this computer).
+    fn has_ai(&self, task: &str, project_id: &str) -> bool {
+        self.template(task, None, Some(project_id))
+            .and_then(|t| self.route(task, Some(&t)))
+            .is_ok_and(|r| r.method != ConnectMethod::Cli || ai::cli_path(&r.provider).is_ok())
     }
 
     /// The conflict template's AI asked `body` until `valid` takes an answer, `tries` in all; `{why}` in
@@ -5572,16 +6095,15 @@ impl Gitnetix {
     }
 
     /// Like [`Self::resolve_and_continue`], except `op` is aborted unless it goes through, the checkout
-    /// back as it was before it; `refusal` words the error then.
-    async fn resolve_or_abort(&self, p: &Project, git: &Git, op: &str, ours: &str, theirs: &str, refusal: impl FnOnce(&Resolution) -> String) -> Result<()> {
+    /// back as it was before it; `refusal` gives the error then. By hand, it stays stopped on its conflicts.
+    async fn resolve_or_abort(&self, p: &Project, git: &Git, op: &str, ours: &str, theirs: &str, refusal: impl FnOnce(&Resolution) -> Error) -> Result<()> {
         match self.resolve_and_continue(p, git, Some(op), ours, theirs, None).await {
             Ok(r) if r.done => Ok(()),
             r => {
-                let _ = git.abort_op(op).await;
-                Err(match r {
-                    Ok(r) => Error::Invalid(refusal(&r).into()),
-                    Err(e) => e,
-                })
+                if !p.merge.by_hand || r.is_err() {
+                    let _ = git.abort_op(op).await;
+                }
+                Err(refusal(&r?))
             }
         }
     }
@@ -6217,7 +6739,7 @@ impl Gitnetix {
 
     pub async fn remove_item(&self, project_id: &str, branch: &str, delete_branch: bool) -> Result<()> {
         if delete_branch {
-            return self.delete_branch(project_id, branch, true, false).await;
+            return self.delete_branch(project_id, branch, true, false).await.map(|_| ());
         }
         self.store.with_project(project_id, |p| {
             p.branches.remove(branch);
@@ -6231,22 +6753,52 @@ impl Gitnetix {
 
     /// Delete a branch and forget it: the local one (its worktree goes too) and, with `remote`,
     /// the one on origin. Without `force`, refuses when it has commits not in its base.
-    /// The default branch and branches the git host protects are never deleted.
-    pub async fn delete_branch(&self, project_id: &str, branch: &str, force: bool, remote: bool) -> Result<()> {
+    /// The default branch and branches the git host protects are never deleted. Returns its undo.
+    pub async fn delete_branch(&self, project_id: &str, branch: &str, force: bool, remote: bool) -> Result<Option<String>> {
         let p = self.store.project(project_id)?;
         let git = self.git(&p);
         let plan = self.plan_delete(project_id, &DeleteRefs::read(&git).await?, branch, None, force, remote).await?;
+        let was = self.before_delete(project_id, &git).await?;
+        let mut dropped = HashSet::new();
         // Origin first: if the host refuses, the local branch is still there.
         if let Some(theirs) = &plan.theirs {
-            git.delete_remote_branch(branch, theirs).await?;
+            if !git.delete_remote_branch(branch, theirs).await? {
+                dropped.insert(branch.to_string());
+            }
         }
         if plan.tip.is_some() {
-            git.delete_branch(branch, true).await?;
+            if let Err(e) = git.delete_branch(branch, true).await {
+                // Origin's copy is gone all the same: that much can be taken back.
+                self.keep_deleted(&git, was, vec![(branch.to_string(), DeletePlan { tip: None, ..plan })], &dropped).await;
+                self.changed(project_id);
+                return Err(e);
+            }
         }
         self.forget_branches(project_id, &git, &[branch.to_string()]).await?;
+        let undo = self.keep_deleted(&git, was, vec![(branch.to_string(), plan)], &dropped).await;
         hooks::spawn(&p, "branchDeleted", &top_path(&p), vec![hook_vars(&p, branch)]);
         self.changed(project_id);
-        Ok(())
+        Ok(undo)
+    }
+
+    /// The project's settings and git's own of each branch, before one goes with them. Read once its worktree is gone:
+    /// an undo does not bring that back.
+    async fn before_delete(&self, project_id: &str, git: &Git) -> Result<(Project, HashMap<String, Vec<(String, String)>>)> {
+        Ok((self.store.project(project_id)?, git.branch_config().await?))
+    }
+
+    /// Writes down how to bring back the branches just deleted. `dropped`: the ones origin had dropped before.
+    async fn keep_deleted(&self, git: &Git, (was, mut config): (Project, HashMap<String, Vec<(String, String)>>), gone: Vec<(String, DeletePlan)>, dropped: &HashSet<String>) -> Option<String> {
+        let branches = gone.into_iter().map(|(name, plan)| {
+            let mut config = config.remove(&name).unwrap_or_default();
+            // Origin stays without it: following its lost copy, the branch would read as deleted there.
+            let dropped = dropped.contains(&name);
+            config.retain(|(key, _)| !dropped || !matches!(key.as_str(), "remote" | "merge"));
+            UndoBranch { config, name, before: plan.tip, after: None, origin: plan.theirs.filter(|_| !dropped) }
+        });
+        // One only the settings still knew has nothing to bring back.
+        let branches = branches.filter(|b| b.before.is_some() || b.origin.is_some()).collect();
+        self.keep_undo(git, &was, Undo::new(UndoKind::Delete, branches)).await
     }
 
     /// The checks before deleting `branch` (merged into `base`, `None`: work it out; origin's copy seen), then its
@@ -6516,17 +7068,18 @@ impl Gitnetix {
                 Err(e) => out.skipped.push(Skipped { branch: b, reason: e.to_string() }),
             }
         }
+        let was = self.before_delete(project_id, &git).await?;
         // Origin's copies in one push (a connection each was minutes for a big cleanup), then the local ones of those it took.
         let on_origin: Vec<(String, String)> = plans.iter().filter_map(|(b, plan)| Some((b.clone(), plan.theirs.clone()?))).collect();
-        let refused = git.delete_remote_branches(&on_origin).await.map_err(|e| e.to_string());
-        let refusal = |b: &String, plan: &DeletePlan| match (&refused, &plan.theirs) {
+        let sent = git.delete_remote_branches(&on_origin).await.map_err(|e| e.to_string());
+        let refusal = |b: &String, plan: &DeletePlan| match (&sent, &plan.theirs) {
             (_, None) => None,
             (Err(e), Some(_)) => Some(e.clone()),
-            (Ok(r), Some(_)) => r.get(b).cloned(),
+            (Ok((refused, _)), Some(_)) => refused.get(b).cloned(),
         };
         let local: Vec<&str> = plans.iter().filter(|(b, plan)| plan.tip.is_some() && refusal(b, plan).is_none()).map(|(b, _)| b.as_str()).collect();
         let kept = git.delete_branches(&local).await.map_err(|e| e.to_string());
-        let mut deleted = Vec::new();
+        let (mut deleted, mut gone) = (Vec::new(), Vec::new());
         for (b, plan) in &plans {
             let why = refusal(b, plan).or_else(|| match &kept {
                 _ if plan.tip.is_none() => None,
@@ -6534,11 +7087,21 @@ impl Gitnetix {
                 Err(e) => Some(e.clone()),
             });
             match why {
-                Some(reason) => out.skipped.push(Skipped { branch: b.clone(), reason }),
-                None => deleted.push(b.clone()),
+                Some(reason) => {
+                    // Kept here, its copy on origin already gone: that much can be taken back.
+                    if plan.theirs.is_some() && refusal(b, plan).is_none() {
+                        gone.push((b.clone(), DeletePlan { tip: None, ..plan.clone() }));
+                    }
+                    out.skipped.push(Skipped { branch: b.clone(), reason })
+                }
+                None => {
+                    deleted.push(b.clone());
+                    gone.push((b.clone(), plan.clone()));
+                }
             }
         }
         self.forget_branches(project_id, &git, &deleted).await?;
+        out.undo = self.keep_deleted(&git, was, gone, &sent.map(|(_, dropped)| dropped).unwrap_or_default()).await;
         // One after the other, not a shell per branch at once.
         hooks::spawn(&p, "branchDeleted", &top_path(&p), deleted.iter().map(|b| hook_vars(&p, b)).collect());
         out.deleted = deleted;
@@ -6760,12 +7323,14 @@ impl Gitnetix {
     /// Uncommitted changes in its checkout that the pull would overwrite refuse it (`WouldOverwrite`) unless
     /// `wip` says what to do with them: "stash" leaves them in a stash, "carry" stashes them, pulls and puts
     /// them back. Returns git's output and the files left conflicted by carrying them (the stash is kept then).
-    pub async fn pull_branch(&self, project_id: &str, branch: &str, wip: Option<&str>) -> Result<(String, Vec<String>)> {
+    /// `by_hand`: conflicts with the upstream stay in the branch's checkout, for the user to resolve, and are returned too.
+    pub async fn pull_branch(&self, project_id: &str, branch: &str, wip: Option<&str>, by_hand: bool) -> Result<(String, Vec<String>)> {
         self.refuse_locked(project_id, branch)?;
         if wip.is_some_and(|w| !matches!(w, "stash" | "carry")) {
             return Err(Error::Invalid(msg!("wip: {wip}", wip = format!("{:?}", wip))));
         }
-        let p = self.store.project(project_id)?;
+        let mut p = self.store.project(project_id)?;
+        p.merge.by_hand = by_hand;
         let upstream = self
             .git(&p)
             .branches()
@@ -6775,8 +7340,9 @@ impl Gitnetix {
             .ok_or_else(|| Error::NotFound(msg!("branch {branch}", branch)))?
             .upstream
             .ok_or_else(|| Error::Invalid(msg!("{branch} has no upstream. Push it first.", branch)))?;
-        let dir = self.checkout_dir(&p, branch).await?;
-        let stashed = match (wip, &dir) {
+        let dir = if by_hand { Some(self.require_checkout(&p, branch).await?.cwd().to_path_buf()) } else { self.checkout_dir(&p, branch).await? };
+        // By hand, git carries them itself and puts them back once the rebase is over: a stash can't go back on a stopped one.
+        let stashed = match (wip.filter(|w| !by_hand || *w == "stash"), &dir) {
             (Some(_), Some(dir)) => {
                 let g = self.git_at(dir);
                 let files = g.wip_changes().await?;
@@ -6791,6 +7357,9 @@ impl Gitnetix {
         };
         let pulled = self.pull_upstream(&p, branch, &upstream, dir.as_deref()).await;
         self.changed(project_id);
+        if let (true, Some(dir), Ok(_) | Err(Error::OnConflicts(_))) = (by_hand, &dir, &pulled) {
+            return Ok((pulled.unwrap_or_default(), self.git_at(dir).conflicted_files().await?));
+        }
         let Some((g, sha)) = stashed else {
             return Ok((pulled?, Vec::new()));
         };
@@ -6828,7 +7397,7 @@ impl Gitnetix {
                     self.merge_refs(p, upstream, branch).await?;
                     format!("{branch} and {upstream} had diverged: merged {upstream} into {branch}")
                 } else {
-                    if let Some(dir) = dir {
+                    if let Some(dir) = dir.filter(|_| !p.merge.by_hand) {
                         self.check_wip_clear(dir, upstream, branch).await?;
                     }
                     let cut = self.own_commits_start(p, &git, branch, upstream).await;
@@ -6858,8 +7427,8 @@ impl Gitnetix {
     /// checkout this is a hard reset (uncommitted changes are lost too); elsewhere the ref just moves.
     /// `safe`: loses nothing. Refused when the branch has a commit origin never had, checked now rather than
     /// trusting a view that may be stale; uncommitted changes are stashed and put back on top. Returns the files
-    /// left conflicted by putting them back (the stash is kept then).
-    pub async fn reset_to_upstream(&self, project_id: &str, branch: &str, safe: bool) -> Result<Vec<String>> {
+    /// left conflicted by putting them back (the stash is kept then), and its undo.
+    pub async fn reset_to_upstream(&self, project_id: &str, branch: &str, safe: bool) -> Result<(Vec<String>, Option<String>)> {
         self.refuse_locked(project_id, branch)?;
         let p = self.store.project(project_id)?;
         let git = self.git(&p);
@@ -6878,11 +7447,16 @@ impl Gitnetix {
             refuse_in_progress(&self.git_at(d), d, branch).await?;
         }
         let mut stashed = None;
+        let local = format!("refs/heads/{branch}");
+        let before = git.rev_parse(&local).await?;
+        let wip = match &dir {
+            Some(d) if !safe => self.git_at(d).snapshot(&sha).await?,
+            _ => None,
+        };
         if safe {
-            let local = format!("refs/heads/{branch}");
             // Commits origin lacks are fine only when origin had them before a force push.
             let own = git.run(&["rev-list", "--count", &format!("{upstream}..{local}")]).await?.trim() != "0"
-                && !git.in_reflog(&format!("refs/remotes/{upstream}"), &git.rev_parse(&local).await?).await?;
+                && !git.in_reflog(&format!("refs/remotes/{upstream}"), &before).await?;
             if own {
                 return Err(Error::Invalid(msg!("{branch} now has commits origin never had: not reset. Look at it again before resetting.", branch)));
             }
@@ -6897,11 +7471,12 @@ impl Gitnetix {
         }
         let reset = match &dir {
             Some(dir) => self.git_at(dir).reset(&sha, "hard").await,
-            None => git.update_ref(&format!("refs/heads/{branch}"), &sha).await,
+            None => git.update_ref(&local, &sha).await,
         };
+        let undo = if reset.is_ok() { self.keep_undo(&git, &p, Undo { wip, ..Undo::moved(UndoKind::Reset, branch, &before, Some(&sha)) }).await } else { None };
         self.changed(project_id);
         let (Some(stash), Some(dir)) = (stashed, &dir) else {
-            return reset.map(|_| Vec::new());
+            return reset.map(|_| (Vec::new(), undo));
         };
         if let Err(e) = reset {
             // The failed reset left the branch where it was: the stash goes back cleanly.
@@ -6911,7 +7486,232 @@ impl Gitnetix {
             }
             return Err(e);
         }
-        Ok(self.apply_stash(project_id, branch, &stash, true).await?.conflicts)
+        Ok((self.apply_stash(project_id, branch, &stash, true).await?.conflicts, undo))
+    }
+
+    // ---------- undo ----------
+
+    /// Writes `undo` down with what changed in the settings since `was`; its id. None when nothing is left to take back,
+    /// or git could not write it: what it is for went through all the same.
+    async fn keep_undo(&self, git: &Git, was: &Project, mut undo: Undo) -> Option<String> {
+        if undo.settings.is_empty() {
+            undo.settings = Settings::between(was, &self.store.project(&was.id).ok()?);
+        }
+        let names = undo.branches.iter().map(|b| b.name.as_str()).collect();
+        undo.settings = std::mem::take(&mut undo.settings).only(&names, undo.kind == UndoKind::Delete);
+        // Nothing dropped: already where it was asked to go, or a branch only the settings still knew.
+        let still = undo.branches.iter().all(|b| b.before == b.after && b.origin.is_none());
+        // Stopped on the way, it is only written for its settings.
+        let stopped = undo.kind != UndoKind::Delete && undo.branches.iter().all(|b| b.after.is_none());
+        if (still && undo.wip.is_none()) || (stopped && undo.settings.is_empty()) {
+            return None;
+        }
+        git.keep_undo(&undo).await.map_err(|e| crate::log::error(format!("Could not write down how to undo it: {e}"))).ok()
+    }
+
+    /// The operations that can still be taken back, newest first, one per branch.
+    pub async fn undoables(&self, project_id: &str) -> Result<Vec<Undoable>> {
+        let git = self.git(&self.store.project(project_id)?);
+        let tips = git.ref_tips(&["refs/heads", "refs/remotes/origin"], None).await?;
+        let mut seen = HashSet::new();
+        let mut out = Vec::new();
+        for u in git.undos().await?.into_iter().filter(|u| u.stands(&tips)) {
+            let branches: Vec<String> = u.branches.into_iter().map(|b| b.name).collect();
+            // Every one of them has a newer entry.
+            if branches.iter().filter(|b| seen.insert(b.to_string())).count() > 0 {
+                out.push(Undoable { id: u.id, kind: u.kind, branches, at: u.at });
+            }
+        }
+        Ok(out)
+    }
+
+    /// Takes back operation `id`: a deleted branch comes back with its settings, here and on origin; a branch that was
+    /// reset, rebased or whose last commit was rewritten goes back to its commits. Refused once the branch moved on.
+    pub async fn undo(&self, project_id: &str, id: &str) -> Result<Undone> {
+        let p = self.store.project(project_id)?;
+        let git = self.git(&p);
+        let u = git.undos().await?.into_iter().find(|u| u.id == id).ok_or_else(|| Error::Invalid(msg!("That can no longer be undone.")))?;
+        let mut out = Undone { kind: u.kind, branches: Vec::new(), skipped: Vec::new(), not_pushed: Vec::new(), force_push_to: None, stashed: false };
+        let done = match u.kind {
+            UndoKind::Delete => self.undo_delete(&git, &u, &mut out).await,
+            _ => self.undo_move(&p, &git, &u, &mut out).await,
+        };
+        if !out.branches.is_empty() {
+            let leave = |b: &str| out.skipped.iter().any(|s| s.branch == b);
+            self.store.with_project(project_id, |p| Ok(u.settings.put_back(p, leave)))?;
+            // As a deletion does: the repository is the same whichever profile is on.
+            self.store.update_others(|c| c.projects.iter_mut().find(|p| p.id == project_id).is_some_and(|p| u.settings.put_back(p, leave)))?;
+        }
+        // All there again: once one of them is deleted anew, this must not be offered for it.
+        if u.kind == UndoKind::Delete && done.is_ok() && out.skipped.is_empty() && out.not_pushed.is_empty() {
+            if let Err(e) = git.drop_undo(&u.id).await {
+                crate::log::error(format!("Could not strike off an undone deletion: {e}"));
+            }
+        }
+        self.changed(project_id);
+        done.map(|_| out)
+    }
+
+    async fn undo_delete(&self, git: &Git, u: &Undo, out: &mut Undone) -> Result<()> {
+        let tips = git.ref_tips(&["refs/heads", "refs/remotes/origin"], None).await?;
+        let there = |b: &UndoBranch, on: &str| tips.contains_key(&format!("{on}/{}", b.name));
+        for b in &u.branches {
+            // Created only: one made since under this name stays as it is.
+            let made = match &b.before {
+                Some(_) if there(b, "refs/heads") => Err(Error::Invalid(msg!("{branch} already exists", branch = b.name))),
+                Some(sha) => git.update_ref_from(&format!("refs/heads/{}", b.name), sha, "").await,
+                None => Ok(()),
+            };
+            match made {
+                Ok(()) => out.branches.push(b.name.clone()),
+                Err(e) => out.skipped.push(Skipped { branch: b.name.clone(), reason: ErrorBody::new(&e, &self.lang()).message }),
+            }
+        }
+        let back: Vec<&UndoBranch> = u.branches.iter().filter(|b| out.branches.contains(&b.name)).collect();
+        let on_origin: Vec<(String, String)> = back.iter().filter(|b| !there(b, "refs/remotes/origin")).filter_map(|b| Some((b.name.clone(), b.origin.clone()?))).collect();
+        let refused = match git.restore_remote_branches(&on_origin).await {
+            Ok(refused) => refused,
+            Err(e) => on_origin.iter().map(|(b, _)| (b.clone(), e.to_string())).collect(),
+        };
+        for b in back {
+            let refused = refused.get(&b.name);
+            // shortcut: a git call per setting, seconds for a cleanup of hundreds of branches; write the file at once if that drags.
+            for (key, value) in b.config.iter().filter(|_| b.before.is_some()) {
+                // Not on origin again: following its lost copy, the branch would read as deleted there.
+                if refused.is_none() || !matches!(key.as_str(), "remote" | "merge") {
+                    git.run(&["config", "--local", "--add", &format!("branch.{}.{key}", b.name), value]).await?;
+                }
+            }
+            if let Some(why) = refused {
+                let skipped = Skipped { branch: b.name.clone(), reason: why.clone() };
+                if b.before.is_some() { out.not_pushed.push(skipped) } else { out.skipped.push(skipped) }
+            }
+        }
+        out.branches.retain(|b| !out.skipped.iter().any(|s| &s.branch == b));
+        match out.skipped.first() {
+            Some(s) if out.branches.is_empty() => Err(Error::Refused(Msg::from(s.reason.clone()))),
+            _ => Ok(()),
+        }
+    }
+
+    async fn undo_move(&self, p: &Project, git: &Git, u: &Undo, out: &mut Undone) -> Result<()> {
+        // Nothing else moves them from here on: a commit that landed while this waited is seen.
+        let _rewriting = self.rewriting(&p.id).write_owned().await;
+        for b in &u.branches {
+            match self.move_back(p, git, u, b, out).await {
+                Ok(()) => out.branches.push(b.name.clone()),
+                Err(e) if out.branches.is_empty() => return Err(e),
+                // One that only went along with the first (`rebase.updateRefs`).
+                Err(e) => out.skipped.push(Skipped { branch: b.name.clone(), reason: ErrorBody::new(&e, &self.lang()).message }),
+            }
+        }
+        // It only took uncommitted changes: the branch can't tell they are back.
+        if u.branches.iter().all(|b| b.before == b.after) {
+            git.drop_undo(&u.id).await?;
+        }
+        // Pushed since. After a reset the user decides: to origin's copy, it is where it went.
+        if let Some(b) = u.branches.first().filter(|_| u.kind != UndoKind::Reset) {
+            if git.rev_parse(&format!("refs/remotes/origin/{}", b.name)).await.ok() == b.after {
+                out.force_push_to = Self::force_push_to(git, &b.name).await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Takes branch `b` back to where it was before `u`, in its checkout when it has one.
+    async fn move_back(&self, p: &Project, git: &Git, u: &Undo, b: &UndoBranch, out: &mut Undone) -> Result<()> {
+        let UndoBranch { name, before: Some(before), after: Some(after), .. } = b else {
+            return Err(Error::Invalid(msg!("That can no longer be undone.")));
+        };
+        self.refuse_locked(&p.id, name)?;
+        let moved = || Error::Invalid(msg!("{branch} has moved since: undoing would lose its new commits.", branch = name));
+        let local = format!("refs/heads/{name}");
+        if git.ref_tips(&[&local], None).await?.get(&local) != Some(after) {
+            return Err(moved());
+        }
+        // Its folder deleted outside git, it is checked out nowhere.
+        let Some(dir) = self.checkout_dir(p, name).await?.filter(|d| d.is_dir()) else {
+            let (wip, how) = match &u.wip {
+                Some(wip) => (Some(wip.clone()), "dropped by a reset, then undone"),
+                None if u.kind == UndoKind::Amend => (git.stash_between(before, after).await?, "put in the last commit, then undone"),
+                None => (None, ""),
+            };
+            git.update_ref_from(&local, before, after).await.map_err(|_| moved())?;
+            // Nowhere to put these changes back.
+            if let Some(wip) = wip {
+                git.stash_store(&wip, name, how).await?;
+                out.stashed = true;
+            }
+            return Ok(());
+        };
+        Self::refuse_mid_run(self.rebasing_in(&dir))?;
+        let g = self.git_at(&dir);
+        refuse_unsettled(&g, name).await?;
+        let in_the_way = || Error::Invalid(msg!("Uncommitted changes are in the way: stash them first, then undo."));
+        // The ones it dropped go back onto the files they came from. Submodules stay out: a reset leaves them alone.
+        if u.wip.is_some() && !g.run(&["status", "--porcelain", "--untracked-files=no", "--ignore-submodules=all"]).await?.is_empty() {
+            return Err(in_the_way());
+        }
+        // Git writes over an ignored file without a word.
+        let over = if u.mode == "keep" { g.written_over(after, before).await? } else { Vec::new() };
+        if !over.is_empty() {
+            // A folder git ignores can hold thousands.
+            let files = over.iter().take(5).map(String::as_str).collect::<Vec<_>>().join(", ") + if over.len() > 5 { "…" } else { "" };
+            return Err(Error::Invalid(msg!("Undoing would overwrite untracked files: {files}. Move them away first, then undo.", files)));
+        }
+        // What was staged since, which a reset takes out of the index.
+        let staged = if u.mode == "soft" { String::new() } else { g.staged_beside(before, after).await? };
+        g.reset(before, &u.mode).await.map_err(|e| match &e {
+            Error::Git { stderr, .. } if stderr.contains("would be overwritten") || stderr.contains("not uptodate") => in_the_way(),
+            _ => e,
+        })?;
+        if let Err(e) = g.stage_again(&staged).await {
+            crate::log::error(format!("{name} is back, but what was staged there is not staged any more: {e}"));
+        }
+        if let Some(wip) = &u.wip {
+            let clash = !g.written_over(before, wip).await?.is_empty();
+            if clash || g.run(&["stash", "apply", "--index", "--quiet", wip]).await.is_err() {
+                g.stash_store(wip, name, "dropped by a reset, then undone").await?;
+                out.stashed = true;
+            }
+        }
+        Ok(())
+    }
+
+    /// Rewrites `branch`'s last commit, `sha` as the user saw it, with `message`. `staged`: what is staged goes in it too,
+    /// else it stays staged.
+    pub async fn amend_commit(&self, project_id: &str, branch: &str, sha: &str, message: &str, staged: bool) -> Result<Amended> {
+        let p = self.store.project(project_id)?;
+        let git = self.require_checkout(&p, branch).await?;
+        refuse_in_progress(&git, git.cwd(), branch).await?;
+        if message.trim().is_empty() {
+            return Err(Error::Invalid(msg!("Write a commit message first")));
+        }
+        let sha = check_sha(sha)?;
+        let pushed = git.is_ancestor(sha, &format!("refs/remotes/origin/{branch}")).await?;
+        if pushed && self.protected_branches(project_id, false).await.iter().any(|b| b == branch) {
+            return Err(Error::Invalid(msg!("{branch} is protected on the git host: a commit already there can't change.", branch)));
+        }
+        if staged {
+            let marked = Self::staged_with_markers(&git).await?;
+            if !marked.is_empty() {
+                return Err(Error::Invalid(msg!("Conflict markers are still in {marked}: resolve them before committing.", marked = marked.join(", "))));
+            }
+        }
+        let mut args = vec!["commit", "--amend", "-m", message];
+        // With no path: only the message.
+        args.extend((!staged).then_some("--only"));
+        // The changes staged can take out all it did.
+        args.push("--allow-empty");
+        // Last, right before it is rewritten: one an agent makes meanwhile is not taken for it.
+        if git.rev_parse("HEAD").await? != sha {
+            return Err(Error::Invalid(msg!("{branch} has a newer commit since: look at it again.", branch)));
+        }
+        git.run(&args).await?;
+        let after = git.rev_parse("HEAD").await?;
+        let undo = self.keep_undo(&git, &p, Undo { mode: "soft".into(), ..Undo::moved(UndoKind::Amend, branch, sha, Some(&after)) }).await;
+        self.changed(project_id);
+        Ok(Amended { sha: after, force_push_to: if pushed { Self::force_push_to(&git, branch).await? } else { None }, undo })
     }
 
     /// Merge a branch into its base (its release, else its parent). Works whether or not
@@ -6934,7 +7734,7 @@ impl Gitnetix {
         // Caught up with origin first, so the merge lands on top of origin's commits and the push goes through.
         // shortcut: when `branch` was started from commits of `into` never pushed, rebasing them here duplicates them in the history.
         if git.upstream(&into).await.ok().flatten().is_some() {
-            if let Err(e) = self.pull_branch(project_id, &into, None).await {
+            if let Err(e) = self.pull_branch(project_id, &into, None, false).await {
                 crate::log::info(format!("Merging into {into} as it is: updating it from origin failed: {e}"));
             }
         }
@@ -7049,7 +7849,7 @@ impl Gitnetix {
             vars.push(("INTO", into.clone()));
             hooks::spawn(&p, "branchMerged", &top_path(&p), vec![vars]);
         }
-        Ok(MergeResult { into, sha, already_merged, deleted, delete_error, switched, stayed, pushed, push_error, retagged, tag_error })
+        Ok(MergeResult { into, sha, already_merged, deleted, delete_error, switched, stayed, pushed, push_error, retagged, tag_error, conflicts: Vec::new() })
     }
 
     /// Move release tag `tag` to `target` on origin too. A failed push puts the
@@ -7078,7 +7878,7 @@ impl Gitnetix {
         }
         if let Err(files) = git.merge_tree(into, from).await? {
             if !self.resolves_conflicts(p) {
-                return Err(Error::Invalid(msg!("Merging {from} into {into} conflicts in {files}. Rebase onto the base and resolve first.", from, into, files = files.join(", "))));
+                return Err(merge_conflicts(from, into, &files, "".into()));
             }
         }
         if let Some(dir) = self.checkout_dir(p, into).await? {
@@ -7198,32 +7998,39 @@ impl Gitnetix {
         if g.rebase_from(into, cut).await? {
             return Ok(());
         }
-        self.resolve_or_abort(p, g, "rebase", from, into, |r| format!("Rebasing {from} onto {into} stopped on conflicts.{} Rebase it by hand and resolve first.", r.why())).await
+        self.resolve_or_abort(p, g, "rebase", from, into, |r| Error::OnConflicts(msg!("Rebasing {from} onto {into} stopped on conflicts in {files}.{why} Rebase it by hand and resolve first.", from, into, files = r.left.join(", ")).with("why", r.why()))).await
     }
 
     /// Merge commit of `from` in `g`'s checkout of `into`, AI resolving the conflicts.
     /// When they can't be, the merge is aborted. Returns the merge commit.
     async fn merge_resolving(&self, p: &Project, g: &Git, from: &str, into: &str, message: &str) -> Result<String> {
         if !g.merge_start(from, message).await? {
-            self.resolve_or_abort(p, g, "merge", from, into, |r| format!("Merging {from} into {into} conflicts in {}.{} Rebase onto the base and resolve first.", r.left.join(", "), r.why())).await?;
+            self.resolve_or_abort(p, g, "merge", from, into, |r| merge_conflicts(from, into, &r.left, r.why())).await?;
         }
         g.rev_parse("HEAD").await
     }
 
     /// Bring a branch up to date with its base by merging the base into it
-    /// (no history rewrite: right for shared release and dev branches).
-    pub async fn sync_branch(&self, project_id: &str, branch: &str) -> Result<MergeResult> {
+    /// (no history rewrite: right for shared release and dev branches). `by_hand`: conflicts stay in its checkout, for
+    /// the user to resolve.
+    pub async fn sync_branch(&self, project_id: &str, branch: &str, by_hand: bool) -> Result<MergeResult> {
         self.refuse_locked(project_id, branch)?;
-        let p = self.store.project(project_id)?;
+        let mut p = self.store.project(project_id)?;
+        p.merge.by_hand = by_hand;
         let git = self.git(&p);
         let default = git.default_branch().await?;
         let from = self.base_of(&p, branch, &default).await;
         if from == branch {
             return Err(Error::Invalid(msg!("{branch} has no base to update from", branch)));
         }
-        let (sha, already_merged) = self.merge_refs(&p, &from, branch).await?;
+        let checkout = if by_hand { Some(self.require_checkout(&p, branch).await?) } else { None };
+        let merged = self.merge_refs(&p, &from, branch).await;
         self.changed(project_id);
-        Ok(MergeResult { into: branch.to_string(), sha, already_merged, deleted: false, delete_error: None, switched: false, stayed: None, pushed: false, push_error: None, retagged: None, tag_error: None })
+        let ((sha, already_merged), conflicts) = match (merged, checkout) {
+            (Err(Error::OnConflicts(_)), Some(g)) => ((g.rev_parse("HEAD").await?, false), g.conflicted_files().await?),
+            (merged, _) => (merged?, Vec::new()),
+        };
+        Ok(MergeResult { into: branch.to_string(), sha, already_merged, deleted: false, delete_error: None, switched: false, stayed: None, pushed: false, push_error: None, retagged: None, tag_error: None, conflicts })
     }
 
     /// Merge commit of `from` (a local branch, or a remote-tracking one) into local branch `into`. Returns (new tip, already merged).
@@ -7238,17 +8045,18 @@ impl Gitnetix {
         if git.is_ancestor(from, into).await? {
             return Ok((git.rev_parse(into).await?, true));
         }
-        // None: conflicts, for AI to resolve in a checkout.
+        // None: conflicts, for AI or the user to resolve in a checkout.
         let tree = match git.merge_tree(into, from).await? {
             Ok(tree) => Some(tree),
-            Err(_) if self.resolves_conflicts(p) => None,
-            Err(files) => return Err(Error::Invalid(msg!("Merging {from} into {into} conflicts in {files}. Rebase onto the base and resolve first.", from, into, files = files.join(", ")))),
+            Err(_) if p.merge.by_hand || self.resolves_conflicts(p) => None,
+            Err(files) => return Err(merge_conflicts(from, into, &files, "".into())),
         };
         let message = format!("Merge branch '{from}' into {into}");
         let sha = match (self.checkout_dir(p, into).await?, tree) {
             (Some(dir), tree) => {
-                self.check_wip_clear(&dir, from, into).await?;
                 let g = self.git_at(&dir);
+                refuse_unsettled(&g, into).await?;
+                self.check_wip_clear(&dir, from, into).await?;
                 // Git won't start a merge commit over staged changes.
                 if g.has_staged().await? {
                     return Err(Error::Invalid(msg!("{into} has staged changes at {dir}. Commit or unstage them first.", into, dir = dir.display())));
@@ -8305,8 +9113,37 @@ impl Gitnetix {
         Ok((title, body))
     }
 
+    /// The title and description a pull request opens with when none is typed: AI's or, with no AI set up, its commits'
+    /// ([`plain_pr`]).
+    async fn pr_text(&self, project_id: &str, branch: &str, base: &str) -> Result<(String, String)> {
+        if self.has_ai("pr", project_id) {
+            return self.generate_pr(project_id, branch, Some(base)).await;
+        }
+        let p = self.store.project(project_id)?;
+        let git = self.git(&p);
+        let (_, base_rev, rev) = self.work_ends(&p, branch, Some(base)).await?;
+        let not_base = format!("^{base_rev}");
+        // This computer's copy of the base can be behind origin's, whose commits are no news to the pull request.
+        let not_origin = format!("^origin/{base}");
+        let mut revs = vec!["--no-merges", &rev, &not_base];
+        if git.ref_exists(&format!("refs/remotes/origin/{base}")).await? {
+            revs.push(&not_origin);
+        }
+        // shortcut: its 100 latest commits; say how many more there are if longer branches get opened this way.
+        Ok(plain_pr(branch, &git.log_revs(&revs, Some(100)).await?))
+    }
+
     /// What `branch` brings over `base` (its base by default): that base, the diff (cut to 60 000 bytes) and the commits.
     async fn branch_work(&self, p: &Project, branch: &str, base: Option<&str>) -> Result<(String, String, String)> {
+        let git = self.git(p);
+        let (base, base_rev, rev) = self.work_ends(p, branch, base).await?;
+        let diff = git.range_diff(&format!("{base_rev}...{rev}"), 60_000).await?;
+        let commits = commit_lines(&git.log(&format!("{base_rev}..{rev}"), Some(100)).await?);
+        Ok((base, diff, commits))
+    }
+
+    /// `branch`'s `base` (its own by default), then the revisions of the two to compare.
+    async fn work_ends(&self, p: &Project, branch: &str, base: Option<&str>) -> Result<(String, String, String)> {
         let git = self.git(p);
         let base = match base.filter(|b| !b.is_empty()) {
             Some(b) => b.to_string(),
@@ -8316,9 +9153,7 @@ impl Gitnetix {
         // A base picked from origin's branches may have no local copy.
         let base_ref = if base == branch || !git.ref_exists(&format!("refs/heads/{base}")).await? { format!("origin/{base}") } else { base.clone() };
         let (base_rev, rev) = tokio::join!(git.rev_of(&base_ref), git.rev_of(branch));
-        let diff = git.range_diff(&format!("{base_rev}...{rev}"), 60_000).await?;
-        let commits = commit_lines(&git.log(&format!("{base_rev}..{rev}"), Some(100)).await?);
-        Ok((base, diff, commits))
+        Ok((base, base_rev, rev))
     }
 
     /// Pushes `branch` and opens its pull request into `base` (its base by default). On GitHub, an origin the user can't
@@ -8383,7 +9218,11 @@ impl Gitnetix {
         };
         let (title, body) = match (title.filter(|s| !s.is_empty()), body) {
             (Some(t), b) => (t, b.unwrap_or_default()),
-            (None, _) => self.generate_pr(project_id, branch, Some(&base)).await?,
+            (None, _) => {
+                let (title, body) = self.pr_text(project_id, branch, &base).await?;
+                // Azure DevOps refuses a longer one, which the list of a hundred commits is.
+                (title, if matches!(gh, PrHost::Azure(_)) { first_lines(&body, 4000) } else { body })
+            }
         };
         let pr = gh.create(&head, &base, &title, &body, draft).await?;
         self.changed(project_id);
@@ -10311,6 +11150,34 @@ fn check_rev(rev: String) -> Result<String> {
     if rev.starts_with('-') { Err(Error::Invalid(msg!("not a branch: {rev}", rev = format!("{:?}", rev)))) } else { Ok(rev) }
 }
 
+/// A pull request's title and description from its `commits` (newest first), as `gh pr create --fill` writes them: the
+/// only one's message, else the branch's name and their list.
+fn plain_pr(branch: &str, commits: &[Commit]) -> (String, String) {
+    if let [c] = commits {
+        // The hosts refuse a longer title: a message with no blank line under its first line reaches that.
+        if c.subject.chars().count() <= 255 {
+            return (c.subject.clone(), c.body.trim().to_string());
+        }
+    }
+    let words = branch.replace(['-', '_'], " ");
+    // A ticket's key keeps its dash: trackers look for it.
+    let title = ticket_keys(branch, false).iter().fold(words, |t, key| t.replace(&key.replace('-', " "), key));
+    (title, commits.iter().rev().map(|c| format!("- {}", c.subject)).collect::<Vec<_>>().join("\n"))
+}
+
+/// The first lines of `text`, as many as fit in `max` characters (as .NET counts them: an emoji for two).
+fn first_lines(text: &str, max: usize) -> String {
+    let mut room = max as isize;
+    let fits = |l: &&str| {
+        room -= l.encode_utf16().count() as isize;
+        let fits = room >= 0;
+        // Its line break.
+        room -= 1;
+        fits
+    };
+    text.lines().take_while(fits).collect::<Vec<_>>().join("\n")
+}
+
 fn commit_lines(commits: &[crate::git::Commit]) -> String {
     commits
         .iter()
@@ -11637,9 +12504,96 @@ mod tests {
         }
     }
 
+    /// Without an AI, a pull request still opens: its text comes from its commits.
+    #[tokio::test]
+    async fn pull_request_text_without_ai() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (repo, other) = (tmp.path().join("repo"), tmp.path().join("other"));
+        std::fs::create_dir_all(&repo).unwrap();
+        let git = |at: &Path, args: &[&str]| assert!(std::process::Command::new("git").current_dir(at).args(["-c", "user.name=A", "-c", "user.email=a@x", "-c", "commit.gpgsign=false"]).args(args).status().unwrap().success(), "{args:?}");
+        let commit = |at: &Path, message: &str| git(at, &["commit", "-q", "--allow-empty", "-m", message]);
+        git(tmp.path(), &["init", "-q", "--bare", "-b", "main", "origin.git"]);
+        git(&repo, &["init", "-q", "-b", "main"]);
+        commit(&repo, "init");
+        git(&repo, &["remote", "add", "origin", "../origin.git"]);
+        git(&repo, &["push", "-q", "-u", "origin", "main"]);
+        git(tmp.path(), &["clone", "-q", "origin.git", "other"]);
+        commit(&other, "feat: someone else's work");
+        git(&other, &["push", "-q"]);
+        // Made from origin's main, which is ahead of the one here.
+        git(&repo, &["fetch", "-q"]);
+        git(&repo, &["switch", "-q", "-c", "feat/SHOP-12-sort-orders", "--no-track", "origin/main"]);
+        commit(&repo, "feat: sort the orders\n\nBy date, then by name.\n");
+
+        let k = Gitnetix::open(&tmp.path().join("home")).unwrap();
+        let added = crate::rpc::call(&k, "projects.add", serde_json::json!({ "paths": [repo.to_string_lossy()] })).await.unwrap();
+        let pid = added[0]["id"].as_str().unwrap().to_string();
+        // An AI with no CLI and nothing saved: as when none is set up, whatever this computer has.
+        crate::rpc::call(&k, "ai.setRoute", serde_json::json!({ "task": "pr", "provider": "mistral" })).await.unwrap();
+        assert!(!k.has_ai("pr", &pid));
+        let text = || k.pr_text(&pid, "feat/SHOP-12-sort-orders", "main");
+        assert_eq!(text().await.unwrap(), ("feat: sort the orders".into(), "By date, then by name.".into()));
+
+        // A merge of the base brings no line of its own.
+        git(&repo, &["merge", "-q", "--no-ff", "--allow-unrelated-histories", "-m", "Merge main", "main"]);
+        commit(&repo, "fix: keep the ties in order");
+        assert_eq!(text().await.unwrap(), ("feat/SHOP-12 sort orders".into(), "- feat: sort the orders\n- fix: keep the ties in order".into()));
+
+        // A first paragraph no host takes as a title.
+        git(&repo, &["switch", "-q", "-c", "fix/long_one", "--no-track", "origin/main"]);
+        commit(&repo, &"a line of a list with no blank line above it\n".repeat(9));
+        let (title, body) = k.pr_text(&pid, "fix/long_one", "main").await.unwrap();
+        assert_eq!(title, "fix/long one");
+        assert!(body.starts_with("- a line of a list"), "{body}");
+
+        crate::rpc::call(&k, "ai.saveProvider", serde_json::json!({ "id": "mistral", "method": "api" })).await.unwrap();
+        assert!(k.has_ai("pr", &pid));
+    }
+
+    #[test]
+    fn a_description_too_long_keeps_its_first_lines() {
+        let list = "- \u{1f389} one\n- two\n- three";
+        assert_eq!(first_lines(list, 100), list);
+        assert_eq!(first_lines(list, 22), list);
+        assert_eq!(first_lines(list, 21), "- \u{1f389} one\n- two");
+        // Thirteen characters here, fourteen as the host counts them.
+        assert_eq!(first_lines(list, 13), "- \u{1f389} one");
+        assert_eq!(first_lines("one line only", 5), "");
+    }
+
     #[test]
     fn squash_title_drops_dashes() {
         assert_eq!(squash_title("feat/add-login-page"), "squash | feat/add login page");
+    }
+
+    /// An undo that waits for its turn looks at the branch once its turn comes: a commit made meanwhile stays.
+    #[tokio::test]
+    async fn an_undo_sees_the_commit_that_lands_while_it_waits() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        let git = |args: &[&str]| {
+            let out = std::process::Command::new("git").current_dir(&repo).args(["-c", "user.name=A", "-c", "user.email=a@x", "-c", "commit.gpgsign=false"]).args(args).output().unwrap();
+            assert!(out.status.success(), "{args:?}");
+            String::from_utf8(out.stdout).unwrap().trim().to_string()
+        };
+        git(&["init", "-q", "-b", "main"]);
+        for message in ["one", "two"] {
+            git(&["commit", "-q", "--allow-empty", "-m", message]);
+        }
+        let k = Gitnetix::open(&tmp.path().join("home")).unwrap();
+        let added = crate::rpc::call(&k, "projects.add", serde_json::json!({ "paths": [repo.to_string_lossy()] })).await.unwrap();
+        let pid = added[0]["id"].as_str().unwrap().to_string();
+        let id = k.reset_branch(&pid, "main", &git(&["rev-parse", "main~1"]), "hard", false).await.unwrap().unwrap();
+        // Something else rewrites a checkout of the project.
+        let rewriting = k.rewriting(&pid).write_owned().await;
+        let (engine, project) = (k.clone(), pid.clone());
+        let undoing = tokio::spawn(async move { engine.undo(&project, &id).await });
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        git(&["commit", "-q", "--allow-empty", "-m", "an agent's"]);
+        drop(rewriting);
+        assert!(undoing.await.unwrap().is_err());
+        assert_eq!(git(&["log", "--format=%s"]), "an agent's\none");
     }
 
     #[tokio::test]

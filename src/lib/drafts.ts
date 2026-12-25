@@ -88,6 +88,6 @@ export function useDraft<F extends object = never>(key: string) {
     form: d.form as F | undefined,
     setText: (t: string | ((was: string) => string)) => update({ text: typeof t === "function" ? t((mem.get(key) ?? EMPTY).text) : t }),
     setFiles: (files: Attachment[]) => update({ files }),
-    setForm: (form: F | undefined) => update({ form }),
+    setForm: (form: F | undefined | ((was: F | undefined) => F | undefined)) => update({ form: typeof form === "function" ? form((mem.get(key) ?? EMPTY).form as F | undefined) : form }),
   };
 }

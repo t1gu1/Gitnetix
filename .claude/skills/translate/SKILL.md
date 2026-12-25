@@ -57,6 +57,8 @@ One form per term, used everywhere. † marks a choice a native reviewer still h
 | merge | fusionner, la fusion | mergen, der Merge | fusionar, la fusión | マージ | 合并 |
 | merge conflict | le conflit de fusion | der Merge-Konflikt | el conflicto de fusión | マージの競合 | 合并冲突 |
 | conflict | le conflit | der Konflikt | el conflicto | 競合 | 冲突 |
+| side (of a conflict) | le côté † | die Seite † | el lado † | 片側, 両側 † | 一方, 双方 † |
+| conflict marker | le marqueur de conflit | die Konfliktmarkierung | el marcador de conflicto | 競合マーカー | 冲突标记 |
 | rebase | faire un rebase, le rebase | rebasen, der Rebase | hacer rebase, el rebase | リベース | 变基 |
 | branch | la branche | der Branch, die Branches | la rama | ブランチ | 分支 |
 | stash | faire un stash, le stash, les stashs | stashen, der Stash, die Stashes | guardar en el stash, el stash | スタッシュ | 储藏 |
@@ -94,6 +96,8 @@ One form per term, used everywhere. † marks a choice a native reviewer still h
 | HEAD, detached HEAD | HEAD, HEAD détachée | HEAD, losgelöster HEAD | HEAD, HEAD desacoplada | HEAD, デタッチされた HEAD | HEAD, 分离头指针 |
 | reset | faire un reset, le reset | zurücksetzen | hacer reset | リセット | 重置 |
 | reset modes soft, mixed, hard | soft, mixed, hard | soft, mixed, hard | soft, mixed, hard | soft, mixed, hard | soft, mixed, hard |
+| undo (a deletion, a reset, a rebase) | annuler, l'annulation † | rückgängig machen, the Undo button "Rückgängig" † | deshacer † | 元に戻す † | 撤销 † |
+| edit the last commit (`git commit --amend`) | modifier le dernier commit † | den letzten Commit bearbeiten † | editar el último commit † | 最新コミットを編集 † | 编辑最新提交 † |
 | abort (a rebase, a merge) | abandonner | abbrechen | abortar | 中止 | 中止 |
 | trunk (the branch map's root) | le tronc | der Trunk | el tronco | トランク | 主干 |
 | parent branch | la branche parente | der Eltern-Branch | la rama padre | 親ブランチ | 父分支 |
@@ -180,6 +184,7 @@ One form per term, used everywhere. † marks a choice a native reviewer still h
 | step | l'étape | der Schritt | el paso | ステップ | 步 |
 | background work | le travail en arrière-plan | die Hintergrundarbeit | el trabajo en segundo plano | バックグラウンドの作業 | 后台工作 |
 | keyboard shortcut | le raccourci clavier | das Tastenkürzel | el atajo de teclado | キーボードショートカット | 键盘快捷键 |
+| Search everywhere (⌘K) | Rechercher partout † | Überall suchen † | Buscar en todas partes † | すべてを検索 † | 全局搜索 † |
 | Task routing (AI setup) | Répartition des tâches | Aufgabenzuweisung | Asignación de tareas | タスクの割り当て | 任务分配 |
 | Logs (the page) | Journaux | Logs | Registros | ログ | 日志 |
 | plan (Free, Pro, Team) | l'offre : Gratuite, Pro, Team | der Tarif: Kostenlos, Pro, Team | el plan: Gratis, Pro, Team | プラン: 無料, Pro, Team | 套餐：免费、Pro、Team |

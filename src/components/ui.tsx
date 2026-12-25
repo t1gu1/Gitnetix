@@ -9,7 +9,7 @@ import { Picture, PictureSource } from "./Picture";
 import { isPageRoute } from "./TopBar";
 import { useTokens } from "../lib/highlight";
 import { comboOf, composing, MAC, useKeys } from "../lib/keys";
-import { copyToClipboard } from "../lib/toast";
+import { copyToClipboard, shownElsewhere } from "../lib/toast";
 import { useNav } from "../lib/nav";
 import { trackDialog } from "../lib/usage";
 import { locale, NAMES, t, tn, useLang } from "../i18n";
@@ -314,9 +314,10 @@ export function Busy({ on, children }: { on: boolean; children: ReactNode }) {
 }
 
 export function ErrorBox({ error }: { error: unknown }) {
-  if (!error) return null;
-  const msg = error instanceof Error ? error.message : String(error);
-  return <div className="err-box">{msg}</div>;
+  const msg = !error ? "" : error instanceof Error ? error.message : String(error);
+  // The action that failed left it in a toast too, which would outlive the dialog.
+  useEffect(() => shownElsewhere(msg), [msg, error]);
+  return error ? <div className="err-box">{msg}</div> : null;
 }
 
 /** Calls `open` on the find shortcut (Ctrl+F, Cmd+F on macOS), outside a terminal (its Ctrl+F is the shell's) and with no dialog or menu up.

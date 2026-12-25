@@ -5,6 +5,7 @@ import { rpc, subscribe } from "../api/transport";
 import type { CleanupResult, GitnetixEvent } from "../api/types";
 import { tn } from "../i18n";
 import { toast } from "./toast";
+import { undoAction } from "./undo";
 
 // Branch cleanups running in the background, as "<projectId> <section>". Kept outside any screen
 // so they carry on, and stay shown, while the user is on another screen or project. Each holds
@@ -60,6 +61,8 @@ export function startCleanup({ projectId, projectName, section, branches, force,
               ? tn(deleted, "Deleted {n} release branch in {project}", "Deleted {n} release branches in {project}", { project })
               : tn(deleted, "Deleted {n} branch in {project}", "Deleted {n} branches in {project}", { project }),
           "ok",
+          undefined,
+          { action: undoAction(projectId, r.undo) },
         );
       const kept = r.skipped.length;
       if (kept) toast(tn(kept, "Kept {n} in {project}: {reasons}", "Kept {n} in {project}: {reasons}", { project, reasons: r.skipped.map((s) => `${s.branch} (${s.reason})`).join("; ") }), "error");

@@ -20,6 +20,8 @@ import type {
   LogEntry,
   MapCommits,
   Config,
+  ConflictFile,
+  Conflicts,
   FileChange,
   FileCommit,
   Hunk,
@@ -45,6 +47,7 @@ import type {
   TicketComment,
   TicketFile,
   TicketFields,
+  Undoable,
   WeeklyReport,
   WorktreeView,
 } from "./types";
@@ -58,7 +61,8 @@ import { DEFAULT_TYPES } from "../lib/kinds";
 import { dictationModel } from "../lib/dictation";
 import { readNotify } from "../lib/news";
 import { heard } from "../lib/rebaseRuns";
-import { sayIn, toast } from "../lib/toast";
+import { forget, sayIn, toast, type ToastAction } from "../lib/toast";
+import { undoAction } from "../lib/undo";
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -168,9 +172,11 @@ export function useEngineEvents() {
             qc.invalidateQueries({ queryKey: ["files", e.projectId] });
             qc.invalidateQueries({ queryKey: ["diff", e.projectId] });
             qc.invalidateQueries({ queryKey: ["blobs", e.projectId] });
+            qc.invalidateQueries({ queryKey: ["conflicts", e.projectId] });
             qc.invalidateQueries({ queryKey: ["commits", e.projectId] });
             qc.invalidateQueries({ queryKey: ["blame", e.projectId] });
             qc.invalidateQueries({ queryKey: ["fileHistory", e.projectId] });
+            qc.invalidateQueries({ queryKey: ["undo", e.projectId] });
             qc.invalidateQueries({ queryKey: ["worktrees"] });
             qc.invalidateQueries({ queryKey: ["projects"] });
             qc.invalidateQueries({ queryKey: ["submodules", e.projectId] });
@@ -186,7 +192,7 @@ export function useEngineEvents() {
                 predicate: (q) => q.queryKey[3] === "wip" && !q.queryKey[commit] && !q.queryKey[stash],
               });
             }
-            qc.invalidateQueries({ queryKey: e.branch ? ["submoduleFiles", e.projectId, e.branch] : ["submoduleFiles", e.projectId] });
+            for (const kind of ["submoduleFiles", "conflicts"]) qc.invalidateQueries({ queryKey: e.branch ? [kind, e.projectId, e.branch] : [kind, e.projectId] });
             break;
           case "rebaseRun":
             heard(e.run);
@@ -500,6 +506,10 @@ export function useTagV(projectId?: string) {
   };
 }
 
+/** What `undo.run` can take back in the project, newest first. */
+export const useUndoables = (projectId?: string) =>
+  useQuery({ queryKey: ["undo", projectId], queryFn: () => rpc<Undoable[]>("undo.list", { projectId }), enabled: !!projectId, staleTime: 0 });
+
 /** `commit` lists that commit's files instead of the branch's, `stash` that stash's. */
 export const useFiles = (projectId?: string, branch?: string, mode = "branch", commit?: string, stash?: string) =>
   useQuery({
@@ -530,6 +540,20 @@ export const useDiff = (projectId?: string, branch?: string, mode = "branch", pa
         ? rpc<Hunk[]>("stashes.diff", { projectId, sha: stash, path, full })
         : rpc<Hunk[]>("workspace.diff", { projectId, branch, mode, path, staged, commit, full, from }),
     enabled: !!projectId && (!!branch || !!stash) && !!path,
+  });
+
+/** What `branch`'s checkout has in conflict, and the files resolved since that can go back to it. */
+export const conflictsQuery = (projectId?: string, branch?: string) => ({
+  queryKey: ["conflicts", projectId, branch],
+  queryFn: () => rpc<Conflicts>("conflicts.list", { projectId, branch }),
+});
+export const useConflicts = (projectId?: string, branch?: string) => useQuery({ ...conflictsQuery(projectId, branch), enabled: !!projectId && !!branch });
+
+/** Conflicted file `path`, to resolve by hand; null once it is no longer in conflict. */
+export const useConflict = (projectId: string, branch: string, path: string) =>
+  useQuery({
+    queryKey: ["conflicts", projectId, branch, path],
+    queryFn: () => rpc<ConflictFile | null>("conflicts.get", { projectId, branch, path }),
   });
 
 /** Both versions of one file (image previews), picked like `useDiff`. */
@@ -1044,11 +1068,13 @@ export function usePendingMerges(projectId: string, into: string): string[] {
   return vars.flatMap((v) => (v?.projectId === projectId && v.branch && (!v.into || v.into === into) ? [v.branch] : []));
 }
 
+/** Names an action on a branch, a file or an agent, for the error it leaves: run again, that error goes. */
+const tried = (method: string, v: Record<string, unknown>) => [method, v.projectId, v.branch, v.path, v.id].join(" ");
+
 /**
  * Fire an RPC from a button: shows errors as toasts and refreshes the
  * given query keys afterwards.
  */
-
 export function useAction<T = unknown, V extends Record<string, unknown> = Record<string, unknown>>(
   method: string,
   opts: {
@@ -1056,8 +1082,8 @@ export function useAction<T = unknown, V extends Record<string, unknown> = Recor
     success?: string | ((r: T, vars: V) => string | undefined);
     /** Updates the cache with what is already known, so it shows before the invalidated queries come back. */
     patch?: (qc: QueryClient, vars: V, r: T) => void;
-    /** Handles an error itself (returns true): no toast then. */
-    onError?: (e: Error, vars: V) => boolean;
+    /** Handles an error itself (returns true): no toast then. Or gives its toast a button. */
+    onError?: (e: Error, vars: V) => boolean | ToastAction | undefined;
   } = {},
 ) {
   const qc = useQueryClient();
@@ -1067,17 +1093,23 @@ export function useAction<T = unknown, V extends Record<string, unknown> = Recor
     // Keyed by method so other screens can tell it is running (e.g. a push started from the commit box).
     mutationKey: [method],
     mutationFn: (vars) => rpc<T>(method, vars),
+    onMutate: (vars) => forget(tried(method, vars)),
     onSuccess: async (r, vars) => {
       const { patch } = opts;
       if (patch) await settle(qc, opts.invalidate ?? [], () => patch(qc, vars, r));
       for (const k of opts.invalidate ?? []) qc.invalidateQueries({ queryKey: k });
       const msg = typeof opts.success === "function" ? opts.success(r, vars) : opts.success;
-      if (msg) toast(msg, "ok");
+      // What it did can be taken back: the engine answers how.
+      if (msg) toast(msg, "ok", undefined, { action: undoAction(String(vars.projectId), (r as { undo?: string | null } | null)?.undo) });
     },
     // A host asking git for a login: the user gives one, then this runs again. Asked before the caller's own handling.
     // GitHub refusing a push to someone else's project: the user can push it to their fork instead.
     // The account's 5 computers on the relay: the user removes one, then this runs again.
-    onError: (e, vars) => askGitLogin(e, () => mutate(vars, started.current.get(vars))) || askRoom(e, () => mutate(vars, started.current.get(vars))) || askFork(e, vars) || opts.onError?.(e, vars) || toast(e.message, "error"),
+    onError: (e, vars) => {
+      if (askGitLogin(e, () => mutate(vars, started.current.get(vars))) || askRoom(e, () => mutate(vars, started.current.get(vars))) || askFork(e, vars)) return;
+      const own = opts.onError?.(e, vars);
+      if (own !== true) toast(e.message, "error", undefined, { action: own || undefined, of: tried(method, vars) });
+    },
   });
   const mutate = useCallback(
     (vars: V, o?: MutateOptions<T, Error, V>) => {

@@ -4,6 +4,7 @@ import { useEffect, useMemo } from "react";
 import { useConfig, useProjects, useReorderProjects } from "../api/hooks";
 import { t } from "../i18n";
 import { PAGES, useNav } from "./nav";
+import { openSearch } from "./search";
 import { saveView } from "./stored";
 
 // The app's keyboard shortcuts, listed and changed in Settings › Shortcuts. Each is saved on its own and stays empty until
@@ -38,6 +39,7 @@ export const SHORTCUTS: Shortcut[] = [
   { id: "worktrees", group: "Projects", get label() { return t("Worktrees & agents"); }, get hint() { return t("Again to go back to the project"); }, keys: "Ctrl+KeyW" },
   ...PAGES.map((p, i) => ({ id: p.route.name, group: "Pages", get label() { return p.label; }, keys: mod(`Digit${i + 1}`) })),
   { id: "newBranch", group: "Actions", get label() { return t("New branch"); }, keys: mod("KeyN") },
+  { id: "search", group: "Actions", get label() { return t("Search everywhere"); }, get hint() { return t("Branches, files and actions, from any page"); }, keys: mod("KeyK") },
   { id: "find", group: "Actions", get label() { return t("Find"); }, get hint() { return t("In the branches, the open diff, or the agent chat when it has the focus"); }, keys: mod("KeyF") },
   { id: "dictation", group: "Actions", get label() { return t("Voice dictation"); }, get hint() { return t("Again to put the words in"); }, keys: mod("KeyD") },
   { id: "settings", group: "Actions", get label() { return t("Settings"); }, keys: mod("Comma") },
@@ -68,10 +70,16 @@ export const BUILT_IN: { label: string; hint?: string; keys: string }[] = [
 /** Dictation's keeps the name it had before this page, so keys set for it then stay. */
 const storeKey = (id: string) => (id === "dictation" ? "gnx.dictation.keys" : `gnx.keys.${id}`);
 
+/** Every shortcut's keys as set in `view`, by id. Default keys already given to another shortcut stay that one's: "" here. */
+export function keysIn(view: Record<string, string> | undefined): Record<string, string> {
+  const own = (id: string) => view?.[storeKey(id)] ?? "";
+  return Object.fromEntries(SHORTCUTS.map((s) => [s.id, own(s.id) || (SHORTCUTS.some((x) => x.id !== s.id && own(x.id) === s.keys) ? "" : s.keys)]));
+}
+
 /** Every shortcut's keys as set now, by id. */
 export function useKeys() {
   const view = useConfig().data?.ui.view;
-  return useMemo<Record<string, string>>(() => Object.fromEntries(SHORTCUTS.map((s) => [s.id, view?.[storeKey(s.id)] || s.keys])), [view]);
+  return useMemo(() => keysIn(view), [view]);
 }
 
 /** Saves a shortcut's keys; its default (or "") saves as empty, to follow the default of whichever computer opens it. */
@@ -126,10 +134,16 @@ export function keyCaps(keys: string) {
 /** How a shortcut reads on this computer: ⌘D on macOS, Ctrl+D elsewhere. */
 export const showKeys = (keys: string) => keyCaps(keys).join(MAC ? "" : "+");
 
+/** `tip`, which ends on a shortcut in brackets, without them when there is none: another one took its keys. */
+export const keyTip = (tip: string) => tip.replace(/\s*[(（][)）]/, "");
+
+/** What a shortcut doesn't work over, when it isn't any dialog or menu: the search opens from the settings too. */
+const OVER: Record<string, string> = { search: "[role=dialog]:not(.menu-panel), [role=menu]" };
+
 /** Keys that move the caret or edit text. */
 const EDITING = /^(Arrow|Home|End|Page|Backspace|Delete|Enter|Tab|Space)/;
 
-/** The shortcuts that move around the app: projects, worktrees, pages, new branch, settings. Find, dictation and zoom have their own. */
+/** The shortcuts that move around the app: projects, worktrees, pages, new branch, search, settings. Find, dictation and zoom have their own. */
 export function useAppKeys() {
   const nav = useNav();
   const projects = useProjects().data;
@@ -147,6 +161,7 @@ export function useAppKeys() {
     const actions: Record<string, () => void> = {
       nextProject: () => step(1),
       prevProject: () => step(-1),
+      search: () => openSearch(),
       settings: () => nav.go({ name: "menu" }),
       shortcuts: () => nav.go({ name: "menu", section: "shortcuts" }),
     };
@@ -172,7 +187,7 @@ export function useAppKeys() {
       const id = c && Object.keys(actions).find((a) => keys[a] === c);
       if (!id) return;
       const at = e.target as Element;
-      if (at.closest?.("[data-keys-input]") || document.querySelector("[role=dialog], [role=menu]")) return;
+      if (at.closest?.("[data-keys-input]") || document.querySelector(OVER[id] ?? "[role=dialog], [role=menu]")) return;
       // Left to a text box or a terminal (its focus is a textarea) for the keys that move the caret, so Ctrl+→ jumps a word there
       // instead of changing project; and to a terminal for Ctrl or Alt with a letter (Ctrl+W deletes a word there).
       if (at.closest?.("input, textarea, select, [contenteditable]") && EDITING.test(e.code)) return;

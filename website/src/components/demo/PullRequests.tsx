@@ -524,7 +524,7 @@ function Detail({ p, set }: { p: Pr; set: (f: (p: Pr) => Pr) => void }) {
         >
           <p style={{ margin: 0, lineHeight: 1.55 }}>
             {deleteBranch ? (
-              tx("Abandons the pull request on {host} and deletes {branch} here and on origin, with its worktree. Commits not merged elsewhere are lost.", { host: HOST, branch: <span className="mono">{p.head}</span> })
+              tx("Abandons the pull request on {host} and deletes {branch} here and on origin, with its worktree. You can undo the deletion for 30 days.", { host: HOST, branch: <span className="mono">{p.head}</span> })
             ) : (
               tx("Abandons the pull request on {host}. The branch {branch} and its commits stay, and you can reopen it later.", { host: HOST, branch: <span className="mono">{p.head}</span> })
             )}

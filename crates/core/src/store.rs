@@ -212,13 +212,16 @@ pub struct MergePrefs {
     pub push: bool,
     /// Let AI resolve the conflicts a merge, rebase, cherry-pick, revert or stash runs into, and carry on.
     pub resolve_conflicts: bool,
+    /// For one call, never saved: what runs into conflicts stays stopped on them in the checkout, for the user to resolve.
+    #[serde(skip)]
+    pub by_hand: bool,
     #[serde(flatten)]
     pub newer: Newer,
 }
 
 impl Default for MergePrefs {
     fn default() -> Self {
-        MergePrefs { squash: false, squash_message: SquashMessage::Branch, rebase: false, delete_branch: true, push: false, resolve_conflicts: true, newer: Newer::new() }
+        MergePrefs { squash: false, squash_message: SquashMessage::Branch, rebase: false, delete_branch: true, push: false, resolve_conflicts: true, by_hand: false, newer: Newer::new() }
     }
 }
 

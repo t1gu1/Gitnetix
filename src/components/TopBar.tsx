@@ -13,10 +13,11 @@ import { currentRelay, isLocal } from "../api/transport";
 import type { ProjectSummary } from "../api/types";
 import { t, tn } from "../i18n";
 import { lastWorkIn } from "../lib/agentLog";
-import { showKeys, useKeys } from "../lib/keys";
+import { keyTip, showKeys, useKeys } from "../lib/keys";
 import { animates } from "../lib/motion";
 import { PAGES, useNav, type Route } from "../lib/nav";
 import { newsKey, newsPages, readSeen } from "../lib/news";
+import { openSearch } from "../lib/search";
 import { useNotify, useUnread } from "../lib/useNews";
 import { useComputerItems } from "../screens/Pair";
 import { ContextMenu } from "./ContextMenu";
@@ -272,7 +273,7 @@ export function TopBar() {
         <button
           className={`hdr-icon hide-narrow${runningAll > 0 ? " glow-working" : ""}`}
           aria-label={t("Worktrees & agents")}
-          data-tip={runningAll > 0 ? tn(runningAll, "Worktrees & agents, {n} running ({keys})", "Worktrees & agents, {n} running ({keys})", { keys: showKeys(keys.worktrees) }) : t("Worktrees & agents ({keys})", { keys: showKeys(keys.worktrees) })}
+          data-tip={keyTip(runningAll > 0 ? tn(runningAll, "Worktrees & agents, {n} running ({keys})", "Worktrees & agents, {n} running ({keys})", { keys: showKeys(keys.worktrees) }) : t("Worktrees & agents ({keys})", { keys: showKeys(keys.worktrees) }))}
           aria-current={wt ? "page" : undefined}
           onClick={() => nav.go({ name: "worktrees" })}
         >
@@ -370,11 +371,14 @@ export function TopBar() {
           </button>
         </nav>
         <div className="hdr-tools">
+          <button className="hdr-gear" aria-label={t("Search everywhere")} data-tip={keyTip(t("Search branches, files and actions ({keys})", { keys: showKeys(keys.search) }))} onClick={() => openSearch()}>
+            <Icon name="search" size={16} />
+          </button>
           {!isLocal && <ComputerButton />}
           <button
             className="hdr-gear hide-narrow"
             aria-label={newer ? t("Settings, update available") : t("Settings")}
-            data-tip={newer ? t("Settings ({keys}). Gitnetix {version} is available", { keys: showKeys(keys.settings), version: newer.version }) : t("Settings ({keys})", { keys: showKeys(keys.settings) })}
+            data-tip={keyTip(newer ? t("Settings ({keys}). Gitnetix {version} is available", { keys: showKeys(keys.settings), version: newer.version }) : t("Settings ({keys})", { keys: showKeys(keys.settings) }))}
             onClick={() => nav.go({ name: "menu" })}
           >
             <Icon name="gear" size={16} />
