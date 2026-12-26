@@ -14,6 +14,8 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+## [0.52.1] - 2026-12-26
+
 ### Added (App)
 
 - The pull requests list says what each one waits for: failing checks, changes requested, conflicts, open conversations, checks still running, an approval, or nothing once it is ready to merge. It is grouped by that: Ready to merge, Needs work, Waiting and Draft. For everyone's pull requests, GitHub and GitLab say all of it, Azure DevOps the reviews and conflicts, Bitbucket the reviews, Gitea the conflicts.
