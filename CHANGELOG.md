@@ -14,6 +14,8 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+## [0.52.2] - 2026-12-26
+
 ### Added (App)
 
 - Large text boxes have a dictation mic in a bar under the text, so it stays in reach when a dialog or a phone keyboard cuts off the box. One-line fields have no mic, but the dictation shortcut still works in them.
