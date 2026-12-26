@@ -7,9 +7,11 @@ interface Draft {
   text: string;
   files: Attachment[];
   form?: object;
+  /** How many times its text was set. */
+  edits: number;
 }
 
-const EMPTY: Draft = { text: "", files: [] };
+const EMPTY: Draft = { text: "", files: [], edits: 0 };
 // This run's drafts; each is read from disk the first time its box shows.
 const mem = new Map<string, Draft>();
 // Every box showing a draft redraws when it changes.
@@ -45,7 +47,7 @@ const PART = { text: "t", files: "f", form: "o" } as const;
 async function load(key: string): Promise<Draft> {
   const s = await store("readonly");
   const [text, files, form] = await Promise.all([read(s, `t ${key}`), read(s, `f ${key}`), read(s, `o ${key}`)]);
-  return { text: typeof text === "string" ? text : "", files: Array.isArray(files) ? files : [], form: form && typeof form === "object" ? form : undefined };
+  return { text: typeof text === "string" ? text : "", files: Array.isArray(files) ? files : [], form: form && typeof form === "object" ? form : undefined, edits: 0 };
 }
 
 // Empty text, no files or no form: nothing kept.
@@ -59,6 +61,30 @@ function save(k: string, v: unknown) {
 
 /** The draft under `key` right now, read outside a render (work ending after its dialog closed). */
 export const draftOf = (key: string): Draft | undefined => mem.get(key);
+
+/** What changes the draft under `key`, from its box or once that box is gone: work ending later writes to the draft it was
+ * started from. */
+export function draftBox<F extends object = never>(key: string) {
+  const now = () => mem.get(key) ?? EMPTY;
+  const update = (next: Partial<Omit<Draft, "edits">>) => {
+    const was = now();
+    mem.set(key, { ...was, ...next, edits: was.edits + ("text" in next ? 1 : 0) });
+    for (const p of Object.keys(next) as (keyof typeof PART)[]) if (next[p] !== was[p]) save(`${PART[p]} ${key}`, next[p]);
+    changed();
+  };
+  return {
+    setText: (t: string | ((was: string) => string)) => update({ text: typeof t === "function" ? t(now().text) : t }),
+    setFiles: (files: Attachment[]) => update({ files }),
+    setForm: (form: F | undefined | ((was: F | undefined) => F | undefined)) => update({ form: typeof form === "function" ? form(now().form as F | undefined) : form }),
+    /** Takes out what was sent, `text` with its form and `files` files, but not what was typed or attached meanwhile. */
+    sent: (text: string, files = 0) => update({ ...(now().text.trim() === text.trim() && { text: "", form: undefined }), ...(now().files.length === files && { files: [] }) }),
+    /** What puts in a text that takes a while to write, unless the box was typed in, sent or cancelled meanwhile. */
+    later: () => {
+      const { edits } = now();
+      return (text: string) => now().edits === edits && update({ text });
+    },
+  };
+}
 
 /** The draft under `key` (a project's branch, or a dialog): it stays when its box goes away, across pages, projects and restarts. */
 export function useDraft<F extends object = never>(key: string) {
@@ -76,18 +102,5 @@ export function useDraft<F extends object = never>(key: string) {
     );
   }, [key]);
   // `key` as of this render: a send finishing after a branch switch clears the branch it was sent from.
-  const update = (next: Partial<Draft>) => {
-    const was = mem.get(key) ?? EMPTY;
-    mem.set(key, { ...was, ...next });
-    for (const p of Object.keys(next) as (keyof Draft)[]) if (next[p] !== was[p]) save(`${PART[p]} ${key}`, next[p]);
-    changed();
-  };
-  return {
-    text: d.text,
-    files: d.files,
-    form: d.form as F | undefined,
-    setText: (t: string | ((was: string) => string)) => update({ text: typeof t === "function" ? t((mem.get(key) ?? EMPTY).text) : t }),
-    setFiles: (files: Attachment[]) => update({ files }),
-    setForm: (form: F | undefined | ((was: F | undefined) => F | undefined)) => update({ form: typeof form === "function" ? form((mem.get(key) ?? EMPTY).form as F | undefined) : form }),
-  };
+  return { text: d.text, files: d.files, form: d.form as F | undefined, ...draftBox<F>(key) };
 }

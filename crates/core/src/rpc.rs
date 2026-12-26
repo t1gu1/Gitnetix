@@ -175,14 +175,15 @@ pub const METHODS: &[(&str, &str, &str)] = &[
     ("templates.delete", "Delete a template", "id"),
     ("templates.setDefault", "Make a template the default for its kind", "id"),
     ("templates.preview", "Run a template on real project data", "projectId, id, language"),
-    ("prs.list", "Pull requests of the project, on origin or, once picked for a GitHub fork, on the repository it was forked from; `fork` (GitHub, null unless origin is a fork or read-only to the user): {origin, parent, canPush, to} with `to` the repository picked (null: origin)", "projectId"),
-    ("prs.get", "Pull request details, checks, reviews and conversations", "projectId, number"),
+    ("prs.list", "Pull requests of the project, every open one then the last ones closed or merged, on origin or, once picked for a GitHub fork, on the repository it was forked from; an open one's `hint` = what the host's list says of where it stands, each part left out when it doesn't say: {checks: pass|fail|run|none, review: approve|changes|none, conflict, unresolved, blocked (as in prs.get)}; `fork` (GitHub, null unless origin is a fork or read-only to the user): {origin, parent, canPush, to} with `to` the repository picked (null: origin)", "projectId"),
+    ("prs.get", "Pull request details, checks, reviews and conversations; blocked = why its host won't merge it yet, conflicts aside: behind|checks|review|threads|rules, null when it doesn't say; checksUnread = some of its checks could not be read", "projectId, number"),
     ("prs.picture", "A picture of the project's Git host that needs the sign-in (private repository, GitLab or Gitea upload, Azure DevOps attachment), as a data: URL; relative links read from the host", "projectId, url"),
     ("prs.generate", "AI title and description for a branch, from its changes against base (its base by default)", "projectId, branch, base?"),
     ("prs.create", "Push and open a PR from a branch into base (its base by default); without a title, AI writes the text or, with none set up, it comes from the commits; on GitHub, when the user can't push to origin, origin is forked to their account (or their fork reused), the branch pushed there and the PR opened on origin (`fork` true in the answer); when origin is a fork, to = owner/repo it opens on (origin or its parent)", "projectId, branch, base?, to?, draft?, title?, body?"),
     ("prs.update", "Edit PR title and description", "projectId, number, title, body"),
     ("prs.retarget", "Change the branch an open PR merges into", "projectId, number, base"),
-    ("prs.merge", "Merge a PR", "projectId, number, method?"),
+    ("prs.merge", "Merge a PR, the way method says (merge|squash|rebase) or one the repository allows; with head (its headSha from prs.get), refused when it got commits since", "projectId, number, method?, head?"),
+    ("prs.ready", "Mark a draft PR as ready for review", "projectId, number"),
     ("prs.close", "Close (abandon) a PR without merging, or reopen it; deleteBranch = also delete its branch, local and on origin, even if unmerged (undo in the answer brings it back, see undo.run)", "projectId, number, reopen?, deleteBranch? (head branch name)"),
     ("prs.review", "Submit a review", "projectId, number, vote: approve|changes|comment, body?"),
     ("prs.comment", "Comment on a PR", "projectId, number, body"),
@@ -196,7 +197,7 @@ pub const METHODS: &[(&str, &str, &str)] = &[
     ("prs.react", "Add or remove a reaction", "projectId, subjectId, content, add"),
     ("prs.draftReply", "AI-drafted reply for a thread; with draft, that started reply polished instead (editing = id of the comment it rewrites)", "projectId, number, threadId, draft?, editing?"),
     ("prs.draftReview", "AI-drafted review summary", "projectId, number"),
-    ("tickets.list", "Tickets from Jira, Trello, Asana, Linear and the GitHub issues of the project's repository, with their release; mine = only the user's Jira, Linear and GitHub tickets, sprint = only Jira tickets in an open sprint and Linear issues in an active cycle; cycles = a Linear team has cycles turned on", "projectId, mine?, sprint?"),
+    ("tickets.list", "Tickets from Jira, Trello, Asana, Linear and the GitHub issues of the project's repository, with their release; mine = only the user's (and the Trello cards and Asana tasks assigned to nobody), sprint = only Jira tickets in an open sprint and Linear issues in an active cycle; cycles = a Linear team has cycles turned on, errors = each tracker that could not be read {conn, message}, conn as its tickets have it", "projectId, mine?, sprint?"),
     ("tickets.get", "One ticket with its full description, by key or by the branch linked to it; null when none. By key, with its release and branch as tickets.list gives them", "projectId, key? | branch?"),
     ("tickets.setRelease", "Plan a ticket into a release", "projectId, key, release"),
     ("tickets.places", "Where a new ticket can go, from each tracker the project's Tickets screen shows: places [{source, conn, id, name, kinds: [{id, name}] it can be filed as (Jira issue types, GitHub issue types or labels, Linear and Trello labels), kindRequired (Jira)}] and errors (one per tracker that failed)", "projectId"),
@@ -204,7 +205,7 @@ pub const METHODS: &[(&str, &str, &str)] = &[
     ("tickets.text", "A ticket's title and description as Markdown (Jira's converted, its pictures and files as [[Picture]] and [[Files]] lines): the oldTitle and oldBody tickets.setText takes", "projectId, key"),
     ("tickets.create", "Create a ticket in a place from tickets.places, filed as one of its kinds: Jira gets the description as rich text with its checks as acceptance criteria, Trello as checklists. With branch, it becomes the branch's ticket; with study (a ticket study's session id), that session and its checkouts are deleted after. With affectsVersion (a Jira version id), the Jira ticket gets that Affects version. Returns key, id, url", "projectId, source, conn, place, kind?, title, body, affectsVersion?, branch?, study?"),
     ("tickets.study", "Start an agent that studies the code of the projects (projectId first, then projects) in throwaway checkouts of their default branch, running them when it helps, asks what is unclear, then ends its reply with a ticket about request between [[TICKET]] and [[END]] lines; the session's study holds where it goes (source, conn, place, kind) for tickets.create. With key, title and description (an existing ticket's, from tickets.text), it writes the new version of that ticket, the request optional, and the study keeps them (oldTitle, oldBody) for tickets.setText", "projectId, request, template?, projects?, source, conn, place, kind?, language?, key?, title?, description?"),
-    ("tickets.triage", "AI suggestions for unplanned tickets", "projectId"),
+    ("tickets.triage", "AI suggestions for unplanned tickets: those of keys, else all the project's", "projectId, keys?"),
     ("tickets.refine", "AI's update of a ticket from the work on its branch (branchProject: the project holding it, when another): title and description (Markdown; Jira's converted, its pictures and files as [[Picture]] and [[Files]] lines), what the ticket leaves for the developer filled in and what the branch does otherwise said, the rest kept; oldTitle and oldBody: the text it started from, for tickets.setText", "projectId, key, branch, branchProject?"),
     ("tickets.check", "AI's quick read of whether a branch meets its ticket's acceptance criteria, from the ticket and the branch's diff (nothing runs): summary, and criteria [{criterion, status: met | partial | missing | unclear, note}] in the ticket's order", "projectId, key, branch, branchProject?"),
     ("tickets.setText", "Set a ticket's title and description (Markdown; Jira keeps the blocks whose Markdown is unchanged as they were, pictures included), unless it changed since oldTitle and oldBody were read (tickets.refine and tickets.text give them). With study (a ticket study's session id), that session and its checkouts are deleted after", "projectId, key, title, body, oldTitle, oldBody, study?"),
@@ -1434,9 +1435,14 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
         "prs.merge" => {
             let pid = s(&p, "projectId")?;
             let gh = k.prs_host(&pid).await?;
-            gh.merge(u(&p, "number")?, &os(&p, "method").unwrap_or_else(|| "merge".into())).await?;
+            gh.merge(u(&p, "number")?, &os(&p, "method").unwrap_or_else(|| "merge".into()), os(&p, "head").filter(|h| !h.is_empty()).as_deref()).await?;
             // The merge happened on origin: fetch it so the branch shows merged here. The merge stands even if this fails.
             let _ = k.fetch(&pid).await;
+            ok()
+        }
+        "prs.ready" => {
+            let gh = k.prs_host(&s(&p, "projectId")?).await?;
+            gh.set_ready(u(&p, "number")?).await?;
             ok()
         }
         "prs.close" => {
@@ -1527,18 +1533,18 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
                 sources.push("github");
             }
             if sources.is_empty() {
-                return to(json!({ "sources": [], "tickets": [] }));
+                return to(json!({ "sources": [], "tickets": [], "errors": [] }));
             }
             let (mine, sprint, jira) = (b(&p, "mine"), b(&p, "sprint"), sources.contains(&"jira"));
             // Sprint is on by default: with no Jira and no Linear cycles it would hide every ticket.
-            let (cycles, tickets) = if sprint && !jira {
+            let (cycles, (tickets, errors)) = if sprint && !jira {
                 let cycles = k.linear_cycles(&pid).await;
                 (cycles, k.tickets(&pid, mine, cycles).await?)
             } else {
                 let (cycles, tickets) = tokio::join!(k.linear_cycles(&pid), k.tickets(&pid, mine, sprint));
                 (cycles, tickets?)
             };
-            to(json!({ "sources": sources, "cycles": cycles, "tickets": tickets, "syncedAt": crate::store::now() }))
+            to(json!({ "sources": sources, "cycles": cycles, "tickets": tickets, "errors": errors, "syncedAt": crate::store::now() }))
         }
         "tickets.get" => {
             let pid = s(&p, "projectId")?;
@@ -1572,7 +1578,7 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
             k.set_ticket_release(&s(&p, "projectId")?, &s(&p, "key")?, &os(&p, "release").unwrap_or_default())?;
             ok()
         }
-        "tickets.triage" => to(k.triage(&s(&p, "projectId")?).await?),
+        "tickets.triage" => to(k.triage(&s(&p, "projectId")?, &list(&p, "keys")?).await?),
         "tickets.refine" => to(k.refine_ticket(&s(&p, "projectId")?, &s(&p, "key")?, os(&p, "branchProject").as_deref(), &s(&p, "branch")?).await?),
         "tickets.check" => to(k.check_ticket(&s(&p, "projectId")?, &s(&p, "key")?, os(&p, "branchProject").as_deref(), &s(&p, "branch")?).await?),
         "tickets.setText" => {

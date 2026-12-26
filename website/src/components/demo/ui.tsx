@@ -1,8 +1,10 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import { Icon } from '../../../../src/components/Icon';
 import { t, tn } from '../../lib/t';
 import type { Branch, Commit } from '../HeroDemo';
 import type { Ai, Agents } from './agents';
+import type { Prs } from './PullRequests';
 
 /**
  * The demo's copies of src/components/ui.tsx, Avatar.tsx, ContextMenu.tsx and MenuChoice in AgentPicker.tsx:
@@ -22,6 +24,9 @@ export type Demo = {
   /** Pull requests with this one open, from a PR on the branch map; a new object each time, like `wtPick`. */
   openPr: (n: number) => void;
   prPick?: { n: number };
+  prs: Prs;
+  /** Opens a pull request from branch `from` into `to`, and shows it opening. */
+  newPr: (from: string, to: string) => void;
   /** Tickets with this one open, from a ticket key on the branch map. */
   openTicket: (key: string) => void;
   tkPick?: { key: string };
@@ -146,10 +151,10 @@ export const Busy = ({ on, children }: { on: boolean; children: ReactNode }) => 
 
 export const Empty = ({ children }: { children: ReactNode }) => <div className="empty">{children}</div>;
 
-export function EmptyState({ icon, title, children, action }: { icon: string; title: ReactNode; children?: ReactNode; action?: ReactNode }) {
+export function EmptyState({ icon, title, children, action, busy }: { icon: string; title: ReactNode; children?: ReactNode; action?: ReactNode; busy?: boolean }) {
   return (
-    <div className="empty-state">
-      <span className="empty-state-icon" aria-hidden="true"><Icon name={icon} size={22} /></span>
+    <div className="empty-state" aria-busy={busy || undefined}>
+      <span className="empty-state-icon" aria-hidden="true">{busy ? <span className="spinner" /> : <Icon name={icon} size={22} />}</span>
       <h2>{title}</h2>
       {children && <p>{children}</p>}
       {action}
@@ -157,8 +162,31 @@ export function EmptyState({ icon, title, children, action }: { icon: string; ti
   );
 }
 
+/** src/components/WriteBox.tsx without files to attach: a text growing with what is typed, its `tools`, and the button that sends it. */
+export function WriteBox({ id, label, placeholder, rows = 3, text, onText, autoFocus, tools, send, ready, onSend, onCancel }: { id: string; label: string; placeholder: string; rows?: number; text: string; onText: (s: string) => void; autoFocus?: boolean; tools?: ReactNode; send: string; ready: boolean; onSend: () => void; onCancel?: () => void }) {
+  const area = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const el = area.current!;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight + 2, 360)}px`;
+  }, [text]);
+  return (
+    <div className="tk-compose">
+      <label htmlFor={id} className="sr-only">{label}</label>
+      <textarea id={id} ref={area} rows={rows} placeholder={placeholder} value={text} autoFocus={autoFocus} onChange={(e) => onText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && ready) { e.preventDefault(); onSend(); } }} />
+      <div className="tk-compose-tools">
+        {tools}
+        <span className="write-end">
+          {onCancel && <button type="button" className="btn btn-sm btn-ghost" onClick={onCancel}>{t("Cancel")}</button>}
+          <button type="button" className="btn btn-sm btn-primary" disabled={!ready} onClick={onSend}>{send}</button>
+        </span>
+      </div>
+    </div>
+  );
+}
+
 /** Header in src/components/ui.tsx with hideWide: only on the phone, the back arrow taking a detail back to its list. */
-export function PageHead({ title, sub, onBack }: { title: string; sub?: ReactNode; onBack?: () => void }) {
+export function PageHead({ title, sub, onBack, right }: { title: string; sub?: ReactNode; onBack?: () => void; right?: ReactNode }) {
   return (
     <header className="hdr pg-head show-narrow">
       {onBack && (
@@ -175,18 +203,20 @@ export function PageHead({ title, sub, onBack }: { title: string; sub?: ReactNod
           </>
         )}
       </div>
+      {right && <div className="hdr-tools">{right}</div>}
     </header>
   );
 }
 
-/** Over the demo window rather than the whole page. */
+/** Right under the demo's window, as the app's is right under its page: over the phone's frame in the phone demo, else over the whole page (site.css). */
 export function Modal({ title, sub, onClose, children, footer, actions, width }: { title: ReactNode; sub?: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; actions?: ReactNode; width?: number }) {
+  const { root } = useDemo();
   useEffect(() => {
     const k = (e: globalThis.KeyboardEvent) => e.key === 'Escape' && onClose();
     addEventListener('keydown', k);
     return () => removeEventListener('keydown', k);
   }, [onClose]);
-  return (
+  return createPortal(
     <div className="modal-scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal" role="dialog" aria-modal="true" style={width ? { width } : undefined}>
         <div className="modal-head">
@@ -202,7 +232,8 @@ export function Modal({ title, sub, onClose, children, footer, actions, width }:
         <div className="modal-body">{children}</div>
         {footer && <div className="modal-foot"><div className="modal-btns">{footer}</div></div>}
       </div>
-    </div>
+    </div>,
+    root.current!,
   );
 }
 
@@ -282,8 +313,8 @@ export function useMenu() {
   return { at, toggle, close: () => setAt(null) };
 }
 
-/** A button opening its options as a menu; `select menu-select` styles it as a form field. */
-export function Choice({ label, value, options, onChange, className = 'picker-act', id, style, lead }: { label: string; value: string; options: { value: string; label: string; lead?: ReactNode }[]; onChange: (v: string) => void; className?: string; id?: string; style?: CSSProperties; lead?: ReactNode }) {
+/** A button opening its options as a menu; `select menu-select` styles it as a form field. `lead`: a mark before the label, `mark`: one after it, `hint`: a word at an option's end. */
+export function Choice({ label, value, options, onChange, className = 'picker-act', id, style, lead, mark }: { label: string; value: string; options: { value: string; label: string; hint?: string; lead?: ReactNode }[]; onChange: (v: string) => void; className?: string; id?: string; style?: CSSProperties; lead?: ReactNode; mark?: ReactNode }) {
   const m = useMenu();
   return (
     <>
@@ -291,10 +322,11 @@ export function Choice({ label, value, options, onChange, className = 'picker-ac
         <span className="menu-lead">
           {lead}
           <span className="ellipsis">{options.find((o) => o.value === value)?.label ?? (value || label)}</span>
+          {mark}
         </span>
         <Icon name="chevronDown" size={10} />
       </button>
-      {m.at && <Menu {...m.at} label={label} onClose={m.close} items={options.map((o) => ({ id: o.value || 'default', label: o.lead ? <span className="menu-lead">{o.lead}{o.label}</span> : o.label, icon: null, hint: o.value === value && <Icon name="check" size={13} />, run: () => onChange(o.value) }))} />}
+      {m.at && <Menu {...m.at} label={label} onClose={m.close} items={options.map((o) => ({ id: o.value || 'default', label: o.lead ? <span className="menu-lead">{o.lead}{o.label}</span> : o.label, icon: null, hint: o.value === value ? <Icon name="check" size={13} /> : o.hint, run: () => onChange(o.value) }))} />}
     </>
   );
 }

@@ -8,7 +8,7 @@ import { createPortal } from "react-dom";
  *   data-tip-strong="Text"     bold text shown after data-tip
  *   data-tip-overflow          only shows when the element, or an .ellipsis inside it, is truncated (text = data-tip or its own text)
  *   title="Text"               native titles are upgraded to this bubble
- *   aria-label on a button     shown for icon-only buttons (no visible text)
+ *   aria-label on a button     shown for icon-only buttons (no visible text, or its label hidden for lack of room)
  *   class="ellipsis"           shows its full text when it is cut off
  *
  * data-tip-place="bottom" prefers below; default is above, flipping when there is no room.
@@ -37,7 +37,7 @@ function resolve(start: Element | null): Tip | null {
     }
     const text = el.dataset.tip || el.getAttribute("title") || el.dataset.tipTitle;
     if (text) return { el, text, strong: el.dataset.tipStrong, place };
-    if (el.matches("button, [role=button], a") && el.getAttribute("aria-label") && !el.textContent?.trim()) {
+    if (el.matches("button, [role=button], a") && el.getAttribute("aria-label") && !el.innerText.trim()) {
       return { el, text: el.getAttribute("aria-label")!, place };
     }
     // Inside a data-tip-overflow, the outer tip has the whole value (a parent's key and title, not the title alone).

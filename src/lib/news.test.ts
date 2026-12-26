@@ -3,7 +3,7 @@
 import { expect, test } from "bun:test";
 
 import type { PrDetail, PrSummary, Ticket } from "../api/types";
-import { NONE as none, NOTIFY, opened, parseSeen, prOthersCommentAt, sameTickets, step, stringifySeen } from "./news";
+import { NONE as none, NOTIFY, opened, parseSeen, prOthersCommentAt, readyNow, sameTickets, step, stringifySeen } from "./news";
 
 const pr = (number: number, more: Partial<PrSummary> = {}) => ({ number, title: `PR ${number}`, state: "open", mine: false, ...more }) as PrSummary;
 const ticket = (key: string, more: Partial<Ticket> = {}) => ({ key, title: `Ticket ${key}`, ...more }) as Ticket;
@@ -25,6 +25,18 @@ test("a new pull request by someone else is news, the user's own and old ones ar
   expect(step(seen, { prs: [pr(9), pr(8, { mine: true })], filter: f }).news).toEqual([]);
 });
 
+test("another repository's pull requests are taken in without news", () => {
+  // A fork, then its parent, thousands of numbers ahead.
+  const was = { ...none, pr: 7, ready: [5], prComments: { 5: "" }, repo: "github:me/web", unread: { prs: [7], tickets: ["A-1"] } };
+  const mine = pr(5, { mine: true });
+  const { seen, news } = step(was, { prs: [pr(4200), pr(4100), mine], ready: [mine], talk: [{ pr: mine, at: "2026-12-07T09:00:00Z" }], repo: "github:acme/web", filter: f });
+  expect(news).toEqual([]);
+  expect(seen).toMatchObject({ pr: 4200, ready: [5], repo: "github:acme/web", unread: { prs: [], tickets: ["A-1"] } });
+  // From then on, and one read before Gitnetix kept the repository, as usual.
+  expect(step(seen, { prs: [pr(4201), pr(4200)], repo: "github:acme/web", filter: f }).news).toHaveLength(1);
+  expect(step({ ...was, repo: undefined }, { prs: [pr(8)], repo: "github:me/web", filter: f }).news).toHaveLength(1);
+});
+
 test("several at once make one line", () => {
   const { news } = step({ ...none, pr: 1 }, { prs: [pr(2), pr(3)], filter: f });
   expect(news).toEqual([{ page: "prs", title: "2 new pull requests" }]);
@@ -35,6 +47,24 @@ test("a pull request of the user's turning ready to merge is told once", () => {
   const first = step(was, { ready: [pr(5, { mine: true })], filter: f });
   expect(first.news).toEqual([{ page: "prs", title: "#5 PR 5 is ready to merge" }]);
   expect(step(first.seen, { ready: [pr(5, { mine: true })], filter: f }).news).toEqual([]);
+});
+
+test("one its host works out again, or that can't be read for a while, is not told as ready twice", () => {
+  const own = pr(5, { mine: true });
+  const d = (more: Partial<PrDetail> = {}) => ({ ...own, conflict: false, mergeable: true, checks: [], reviewers: [{ login: "ana", vote: "approve" }], threads: [], ...more }) as PrDetail;
+  const numbers = (ready: number[] | null, d?: PrDetail) => readyNow({ ...none, ready }, [{ pr: own, d }]).map((p) => p.number);
+  expect(numbers([], d())).toEqual([5]);
+  // The base moved: GitHub works out its conflicts again, and says neither yes nor no meanwhile.
+  expect(numbers([5], d({ mergeable: null }))).toEqual([5]);
+  expect(numbers([5], d({ checksUnread: true }))).toEqual([5]);
+  expect(numbers([5])).toEqual([5]);
+  // Never told: it waits for the answer.
+  expect(numbers([], d({ mergeable: null }))).toEqual([]);
+  expect(numbers([])).toEqual([]);
+  expect(numbers(null, d({ mergeable: null }))).toEqual([]);
+  // Really not ready any more: told again the day it is.
+  expect(numbers([5], d({ conflict: true, mergeable: false }))).toEqual([]);
+  expect(numbers([5], d({ mergeable: null, reviewers: [] }))).toEqual([]);
 });
 
 test("a new ticket is news; one back in the list or read with other filters is not", () => {
@@ -143,4 +173,34 @@ test("saved news reads back, and Gitnetix 0.42.0 finds its list of pages in it",
   expect(parseSeen(stringifySeen(was))).toEqual(was);
   // 0.42.0 calls unread.includes(page) while drawing the tabs.
   expect(JSON.parse(stringifySeen(was)).unread).toEqual(["prs"]);
+});
+
+test("a tracker that doesn't answer takes no dot nor comment date with it", () => {
+  const was = { ...none, tickets: ["A-1", "B-1"], filter: f, ticketComments: { "A-1": "", "B-1": "2026-01-01T00:00:00Z" }, unread: { prs: [], tickets: ["B-1"] } };
+  // B's tracker failed: its ticket is not gone.
+  const down = step(was, { tickets: [ticket("A-1"), ticket("A-2")], partial: true, filter: f });
+  expect(down.news).toEqual([{ page: "tickets", title: "New ticket A-2: Ticket A-2" }]);
+  expect(down.seen.unread.tickets).toEqual(["B-1", "A-2"]);
+  // Back: a comment left meanwhile is news, the ticket itself isn't.
+  const back = step(down.seen, { tickets: [ticket("A-1"), ticket("A-2"), ticket("B-1", { othersCommentAt: "2026-01-02T00:00:00Z" })], filter: f });
+  expect(back.news).toEqual([{ page: "tickets", title: "New comment on B-1: Ticket B-1" }]);
+  // Really gone this time.
+  expect(step(back.seen, { tickets: [ticket("A-1")], filter: f }).seen.unread.tickets).toEqual([]);
+});
+
+test("a first list, or one with other filters, stays quiet until every tracker answered", () => {
+  for (const was of [none, { ...none, tickets: ["A-1"], filter: "false/false" }]) {
+    const part = step(was, { tickets: [ticket("A-1")], partial: true, filter: f });
+    expect(part.news).toEqual([]);
+    // B's tracker is back with tickets never read: they were there all along.
+    const whole = step(part.seen, { tickets: [ticket("A-1"), ticket("B-1"), ticket("B-2")], filter: f });
+    expect(whole.news).toEqual([]);
+    expect(step(whole.seen, { tickets: [ticket("A-1"), ticket("B-1"), ticket("B-2"), ticket("B-3")], filter: f }).news).toHaveLength(1);
+  }
+});
+
+test("a list longer than what is kept is not told as new each time", () => {
+  const many = Array.from({ length: 800 }, (_, i) => ticket(`A-${i}`));
+  const { seen } = step(none, { tickets: many, filter: f });
+  expect(step(seen, { tickets: many, filter: f }).news).toEqual([]);
 });

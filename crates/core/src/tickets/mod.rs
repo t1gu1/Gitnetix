@@ -28,6 +28,13 @@ pub fn name(source: &str) -> &str {
     }
 }
 
+/// A connection whose tickets could not be read, by the id [`Ticket::conn`] gives it, and why.
+#[derive(Debug, Clone, Serialize)]
+pub struct Down {
+    pub conn: String,
+    pub message: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Ticket {
@@ -259,6 +266,8 @@ fn parse(status: reqwest::StatusCode, text: &str, who: &str) -> Result<Value> {
             .or(v["message"].as_str())
             .or(v["errors"][0]["message"].as_str())
             .map(String::from)
+            // Jira names the fields it refuses: {"errorMessages": [], "errors": {"summary": "You must specify a summary."}}.
+            .or_else(|| Some(crate::providers::error_words(&v["errors"])).filter(|w| !w.is_empty()))
             // Jira answers a bad token with plain text, not JSON. An HTML page, such as a proxy's 504, says no more than the status.
             .or_else(|| (!text.is_empty() && !text.starts_with('<')).then(|| text.chars().take(200).collect()));
         return Err(Error::Http(match msg {
@@ -278,24 +287,61 @@ fn parse(status: reqwest::StatusCode, text: &str, who: &str) -> Result<Value> {
 /// status category; boards with free-form columns pass "" and fall back to
 /// the name alone.
 fn status_from_name(name: &str, category: &str) -> &'static str {
+    // The tracker counts it as done, whatever the team calls it ("Merged", "Reviewed").
+    if category == "done" {
+        return "done";
+    }
     let n = name.to_lowercase();
     let has = |words: &[&str]| words.iter().any(|w| n.contains(w));
+    // Latin words from their first letter: "Emergency" has no merge in it, nor "Already" anything ready.
+    let words = || n.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty());
+    let word = |starts: &[&str]| words().any(|w| starts.iter().any(|s| w.starts_with(s)));
+    let first = |starts: &[&str]| words().next().is_some_and(|w| starts.iter().any(|s| w.starts_with(s)));
+    let started = category == "indeterminate";
     if has(&["review", "révision", "revision", "revue", "relecture", "prüfung", "revisión", "レビュー", "评审", "审核", "审查"]) {
         "review"
-    } else if has(&["ready", "merge", "prêt", "fusion", "bereit", "listo para", "lista para", "マージ", "合并", "就绪"]) {
+    // Not "To be merged" nor "Prêt à être fusionné".
+    } else if first(&["merged", "fusionné", "fusionad", "gemergt", "gemerged"]) || has(&["マージ済", "已合并"]) {
+        if started { "progress" } else { "done" }
+    } else if word(&["merg", "fusion", "gemerg"]) || has(&["マージ", "合并"]) {
         "ready"
-    } else {
-        match category {
-            "done" => "done",
-            "indeterminate" => "progress",
-            // "未完了" and "未完成", not done yet, hold the words for done.
-            _ if n.contains("未完") => "todo",
-            // "Fait" and "Erledigt", never "À faire" nor "Zu erledigen"; Jira's Spanish "Listo" is done.
-            _ if has(&["done", "termin", "fait", "complét", "fertig", "erledigt", "abgeschlossen", "hecho", "listo", "completad", "finaliz", "完了", "完成"]) => "done",
-            _ if has(&["progress", "doing", "en cours", "développ", "in arbeit", "in bearbeitung", "entwicklung", "en curso", "progreso", "en proceso", "desarroll", "進行中", "作業中", "対応中", "処理中", "開発中", "进行中", "处理中", "开发中"]) => "progress",
-            _ => "todo",
+    } else if word(&["ready", "prêt", "bereit"]) || has(&["listo para", "lista para", "就绪", "準備完了"]) {
+        // "Ready" alone, as on GitHub's boards, or "Ready for dev" is ready to be picked up; ready for the rest, to go out.
+        let alone = ["ready", "prêt", "bereit", "就绪", "已就绪", "准备就绪", "準備完了"].contains(&n.trim_matches(|c: char| !c.is_alphanumeric()));
+        let pick = word(&["dev", "cod", "work", "start", "pick", "sprint", "plan", "estimat", "refine", "groom", "design", "implement", "dév", "démarr", "commenc", "entwickl", "umsetz", "desarroll", "empez", "comenz", "inici"])
+            || has(&["not ready", "pas prêt", "nicht bereit", "開発", "着手", "开发"]);
+        match (alone || pick, started) {
+            (false, _) => "ready",
+            (true, true) => "progress",
+            (true, false) => "todo",
         }
+    } else if started {
+        "progress"
+    // "未完了" and "未完成", not done yet, hold the words for done.
+    } else if n.contains("未完") {
+        "todo"
+    // "Fait" and "Erledigt", never "À faire" nor "Zu erledigen"; Jira's Spanish "Listo" is done.
+    } else if has(&["done", "termin", "fait", "complét", "fertig", "erledigt", "abgeschlossen", "hecho", "listo", "completad", "finaliz", "完了", "完成"]) {
+        "done"
+    } else if has(&["progress", "doing", "en cours", "développ", "in arbeit", "in bearbeitung", "entwicklung", "en curso", "progreso", "en proceso", "desarroll", "進行中", "作業中", "対応中", "処理中", "開発中", "进行中", "处理中", "开发中"]) {
+        "progress"
+    } else {
+        "todo"
     }
+}
+
+/// Whether a card or task of a whole board is one of the user's: assigned to them, or to nobody yet. `me` is their id
+/// there; empty when it could not be read, which leaves them every one.
+fn takes(people: &[&str], me: &str) -> bool {
+    me.is_empty() || people.is_empty() || people.contains(&me)
+}
+
+/// `v` with the user first among the people at `path`: a ticket shows one of them, and theirs must not read as someone else's.
+fn user_first(mut v: Value, path: &str, id: &str, me: &str) -> Value {
+    if let Some(people) = v.pointer_mut(path).and_then(Value::as_array_mut) {
+        people.sort_by_key(|p| me.is_empty() || p[id] != me);
+    }
+    v
 }
 
 /// Whether a done ticket's status or resolution says it was dropped, not done ("Annulé", "Won't Do", "Duplicate").
@@ -441,6 +487,10 @@ const JIRA_CAP: usize = 1000;
 const JIRA_FIELDS: [&str; 13] = ["summary", "status", "issuetype", "assignee", "creator", "description", "comment", "project", "fixVersions", "priority", "timetracking", "parent", "labels"];
 
 pub async fn jira(conf: &JiraConf, token: &str, mine: bool, sprint: bool) -> Result<Vec<Ticket>> {
+    let (me, field) = tokio::join!(jira_me(conf, token), jira_sprint_field(conf, token));
+    let my_id = me?["accountId"].as_str().unwrap_or("").to_string();
+    // A site without Jira Software has no sprints to keep to, and refuses a search on them.
+    let sprint = sprint && !matches!(field, Ok(None));
     // The whole sprint, done tickets included, not just the user's part of it: "Assigned to me" narrows that down.
     let jql = conf.jql.clone().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| {
         if sprint {
@@ -456,9 +506,8 @@ pub async fn jira(conf: &JiraConf, token: &str, mine: bool, sprint: bool) -> Res
     if sprint {
         jql = and_jql(&jql, "sprint in openSprints()");
     }
-    let (me, sprint) = tokio::join!(jira_me(conf, token), jira_sprint_field(conf, token));
-    let my_id = me?["accountId"].as_str().unwrap_or("").to_string();
-    let fields: Vec<&str> = JIRA_FIELDS.into_iter().chain(sprint.as_deref()).collect();
+    let field = field.ok().flatten();
+    let fields: Vec<&str> = JIRA_FIELDS.into_iter().chain(field.as_deref()).collect();
     let issues = jira_search(conf, token, &jql, &fields, 100, JIRA_CAP).await?;
     Ok(issues.iter().map(|i| jira_ticket(conf, i, &my_id)).collect())
 }
@@ -518,7 +567,7 @@ fn jira_ticket(conf: &JiraConf, i: &Value, my_id: &str) -> Ticket {
         status_label: st_name.into(),
         assignee: f["assignee"]["displayName"].as_str().unwrap_or("Unassigned").into(),
         assignee_avatar: jira_avatar(&f["assignee"]),
-        mine: f["assignee"]["accountId"].as_str() == Some(my_id),
+        mine: !my_id.is_empty() && f["assignee"]["accountId"].as_str() == Some(my_id),
         description: desc.trim().into(),
         doc: f["description"].clone(),
         criteria,
@@ -541,15 +590,15 @@ fn jira_ticket(conf: &JiraConf, i: &Value, my_id: &str) -> Ticket {
 }
 
 /// The Sprint field's id ("customfield_10020") on the connection's site, None without Jira Software. Read once: it doesn't change.
-async fn jira_sprint_field(conf: &JiraConf, token: &str) -> Option<String> {
+async fn jira_sprint_field(conf: &JiraConf, token: &str) -> Result<Option<String>> {
     static IDS: std::sync::Mutex<BTreeMap<String, Option<String>>> = std::sync::Mutex::new(BTreeMap::new());
     if let Some(id) = IDS.lock().unwrap().get(&conf.id) {
-        return id.clone();
+        return Ok(id.clone());
     }
-    let res = jira_req(conf, token, reqwest::Method::GET, "/rest/api/3/field").send().await.ok()?;
-    let id = sprint_fields(&check(res, "Jira").await.ok()?).map(|(sprint, _)| sprint);
+    let res = jira_req(conf, token, reqwest::Method::GET, "/rest/api/3/field").send().await?;
+    let id = sprint_fields(&check(res, "Jira").await?).map(|(sprint, _)| sprint);
     IDS.lock().unwrap().insert(conf.id.clone(), id.clone());
-    id
+    Ok(id)
 }
 
 /// The name of the open sprint an issue is in, the active one before one to come, from whichever field holds its sprints.
@@ -562,19 +611,20 @@ fn jira_labels(fields: &Value) -> Vec<String> {
     fields["labels"].as_array().into_iter().flatten().filter_map(|l| l.as_str().map(String::from)).collect()
 }
 
-/// One Jira ticket by key, whatever its status or assignee. `mine` is left false: it would cost a `myself` call.
-/// None when Jira has no such issue: branch names hold key-like words (`fix/utf-8-…`).
+/// One Jira ticket by key, whatever its status or assignee. None when Jira has no such issue: branch names hold key-like words (`fix/utf-8-…`).
 pub async fn jira_issue(conf: &JiraConf, token: &str, key: &str) -> Result<Option<Ticket>> {
     if key.is_empty() || !key.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
         return Err(Error::Invalid(msg!("“{key}” is not a Jira key", key)));
     }
-    let sprint = jira_sprint_field(conf, token).await.map(|f| format!(",{f}")).unwrap_or_default();
+    let sprint = jira_sprint_field(conf, token).await.ok().flatten().map(|f| format!(",{f}")).unwrap_or_default();
     let path = format!("/rest/api/3/issue/{key}?fields={}{sprint}", JIRA_FIELDS.join(","));
-    let res = jira_req(conf, token, reqwest::Method::GET, &path).send().await?;
+    let (res, me) = tokio::join!(jira_req(conf, token, reqwest::Method::GET, &path).send(), jira_me(conf, token));
+    let res = res?;
     if res.status() == reqwest::StatusCode::NOT_FOUND {
         return Ok(None);
     }
-    Ok(Some(jira_ticket(conf, &check(res, "Jira").await?, "")))
+    let me = me.unwrap_or_default();
+    Ok(Some(jira_ticket(conf, &check(res, "Jira").await?, me["accountId"].as_str().unwrap_or(""))))
 }
 
 /// Where Jira lets ticket `key` go from its current status.
@@ -649,7 +699,7 @@ pub async fn jira_set_fields(conf: &JiraConf, token: &str, key: &str, edit: &Fie
         fields.insert("issuetype".into(), json!({ "id": id }));
     }
     if let Some(id) = &edit.sprint {
-        let field = jira_sprint_field(conf, token).await.ok_or_else(|| Error::Invalid(msg!("This Jira site has no sprints: they come with Jira Software")))?;
+        let field = jira_sprint_field(conf, token).await?.ok_or_else(|| Error::Invalid(msg!("This Jira site has no sprints: they come with Jira Software")))?;
         let id = if id.is_empty() { Value::Null } else { json!(id.parse::<u64>().map_err(|_| Error::Invalid(msg!("“{id}” is not a Jira sprint", id)))?) };
         fields.insert(field, id);
     }
@@ -679,7 +729,7 @@ pub async fn jira_set_text(conf: &JiraConf, token: &str, key: &str, title: &str,
 /// The open sprints of ticket `key`'s project, active ones first, then those to come: the ones its tickets are in, and
 /// the empty ones to come of the same boards when the token reaches the boards API ("Sign in with Atlassian"'s doesn't).
 pub async fn jira_sprint_choices(conf: &JiraConf, token: &str, key: &str) -> Result<Vec<Choice>> {
-    let field = jira_sprint_field(conf, token).await.ok_or_else(|| Error::Invalid(msg!("This Jira site has no sprints: they come with Jira Software")))?;
+    let field = jira_sprint_field(conf, token).await?.ok_or_else(|| Error::Invalid(msg!("This Jira site has no sprints: they come with Jira Software")))?;
     let project = key.split('-').next().unwrap_or(key);
     let jql = format!("project = \"{project}\" AND (sprint in openSprints() OR sprint in futureSprints())");
     let mut seen: BTreeMap<u64, Sprint> = BTreeMap::new();
@@ -1142,6 +1192,11 @@ pub async fn trello_token(conf: &TrelloConf) -> Result<String> {
 /// A Trello REST call: with the OAuth 2.0 token when signed in, else with the API key and its token.
 /// Both go in a header, not in the URL, which request errors quote.
 fn trello_req(conf: &TrelloConf, token: &str, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
+    // A test's server, its address in place of the key.
+    #[cfg(test)]
+    if conf.api_key.starts_with("http://127.0.0.1") {
+        return http().request(method, format!("{}{path}", conf.api_key));
+    }
     if conf.oauth {
         // The host Trello's OAuth 2.0 guide calls with the bearer token.
         http().request(method, format!("https://trello.com/1{path}")).bearer_auth(token)
@@ -1180,21 +1235,23 @@ pub async fn trello(conf: &TrelloConf, token: &str) -> Result<Vec<Ticket>> {
     if lists.is_empty() {
         lists.push((format!("/members/me/{cards}"), "Trello · My cards".into()));
     }
+    let me = trello_me(conf, token).await.unwrap_or_default();
     let mut out = Vec::new();
     let mut boards = BTreeSet::new();
     for (path, place) in lists {
         let v = check(get(path).await?, "Trello").await?;
         for c in v.as_array().into_iter().flatten().filter(|c| c["closed"] != true) {
             boards.extend(c["idBoard"].as_str().map(String::from));
-            out.push(trello_card(conf, c, &place));
+            let people: Vec<&str> = c["members"].as_array().into_iter().flatten().filter_map(|m| m["id"].as_str()).collect();
+            out.push(Ticket { mine: takes(&people, &me), ..trello_card(conf, &user_first(c.clone(), "/members", "id", &me), &place) });
         }
     }
     // When someone else last commented each card: the last 100 comments of its board. A card drops out of them only
     // for newer comments, so a date never comes back older. A request failing leaves its cards without one.
-    if let Ok(me) = trello_get(conf, token, "/members/me?fields=id").await {
+    if !me.is_empty() {
         for b in &boards {
             if let Ok(v) = trello_get(conf, token, &format!("/boards/{b}/actions?filter=commentCard&limit=100&fields=date,idMemberCreator,data&memberCreator=false")).await {
-                trello_others(&v, me["id"].as_str().unwrap_or(""), &mut out);
+                trello_others(&v, &me, &mut out);
             }
         }
     }
@@ -1217,7 +1274,8 @@ fn trello_others(actions: &Value, me: &str, out: &mut [Ticket]) {
 fn trello_card(conf: &TrelloConf, c: &Value, place: &str) -> Ticket {
     let old_key = format!("#{}", c["idShort"].as_u64().unwrap_or(0));
     let list = c["list"]["name"].as_str().unwrap_or("");
-    let status = status_from_name(list, "");
+    // A card marked complete stays in its list, whatever that one is; it no longer needs a due date for it.
+    let status = if c["dueComplete"] == true { "done" } else { status_from_name(list, "") };
     let criteria = c["checklists"]
         .as_array()
         .into_iter()
@@ -1286,7 +1344,12 @@ pub async fn trello_statuses(conf: &TrelloConf, token: &str, card: &str) -> Resu
 }
 
 pub async fn trello_set_status(conf: &TrelloConf, token: &str, card: &str, list: &str) -> Result<()> {
-    check(trello_req(conf, token, reqwest::Method::PUT, &format!("/cards/{card}?idList={list}")).send().await?, "Trello").await?;
+    let set = |what: String| async move { check(trello_req(conf, token, reqwest::Method::PUT, &format!("/cards/{card}?{what}")).send().await?, "Trello").await };
+    let c = set(format!("idList={list}")).await?;
+    // Marked complete, it would still count as done in a list where work goes on.
+    if c["dueComplete"] == true && status_from_name(trello_get(conf, token, &format!("/lists/{list}?fields=name")).await?["name"].as_str().unwrap_or(""), "") != "done" {
+        set("dueComplete=false".into()).await?;
+    }
     Ok(())
 }
 
@@ -1371,7 +1434,7 @@ pub async fn asana_me(token: &str) -> Result<Value> {
     }
     let v = check(res, "Asana").await?;
     let workspaces: Vec<Value> = v["data"]["workspaces"].as_array().into_iter().flatten().map(|w| json!({ "id": w["gid"], "name": w["name"] })).collect();
-    Ok(json!({ "user": v["data"]["name"], "workspaces": workspaces }))
+    Ok(json!({ "user": v["data"]["name"], "gid": v["data"]["gid"], "workspaces": workspaces }))
 }
 
 /// The workspace's active projects, by name, for picking one.
@@ -1395,7 +1458,7 @@ pub async fn asana_projects(token: &str, workspace: &str) -> Result<Vec<Value>> 
 
 pub async fn asana(conf: &AsanaConf, token: &str) -> Result<Vec<Ticket>> {
     let api = "https://app.asana.com/api/1.0";
-    let fields = "name,notes,completed,permalink_url,created_by.gid,assignee.name,assignee.photo.image_60x60,memberships.section.name,num_likes,custom_fields.name,custom_fields.display_value";
+    let fields = "name,notes,completed,permalink_url,created_by.gid,assignee.name,assignee.photo.image_60x60,memberships.project.gid,memberships.section.name,custom_fields.name,custom_fields.display_value";
     // Each picked project's open tasks, or the user's own in the workspace when none is picked.
     let mut urls = Vec::new();
     for p in conf.projects.iter().filter(|p| !p.is_empty()) {
@@ -1408,11 +1471,42 @@ pub async fn asana(conf: &AsanaConf, token: &str) -> Result<Vec<Ticket>> {
     }
     let mut lists = Vec::new();
     for (url, place) in urls {
-        lists.push((check(http().get(url).bearer_auth(token).send().await?, "Asana").await?, place));
+        // shortcut: stops at 1000 tasks a list, page further if a project ever has more open ones.
+        lists.push((json!({ "data": asana_tasks(&url, &[], token, 1000).await? }), place));
     }
     // Who the user is, to tell their own tasks; without it, every task arriving is news as before.
-    let me = asana_me(token).await.ok().and_then(|v| v["data"]["gid"].as_str().map(String::from)).unwrap_or_default();
+    let me = asana_me(token).await.ok().and_then(|v| v["gid"].as_str().map(String::from)).unwrap_or_default();
     Ok(asana_tickets(conf, &lists, &me))
+}
+
+/// The tasks of the list at `url`, asked with `query`, 100 at a time and about `cap` of them at most.
+async fn asana_tasks(url: &str, query: &[(&str, String)], token: &str, cap: usize) -> Result<Vec<Value>> {
+    let mut out = Vec::new();
+    let mut offset: Option<String> = None;
+    while out.len() < cap {
+        let mut req = http().get(url).query(query).query(&[("limit", "100")]).bearer_auth(token);
+        if let Some(o) = &offset {
+            req = req.query(&[("offset", o)]);
+        }
+        let mut v = check(req.send().await?, "Asana").await?;
+        out.extend(v["data"].as_array_mut().map(std::mem::take).unwrap_or_default());
+        offset = v["next_page"]["offset"].as_str().map(String::from);
+        if offset.is_none() {
+            break;
+        }
+    }
+    Ok(out)
+}
+
+/// Where task `t` sits, in the first of the picked projects that has it, else in its first project.
+fn asana_place<'a>(conf: &AsanaConf, t: &'a Value) -> &'a Value {
+    let places = || t["memberships"].as_array().into_iter().flatten();
+    conf.projects.iter().find_map(|p| places().find(|m| m["project"]["gid"] == p.as_str())).or_else(|| places().next()).unwrap_or(&Value::Null)
+}
+
+/// Its section's name, none for the one Asana names itself in a project without sections.
+fn asana_section(place: &Value) -> &str {
+    place["section"]["name"].as_str().filter(|n| !["untitled section", "(no section)"].contains(&n.to_lowercase().as_str())).unwrap_or("")
 }
 
 /// Task lists from Asana, each with the place it was read from, as tickets. A task in several of
@@ -1424,7 +1518,7 @@ fn asana_tickets(conf: &AsanaConf, lists: &[(Value, String)], me: &str) -> Vec<T
             if out.iter().any(|x| Some(x.id.as_str()) == t["gid"].as_str()) {
                 continue;
             }
-            let section = t["memberships"][0]["section"]["name"].as_str().unwrap_or("");
+            let section = asana_section(asana_place(conf, t));
             let status = if t["completed"] == true { "done" } else { status_from_name(section, "") };
             out.push(Ticket {
                 fix_versions: Vec::new(),
@@ -1434,7 +1528,7 @@ fn asana_tickets(conf: &AsanaConf, lists: &[(Value, String)], me: &str) -> Vec<T
                     .as_array()
                     .into_iter()
                     .flatten()
-                    .find(|f| f["name"].as_str().is_some_and(|n| n.to_lowercase().contains("priorit")))
+                    .find(|f| f["name"].as_str().is_some_and(|n| ["priorit", "priorid", "優先", "优先"].iter().any(|w| n.to_lowercase().contains(w))))
                     .and_then(|f| f["display_value"].as_str())
                     .unwrap_or("")
                     .into(),
@@ -1457,10 +1551,14 @@ fn asana_tickets(conf: &AsanaConf, lists: &[(Value, String)], me: &str) -> Vec<T
                 title: t["name"].as_str().unwrap_or("").into(),
                 kind: "Task".into(),
                 status: status.into(),
-                status_label: if section.is_empty() { "Open".into() } else { section.into() },
+                status_label: match section {
+                    "" if status == "done" => "Completed".into(),
+                    "" => "Open".into(),
+                    s => s.into(),
+                },
                 assignee: t["assignee"]["name"].as_str().unwrap_or("Unassigned").into(),
                 assignee_avatar: t["assignee"]["photo"]["image_60x60"].as_str().unwrap_or("").into(),
-                mine: true,
+                mine: takes(&t["assignee"]["gid"].as_str().into_iter().collect::<Vec<_>>(), me),
                 description: t["notes"].as_str().unwrap_or("").into(),
                 doc: Value::Null,
                 criteria: vec![],
@@ -1476,11 +1574,11 @@ fn asana_tickets(conf: &AsanaConf, lists: &[(Value, String)], me: &str) -> Vec<T
     out
 }
 
-/// The sections of the task's first project, the one its status is read from, and completing it.
-pub async fn asana_statuses(token: &str, task: &str) -> Result<Vec<StatusOption>> {
+/// The sections of the project the task's status is read from, and completing it.
+pub async fn asana_statuses(conf: &AsanaConf, token: &str, task: &str) -> Result<Vec<StatusOption>> {
     let t = check(http().get(format!("https://app.asana.com/api/1.0/tasks/{task}?opt_fields=memberships.project.gid")).bearer_auth(token).send().await?, "Asana").await?;
     let mut out = Vec::new();
-    if let Some(p) = t["data"]["memberships"][0]["project"]["gid"].as_str() {
+    if let Some(p) = asana_place(conf, &t["data"])["project"]["gid"].as_str() {
         let v = check(http().get(format!("https://app.asana.com/api/1.0/projects/{p}/sections?opt_fields=name")).bearer_auth(token).send().await?, "Asana").await?;
         out.extend(v["data"].as_array().into_iter().flatten().map(|s| {
             let name = s["name"].as_str().unwrap_or("");
@@ -1509,37 +1607,28 @@ pub async fn asana_done(conf: &AsanaConf, token: &str, since: DateTime<Utc>) -> 
     }
     let mut out: Vec<DoneTicket> = Vec::new();
     for (url, extra, place) in lists {
-        let mut offset: Option<String> = None;
+        let mut q: Vec<(&str, String)> = vec![("completed_since", since_s.clone()), ("opt_fields", "name,completed,completed_at,created_at,permalink_url,assignee.name".into())];
+        q.extend(extra);
         // shortcut: stops at 2000 tasks a list, page further if a busy project's weeks come out short.
-        for _ in 0..20 {
-            let mut q: Vec<(&str, String)> = vec![("completed_since", since_s.clone()), ("opt_fields", "name,completed,completed_at,created_at,permalink_url,assignee.name".into()), ("limit", "100".into())];
-            q.extend(extra.iter().cloned());
-            q.extend(offset.take().map(|o| ("offset", o)));
-            let v = check(http().get(&url).query(&q).bearer_auth(token).send().await?, "Asana").await?;
-            for t in v["data"].as_array().into_iter().flatten() {
-                let gid = t["gid"].as_str().unwrap_or("");
-                let Some(at) = jira_date(&t["completed_at"]).filter(|at| t["completed"] == true && *at >= since) else { continue };
-                if out.iter().any(|x| x.key.strip_prefix("AS-") == Some(gid)) {
-                    continue;
-                }
-                out.push(DoneTicket {
-                    key: format!("AS-{gid}"),
-                    title: t["name"].as_str().unwrap_or("").into(),
-                    url: t["permalink_url"].as_str().unwrap_or("").into(),
-                    source: "asana".into(),
-                    place: place.clone(),
-                    kind: "Task".into(),
-                    labels: Vec::new(),
-                    assignee: t["assignee"]["name"].as_str().unwrap_or("Unassigned").into(),
-                    done_at: at,
-                    created: jira_date(&t["created_at"]),
-                    points: None,
-                });
+        for t in asana_tasks(&url, &q, token, 2000).await? {
+            let gid = t["gid"].as_str().unwrap_or("");
+            let Some(at) = jira_date(&t["completed_at"]).filter(|at| t["completed"] == true && *at >= since) else { continue };
+            if out.iter().any(|x| x.key.strip_prefix("AS-") == Some(gid)) {
+                continue;
             }
-            offset = v["next_page"]["offset"].as_str().map(String::from);
-            if offset.is_none() {
-                break;
-            }
+            out.push(DoneTicket {
+                key: format!("AS-{gid}"),
+                title: t["name"].as_str().unwrap_or("").into(),
+                url: t["permalink_url"].as_str().unwrap_or("").into(),
+                source: "asana".into(),
+                place: place.clone(),
+                kind: "Task".into(),
+                labels: Vec::new(),
+                assignee: t["assignee"]["name"].as_str().unwrap_or("Unassigned").into(),
+                done_at: at,
+                created: jira_date(&t["created_at"]),
+                points: None,
+            });
         }
     }
     Ok(out)
@@ -1595,6 +1684,9 @@ pub async fn linear_me(token: &str) -> Result<Value> {
     Ok(json!({ "user": v["viewer"]["name"], "org": v["organization"]["name"], "teams": teams }))
 }
 
+/// The types of the workflow states an issue ends in.
+const LINEAR_CLOSED: [&str; 3] = ["completed", "canceled", "duplicate"];
+
 /// What a Linear issue is read with, for a `Ticket`.
 const LINEAR_FIELDS: &str = "id identifier title description url priority priorityLabel state { name type } assignee { name isMe avatarUrl } creator { isMe } comments(last: 10) { nodes { createdAt user { isMe } } } team { name } labels(first: 10) { nodes { name color } } parent { identifier title url } project { name url } cycle { number name }";
 
@@ -1627,7 +1719,7 @@ fn linear_filter(conf: &LinearConf, mut filters: Vec<Value>) -> Value {
 /// `sprint`: the issues of the teams' active cycles instead, done ones included, like a Jira sprint.
 pub async fn linear(conf: &LinearConf, token: &str, mine: bool, sprint: bool) -> Result<Vec<Ticket>> {
     let me = json!({ "assignee": { "isMe": { "eq": true } } });
-    let mut filters = vec![if sprint { json!({ "cycle": { "isActive": { "eq": true } } }) } else { json!({ "state": { "type": { "nin": ["completed", "canceled"] } } }) }];
+    let mut filters = vec![if sprint { json!({ "cycle": { "isActive": { "eq": true } } }) } else { json!({ "state": { "type": { "nin": LINEAR_CLOSED } } }) }];
     if mine {
         filters.push(me);
     } else if !sprint {
@@ -1660,7 +1752,7 @@ pub async fn linear_issue(conf: &LinearConf, token: &str, key: &str) -> Result<O
 /// Jira's status category for a Linear workflow state type, for `status_from_name`.
 fn linear_category(state_type: &str) -> &'static str {
     match state_type {
-        "completed" | "canceled" => "done",
+        t if LINEAR_CLOSED.contains(&t) => "done",
         "started" => "indeterminate",
         _ => "new",
     }
@@ -1715,7 +1807,7 @@ fn linear_labels(i: &Value) -> Vec<String> {
 /// The workflow states of the issue's team, in Linear's order.
 pub async fn linear_statuses(token: &str, issue: &str) -> Result<Vec<StatusOption>> {
     let v = linear_gql(token, "query($id: String!) { issue(id: $id) { team { states { nodes { id name type position } } } } }", json!({ "id": issue })).await?;
-    let order = ["triage", "backlog", "unstarted", "started", "completed", "canceled"];
+    let order = ["triage", "backlog", "unstarted", "started", "completed", "canceled", "duplicate"];
     let rank = |s: &Value| order.iter().position(|t| s["type"] == *t).unwrap_or(order.len());
     let mut states: Vec<&Value> = v["issue"]["team"]["states"]["nodes"].as_array().into_iter().flatten().collect();
     states.sort_by(|a, b| rank(a).cmp(&rank(b)).then(a["position"].as_f64().unwrap_or(0.0).total_cmp(&b["position"].as_f64().unwrap_or(0.0))));
@@ -1824,7 +1916,7 @@ fn linear_cycles_from(nodes: &Value) -> Vec<Choice> {
 /// The open issues of the issue's team, last updated first, it left out.
 pub async fn linear_parent_choices(token: &str, issue: &str) -> Result<Vec<Choice>> {
     // shortcut: the 250 last updated only; search Linear as the user types if a parent goes missing.
-    let q = r#"query($id: String!) { issue(id: $id) { id team { issues(first: 250, orderBy: updatedAt, filter: { state: { type: { nin: ["completed", "canceled"] } } }) { nodes { id identifier title } } } } }"#;
+    let q = r#"query($id: String!) { issue(id: $id) { id team { issues(first: 250, orderBy: updatedAt, filter: { state: { type: { nin: ["completed", "canceled", "duplicate"] } } }) { nodes { id identifier title } } } } }"#;
     let v = linear_gql(token, q, json!({ "id": issue })).await?;
     let me = &v["issue"]["id"];
     Ok(v["issue"]["team"]["issues"]["nodes"]
@@ -2018,13 +2110,15 @@ fn github_name(user: &Value) -> Option<&str> {
 /// A GitHub issue, as [`GitHub::issues`] reads them, as a ticket of `repo` (`owner/repo`). Its status is its column on
 /// a project board, else open or closed.
 pub fn github_ticket(i: &Value, repo: &str, me: &str) -> Ticket {
+    let i = &user_first(i.clone(), "/assignees/nodes", "login", me);
     let number = i["number"].as_u64().unwrap_or(0);
     let labels = github_labels(i);
     let open = i["state"] != "CLOSED";
     let card = i["projectItems"]["nodes"].as_array().into_iter().flatten().find(|c| c["fieldValueByName"]["name"].is_string());
     let column = card.and_then(|c| c["fieldValueByName"]["name"].as_str());
     let (status, label) = match (open, column) {
-        (false, _) => ("done", column.unwrap_or("Closed")),
+        // Closed from its page, it can stay in the board's "In progress" column.
+        (false, c) => ("done", c.filter(|c| status_from_name(c, "") == "done").unwrap_or("Closed")),
         (true, Some(c)) => (status_from_name(c, ""), c),
         (true, None) => ("todo", "Open"),
     };
@@ -3452,6 +3546,7 @@ fn task_lists(md: &str) -> (String, Vec<(String, Vec<Criterion>)>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::providers::fake;
 
     #[test]
     fn jira_pictures_leave_the_initials_to_gitnetix() {
@@ -3529,6 +3624,56 @@ mod tests {
     }
 
     #[test]
+    fn statuses_that_only_look_ready() {
+        for (name, category, want) in [
+            // "Ready" on a GitHub or Trello board is ready to be picked up.
+            ("Ready", "", "todo"),
+            ("Ready for dev", "", "todo"),
+            ("Ready for development", "new", "todo"),
+            ("Prêt", "", "todo"),
+            ("🟢 Ready", "", "todo"),
+            ("Ready for sprint", "", "todo"),
+            ("Prêt à développer", "", "todo"),
+            ("開発準備完了", "", "todo"),
+            ("已就绪", "", "todo"),
+            ("Not ready yet", "", "todo"),
+            ("Ready", "indeterminate", "progress"),
+            // Ready to go out.
+            ("Ready for release", "", "ready"),
+            ("Ready to deploy", "indeterminate", "ready"),
+            ("Ready for QA", "", "ready"),
+            ("Prêt pour la mise en production", "", "ready"),
+            ("Listo para desplegar", "", "ready"),
+            ("リリース準備完了", "", "ready"),
+            ("To merge", "", "ready"),
+            ("Ready for UAT", "", "ready"),
+            ("Ready for staging", "indeterminate", "ready"),
+            ("Ready for acceptance", "new", "ready"),
+            ("To be merged", "", "ready"),
+            ("Not merged", "", "ready"),
+            ("Prêt à être fusionné", "", "ready"),
+            ("Listo para ser fusionado", "", "ready"),
+            ("Kann gemergt werden", "", "ready"),
+            // The words inside other words.
+            ("Emergency", "", "todo"),
+            ("Already triaged", "", "todo"),
+            ("Emergency fixes", "indeterminate", "progress"),
+            // Merged is over, unless the tracker says work goes on.
+            ("Merged", "", "done"),
+            ("✅ Merged to main", "", "done"),
+            ("Fusionné", "", "done"),
+            ("已合并", "", "done"),
+            ("Merged", "indeterminate", "progress"),
+            // The tracker's own word for done wins over the name.
+            ("Ready for release", "done", "done"),
+            ("Reviewed", "done", "done"),
+            ("", "", "todo"),
+        ] {
+            assert_eq!(status_from_name(name, category), want, "{name} ({category})");
+        }
+    }
+
+    #[test]
     fn parse_bodies() {
         use reqwest::StatusCode;
         let e = parse(StatusCode::UNAUTHORIZED, "Client must be authenticated to access this resource.", "Jira").unwrap_err();
@@ -3539,6 +3684,9 @@ mod tests {
         assert_eq!(parse(StatusCode::NOT_FOUND, "<html>Not found</html>", "Jira").unwrap_err().to_string(), "http error: Jira 404 Not Found");
         assert!(parse(StatusCode::OK, "<html></html>", "Jira").is_err());
         assert_eq!(parse(StatusCode::OK, r#"{"issues":[]}"#, "Jira").unwrap()["issues"], json!([]));
+        // Jira names the fields it refuses, and leaves the list of messages empty.
+        let e = parse(StatusCode::BAD_REQUEST, r#"{"errorMessages":[],"errors":{"summary":"You must specify a summary of the issue."}}"#, "Jira").unwrap_err();
+        assert_eq!(e.to_string(), "http error: Jira 400 Bad Request: summary: You must specify a summary of the issue.");
     }
 
     #[test]
@@ -3706,6 +3854,37 @@ mod tests {
         // Without a short link, the number stays the key: nothing to move.
         let t = trello_card(&conf, &json!({ "idShort": 3 }), "Trello · Web");
         assert_eq!((t.key.as_str(), t.old_key.as_deref()), ("#3", Some("#3")));
+        // Marked complete, it is done while its list still says otherwise.
+        let t = trello_card(&conf, &json!({ "idShort": 4, "dueComplete": true, "list": { "name": "Doing" } }), "Trello · Web");
+        assert_eq!((t.status.as_str(), t.status_label.as_str()), ("done", "Doing"));
+    }
+
+    #[tokio::test]
+    async fn a_completed_card_reopens_where_work_goes_on() {
+        let sent = |list: &'static str| async move {
+            let (api, mut rx) = fake::serve(move |line, _| (200, if line.starts_with("GET /lists/l2") { json!({ "name": list }) } else { json!({ "dueComplete": true }) })).await;
+            trello_set_status(&TrelloConf { api_key: api, ..Default::default() }, "t", "c1", "l2").await.unwrap();
+            fake::asked(&mut rx).into_iter().map(|(l, _)| l).filter(|l| l.starts_with("PUT")).collect::<Vec<_>>()
+        };
+        assert_eq!(sent("Doing").await, ["PUT /cards/c1?idList=l2", "PUT /cards/c1?dueComplete=false"]);
+        assert_eq!(sent("Done").await, ["PUT /cards/c1?idList=l2"]);
+    }
+
+    #[test]
+    fn a_boards_cards_are_the_users_when_theirs_or_nobodys() {
+        assert!(takes(&["bob", "me"], "me") && takes(&[], "me"));
+        assert!(!takes(&["bob"], "me"));
+        // Who the user is could not be read: better all of them than none.
+        assert!(takes(&["bob"], ""));
+        let task = |gid: &str, who: Value| json!({ "gid": gid, "assignee": who });
+        let list = json!({ "data": [task("1", json!({ "gid": "7", "name": "Bob" })), task("2", json!({ "gid": "42", "name": "Ana" })), task("3", Value::Null)] });
+        let mine = asana_tickets(&AsanaConf::default(), &[(list, "A".into())], "42").iter().map(|t| t.mine).collect::<Vec<_>>();
+        assert_eq!(mine, [false, true, true]);
+        // One of several people: the ticket shows the user, not whoever comes first.
+        let two = json!({ "number": 1, "assignees": { "nodes": [{ "login": "bob", "name": "Bob" }, { "login": "ana", "name": "Ana" }] } });
+        assert_eq!((github_ticket(&two, "o/r", "ana").assignee, github_ticket(&two, "o/r", "").assignee), ("Ana".to_string(), "Bob".to_string()));
+        let card = json!({ "members": [{ "id": "b", "fullName": "Bob" }, { "id": "a", "fullName": "Ana" }] });
+        assert_eq!(trello_card(&TrelloConf::default(), &user_first(card, "/members", "id", "a"), "T").assignee, "Ana");
     }
 
     #[test]
@@ -3716,6 +3895,73 @@ mod tests {
         let t = asana_tickets(&conf, &[(web, "Asana · Web".into()), (mobile, "Asana · Mobile".into())], "");
         let got: Vec<_> = t.iter().map(|t| (t.key.as_str(), t.place.as_str(), t.status.as_str())).collect();
         assert_eq!(got, [("AS-1", "Asana · Web", "todo"), ("AS-2", "Asana · Web", "done"), ("AS-3", "Asana · Mobile", "todo")]);
+    }
+
+    #[test]
+    fn asana_status_comes_from_the_picked_project() {
+        let conf = AsanaConf { projects: vec!["web".into()], ..Default::default() };
+        let place = |project: &str, section: &str| json!({ "project": { "gid": project }, "section": { "name": section } });
+        let list = json!({ "data": [
+            // Also in a project that isn't picked, listed first by Asana.
+            { "gid": "1", "memberships": [place("mobile", "Done"), place("web", "In progress")] },
+            // A project without sections has one all the same.
+            { "gid": "2", "memberships": [place("web", "Untitled section")] },
+            { "gid": "3", "memberships": [place("web", "(no section)")], "completed": true },
+            { "gid": "4", "memberships": [] },
+        ] });
+        let t = asana_tickets(&conf, &[(list, "Asana · Web".into())], "");
+        let got: Vec<_> = t.iter().map(|t| (t.status.as_str(), t.status_label.as_str())).collect();
+        assert_eq!(got, [("progress", "In progress"), ("todo", "Open"), ("done", "Completed"), ("todo", "Open")]);
+        // "Mine": no project picked, the task's first one.
+        let task = json!({ "memberships": [place("mobile", "Doing"), place("web", "Done")] });
+        assert_eq!(asana_section(asana_place(&AsanaConf::default(), &task)), "Doing");
+    }
+
+    #[tokio::test]
+    async fn asana_reads_every_page_of_a_list() {
+        let (api, mut rx) = fake::serve(|line, _| {
+            (200, if line.contains("offset=o2") { json!({ "data": [{ "gid": "3" }], "next_page": null }) } else { json!({ "data": [{ "gid": "1" }, { "gid": "2" }], "next_page": { "offset": "o2" } }) })
+        })
+        .await;
+        let url = format!("{api}/tasks?assignee=me");
+        let got = asana_tasks(&url, &[], "t", 1000).await.unwrap();
+        assert_eq!(got.iter().map(|t| t["gid"].as_str().unwrap()).collect::<Vec<_>>(), ["1", "2", "3"]);
+        assert_eq!(fake::asked(&mut rx).into_iter().map(|(l, _)| l).collect::<Vec<_>>(), ["GET /tasks?assignee=me&limit=100", "GET /tasks?assignee=me&limit=100&offset=o2"]);
+        // It stops at the cap, even with more pages to come.
+        assert_eq!(asana_tasks(&url, &[], "t", 2).await.unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_jira_site_without_sprints_is_not_asked_for_them() {
+        let searched = |conn: &'static str, fields: u16| async move {
+            let (site, mut rx) = fake::serve(move |line, _| match line {
+                "GET /rest/api/3/myself" => (200, json!({ "accountId": "me" })),
+                "GET /rest/api/3/field" => (fields, json!([{ "id": "summary", "name": "Summary", "schema": { "type": "string" } }])),
+                _ => (200, json!({ "issues": [] })),
+            })
+            .await;
+            jira(&JiraConf { id: conn.into(), base_url: site, ..Default::default() }, "t", true, true).await.unwrap();
+            fake::asked(&mut rx).pop().unwrap().1["jql"].as_str().unwrap().to_string()
+        };
+        assert!(!searched("no-sprints", 200).await.contains("sprint"));
+        // Whether it has some could not be read: Jira says so itself if it doesn't.
+        assert!(searched("unread-fields", 503).await.contains("sprint in openSprints()"));
+    }
+
+    #[tokio::test]
+    async fn a_jira_issue_read_alone_still_says_whose_it_is() {
+        let issue = json!({ "key": "A-1", "fields": { "summary": "Login", "assignee": { "accountId": "me", "displayName": "Ana" }, "creator": { "accountId": "me" } } });
+        let (site, _rx) = fake::serve(move |line, _| match line {
+            "GET /rest/api/3/myself" => (200, json!({ "accountId": "me" })),
+            l if l.starts_with("GET /rest/api/3/issue/A-1?") => (200, issue.clone()),
+            l if l.starts_with("GET /rest/api/3/issue/") => (404, json!({ "errorMessages": ["Issue does not exist"] })),
+            _ => (200, json!([])),
+        })
+        .await;
+        let conf = JiraConf { id: "whose".into(), base_url: site, ..Default::default() };
+        let t = jira_issue(&conf, "t", "A-1").await.unwrap().unwrap();
+        assert!(t.mine && t.by_me);
+        assert!(jira_issue(&conf, "t", "UTF-8").await.unwrap().is_none());
     }
 
     #[test]
@@ -3733,6 +3979,8 @@ mod tests {
         assert_eq!(got, want.map(|(s, p)| (s.to_string(), p.to_string())));
         let t = linear_ticket(&conf, &issue("Todo", "unstarted", 0));
         assert_eq!((t.key.as_str(), t.place.as_str(), t.mine), ("ENG-7", "Linear · Web", true));
+        // Marked as a duplicate: closed, whatever its state is called.
+        assert_eq!(linear_ticket(&conf, &issue("Double", "duplicate", 0)).status, "done");
         let mut i = issue("Todo", "unstarted", 0);
         i["cycle"] = json!({ "number": 12, "name": null });
         assert_eq!(linear_ticket(&conf, &i).sprint, "Cycle 12");
@@ -3877,6 +4125,10 @@ mod tests {
         let t = github_ticket(&plain, "o/r", "");
         assert_eq!((t.status.as_str(), t.status_label.as_str(), t.kind.as_str(), t.assignee.as_str()), ("todo", "Open", "Task", "Unassigned"));
         assert_eq!(github_kind(&json!({}), &["Enhancement".into()]), "Feature");
+        // Closed from its page while its card still sits in a working column.
+        let closed = |column: &str| json!({ "number": 8, "state": "CLOSED", "projectItems": { "nodes": [{ "fieldValueByName": { "name": column } }] } });
+        let got = ["In progress", "Done"].map(|c| github_ticket(&closed(c), "o/r", "")).map(|t| (t.status, t.status_label));
+        assert_eq!(got, [("done".to_string(), "Closed".to_string()), ("done".into(), "Done".into())]);
     }
 
     #[test]

@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use serde_json::{json, Value};
 
-use super::github::{Check, Comment, LineAnchor, PrDetail, PrSummary, Reaction, Reviewer, Thread};
+use super::github::{review_of, Check, Comment, LineAnchor, PrDetail, PrHint, PrSummary, Reaction, Reviewer, Thread};
 use super::RepoRef;
 use crate::error::{Error, Result};
 use crate::msg;
@@ -30,6 +30,7 @@ pub struct MergedPr {
 
 /// Accepts `git@ssh.dev.azure.com:v3/org/project/repo`, `org@vs-ssh.visualstudio.com:v3/org/project/repo`,
 /// `https://(org@)dev.azure.com/org/project/_git/repo` and `https://org.visualstudio.com/(DefaultCollection/)project/_git/repo`.
+/// Azure leaves the project out of an https address when the repository has its name.
 pub fn parse_remote(url: &str) -> Option<AzureRepo> {
     let url = url.trim().trim_end_matches('/');
     let repo = |org: &str, project: &str, repo: &str| {
@@ -50,11 +51,13 @@ pub fn parse_remote(url: &str) -> Option<AzureRepo> {
     if host == "dev.azure.com" {
         return match parts[..] {
             [org, project, "_git", name] => repo(org, project, name),
+            [org, "_git", name] => repo(org, name.trim_end_matches(".git"), name),
             _ => None,
         };
     }
     let org = host.strip_suffix(".visualstudio.com")?;
     match parts[..] {
+        ["DefaultCollection", "_git", name] | ["_git", name] => repo(org, name.trim_end_matches(".git"), name),
         ["DefaultCollection", project, "_git", name] | [project, "_git", name] => repo(org, project, name),
         _ => None,
     }
@@ -65,6 +68,8 @@ pub fn parse_remote(url: &str) -> Option<AzureRepo> {
 /// `pr/thread/comment`, since Azure only addresses them under their pull request.
 pub struct Azure {
     http: reqwest::Client,
+    /// Where its API answers: https://dev.azure.com, or a test's server.
+    api: String,
     auth: String,
     pub repo: AzureRepo,
 }
@@ -75,8 +80,15 @@ const LIKE: &str = "THUMBS_UP";
 /// Policy type "Require a merge strategy".
 const MERGE_STRATEGY_POLICY: &str = "fa4e907d-c16b-4a4c-9dfa-4916e5d171ab";
 
+/// Policy types "Minimum number of reviewers" and "Required reviewers".
+const REVIEW_POLICIES: [&str; 2] = ["fa4e907d-c16b-4a4c-9dfa-4906e5d171dd", "fd2167ab-b0be-447a-8ec8-39368250530e"];
+/// Policy type "Comment requirements": conversations must be resolved.
+const COMMENT_POLICY: &str = "c6a1889d-b943-4856-b76f-9e46bb6b0df2";
 /// Policy type "Build".
 const BUILD_POLICY: &str = "0609b952-1397-4640-95ec-e00a01b2c241";
+
+/// How many seconds a merge asked for has to show as done.
+const MERGE_WAIT: u32 = if cfg!(test) { 1 } else { 20 };
 
 fn branch(r: &Value) -> String {
     let r = r.as_str().unwrap_or("");
@@ -89,6 +101,27 @@ fn vote(v: &Value) -> &'static str {
         n if n > 0 => "approve",
         n if n < 0 => "changes",
         _ => "pending",
+    }
+}
+
+/// Where a pull request of the list stands. Its policies and statuses take requests of their own.
+fn hint(p: &Value) -> PrHint {
+    PrHint {
+        review: review_of(p["reviewers"].as_array().into_iter().flatten().map(vote)),
+        conflict: match p["mergeStatus"].as_str() {
+            Some("conflicts") => Some(true),
+            Some("succeeded") => Some(false),
+            _ => None,
+        },
+        ..Default::default()
+    }
+}
+
+/// Azure DevOps refuses a longer description, in words that don't say why.
+fn fits(body: &str) -> Result<()> {
+    match body.chars().count() {
+        n if n > 4000 => Err(Error::Invalid(msg!("Azure DevOps takes descriptions of 4000 characters at most. This one has {n}.", n))),
+        _ => Ok(()),
     }
 }
 
@@ -165,12 +198,13 @@ fn merge_strategy(wanted: &str, policies: &Value) -> String {
 impl Azure {
     pub fn new(repo: AzureRepo, auth: String) -> Self {
         let http = crate::net::client();
-        Azure { http, auth, repo }
+        Azure { http, api: "https://dev.azure.com".into(), auth, repo }
     }
 
-    /// owner = org/project, so screens can show it like a GitHub repo.
+    /// owner = org/project, so screens can show it like a GitHub repo: with the spaces a remote's address escapes.
     pub fn repo_ref(&self) -> RepoRef {
-        RepoRef { host: "dev.azure.com".into(), owner: format!("{}/{}", self.repo.org, self.repo.project), repo: self.repo.repo.clone(), port: None }
+        let plain = |s: &str| super::unpercent(s).unwrap_or_else(|| s.into());
+        RepoRef { host: "dev.azure.com".into(), owner: format!("{}/{}", plain(&self.repo.org), plain(&self.repo.project)), repo: plain(&self.repo.repo), port: None }
     }
 
     /// A picture attached in Azure DevOps, as a data: URL: on dev.azure.com, or the organization's older visualstudio.com.
@@ -185,7 +219,7 @@ impl Azure {
 
     fn git_url(&self, path: &str) -> String {
         let sep = if path.contains('?') { '&' } else { '?' };
-        format!("https://dev.azure.com/{}/{}/_apis/git/repositories/{}{path}{sep}api-version=7.1", self.repo.org, self.repo.project, self.repo.repo)
+        format!("{}/{}/{}/_apis/git/repositories/{}{path}{sep}api-version=7.1", self.api, self.repo.org, self.repo.project, self.repo.repo)
     }
 
     async fn req(&self, method: reqwest::Method, url: &str, body: Option<Value>) -> Result<Value> {
@@ -198,8 +232,7 @@ impl Azure {
         let text = res.text().await?;
         let v: Value = if text.is_empty() { Value::Null } else { serde_json::from_str(&text).unwrap_or(Value::String(text)) };
         if !status.is_success() {
-            let msg = v["message"].as_str().map(String::from).unwrap_or_else(|| v.to_string());
-            return Err(Error::Http(format!("Azure DevOps {status}: {msg}")));
+            return Err(super::http_error("Azure DevOps", status, &super::error_words(if v["message"].is_string() { &v["message"] } else { &v })));
         }
         Ok(v)
     }
@@ -233,7 +266,7 @@ impl Azure {
 
     /// Id of the signed-in identity.
     pub async fn me(&self) -> Result<String> {
-        let v = self.req(reqwest::Method::GET, &format!("https://dev.azure.com/{}/_apis/connectionData", self.repo.org), None).await?;
+        let v = self.req(reqwest::Method::GET, &format!("{}/{}/_apis/connectionData", self.api, self.repo.org), None).await?;
         Ok(v["authenticatedUser"]["id"].as_str().unwrap_or("").into())
     }
 
@@ -245,7 +278,8 @@ impl Azure {
             _ if v["isDraft"] == true => "draft",
             _ => "open",
         };
-        let reviewers = v["reviewers"].as_array().into_iter().flatten();
+        let mut reviewers = v["reviewers"].as_array().into_iter().flatten();
+        let mine = v["createdBy"]["id"].as_str() == Some(me);
         PrSummary {
             number,
             title: v["title"].as_str().unwrap_or("").into(),
@@ -253,19 +287,23 @@ impl Azure {
             fork: !v["forkSource"].is_null(),
             base: branch(&v["targetRefName"]),
             state: state.into(),
-            author: v["createdBy"]["displayName"].as_str().unwrap_or("").into(),
+            author: v["createdBy"]["displayName"].as_str().unwrap_or("ghost").into(),
             // shortcut: Azure's `imageUrl` needs the token, which an <img> can't send, so initials; fetch it with the token if wanted.
             author_avatar: String::new(),
-            mine: v["createdBy"]["id"].as_str() == Some(me),
-            review_requested: reviewers.clone().any(|r| r["id"].as_str() == Some(me) && vote(r) == "pending"),
+            mine,
+            review_requested: !mine && reviewers.any(|r| r["id"].as_str() == Some(me) && vote(r) == "pending"),
             updated_at: v["closedDate"].as_str().or(v["creationDate"].as_str()).unwrap_or("").into(),
             url: format!("https://dev.azure.com/{}/{}/_git/{}/pullrequest/{number}", self.repo.org, self.repo.project, self.repo.repo),
+            hint: None,
         }
     }
 
     pub async fn list(&self) -> Result<Vec<PrSummary>> {
-        let (me, v) = futures_util::try_join!(self.me(), self.get("/pullrequests?searchCriteria.status=all&$top=60"))?;
-        Ok(v["value"].as_array().into_iter().flatten().map(|p| self.summary(p, &me)).collect())
+        // shortcut: the 500 open ones opened last, page with $skip if a repository ever has more.
+        let (me, open, recent) = futures_util::try_join!(self.me(), self.get("/pullrequests?searchCriteria.status=active&$top=500"), self.get("/pullrequests?searchCriteria.status=all&$top=60"))?;
+        let all = |v: &Value| v["value"].as_array().cloned().unwrap_or_default();
+        let open = all(&open).iter().map(|p| PrSummary { hint: Some(hint(p)), ..self.summary(p, &me) }).collect();
+        Ok(super::both_lists(open, all(&recent).iter().map(|p| self.summary(p, &me)).collect()))
     }
 
     pub async fn detail(&self, number: u64) -> Result<PrDetail> {
@@ -274,19 +312,29 @@ impl Azure {
         let summary = self.summary(&p, &me);
         let project = p["repository"]["project"]["id"].as_str().unwrap_or("");
         let evals = format!(
-            "https://dev.azure.com/{}/{}/_apis/policy/evaluations?artifactId=vstfs:///CodeReview/CodeReviewId/{project}/{number}&api-version=7.1-preview.1",
-            self.repo.org, self.repo.project
+            "{}/{}/{}/_apis/policy/evaluations?artifactId=vstfs:///CodeReview/CodeReviewId/{project}/{number}&api-version=7.1-preview.1",
+            self.api, self.repo.org, self.repo.project
         );
         // Checks are a bonus: a token without the policy scope still shows the rest.
         let (statuses_path, iterations_path) = (format!("/pullRequests/{number}/statuses"), format!("/pullRequests/{number}/iterations"));
         let (evals, statuses, iterations) =
             futures_util::join!(self.req(reqwest::Method::GET, &evals, None), self.get(&statuses_path), self.get(&iterations_path));
+        let checks_unread = evals.is_err() || statuses.is_err();
         let latest = iterations.ok().as_ref().and_then(|v| v["value"].as_array()).and_then(|v| v.iter().filter_map(|i| i["id"].as_u64()).max());
         let mut checks: Vec<Check> = Vec::new();
+        let mut blocked: Option<&str> = None;
         for e in evals.ok().as_ref().and_then(|v| v["value"].as_array()).into_iter().flatten() {
             let c = &e["configuration"];
             // Only met on completion, and merge() picks an allowed strategy then.
-            if c["type"]["id"] == MERGE_STRATEGY_POLICY {
+            let kind = c["type"]["id"].as_str().unwrap_or("");
+            if kind == MERGE_STRATEGY_POLICY {
+                continue;
+            }
+            // Reviewers and conversations show for themselves: these only say that they hold the merge back.
+            if REVIEW_POLICIES.contains(&kind) || kind == COMMENT_POLICY {
+                if c["isBlocking"] != false && !matches!(eval_status(e), Some("pass") | None) && blocked != Some("review") {
+                    blocked = Some(if kind == COMMENT_POLICY { "threads" } else { "review" });
+                }
                 continue;
             }
             let name = c["settings"]["displayName"].as_str().or(c["type"]["displayName"].as_str()).unwrap_or("Policy");
@@ -327,13 +375,15 @@ impl Azure {
                 .filter(|c| c["commentType"] != "system" && c["isDeleted"] != true)
                 .map(|c| {
                     let liked = c["usersLiked"].as_array().map(Vec::as_slice).unwrap_or_default();
+                    let mine = c["author"]["id"].as_str() == Some(me.as_str());
                     Comment {
                         id: format!("{number}/{tid}/{}", c["id"].as_u64().unwrap_or(0)),
                         database_id: Some(tid),
                         author: c["author"]["displayName"].as_str().unwrap_or("").into(),
                         body: c["content"].as_str().unwrap_or("").into(),
                         created_at: c["publishedDate"].as_str().unwrap_or("").into(),
-                        can_edit: c["author"]["id"].as_str() == Some(me.as_str()),
+                        mine,
+                        can_edit: mine,
                         reactions: if liked.is_empty() {
                             vec![]
                         } else {
@@ -390,7 +440,9 @@ impl Azure {
             body: p["description"].as_str().unwrap_or("").into(),
             conflict: merge_status == Some("conflicts"),
             mergeable,
+            blocked: blocked.filter(|_| summary.state == "open").map(Into::into),
             checks,
+            checks_unread,
             reviewers,
             threads,
             summary,
@@ -400,24 +452,35 @@ impl Azure {
     }
 
     pub async fn create(&self, head: &str, base: &str, title: &str, body: &str, draft: bool) -> Result<PrSummary> {
+        fits(body)?;
         let b = json!({ "sourceRefName": format!("refs/heads/{head}"), "targetRefName": format!("refs/heads/{base}"), "title": title, "description": body, "isDraft": draft });
         let (me, v) = futures_util::try_join!(self.me(), self.send(reqwest::Method::POST, "/pullrequests", b))?;
         Ok(self.summary(&v, &me))
     }
 
     pub async fn update(&self, number: u64, title: &str, body: &str) -> Result<()> {
+        fits(body)?;
         self.send(reqwest::Method::PATCH, &format!("/pullrequests/{number}"), json!({ "title": title, "description": body })).await.map(|_| ())
     }
+
+    pub async fn set_ready(&self, number: u64) -> Result<()> {
+        self.send(reqwest::Method::PATCH, &format!("/pullrequests/{number}"), json!({ "isDraft": false })).await.map(|_| ())
+    }
+
     /// Changes the branch pull request `number` merges into (Azure DevOps' "Change target branch").
     pub async fn set_base(&self, number: u64, base: &str) -> Result<()> {
         self.send(reqwest::Method::PATCH, &format!("/pullrequests/{number}"), json!({ "targetRefName": format!("refs/heads/{base}") })).await.map(|_| ())
     }
 
     /// method: merge | squash | rebase, swapped for one the target branch's policy allows.
-    pub async fn merge(&self, number: u64, method: &str) -> Result<()> {
+    pub async fn merge(&self, number: u64, method: &str, head: Option<&str>) -> Result<()> {
         let p = self.get(&format!("/pullrequests/{number}")).await?;
+        if head.is_some_and(|h| p["lastMergeSourceCommit"]["commitId"] != h) {
+            return Err(super::merge_moved());
+        }
         let policies = format!(
-            "https://dev.azure.com/{}/{}/_apis/git/policy/configurations?repositoryId={}&refName={}&policyType={MERGE_STRATEGY_POLICY}&api-version=7.1",
+            "{}/{}/{}/_apis/git/policy/configurations?repositoryId={}&refName={}&policyType={MERGE_STRATEGY_POLICY}&api-version=7.1",
+            self.api,
             self.repo.org,
             self.repo.project,
             p["repository"]["id"].as_str().unwrap_or(""),
@@ -431,10 +494,10 @@ impl Azure {
         });
         self.send(reqwest::Method::PATCH, &format!("/pullrequests/{number}"), b).await?;
         // Azure DevOps completes it in the background: wait until it has (or says why not), so a refresh right after shows it merged.
-        for _ in 0..20 {
+        for _ in 0..MERGE_WAIT {
             let p = self.get(&format!("/pullrequests/{number}")).await?;
-            if p["status"] != "active" {
-                break;
+            if p["status"] == "completed" {
+                return Ok(());
             }
             if let Some(why @ ("conflicts" | "failure" | "rejectedByPolicy")) = p["mergeStatus"].as_str() {
                 let msg = p["mergeFailureMessage"].as_str().unwrap_or(why);
@@ -442,7 +505,8 @@ impl Azure {
             }
             tokio::time::sleep(std::time::Duration::from_secs(1)).await;
         }
-        Ok(())
+        // A policy not met yet leaves it active, without a word.
+        Err(Error::Refused(msg!("Azure DevOps hasn't merged it yet. Open it there to see what it waits for.")))
     }
 
     /// Abandons a PR, or reactivates an abandoned one.
@@ -579,6 +643,15 @@ mod tests {
         ] {
             assert_eq!(parse_remote(u), want, "{u}");
         }
+        // The project is left out when the repository has its name.
+        let same = Some(AzureRepo { org: "rcmn".into(), project: "Mauril".into(), repo: "Mauril".into() });
+        for u in ["https://rcmn@dev.azure.com/rcmn/_git/Mauril", "https://rcmn.visualstudio.com/_git/Mauril", "https://rcmn.visualstudio.com/DefaultCollection/_git/Mauril.git"] {
+            assert_eq!(parse_remote(u), same, "{u}");
+        }
+        // Escaped for its address, plain on screen.
+        let spaced = Azure::new(parse_remote("https://dev.azure.com/rcmn/My%20App/_git/web%20site").unwrap(), String::new());
+        assert_eq!((spaced.repo_ref().owner.as_str(), spaced.repo_ref().repo.as_str()), ("rcmn/My App", "web site"));
+        assert!(spaced.git_url("/x").contains("/My%20App/_apis/git/repositories/web%20site/x"));
         assert_eq!(parse_remote("git@github.com:acme/atlas-api.git"), None);
         assert_eq!(parse_remote("https://github.com/acme/atlas-api"), None);
     }
@@ -598,6 +671,99 @@ mod tests {
         assert_eq!(t["threadContext"]["leftFileStart"], json!({ "line": 5, "offset": 1 }));
         assert!(t["threadContext"].get("rightFileEnd").is_none());
         assert!(t["pullRequestThreadContext"].get("changeTrackingId").is_none());
+    }
+
+    use super::super::{fake, PrHost};
+
+    fn on(api: &str) -> Azure {
+        Azure { api: api.into(), ..Azure::new(AzureRepo { org: "acme".into(), project: "My%20App".into(), repo: "web".into() }, "Bearer t".into()) }
+    }
+
+    fn pull(id: u64, extra: Value) -> Value {
+        let mut v = json!({ "pullRequestId": id, "title": "T", "status": "active", "sourceRefName": "refs/heads/feat", "targetRefName": "refs/heads/main", "createdBy": { "id": "sofia", "displayName": "Sofia" }, "creationDate": format!("2026-12-{id:02}"), "lastMergeSourceCommit": { "commitId": "h1" } });
+        v.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        v
+    }
+
+    #[tokio::test]
+    async fn lists_active_pull_requests_with_votes_and_conflicts() {
+        let (api, _) = fake::serve(|line, _| {
+            let vote = |id: &str, v: i64| json!({ "id": id, "displayName": id, "vote": v });
+            let out = match line {
+                "GET /acme/_apis/connectionData" => json!({ "authenticatedUser": { "id": "me" } }),
+                l if l.contains("searchCriteria.status=active") => json!({ "value": [
+                    pull(1, json!({ "mergeStatus": "succeeded", "reviewers": [vote("me", 0), vote("a", 5)] })),
+                    pull(2, json!({ "mergeStatus": "conflicts", "reviewers": [vote("me", 10), vote("a", -5)] })),
+                    pull(3, json!({ "mergeStatus": "queued", "isDraft": true, "createdBy": { "id": "me" }, "reviewers": [vote("me", 0)] })),
+                ] }),
+                _ => json!({ "value": [pull(3, json!({ "isDraft": true })), pull(4, json!({ "status": "abandoned" }))] }),
+            };
+            (200, out)
+        })
+        .await;
+        let got = on(&api).list().await.unwrap();
+        let seen: Vec<(u64, &str, bool)> = got.iter().map(|p| (p.number, p.state.as_str(), p.review_requested)).collect();
+        assert_eq!(seen, [(4, "closed", false), (3, "draft", false), (2, "open", false), (1, "open", true)]);
+        let hint = |review: &str, conflict| Some(PrHint { review: Some(review.into()), conflict, ..Default::default() });
+        assert_eq!((&got[3].hint, &got[2].hint, &got[1].hint), (&hint("approve", Some(false)), &hint("changes", Some(true)), &hint("none", None)));
+        assert!(got[1].mine);
+    }
+
+    #[tokio::test]
+    async fn policies_on_people_are_no_checks() {
+        let detail = |policies: Value| async move {
+            let (api, _) = fake::serve(move |line, _| {
+                (200, match line {
+                    "GET /acme/_apis/connectionData" => json!({ "authenticatedUser": { "id": "me" } }),
+                    l if l.contains("/_apis/policy/evaluations") => json!({ "value": policies }),
+                    l if l.contains("/pullrequests/1?") => pull(1, json!({ "mergeStatus": "succeeded" })),
+                    _ => json!({ "value": [] }),
+                })
+            })
+            .await;
+            let d = on(&api).detail(1).await.unwrap();
+            (d.blocked, d.checks.iter().map(|c| (c.name.clone(), c.status.clone())).collect::<Vec<_>>())
+        };
+        let policy = |kind: &str, status: &str, blocking: bool| json!({ "status": status, "configuration": { "isBlocking": blocking, "type": { "id": kind, "displayName": "P" }, "settings": {} } });
+        let build = policy(BUILD_POLICY, "approved", true);
+        let passed = vec![("P".to_string(), "pass".to_string())];
+        // Azure calls an unmet one "running": no check runs, it waits for an approval.
+        assert_eq!(detail(json!([build, policy(REVIEW_POLICIES[0], "running", true), policy(COMMENT_POLICY, "running", true)])).await, (Some("review".into()), passed.clone()));
+        assert_eq!(detail(json!([build, policy(REVIEW_POLICIES[1], "approved", true), policy(COMMENT_POLICY, "running", true)])).await, (Some("threads".into()), passed.clone()));
+        assert_eq!(detail(json!([build, policy(REVIEW_POLICIES[0], "running", false)])).await, (None, passed), "optional: it holds nothing back");
+    }
+
+    #[tokio::test]
+    async fn merges_only_the_commit_that_was_read() {
+        let (api, mut rx) = fake::serve(|line, _| (200, if line.contains("/policy/") { json!({ "value": [] }) } else { pull(1, json!({ "status": "completed", "repository": { "id": "r" } })) })).await;
+        let az = PrHost::Azure(on(&api));
+        assert!(matches!(az.merge(1, "merge", Some("old")).await, Err(Error::Refused(_))));
+        assert!(fake::asked(&mut rx).iter().all(|(l, _)| l.starts_with("GET")), "nothing merged");
+        az.merge(1, "merge", Some("h1")).await.unwrap();
+        let sent = fake::asked(&mut rx).into_iter().find(|(l, _)| l.starts_with("PATCH")).unwrap().1;
+        assert_eq!((&sent["status"], &sent["completionOptions"]["mergeStrategy"]), (&json!("completed"), &json!("noFastForward")));
+        az.set_ready(1).await.unwrap();
+        let (line, body) = fake::asked(&mut rx).pop().unwrap();
+        assert_eq!((line.as_str(), body), ("PATCH /acme/My%20App/_apis/git/repositories/web/pullrequests/1?api-version=7.1", json!({ "isDraft": false })));
+    }
+
+    #[tokio::test]
+    async fn a_merge_azure_holds_back_is_not_called_merged() {
+        // A required policy isn't met: the update is taken, and the pull request stays active.
+        let (api, _) = fake::serve(|_, _| (200, pull(1, json!({ "mergeStatus": "succeeded", "repository": { "id": "r" } })))).await;
+        let e = on(&api).merge(1, "merge", None).await.unwrap_err().to_string();
+        assert!(e.starts_with("Azure DevOps hasn't merged it yet."), "{e}");
+    }
+
+    #[tokio::test]
+    async fn a_description_too_long_is_refused_before_it_is_sent() {
+        let (api, mut rx) = fake::serve(|_, _| (200, json!({}))).await;
+        let az = on(&api);
+        let e = az.update(1, "T", &"é".repeat(4001)).await.unwrap_err().to_string();
+        assert!(e.contains("4000 characters at most. This one has 4001."), "{e}");
+        assert!(az.create("feat", "main", "T", &"x".repeat(4001), false).await.is_err());
+        assert!(fake::asked(&mut rx).is_empty());
+        az.update(1, "T", &"é".repeat(4000)).await.unwrap();
     }
 
     #[test]

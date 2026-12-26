@@ -14,6 +14,57 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Added (App)
+
+- The pull requests list says what each one waits for: failing checks, changes requested, conflicts, open conversations, checks still running, an approval, or nothing once it is ready to merge. It is grouped by that: Ready to merge, Needs work, Waiting and Draft. For everyone's pull requests, GitHub and GitLab say all of it, Azure DevOps the reviews and conflicts, Bitbucket the reviews, Gitea the conflicts.
+- "Ready for review" marks a draft pull request as ready, on every Git host.
+- A pull request says why GitHub or GitLab won't merge it yet: its branch is behind its target, a check, an approval or a conversation is still missing, or another rule holds it back.
+- The pull request on screen reads its checks, reviews and conflicts again by itself.
+- A ticket's line opens the pull request of its branch, then says what it waits for. A pull request shows its ticket.
+- "Accept all" takes every release AI suggested for your tickets. The suggestions show in the list, and stay when you open another page.
+- Grouped by release, the tickets that already went out have a group of their own, Shipped.
+
+### Changed (App)
+
+- Pull requests and tickets share one layout. At the top, what it is, where it stands and the next thing to do. Below, its text and its conversation. Beside them, its way to the merge or the release.
+- Pull requests are filtered by Mine, To review or Everyone, then Open or Closed. Everyone replaces Others and All.
+- You can merge while checks still run: Gitnetix asks first. The button used to stay off, even for a check that never ends.
+- What you type in a comment, a reply, a review or a pull request's text is kept until you send or cancel it, even after a restart.
+- AI triage suggests a release for the tickets on screen, not for the whole project. A ticket's release is picked on its line.
+- "Mine" also applies to Trello cards and Asana tasks: it shows yours and the ones nobody has.
+- A tracker's column named only "Ready" counts as To do, and "Merged" as Done. Both used to show under Ready to merge.
+- The buttons that need AI are hidden when no AI is set up.
+- Gitnetix downloads less: Git hosts and ticket trackers send their answers compressed, and GitHub doesn't send a pull requests list again when nothing changed.
+- In a narrow window, a list takes half the width at most and the toolbars fit on two rows. On a phone, the button for a new ticket or pull request is in the header.
+
+### Fixed (App)
+
+- Every open pull request is in the list. It held the 60 changed last, closed ones included, so older ones were missing.
+- Merging works on GitHub, Bitbucket and Gitea repositories that don't allow merge commits: it uses a way they allow.
+- A merge is refused when the pull request got new commits since you opened it.
+- A pull request its host holds back, or whose checks can't be read, is no longer announced as ready to merge.
+- Picking the other repository of a fork no longer announces its pull requests as new.
+- A comment, a reply or a review can't be sent twice when you leave the page and come back while it is being sent.
+- A reply or a review written by AI no longer replaces what you typed in the meantime.
+- GitHub: checks from other CI servers show with the rest, reviews asked of your team are in To review, and a reviewer asked again shows as awaited. The settings name the permissions a token needs: they asked for Checks, which GitHub doesn't offer.
+- GitLab: a draft stays a draft when you edit its title, a refused merge says why, a fork's pipeline shows, and you can request changes without being a reviewer first.
+- Bitbucket: changing a pull request's title, description or target no longer removes its reviewers.
+- Azure DevOps: a merge that a policy holds back is no longer announced as done, and the policies on reviewers and comments no longer show among the checks. A repository with the same name as its project is recognized. A description over 4000 characters is refused with the reason.
+- Gitea: a review you already did no longer shows as asked, a draft no longer shows as in conflict, and a merged pull request keeps the name of its deleted branch.
+- When a ticket tracker can't be read, the list says why and keeps the tickets it had from it. They used to leave the list without a word. When none can be read, the filters stay on the page.
+- A Jira site without sprints no longer gives an error while Active sprint is on.
+- Ticket trackers are read at the same time instead of one after the other.
+- Trello cards marked complete count as done, Linear issues closed as duplicates leave the list, and Asana tasks are read page by page, up to 1000, as a long list could come back cut.
+- A title, a description or a comment changed here no longer goes back to the old one for a few seconds.
+- With the keyboard, closing a menu or a dialog takes you back to where you were, not to the top of the window.
+- A refresh no longer replaces the ticket or the pull request you are reading with another one. A link to one far down the list scrolls to it.
+- Errors from Git hosts and ticket trackers read as sentences instead of raw data.
+
+### Fixed (Website)
+
+- The demo on the home page follows the app's new Pull requests and Tickets pages, and its Files changed view works again.
+- On the demo's phone, dialogs open on its screen instead of in the middle of the page.
+
 ## [0.52.0] - 2026-12-25
 
 ### Added (App)

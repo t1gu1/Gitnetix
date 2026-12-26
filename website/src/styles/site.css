@@ -191,14 +191,17 @@ details summary:hover h3{color:var(--muted)}
 .hd{position:relative;display:flex;flex-direction:column;border:1px solid var(--line2);border-radius:3px;text-align:left;container-type:inline-size}
 .hd [hidden]{display:none!important}
 .hd ul{list-style:none;margin:0;padding:0}
+.hd .md ul{list-style:disc}
+/* A box's pull request on the map: a button here, a text in the app. */
+.hd button.map-pr{padding:0;border:0;background:none;cursor:pointer}
 /* The app's window has the OS title bar above its tab bar. */
 .hd .hdr{border-top:0}
 .hd .ws{flex:none;height:700px;container:hd/inline-size}
 .hd .pg{display:flex;height:700px;min-height:0;overflow:hidden;background:var(--bg)}
 /* Pull requests: the toolbar above the list and the detail (app.css's .body.split), its phone rules measured on the page. */
 .hd .pg:has(>.pr-bar){flex-direction:column;overflow:hidden;container:hd/inline-size}
-/* The demo's pane is too short for the app's two columns scrolling on their own: the detail scrolls as one. */
-.hd .detail-inner.pr-detail{flex:1 0 auto}.hd .pr-conv{flex:none}.hd .pr-conv>section{overflow:visible}.hd .pr-talk-new{position:static}
+/* Its files without the app's drag handle between the list and the code. */
+.hd .pr-code{grid-column:-2/-1}
 /* The worktrees view has no page tabs: it takes their 40px, so the window keeps its height. */
 @media (min-width:761px){.hd:not(.hd-phone) .tabs-pages[hidden]~.pg{height:740px}}
 /* Tickets: the toolbar above the list and the reader (app.css's .body.split), its phone rules measured on the page. */
@@ -222,12 +225,19 @@ details summary:hover h3{color:var(--muted)}
 }
 @container (max-width:520px){.hd .hd-opt{display:none}}
 @container (max-width:420px){.hd .picker-acts,.hd .term-tabs>.term-tab{display:none}}
-@media (max-width:760px){.hd .pg>.split{flex-direction:column}.hd .pg{flex-direction:column;height:auto}.hd :is(.master,.sidenav){flex:none;border-right:0;border-bottom:1px solid var(--line)}.hd .pg>:is(.detail,main){flex:none}.hd .pg>:is(.wt-pane,main:not(.detail,.page)){height:560px}.hd :is(.detail,.page){padding:20px 16px 40px}.hd :is(.hide-sm,.hide-narrow){display:none}}
+@media (max-width:760px){.hd .pg>.split{flex-direction:column}.hd .pg{flex-direction:column;height:auto}.hd :is(.master,.sidenav){flex:none;max-width:none;border-right:0;border-bottom:1px solid var(--line)}.hd .pg>:is(.detail,main){flex:none}.hd .pg>:is(.wt-pane,main:not(.detail,.page)){height:560px}.hd :is(.detail,.page){padding:20px 16px 40px}.hd :is(.hide-sm,.hide-narrow){display:none}}
 /* The phone (HeroDemo phone): app.css's phone layout holds in it at any window width (demo.css); here, the frame's own sizes. */
 .hd-phone{height:620px;border-radius:14px}
 .hd-phone .ws{flex:1 1 0;height:auto}
 .hd-phone .term{flex:0 0 45%;max-height:none}
 .hd-phone .code-foot{display:none}
+/* A dialog opens in the frame, under the site's header, not in the middle of the page. */
+.hd-phone>.modal-scrim{position:absolute;z-index:19}
+.hd-phone>.modal-scrim>.modal{max-height:100%}
+/* It is narrower than a real phone: a dialog's options and checkboxes wrap, and its buttons have less room at their sides. */
+.hd-phone .modal .seg.grid>button{height:auto;min-height:26px;padding-block:4px;line-height:1.25;white-space:normal}
+.hd-phone .modal .check{padding-block:4px}
+.hd-phone .modal-btns>.btn{padding-inline:8px}
 .hd-phone .pg{flex:1 1 0;flex-direction:column;height:auto;overflow-y:auto}
 .hd-phone .pg>:is(.detail,main){flex:none}
 .hd-phone .pg>:is(.wt-pane,main:not(.detail,.page)){height:480px}

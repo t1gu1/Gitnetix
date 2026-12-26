@@ -23,7 +23,7 @@ export const to = (path = '') => pathIn(u(path), lang);
 
 /** The source of the home page's demo and of the app's files it shows texts of. */
 export const DEMO = Object.values(
-  import.meta.glob<string>(['../components/{HeroDemo,AgentCards}.tsx', '../components/demo/*', '../../../src/lib/{agentLog,format,kinds,prStatus,themes}.ts'], { eager: true, query: '?raw', import: 'default' }),
+  import.meta.glob<string>(['../components/{HeroDemo,AgentCards}.tsx', '../components/demo/*', '../../../src/lib/{agentLog,format,kinds,prStatus,themes,ticketStatus}.ts', '../../../src/components/WorkLine.tsx'], { eager: true, query: '?raw', import: 'default' }),
 );
 
 /** The texts `sources` write in t, tn and tx, translated, for the browser. Nothing in English: the code has them. */

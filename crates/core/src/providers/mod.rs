@@ -1,6 +1,8 @@
 pub mod azure;
 pub mod azure_auth;
 pub mod bitbucket;
+#[cfg(test)]
+pub(crate) mod fake;
 pub mod gitea;
 pub mod github;
 pub mod github_auth;
@@ -93,6 +95,64 @@ pub async fn connect(kind: &str, repo: RepoRef, i: &Integrations) -> Result<PrHo
 
 /// Why a comment on the code was refused: its lines come from a head the pull request has moved past.
 pub(crate) const MOVED: &str = "the pull request got new commits since its diff loaded. Reload it and post the comment again";
+
+/// `title` cut after what makes it a draft where the title says so: GitLab's "Draft:", "[Draft]" and "(Draft)", Gitea's
+/// "WIP:" and "[WIP]", in any case and as often as written. Screens show the second part and say "draft" themselves;
+/// an edit puts the first one back, or the pull request would no longer be a draft.
+pub(crate) fn split_draft(title: &str) -> (&str, &str) {
+    let mut rest = title.trim_start();
+    while let Some(cut) = ["draft:", "[draft]", "(draft)", "wip:", "[wip]"].iter().find(|w| rest.get(..w.len()).is_some_and(|t| t.eq_ignore_ascii_case(w))) {
+        rest = rest[cut.len()..].trim_start();
+    }
+    // A title that is only the word keeps it: there is nothing else to show.
+    if rest.is_empty() { ("", title) } else { title.split_at(title.len() - rest.len()) }
+}
+
+/// `title`, the new one of a draft titled `now` on its host: with the words that keep it a draft, unless it brings its own.
+pub(crate) fn keep_draft(now: &str, title: &str) -> String {
+    let title = title.trim();
+    if split_draft(title).0.is_empty() { format!("{}{title}", split_draft(now).0) } else { title.into() }
+}
+
+/// The way to merge: `wanted`, or the first of `allowed` when the repository doesn't allow that one. An empty `allowed`:
+/// the host didn't say.
+pub(crate) fn merge_way<'a>(wanted: &'a str, allowed: &[&'a str]) -> &'a str {
+    if allowed.is_empty() || allowed.contains(&wanted) { wanted } else { allowed[0] }
+}
+
+/// The open pull requests, however old, then the last ones closed or merged, latest change first. Hosts are asked for
+/// both side by side, so one can be in both.
+pub(crate) fn both_lists(open: Vec<github::PrSummary>, recent: Vec<github::PrSummary>) -> Vec<github::PrSummary> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out: Vec<_> = open.into_iter().chain(recent).filter(|p| seen.insert(p.number)).collect();
+    out.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    out
+}
+
+/// What an API's error value says, in a line: a sentence, a list of them, or some by field (`{"title": ["is too long"]}`).
+/// Nothing for a web page, which a proxy or a server down for maintenance answers instead.
+pub(crate) fn error_words(v: &serde_json::Value) -> String {
+    use serde_json::Value;
+    let join = |parts: Vec<String>| parts.into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(", ");
+    match v {
+        Value::Null => String::new(),
+        Value::String(s) if s.trim_start().starts_with('<') => String::new(),
+        Value::String(s) => s.trim().into(),
+        Value::Array(a) => join(a.iter().map(error_words).collect()),
+        Value::Object(o) => join(o.iter().map(|(k, v)| (k, error_words(v))).filter(|(_, v)| !v.is_empty()).map(|(k, v)| if k == "base" { v } else { format!("{k}: {v}") }).collect()),
+        v => v.to_string(),
+    }
+}
+
+/// `host`'s refusal: its status and, when it gave some, its words.
+pub(crate) fn http_error(host: &str, status: reqwest::StatusCode, words: &str) -> Error {
+    Error::Http(if words.is_empty() || words == status.to_string() { format!("{host} {status}") } else { format!("{host} {status}: {words}") })
+}
+
+/// Why a merge was refused: the head is not the commit the user read any more.
+pub(crate) fn merge_moved() -> Error {
+    Error::Refused(msg!("It got new commits since you opened it. Read them, then merge again."))
+}
 
 /// Refs of origin that hold pull request `number`'s head commit on host `kind` (see [`PrHost::provider`]), best
 /// first: the pull request's own (it outlives its branch and covers a fork's), then its branch `head`.
@@ -194,8 +254,19 @@ impl PrHost {
     pub async fn set_base(&self, number: u64, base: &str) -> Result<()> {
         each!(self, h => h.set_base(number, base).await)
     }
-    pub async fn merge(&self, number: u64, method: &str) -> Result<()> {
-        each!(self, h => h.merge(number, method).await)
+    /// Merges `head`, the commit the user read (none: whatever the head is now), the way `method` says or, when the
+    /// repository doesn't allow that one, a way it allows.
+    pub async fn merge(&self, number: u64, method: &str, head: Option<&str>) -> Result<()> {
+        // How GitHub, GitLab and Gitea say the head is another commit now.
+        let moved = |m: &str| ["Head branch was modified", "SHA does not match", "head out of date"].iter().any(|w| m.contains(w));
+        each!(self, h => h.merge(number, method, head).await).map_err(|e| match &e {
+            Error::Http(m) if moved(m) => merge_moved(),
+            _ => e,
+        })
+    }
+    /// Marks a draft as ready for review.
+    pub async fn set_ready(&self, number: u64) -> Result<()> {
+        each!(self, h => h.set_ready(number).await)
     }
     pub async fn set_closed(&self, number: u64, closed: bool) -> Result<()> {
         each!(self, h => h.set_closed(number, closed).await)
@@ -419,6 +490,51 @@ mod tests {
         ] {
             assert_eq!(parse_file_link("github", root, other), None, "{other}");
         }
+    }
+
+    #[test]
+    fn a_drafts_words_leave_its_title() {
+        for (title, want) in [
+            ("Draft: Add search", ("Draft: ", "Add search")),
+            ("[WIP] Add search", ("[WIP] ", "Add search")),
+            ("(draft)Add search", ("(draft)", "Add search")),
+            ("Draft: draft: WIP: Add search", ("Draft: draft: WIP: ", "Add search")),
+            ("Add search", ("", "Add search")),
+            // Words that only look like it, a title with nothing else, and letters wider than a byte.
+            ("Drafting a plan", ("", "Drafting a plan")),
+            ("Draft:", ("", "Draft:")),
+            ("É: été", ("", "É: été")),
+        ] {
+            assert_eq!(split_draft(title), want, "{title}");
+        }
+        assert_eq!(keep_draft("Draft: Add search", " Add fast search "), "Draft: Add fast search");
+        assert_eq!(keep_draft("Draft: Add search", "[draft] Add search"), "[draft] Add search", "typed by the user");
+    }
+
+    #[test]
+    fn merges_a_way_the_repository_allows() {
+        assert_eq!(merge_way("merge", &["squash", "rebase"]), "squash");
+        assert_eq!(merge_way("rebase", &["squash", "rebase"]), "rebase");
+        assert_eq!(merge_way("merge", &[]), "merge", "the host didn't say");
+    }
+
+    #[test]
+    fn an_old_open_pull_request_stays_in_the_list() {
+        let pr = |number, updated: &str, state: &str| github::PrSummary { number, updated_at: updated.into(), state: state.into(), ..Default::default() };
+        let got = both_lists(vec![pr(9, "2026-12-02", "open"), pr(1, "2024-01-01", "draft")], vec![pr(10, "2026-12-03", "merged"), pr(9, "2026-12-02", "open"), pr(8, "2026-11-30", "closed")]);
+        assert_eq!(got.iter().map(|p| p.number).collect::<Vec<_>>(), [10, 9, 8, 1]);
+    }
+
+    #[test]
+    fn errors_read_as_sentences() {
+        use serde_json::json;
+        assert_eq!(error_words(&json!(["Another open merge request already exists for this source branch: !5"])), "Another open merge request already exists for this source branch: !5");
+        assert_eq!(error_words(&json!({ "title": ["can't be blank"], "base": ["Branch is protected"] })), "Branch is protected, title: can't be blank");
+        assert_eq!(error_words(&json!({ "duedate": "" })), "");
+        assert_eq!(error_words(&json!(null)), "");
+        // A proxy's page is not a sentence.
+        assert_eq!(error_words(&json!("\n<!DOCTYPE html><html><title>Bad gateway</title></html>")), "");
+        assert_eq!(http_error("GitHub", reqwest::StatusCode::BAD_GATEWAY, "").to_string(), "http error: GitHub 502 Bad Gateway");
     }
 
     #[test]

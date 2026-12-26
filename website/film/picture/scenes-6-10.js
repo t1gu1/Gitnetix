@@ -95,7 +95,7 @@ function scenes6to10() {
       [one, two] = [0, 1].map(() => add(root, "div", "sheet")),
       [w1, w2] = [one, two].map((e) => add(e, "div", "world"));
     const d = new View(w1, "diff"),
-      pr = new View(w2, "pr");
+      pr = new View(w2, "pr-ready");
     for (const e of [one, two]) veil(e, TOP);
     const t1 = title(root, T.read, 96, 84, 170),
       mouse = pointer(root);
@@ -107,10 +107,10 @@ function scenes6to10() {
     return () => {
       fit(t1, 1728);
       const rows = $$(".diff-row", d.doc).slice(1),
-        cam2 = [976, 247, 1.5],
-        btn = $$(".pr-line button", pr.doc).at(-1),
-        segs = $$(".pr-seg", pr.doc),
-        base = $(".pr-stn[data-main]", pr.doc);
+        cam2 = [960, 262, 1.4],
+        btn = pr.$(".pr-acts .btn-primary"),
+        base = pr.$(".tk-stop[data-big]"),
+        last = $$(".tk-stn", pr.doc).at(-2); // the line from it leads to the branch it merges into
       setCam(w1, [377, 293, 2.4]);
       setCam(w2, cam2);
       const go = mid(pr, btn, cam2, 0.5);
@@ -124,16 +124,8 @@ function scenes6to10() {
           r.style.boxShadow = at < rows.length && Math.floor(at) === i ? "inset 0 0 0 40px rgba(242,245,248,.14)" : "";
         });
         hot(btn, t > merge - 0.2);
-        segs.forEach((s, i) => {
-          const k = p(t, merge + 0.08 + i * 0.09, 0.12);
-          if (k) {
-            s.style.background = "#f2f5f8";
-            s.style.boxShadow = `0 0 0 ${k * 1.2}px #f2f5f8`;
-          } else {
-            s.style.background = "";
-            s.style.boxShadow = "";
-          }
-        });
+        if (t > merge + 0.2) last.dataset.link = "on";
+        else delete last.dataset.link;
         base.style.background = t > merge + 0.42 ? "#f2f5f8" : "";
         mouse(
           t,
@@ -389,7 +381,7 @@ function scenes6to10() {
       sheet = add(root, "div", "sheet"),
       g = board(sheet),
       world = add(sheet, "div", "world");
-    const docs = [["commit-0", "commit"], ["pr"], ["notes"]].map((s) => crop(world, s)),
+    const docs = [["commit-0", "commit"], ["pr"], ["notes"]].map((s) => crop(world, s, { css: ".tk-body > :not(.tk-desc){visibility:hidden}" })), // its text alone
       diff = crop(world, ["diff"]),
       soft = veil(diff.box, "linear-gradient(90deg,rgba(10,13,18,0) 46%,#0a0d12 60%)"),
       scans = docs.map((x) => add(x.box, "div", "scan")),
@@ -405,10 +397,10 @@ function scenes6to10() {
     sound(c.diff - 0.55, "whoosh", 0.8);
     [0, 1, 2].forEach((i) => sound(c.diff + 0.15 + i * 0.1, "node", 0.9, i * 0.6 - 0.6));
     return () => {
-      const desc = docs[1].views[0].rect(".pr-desc").y, // lower where the lines above it wrap
+      const desc = docs[1].views[0].rect(".tk-desc").y, // lower where the lines above it wrap
         parts = [
           [{ x: 1190, y: 672, w: 355, h: 198.6 }, 716, 834],
-          [{ x: 384, y: desc + 3, w: 600, h: 335.6 }, desc + 53, desc + 299],
+          [{ x: 400, y: desc - 26, w: 600, h: 335.6 }, desc, desc + 250],
           [{ x: 744, y: 200, w: 540, h: 302 }, 204, 452],
         ];
       docs.forEach((x, i) => x.put(parts[i][0], i * STEP, 0, 1180));
@@ -471,12 +463,12 @@ function scenes6to10() {
     const c = C.s8,
       sheet = add(root, "div", "sheet"),
       world = add(sheet, "div", "world"),
-      v = new View(world, "ticket", { css: ".tk-side > h2,.tk-open,.tk-body > .section:last-child{visibility:hidden}" }), // no tracker's name
+      v = new View(world, "ticket", { css: ".tk-side > h2,.tk-head-top > :not(.tk-key),.tk-body > .section:last-child{visibility:hidden}" }), // no tracker's name
       dim = veil(sheet, left(54.5)),
       g = board(sheet),
       t1 = title(sheet, T.ship, 96, 360, 200);
     const turn = c.agent - 0.1,
-      stops = [turn + 0.55, turn + 0.95, c.follow + 0.45, c.release + 0.12, c.release + 0.62];
+      stops = [turn + 0.55, turn + 0.95, c.follow + 0.45, c.release + 0.12];
     sound(L.s8.start - 0.42, "whoosh", 0.6);
     sound(turn, "whoosh", 0.5, 0.5);
     stops.forEach((s, i) => sound(s, i === 3 ? "good" : "node", 0.9, 0.4));
@@ -545,7 +537,7 @@ function scenes6to10() {
           2.2,
         );
         const tail = Math.max(pts[0][1], y - 34);
-        if (t < stops[4] + 0.2) {
+        if (t < stops.at(-1) + 0.2) {
           stroke(
             g,
             [
@@ -576,8 +568,8 @@ function scenes6to10() {
       sheets = starts.map(() => add(root, "div", "sheet")),
       worlds = sheets.map((e) => add(e, "div", "world")),
       ALONE = { css: ".app-main,.modal-head .muted{visibility:hidden}.modal-scrim{background:none!important}" }, // nor here
-      views = [["pr", "pr-reply"], ["stats-ask"], ["dictation-2", "dictation-1"]].map((l, i) =>
-        l.map((s) => new View(worlds[i], s, i ? ALONE : { css: ".pr-desc{visibility:hidden}" })),
+      views = [["pr-reply-0", "pr-reply"], ["stats-ask"], ["dictation-2", "dictation-1"]].map((l, i) =>
+        l.map((s) => new View(worlds[i], s, i ? ALONE : { css: ".tk-desc{visibility:hidden}" })),
       );
     sheets.forEach((e) => veil(e, TOP));
     const heads = T.help.map((x, i) => title(sheets[i], x, 96, 84, 190)),
@@ -589,9 +581,10 @@ function scenes6to10() {
     sound(said, "good", 0.8);
     return () => {
       const [, reply] = views[0],
-        desc = reply.rect(".pr-desc").y, // lower where the lines above it wrap
+        thread = reply.rect(".tk-thread"), // lower where the lines above it wrap
+        write = reply.rect(".tk-compose"),
         cams = [
-          [1306.5, desc + 143, 1.9],
+          [thread.x + thread.w / 2, thread.y + thread.h / 2 - 60, 1.9],
           [800, 366, 1.92],
           [800, 564.5, 1.62],
         ],
@@ -606,7 +599,7 @@ function scenes6to10() {
           heads[i](t, starts[i] + 0.12);
         });
         const k = io(p(t, c.reviews - 0.05, 0.4));
-        reply.el.style.clipPath = `inset(0 0 ${900 - mix(desc + 286, 900, k)}px 0)`;
+        reply.el.style.clipPath = `inset(0 0 ${900 - mix(write.y, 900, k)}px 0)`;
         const a = io(p(t, c.stats + 0.05, 0.4));
         answer.style.clipPath = `inset(0 0 ${(1 - a) * 100}% 0)`;
         const n = wave.length;

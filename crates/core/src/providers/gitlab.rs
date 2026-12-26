@@ -5,7 +5,7 @@
 
 use serde_json::{json, Value};
 
-use super::github::{Check, Comment, DiffPos, LineAnchor, PrDetail, PrSummary, Reaction, Reviewer, Thread, UserRepo, EMOJI};
+use super::github::{review_of, Check, Comment, DiffPos, LineAnchor, PrDetail, PrHint, PrSummary, Reaction, Reviewer, Thread, UserRepo, EMOJI, HINTS_WAIT};
 use super::RepoRef;
 use crate::error::{Error, Result};
 use crate::msg;
@@ -33,6 +33,48 @@ const REACTIONS: &[(&str, &str)] =
 
 /// Discussions of a merge request with their notes, a page at a time.
 const DISCUSSIONS: &str = "query($p:ID!,$n:String!,$after:String){project(fullPath:$p){mergeRequest(iid:$n){discussions(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{id resolvable resolved notes(first:100){nodes{id body system createdAt author{username} position{newPath newLine oldLine diffRefs{headSha}} userPermissions{adminNote} awardEmoji{nodes{name user{username}}}}}}}}}}";
+
+/// Open merge requests with what [`hint`] reads, a page at a time.
+const HINTS: &str = "query($p:ID!,$after:String){project(fullPath:$p){mergeRequests(state:opened,sort:UPDATED_DESC,first:50,after:$after){pageInfo{hasNextPage endCursor} nodes{iid conflicts headPipeline{status} resolvableDiscussionsCount resolvedDiscussionsCount approvedBy{nodes{username}} reviewers{nodes{username mergeRequestInteraction{reviewState}}}}}}}";
+
+/// The vote of a reviewer read with [`HINTS`].
+fn hint_vote(r: &Value) -> &'static str {
+    reviewer_vote(&r["mergeRequestInteraction"]["reviewState"].as_str().unwrap_or("").to_lowercase())
+}
+
+/// Where a merge request read with [`HINTS`] stands.
+fn hint(n: &Value) -> PrHint {
+    let nodes = |k: &str| n[k]["nodes"].as_array().into_iter().flatten();
+    let checks = match n["headPipeline"]["status"].as_str().map(|s| check_status(&s.to_lowercase())) {
+        None => "none",
+        // Only manual jobs are left: they block nothing.
+        Some(None) => "pass",
+        Some(Some("wait")) => "run",
+        Some(Some(s)) => s,
+    };
+    PrHint {
+        checks: Some(checks.into()),
+        review: review_of(nodes("approvedBy").map(|_| "approve").chain(nodes("reviewers").map(hint_vote))),
+        conflict: n["conflicts"].as_bool(),
+        unresolved: n["resolvableDiscussionsCount"].as_u64().zip(n["resolvedDiscussionsCount"].as_u64()).map(|(all, done)| all > done),
+        // The list itself says it.
+        blocked: None,
+    }
+}
+
+/// Why GitLab won't merge yet, as [`PrDetail::blocked`] says it, from `detailed_merge_status`. Conflicts and drafts show
+/// elsewhere.
+fn blocked(status: &str) -> Option<&'static str> {
+    match status {
+        "need_rebase" => Some("behind"),
+        // Both only where the project asks for a pipeline that passed.
+        "ci_must_pass" | "ci_still_running" | "status_checks_must_pass" | "security_policy_pipeline_check" => Some("checks"),
+        "not_approved" | "requested_changes" => Some("review"),
+        "discussions_not_resolved" => Some("threads"),
+        "merge_request_blocked" | "jira_association_missing" | "locked_paths" | "locked_lfs_files" | "security_policy_violations" | "title_regex" | "merge_time" | "commits_status" => Some("rules"),
+        _ => None,
+    }
+}
 
 /// The last part of a GraphQL global id, `gid://gitlab/DiffNote/12` → `12`.
 fn gid(v: &Value) -> String {
@@ -117,6 +159,11 @@ fn position(at: &LineAnchor, v: &Value) -> Value {
     pos
 }
 
+/// `work_in_progress` on servers before GitLab 14.
+fn is_draft(v: &Value) -> bool {
+    v["draft"] == true || v["work_in_progress"] == true
+}
+
 /// `iid/rest` → (iid, rest).
 fn split_id(id: &str) -> Result<(u64, &str)> {
     id.split_once('/').and_then(|(n, rest)| Some((n.parse().ok()?, rest))).ok_or_else(|| Error::Invalid(msg!("bad GitLab id {id}", id)))
@@ -139,8 +186,8 @@ impl GitLab {
         let text = res.text().await?;
         let v: Value = if text.is_empty() { Value::Null } else { serde_json::from_str(&text).unwrap_or(Value::String(text)) };
         if !status.is_success() {
-            let msg = v["message"].as_str().or(v["error"].as_str()).map(String::from).unwrap_or_else(|| v["message"].to_string());
-            return Err(Error::Http(format!("GitLab {status}: {msg}")));
+            let words = ["message", "error"].iter().map(|k| super::error_words(&v[*k])).find(|w| !w.is_empty()).unwrap_or_else(|| super::error_words(&v));
+            return Err(super::http_error("GitLab", status, &words));
         }
         Ok(v)
     }
@@ -215,44 +262,72 @@ impl GitLab {
     }
 
     fn summary(v: &Value, me: &str) -> PrSummary {
-        let author = v["author"]["username"].as_str().unwrap_or("").to_string();
+        let author = v["author"]["username"].as_str().unwrap_or("ghost").to_string();
+        let (draft, title) = (is_draft(v), v["title"].as_str().unwrap_or(""));
         let state = match v["state"].as_str().unwrap_or("") {
             "merged" => "merged",
             "closed" => "closed",
-            _ if v["draft"] == true || v["work_in_progress"] == true => "draft",
+            _ if draft => "draft",
             _ => "open",
         };
         PrSummary {
             number: v["iid"].as_u64().unwrap_or(0),
-            title: v["title"].as_str().unwrap_or("").into(),
+            title: if draft { super::split_draft(title).1 } else { title }.into(),
             head: v["source_branch"].as_str().unwrap_or("").into(),
             fork: v["source_project_id"] != v["target_project_id"],
             base: v["target_branch"].as_str().unwrap_or("").into(),
             state: state.into(),
+            // Stays true for a reviewer who voted: `list` settles it with the votes.
+            review_requested: author != me && v["reviewers"].as_array().is_some_and(|a| a.iter().any(|r| r["username"].as_str() == Some(me))),
             mine: author == me,
             author,
             author_avatar: v["author"]["avatar_url"].as_str().unwrap_or("").into(),
-            review_requested: v["reviewers"].as_array().is_some_and(|a| a.iter().any(|r| r["username"].as_str() == Some(me))),
             updated_at: v["updated_at"].as_str().unwrap_or("").into(),
             url: v["web_url"].as_str().unwrap_or("").into(),
+            hint: None,
         }
     }
 
     pub async fn list(&self) -> Result<Vec<PrSummary>> {
-        let me = self.me().await?;
-        let v = self.get(&format!("{}/merge_requests?state=all&per_page=60&order_by=updated_at&sort=desc", self.rp())).await?;
-        Ok(v.as_array().into_iter().flatten().map(|m| Self::summary(m, &me)).collect())
+        let list = format!("{}/merge_requests?order_by=updated_at&sort=desc", self.rp());
+        let (open, recent) = (format!("{list}&state=opened"), format!("{list}&state=all&per_page=60"));
+        let hints = async {
+            let mut got = Vec::new();
+            // A server too old for a field of the query has none.
+            let _ = tokio::time::timeout(HINTS_WAIT, self.pages_to(&mut got, HINTS, json!({ "p": self.path() }), &["project", "mergeRequests"], 100)).await;
+            got
+        };
+        // shortcut: the 500 open ones last updated, page further if a project ever has more.
+        let (me, open, recent, hints) = futures_util::join!(self.me(), self.all(&open, 5), self.get(&recent), hints);
+        let (me, recent) = (me?, recent?);
+        let held = |m: &Value| m["detailed_merge_status"].as_str().and_then(blocked).map(|b| PrHint { blocked: Some(b.into()), ..Default::default() });
+        let mut open: Vec<PrSummary> = open?.iter().map(|m| PrSummary { hint: held(m), ..Self::summary(m, &me) }).collect();
+        for n in hints {
+            let iid = n["iid"].as_str().and_then(|i| i.parse().ok());
+            let Some(p) = open.iter_mut().find(|p| Some(p.number) == iid) else { continue };
+            if let Some(r) = n["reviewers"]["nodes"].as_array().into_iter().flatten().find(|r| r["username"].as_str() == Some(me.as_str())) {
+                p.review_requested &= hint_vote(r) == "pending";
+            }
+            p.hint = Some(PrHint { blocked: p.hint.take().and_then(|h| h.blocked), ..hint(&n) });
+        }
+        Ok(super::both_lists(open, recent.as_array().into_iter().flatten().map(|m| Self::summary(m, &me)).collect()))
     }
 
-    async fn discussions(&self, iid: u64) -> Result<Vec<Value>> {
-        let mut vars = json!({ "p": self.path(), "n": iid.to_string() });
+    /// Nodes of a paginated connection found at `path` in the query's data, following `$after` until it has `cap`.
+    async fn pages(&self, query: &str, vars: Value, path: &[&str], cap: usize) -> Result<Vec<Value>> {
         let mut out = Vec::new();
+        self.pages_to(&mut out, query, vars, path, cap).await?;
+        Ok(out)
+    }
+
+    /// `pages` into `out`, where the ones read stay when it is stopped on the way.
+    async fn pages_to(&self, out: &mut Vec<Value>, query: &str, mut vars: Value, path: &[&str], cap: usize) -> Result<()> {
         loop {
-            let d = self.gql(DISCUSSIONS, vars.clone()).await?;
-            let conn = &d["project"]["mergeRequest"]["discussions"];
+            let d = self.gql(query, vars.clone()).await?;
+            let conn = path.iter().fold(&d, |v, k| &v[*k]);
             out.extend(conn["nodes"].as_array().into_iter().flatten().cloned());
-            if conn["pageInfo"]["hasNextPage"] != true {
-                return Ok(out);
+            if conn["pageInfo"]["hasNextPage"] != true || out.len() >= cap {
+                return Ok(());
             }
             vars["after"] = conn["pageInfo"]["endCursor"].clone();
         }
@@ -263,16 +338,24 @@ impl GitLab {
         let m = self.get(&self.mr(number)).await?;
         let summary = Self::summary(&m, &me);
         let sha = m["diff_refs"]["head_sha"].as_str().or(m["sha"].as_str()).unwrap_or("");
-        let (statuses, reviewers, approvals) =
-            (format!("{}/repository/commits/{sha}/statuses", self.rp()), format!("{}/reviewers", self.mr(number)), format!("{}/approvals", self.mr(number)));
+        // A fork's pipeline runs in the fork, and a merged results one on a commit of its own. Any other commit is an
+        // older push's: not every push starts a pipeline.
+        let ours = |ci: &Value| ci["sha"] == sha || ci["ref"].as_str().is_some_and(|r| r.starts_with("refs/merge-requests/") && !r.ends_with("/head"));
+        let ci = Some(&m["head_pipeline"]).filter(|ci| ours(ci)).unwrap_or(&Value::Null);
+        let jobs = ci["project_id"].as_u64().map_or_else(|| self.rp(), |id| format!("/projects/{id}"));
+        let (statuses, reviewers, approvals) = (
+            format!("{jobs}/repository/commits/{}/statuses", ci["sha"].as_str().unwrap_or(sha)),
+            format!("{}/reviewers", self.mr(number)),
+            format!("{}/approvals", self.mr(number)),
+        );
         let (statuses, reviewers, approvals, discussions) = futures_util::try_join!(
             async { Ok::<_, Error>(self.all(&statuses, 3).await.unwrap_or_default()) },
             self.get(&reviewers),
             async { Ok::<_, Error>(self.get(&approvals).await.unwrap_or(Value::Null)) },
-            self.discussions(number),
+            self.pages(DISCUSSIONS, json!({ "p": self.path(), "n": number.to_string() }), &["project", "mergeRequest", "discussions"], usize::MAX),
         )?;
 
-        let checks = statuses
+        let mut checks: Vec<Check> = statuses
             .iter()
             .filter_map(|s| {
                 let status = check_status(s["status"].as_str().unwrap_or(""))?;
@@ -281,6 +364,10 @@ impl GitLab {
                 Some(Check { name: s["name"].as_str().unwrap_or("").into(), status: status.into(), url: s["target_url"].as_str().map(Into::into) })
             })
             .collect();
+        // Its jobs can't be read (a fork the user is not in): the pipeline as a whole.
+        if statuses.is_empty() {
+            checks.extend(ci["status"].as_str().and_then(check_status).map(|s| Check { name: "Pipeline".into(), status: s.into(), url: ci["web_url"].as_str().map(Into::into) }));
+        }
 
         let mut people: Vec<Reviewer> = reviewers
             .as_array()
@@ -311,6 +398,7 @@ impl GitLab {
                         body: n["body"].as_str().unwrap_or("").into(),
                         created_at: n["createdAt"].as_str().unwrap_or("").into(),
                         reactions: reactions(&n["awardEmoji"], &me),
+                        mine: n["author"]["username"].as_str() == Some(me.as_str()),
                         can_edit: n["userPermissions"]["adminNote"] == true,
                     })
                     .collect();
@@ -344,7 +432,10 @@ impl GitLab {
             body: m["description"].as_str().unwrap_or("").into(),
             conflict,
             mergeable: (!checking).then_some(!conflict),
+            blocked: m["detailed_merge_status"].as_str().filter(|_| summary.state == "open").and_then(blocked).map(Into::into),
             checks,
+            // Its pipeline as a whole stands for the ones that can't be read.
+            checks_unread: false,
             reviewers: people,
             threads,
             summary,
@@ -367,16 +458,39 @@ impl GitLab {
     }
 
     pub async fn update(&self, number: u64, title: &str, body: &str) -> Result<()> {
+        let m = self.get(&self.mr(number)).await?;
+        let title = if is_draft(&m) { super::keep_draft(m["title"].as_str().unwrap_or(""), title) } else { title.into() };
         self.send(reqwest::Method::PUT, &self.mr(number), json!({ "title": title, "description": body })).await
     }
+
+    /// GitLab keeps a merge request as a draft while its title starts with "Draft:".
+    pub async fn set_ready(&self, number: u64) -> Result<()> {
+        let m = self.get(&self.mr(number)).await?;
+        self.send(reqwest::Method::PUT, &self.mr(number), json!({ "title": super::split_draft(m["title"].as_str().unwrap_or("")).1 })).await
+    }
+
     /// Changes the branch merge request `number` merges into.
     pub async fn set_base(&self, number: u64, base: &str) -> Result<()> {
         self.send(reqwest::Method::PUT, &self.mr(number), json!({ "target_branch": base })).await
     }
 
-    /// method: merge | squash; GitLab rebases when the project merges that way.
-    pub async fn merge(&self, number: u64, method: &str) -> Result<()> {
-        self.send(reqwest::Method::PUT, &format!("{}/merge", self.mr(number)), json!({ "squash": method == "squash" })).await
+    /// method: merge | squash; GitLab rebases, or squashes, when the project merges that way.
+    pub async fn merge(&self, number: u64, method: &str, head: Option<&str>) -> Result<()> {
+        let mut b = json!({ "squash": method == "squash" });
+        if let Some(sha) = head {
+            b["sha"] = json!(sha);
+        }
+        let Err(e) = self.send(reqwest::Method::PUT, &format!("{}/merge", self.mr(number)), b).await else { return Ok(()) };
+        // "405 Method Not Allowed" is all it says of a merge request its rules hold back.
+        let m = self.get(&self.mr(number)).await.unwrap_or(Value::Null);
+        Err(Error::Refused(match m["detailed_merge_status"].as_str().and_then(blocked) {
+            Some("behind") => msg!("GitLab won't merge it yet: rebase its branch first."),
+            Some("checks") => msg!("GitLab won't merge it yet: its pipeline must pass first."),
+            Some("review") => msg!("GitLab won't merge it yet: it needs an approval."),
+            Some("threads") => msg!("GitLab won't merge it yet: its conversations must be resolved first."),
+            Some(_) => msg!("GitLab won't merge it yet: a rule of the project isn't met. Open it on GitLab to see which one."),
+            None => return Err(e),
+        }))
     }
 
     /// A webhook posting pushes, tags, merge requests, their comments and pipelines to `url`, and GitLab's id for it.
@@ -402,13 +516,30 @@ impl GitLab {
         // The vote first: when it fails, nothing is posted, so trying again posts the comment once.
         match vote {
             "approve" => self.send(reqwest::Method::POST, &format!("{}/approve", self.mr(number)), json!({})).await?,
-            "changes" => self.send(reqwest::Method::POST, &format!("{}/draft_notes/bulk_publish", self.mr(number)), json!({ "reviewer_state": "requested_changes" })).await?,
+            "changes" => {
+                self.join_reviewers(number).await?;
+                self.send(reqwest::Method::POST, &format!("{}/draft_notes/bulk_publish", self.mr(number)), json!({ "reviewer_state": "requested_changes" })).await?
+            }
             _ => {}
         }
         if !body.trim().is_empty() {
             self.comment(number, body).await?;
         }
         Ok(())
+    }
+
+    /// Makes the user a reviewer unless they are one: GitLab drops anyone else's "requested changes" without a word.
+    async fn join_reviewers(&self, number: u64) -> Result<()> {
+        let mr = self.mr(number);
+        let (me, m) = futures_util::try_join!(self.get("/user"), self.get(&mr))?;
+        let asks = |m: &Value| m["reviewers"].as_array().is_some_and(|a| a.iter().any(|r| r["id"] == me["id"]));
+        if asks(&m) {
+            return Ok(());
+        }
+        // Where a merge request takes one reviewer only (GitLab Free), the first of the list stays.
+        let ids: Vec<&Value> = m["reviewers"].as_array().into_iter().flatten().map(|r| &r["id"]).chain([&me["id"]]).collect();
+        let m = self.req(reqwest::Method::PUT, &mr, Some(json!({ "reviewer_ids": ids }))).await?;
+        if asks(&m) { Ok(()) } else { Err(Error::Refused(msg!("GitLab takes requested changes from a reviewer only, and this merge request has one already. Send your review as a comment."))) }
     }
 
     pub async fn comment(&self, number: u64, body: &str) -> Result<()> {
@@ -519,7 +650,9 @@ mod tests {
             GitLab::summary(&v, "me")
         };
         let s = mr(json!({}));
-        assert_eq!((s.number, s.state.as_str(), s.mine, s.review_requested, s.head.as_str(), s.base.as_str()), (4, "open", true, true, "feat", "main"));
+        // A review the author asked of themselves is not one to do.
+        assert_eq!((s.number, s.state.as_str(), s.mine, s.review_requested, s.head.as_str(), s.base.as_str()), (4, "open", true, false, "feat", "main"));
+        assert!(mr(json!({ "author": { "username": "other" } })).review_requested);
         assert_eq!(mr(json!({ "draft": true })).state, "draft");
         assert_eq!(mr(json!({ "state": "merged", "draft": true })).state, "merged");
         assert_eq!(mr(json!({ "state": "closed" })).state, "closed");
@@ -544,6 +677,178 @@ mod tests {
         let file = "82159df5eac2037318d0e00bb37bde7aa2143832";
         assert_eq!(r["start"], json!({ "line_code": format!("{file}_4_5"), "type": "old", "old_line": 4 }));
         assert_eq!(r["end"], json!({ "line_code": format!("{file}_7_9"), "old_line": 7, "new_line": 9 }));
+    }
+
+    use super::super::{fake, PrHost};
+
+    fn on(base: &str) -> GitLab {
+        GitLab::new(RepoRef { owner: "acme/web".into(), repo: "app".into(), ..Default::default() }, base, "Bearer t".into())
+    }
+
+    fn mr(iid: u64, extra: Value) -> Value {
+        let mut v = json!({ "iid": iid, "title": "T", "source_branch": "feat", "target_branch": "main", "author": { "username": "sofia" }, "state": "opened", "source_project_id": 7, "target_project_id": 7, "sha": "h1", "updated_at": format!("2026-12-{iid:02}") });
+        v.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        v
+    }
+
+    const MR: &str = "/api/v4/projects/acme%2Fweb%2Fapp/merge_requests";
+
+    #[tokio::test]
+    async fn lists_open_merge_requests_and_where_they_stand() {
+        let me = json!([{ "username": "me" }]);
+        let hints = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let known = hints.clone();
+        let (base, _) = fake::serve(move |line, _| {
+            let reviewer = |state: &str| json!({ "nodes": [{ "username": "me", "mergeRequestInteraction": { "reviewState": state } }] });
+            let out = match line {
+                "GET /api/v4/user" => json!({ "username": "me" }),
+                "POST /api/graphql" if !known.load(std::sync::atomic::Ordering::Relaxed) => json!({ "errors": [{ "message": "Field 'resolvableDiscussionsCount' doesn't exist on type 'MergeRequest'" }] }),
+                "POST /api/graphql" => json!({ "data": { "project": { "mergeRequests": { "nodes": [
+                    { "iid": "4", "conflicts": false, "headPipeline": { "status": "SUCCESS" }, "resolvableDiscussionsCount": 2, "resolvedDiscussionsCount": 1, "approvedBy": { "nodes": [{ "username": "me" }] }, "reviewers": reviewer("APPROVED") },
+                    { "iid": "5", "conflicts": true, "headPipeline": { "status": "CANCELED" }, "resolvableDiscussionsCount": 0, "resolvedDiscussionsCount": 0, "approvedBy": { "nodes": [] }, "reviewers": reviewer("UNREVIEWED") },
+                    { "iid": "6", "conflicts": false, "headPipeline": null, "approvedBy": { "nodes": [{ "username": "a" }] }, "reviewers": { "nodes": [{ "username": "b", "mergeRequestInteraction": { "reviewState": "REQUESTED_CHANGES" } }] } },
+                ] } } } }),
+                l if l.contains("state=opened") => json!([mr(4, json!({ "reviewers": me, "detailed_merge_status": "not_approved" })), mr(5, json!({ "reviewers": me })), mr(6, json!({ "draft": true, "title": "Draft: Add search" }))]),
+                _ => json!([mr(6, json!({ "draft": true })), mr(9, json!({ "state": "merged", "draft": true, "title": "Draft: Done" }))]),
+            };
+            (200, out)
+        })
+        .await;
+        let got = on(&base).list().await.unwrap();
+        let seen: Vec<(u64, &str, &str, bool)> = got.iter().map(|p| (p.number, p.state.as_str(), p.title.as_str(), p.review_requested)).collect();
+        // Already approved by the user: no review to do on !4.
+        assert_eq!(seen, [(9, "merged", "Done", false), (6, "draft", "Add search", false), (5, "open", "T", true), (4, "open", "T", false)]);
+        let hint = |checks: &str, review: &str, conflict, unresolved| Some(PrHint { checks: Some(checks.into()), review: Some(review.into()), conflict: Some(conflict), unresolved, blocked: None });
+        // Approved once, and GitLab waits for another.
+        let held = Some("review".to_string());
+        assert_eq!(got[3].hint, Some(PrHint { blocked: held.clone(), ..hint("pass", "approve", false, Some(true)).unwrap() }));
+        assert_eq!(got[2].hint, hint("fail", "none", true, Some(false)));
+        assert_eq!(got[1].hint, hint("none", "changes", false, None));
+        assert_eq!(got[0].hint, None);
+        // A server too old for the query: the list all the same, its reviews still asked for.
+        hints.store(false, std::sync::atomic::Ordering::Relaxed);
+        let got = on(&base).list().await.unwrap();
+        assert!(got.len() == 4 && got[..3].iter().all(|p| p.hint.is_none()) && got[3].review_requested);
+        assert_eq!(got[3].hint, Some(PrHint { blocked: held, ..Default::default() }));
+    }
+
+    #[tokio::test]
+    async fn a_forks_checks_are_read_where_they_ran() {
+        let detail = |jobs: Value| async move {
+            let (base, _) = fake::serve(move |line, _| {
+                (200, match line {
+                    "GET /api/v4/user" => json!({ "username": "me" }),
+                    "GET /api/v4/projects/12/repository/commits/m1/statuses?per_page=100&page=1" => jobs.clone(),
+                    // A maintainer can edit everyone's notes.
+                    "POST /api/graphql" => json!({ "data": { "project": { "mergeRequest": { "discussions": { "nodes": [{ "id": "gid://gitlab/Discussion/a", "notes": { "nodes": [
+                        { "id": "gid://gitlab/Note/1", "author": { "username": "sofia" }, "userPermissions": { "adminNote": true } },
+                        { "id": "gid://gitlab/Note/2", "author": { "username": "me" }, "userPermissions": { "adminNote": true } },
+                    ] } }] } } } } }),
+                    l if l.ends_with("/reviewers") => json!([]),
+                    l if l.ends_with("/approvals") => json!({}),
+                    l if l.ends_with("/merge_requests/5") => mr(5, json!({ "source_project_id": 12, "detailed_merge_status": "not_approved", "head_pipeline": { "project_id": 12, "sha": "m1", "ref": "refs/merge-requests/5/merge", "status": "failed", "web_url": "https://gitlab.com/p/1" } })),
+                    l => panic!("{l}"),
+                })
+            })
+            .await;
+            on(&base).detail(5).await.unwrap()
+        };
+        let checks = |d: &PrDetail| d.checks.iter().map(|c| (c.name.clone(), c.status.clone())).collect::<Vec<_>>();
+        let d = detail(json!([{ "name": "rspec", "status": "success" }, { "name": "danger", "status": "failed", "allow_failure": true }])).await;
+        assert_eq!(checks(&d), [("rspec".to_string(), "pass".to_string()), ("danger".into(), "pass".into())]);
+        assert_eq!((d.blocked.as_deref(), d.summary.fork), (Some("review"), true));
+        assert_eq!(d.threads[0].comments.iter().map(|c| (c.mine, c.can_edit)).collect::<Vec<_>>(), [(false, true), (true, true)]);
+        // The user can't read the fork's jobs: its pipeline as a whole.
+        let d = detail(json!([])).await;
+        assert_eq!(checks(&d), [("Pipeline".to_string(), "fail".to_string())]);
+        assert_eq!(d.checks[0].url.as_deref(), Some("https://gitlab.com/p/1"));
+    }
+
+    #[tokio::test]
+    async fn an_older_pushs_pipeline_says_nothing_of_the_head() {
+        let detail = |pipeline: Value| async move {
+            let (base, _) = fake::serve(move |line, _| {
+                (200, match line {
+                    "GET /api/v4/user" => json!({ "username": "me" }),
+                    "POST /api/graphql" => json!({ "data": {} }),
+                    l if l.contains("/commits/h1/statuses") => json!([]),
+                    l if l.contains("/statuses") => json!([{ "name": "rspec", "status": "success" }]),
+                    l if l.ends_with("/merge_requests/5") => mr(5, json!({ "head_pipeline": pipeline })),
+                    _ => json!([]),
+                })
+            })
+            .await;
+            on(&base).detail(5).await.unwrap().checks.len()
+        };
+        // The last push started no pipeline: the one before it passed on another commit.
+        assert_eq!(detail(json!({ "project_id": 7, "sha": "h0", "ref": "feat/merge", "status": "success" })).await, 0);
+        // A merged results pipeline has a commit of its own.
+        assert_eq!(detail(json!({ "project_id": 7, "sha": "m1", "ref": "refs/merge-requests/5/merge", "status": "success" })).await, 1);
+    }
+
+    #[tokio::test]
+    async fn a_new_title_keeps_a_draft_a_draft() {
+        let (base, mut rx) = fake::serve(|line, _| (200, if line.ends_with("/4") { mr(4, json!({ "draft": true, "title": "[Draft] Add search" })) } else { mr(5, json!({ "title": "Draft ideas" })) })).await;
+        let gl = on(&base);
+        let sent = |rx: &mut fake::Asked| fake::asked(rx).pop().unwrap().1;
+        gl.update(4, "Add fast search", "Why").await.unwrap();
+        assert_eq!(sent(&mut rx), json!({ "title": "[Draft] Add fast search", "description": "Why" }));
+        gl.set_ready(4).await.unwrap();
+        assert_eq!(sent(&mut rx), json!({ "title": "Add search" }));
+        gl.update(5, "Ideas", "").await.unwrap();
+        assert_eq!(sent(&mut rx)["title"], "Ideas");
+    }
+
+    #[tokio::test]
+    async fn a_refused_merge_says_why() {
+        let refused = |status: u16, words: &'static str, now: &'static str| async move {
+            let (base, mut rx) = fake::serve(move |line, _| if line.starts_with("PUT") { (status, json!({ "message": words })) } else { (200, mr(4, json!({ "detailed_merge_status": now }))) }).await;
+            let e = PrHost::GitLab(on(&base)).merge(4, "merge", Some("h1")).await.unwrap_err().to_string();
+            assert_eq!(fake::asked(&mut rx)[0], (format!("PUT {MR}/4/merge"), json!({ "squash": false, "sha": "h1" })));
+            e
+        };
+        assert_eq!(refused(405, "405 Method Not Allowed", "discussions_not_resolved").await, "GitLab won't merge it yet: its conversations must be resolved first.");
+        assert_eq!(refused(405, "405 Method Not Allowed", "not_approved").await, "GitLab won't merge it yet: it needs an approval.");
+        assert_eq!(refused(405, "405 Method Not Allowed", "ci_still_running").await, "GitLab won't merge it yet: its pipeline must pass first.");
+        assert!(refused(409, "SHA does not match HEAD of source branch", "mergeable").await.starts_with("It got new commits"));
+        // Nothing to add: GitLab's own words, once.
+        assert_eq!(refused(405, "405 Method Not Allowed", "mergeable").await, "http error: GitLab 405 Method Not Allowed");
+    }
+
+    #[tokio::test]
+    async fn asking_for_changes_takes_a_reviewer() {
+        // `takes`: how many reviewers the project lets a merge request have.
+        let ask = |there: Vec<u64>, takes: usize| async move {
+            let (base, mut rx) = fake::serve(move |line, body| {
+                let people = |ids: &[u64]| mr(4, json!({ "reviewers": ids.iter().map(|id| json!({ "id": id })).collect::<Vec<_>>() }));
+                (200, match line {
+                    "GET /api/v4/user" => json!({ "id": 1 }),
+                    l if l.starts_with("PUT") => people(&body["reviewer_ids"].as_array().unwrap().iter().filter_map(|i| i.as_u64()).take(takes).collect::<Vec<_>>()),
+                    _ => people(&there),
+                })
+            })
+            .await;
+            let r = on(&base).review(4, "changes", "Rename it").await;
+            (r, fake::asked(&mut rx).into_iter().map(|(l, _)| l).filter(|l| !l.starts_with("GET")).collect::<Vec<_>>())
+        };
+        let (publish, note, put) = (format!("POST {MR}/4/draft_notes/bulk_publish"), format!("POST {MR}/4/notes"), format!("PUT {MR}/4"));
+        let (r, sent) = ask(vec![1], 1).await;
+        assert!(r.is_ok() && sent == [publish.clone(), note.clone()], "already one");
+        let (r, sent) = ask(vec![], 1).await;
+        assert!(r.is_ok() && sent == [put.clone(), publish.clone(), note.clone()], "joined");
+        let (r, sent) = ask(vec![2], 1).await;
+        assert!(r.unwrap_err().to_string().contains("from a reviewer only") && sent == [put], "nothing posted: trying again as a comment posts it once");
+    }
+
+    #[tokio::test]
+    async fn refusals_read_as_sentences() {
+        let (base, _) = fake::serve(|line, _| match line {
+            "GET /api/v4/user" => (200, json!({ "username": "me" })),
+            _ => (409, json!({ "message": ["Another open merge request already exists for this source branch: !5"] })),
+        })
+        .await;
+        let e = on(&base).create("feat", "main", "T", "", false).await.unwrap_err().to_string();
+        assert_eq!(e, "http error: GitLab 409 Conflict: Another open merge request already exists for this source branch: !5");
     }
 
     #[test]

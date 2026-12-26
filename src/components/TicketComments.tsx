@@ -1,21 +1,24 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useQuery } from "@tanstack/react-query";
 
-import { useAction, useFiles, useOverview, useTicketComments } from "../api/hooks";
+import { useAction, useFiles, useOverview, useSending, useTicketComments } from "../api/hooks";
 import { openExternal, rpc } from "../api/transport";
 import type { CommentReaction, FileChange, LinkedLines, Permalink, Ticket, TicketComment } from "../api/types";
 import { list, t, tn } from "../i18n";
+import { useDraft } from "../lib/drafts";
 import { EMOJI_GROUPS, emojiName, emojiOf, FREQUENT } from "../lib/emoji";
-import { composing, MAC } from "../lib/keys";
+import { takeFocus } from "../lib/focusBack";
+import { composing } from "../lib/keys";
 import { useNav } from "../lib/nav";
 import { toast } from "../lib/toast";
 import { mapFileOf, type Mode } from "../screens/Workspace";
 import { FileOver } from "../screens/Worktrees";
 import { Adf } from "./Adf";
-import { Drafts, paste, uploads, useAttach, type Attachment, type Upload } from "./AgentLog";
+import { Drafts, paste, uploads, useAttach, type Upload } from "./AgentLog";
 import { Avatar } from "./Avatar";
 import { Icon } from "./Icon";
-import { ago, Busy, ErrorBox, Markdown, type Media } from "./ui";
+import { ago, Busy, ListNote, Markdown, type Media } from "./ui";
+import { WriteBox } from "./WriteBox";
 
 /** What each tracker lets Gitnetix do with comments; what one can't do gets no control. `react`: the emoji it takes,
  *  null for any; an empty list shows reactions without changing them; missing, it has none. */
@@ -51,72 +54,55 @@ export function TicketComments({ t: tk, name, html, ask }: { t: Ticket; name: st
   const q = useTicketComments(tk);
   const threads = q.data ?? [];
   const count = threads.reduce((n, c) => n + 1 + c.replies.length, 0);
-  // Each open reply keeps its draft until posted or cancelled, whatever other thread gets one.
-  const [writing, setWriting] = useState<ReadonlySet<string>>(new Set());
   const box = useRef<HTMLDivElement>(null);
   return (
     <section className="section">
       <h2>{t("Comments")} {count > 0 && <span className="mono">{count}</span>}</h2>
       {ask}
+      {q.error && (
+        <ListNote text={q.error.message}>
+          <button className="btn btn-sm" disabled={q.isFetching} onClick={() => q.refetch()}>
+            <Busy on={q.isFetching}>{t("Retry")}</Busy>
+          </button>
+        </ListNote>
+      )}
       {q.isLoading ? (
         <span className="muted">{t("Loading comments…")}</span>
-      ) : q.error ? (
-        <ErrorBox error={q.error} />
-      ) : threads.length === 0 ? (
-        <span className="muted">{t("No comments in {tracker}.", { tracker: name })}</span>
-      ) : (
+      ) : threads.length > 0 ? (
         <div className="tk-threads">
-          {threads.map((c) => (
-            <Thread
-              key={c.id}
-              t={tk}
-              c={c}
-              pid={pid}
-              name={name}
-              html={html}
-              writing={writing.has(c.id)}
-              onWrite={(on) =>
-                setWriting((w) => {
-                  const n = new Set(w);
-                  if (on) n.add(c.id);
-                  else n.delete(c.id);
-                  return n;
-                })
-              }
-            />
-          ))}
+          {threads.map((c) => <Thread key={c.id} t={tk} c={c} pid={pid} name={name} html={html} />)}
         </div>
+      ) : (
+        !q.error && <span className="muted">{t("No comments in {tracker}.", { tracker: name })}</span>
       )}
       {!q.isLoading && (
         <div ref={box}>
-          <Composer key={`${tk.source}:${tk.id}`} t={tk} pid={pid} name={name} drop={() => box.current} />
+          <Composer key={draftKey(tk)} t={tk} pid={pid} name={name} drop={() => box.current} />
         </div>
       )}
     </section>
   );
 }
 
-/** A thread's box. Files dropped on it open its reply with them. */
-function Thread({ t: tk, c, pid, name, html, writing, onWrite }: { t: Ticket; c: TicketComment; pid: string; name: string; html: Media; writing: boolean; onWrite: (on: boolean) => void }) {
+/** Where what is written on ticket `t` waits to be sent, across pages and restarts: a new comment, or a reply to `parent`. */
+const draftKey = (t: Ticket, parent?: TicketComment) => `ticket:${t.source}:${t.conn}:${t.id}${parent ? `:${parent.id}` : ""}`;
+
+/** A thread's box. Files dropped on it open its reply with them, and so does a reply left unsent. */
+function Thread({ t: tk, c, pid, name, html }: { t: Ticket; c: TicketComment; pid: string; name: string; html: Media }) {
   const can = CAN[tk.source];
   const box = useRef<HTMLElement>(null);
-  const [dropped, setDropped] = useState<Attachment[]>([]);
+  const draft = useDraft(draftKey(tk, c));
+  // Undefined until a reply opens, then false once it closed: its button, drawn again, takes the focus back.
+  const [open, setOpen] = useState<boolean>();
   // The tool the closed row's icon asked for, run once the reply opens.
   const [start, setStart] = useState<Start>();
+  const writing = can.reply && (open || !!draft.text || draft.files.length > 0);
   const write = (on: boolean, tool?: Start) => {
     setStart(tool);
-    onWrite(on);
+    setOpen(on);
   };
   // While the reply is open, it takes the drops itself.
-  const { over } = useAttach(
-    () => box.current,
-    [],
-    (f) => {
-      setDropped(f);
-      write(true);
-    },
-    !can.reply || !can.files || writing,
-  );
+  const { over } = useAttach(() => box.current, draft.files, draft.setFiles, !can.reply || !can.files || writing);
   const first = c.author.split(/\s+/)[0];
   return (
     <article ref={box} className="tk-thread" data-writing={writing || undefined} data-over={over || undefined}>
@@ -132,22 +118,10 @@ function Thread({ t: tk, c, pid, name, html, writing, onWrite }: { t: Ticket; c:
       </div>
       {can.reply &&
         (writing ? (
-          <Composer
-            t={tk}
-            pid={pid}
-            name={name}
-            parent={c}
-            initial={dropped}
-            start={start}
-            drop={() => box.current}
-            onDone={() => {
-              setDropped([]);
-              write(false);
-            }}
-          />
+          <Composer t={tk} pid={pid} name={name} parent={c} focus={open} start={start} drop={() => box.current} onDone={() => write(false)} />
         ) : (
           <div className="tk-reply-row">
-            <button type="button" className="tk-reply-open" onClick={() => write(true)}>
+            <button type="button" className="tk-reply-open" ref={open === false ? takeFocus : undefined} onClick={() => write(true)}>
               <Icon name={over ? "attach" : "undo"} size={13} />
               {over ? t("Drop to reply to {name} with these files", { name: first }) : t("Reply to {name}…", { name: first })}
             </button>
@@ -170,7 +144,8 @@ function Thread({ t: tk, c, pid, name, html, writing, onWrite }: { t: Ticket; c:
 function Comment({ t, c, pid, html, rail, reply }: { t: Ticket; c: TicketComment; pid: string; html: Media; rail?: boolean; reply?: boolean }) {
   const can = CAN[t.source];
   const rx = c.reactions ?? [];
-  const adds = can.react !== undefined && can.react?.length !== 0;
+  const react = useAddReaction(t, c);
+  const add = can.react !== undefined && can.react?.length !== 0 && <AddReaction only={can.react} onPick={react} />;
   return (
     <div className={reply ? "tk-cm tk-reply" : "tk-cm"} data-rail={rail || undefined}>
       <Avatar name={c.author} size={reply ? 24 : 28} decorative />
@@ -178,17 +153,13 @@ function Comment({ t, c, pid, html, rail, reply }: { t: Ticket; c: TicketComment
         <div className="tk-cm-head">
           <span className="tk-cm-name">{c.author}</span>
           <span className="faint">{ago(c.createdAt)}</span>
-          {adds && !rx.length && <AddReaction t={t} c={c} />}
+          {!rx.length && add}
         </div>
         <div className="comment-body">{c.doc ? <Adf doc={c.doc} /> : <Markdown text={c.body} html={html} breaks />}</div>
         <CodeLinks t={t} pid={pid} text={c.body} />
-        {can.react !== undefined && rx.length > 0 && <Reactions t={t} c={c} adds={adds} />}
+        {can.react !== undefined && rx.length > 0 && <Reactions t={t} c={c}>{add}</Reactions>}
         {/* Without hover (phones), the add button stands where the reactions will. */}
-        {adds && !rx.length && (
-          <div className="tk-rx tk-rx-touch">
-            <AddReaction t={t} c={c} />
-          </div>
-        )}
+        {add && !rx.length && <div className="tk-rx tk-rx-touch">{add}</div>}
       </div>
     </div>
   );
@@ -225,7 +196,16 @@ function bump(list: TicketComment[], v: ReactVars): TicketComment[] {
   });
 }
 
-function Reactions({ t: tk, c, adds }: { t: Ticket; c: TicketComment; adds: boolean }) {
+/** Reacts to comment `c` with a picked emoji, unless the user already did. */
+function useAddReaction(tk: Ticket, c: TicketComment) {
+  const react = useReact(tk);
+  return (e: string) => {
+    const had = c.reactions?.find((r) => (r.emoji || emojiOf(r.key)) === e);
+    if (!had?.mine) react.mutate({ source: tk.source, conn: tk.conn, id: tk.id, comment: c.id, emoji: had?.key ?? e, add: true });
+  };
+}
+
+function Reactions({ t: tk, c, children }: { t: Ticket; c: TicketComment; children?: ReactNode }) {
   const only = CAN[tk.source].react;
   const react = useReact(tk);
   return (
@@ -250,26 +230,25 @@ function Reactions({ t: tk, c, adds }: { t: Ticket; c: TicketComment; adds: bool
           </button>
         );
       })}
-      {adds && <AddReaction t={tk} c={c} />}
+      {children}
     </div>
   );
 }
 
-function AddReaction({ t: tk, c }: { t: Ticket; c: TicketComment }) {
+/** The button opening the emoji to react with; `only`: the ones the comment takes, null for any. */
+export function AddReaction({ only, onPick }: { only: readonly string[] | null; onPick: (e: string) => void }) {
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLSpanElement>(null);
-  const react = useReact(tk);
   const pick = (e: string) => {
     setOpen(false);
-    const had = c.reactions?.find((r) => (r.emoji || emojiOf(r.key)) === e);
-    if (!had?.mine) react.mutate({ source: tk.source, conn: tk.conn, id: tk.id, comment: c.id, emoji: had?.key ?? e, add: true });
+    onPick(e);
   };
   return (
     <span ref={wrap} className="tk-rx-add" data-open={open || undefined}>
       <button type="button" className="reaction" aria-label={t("Add a reaction")} aria-expanded={open} data-tip={open ? undefined : t("Add a reaction")} onClick={() => setOpen(!open)}>
         <Icon name="smilePlus" size={14} />
       </button>
-      {open && <EmojiPicker wrap={wrap} only={CAN[tk.source].react ?? null} label={t("Pick a reaction")} onPick={pick} onClose={() => setOpen(false)} />}
+      {open && <EmojiPicker wrap={wrap} only={only} label={t("Pick a reaction")} onPick={pick} onClose={() => setOpen(false)} />}
     </span>
   );
 }
@@ -302,8 +281,10 @@ function useDismiss(wrap: RefObject<HTMLElement | null>, onClose: () => void) {
 function EmojiPicker({ wrap, only, label, onPick, onClose }: { wrap: RefObject<HTMLElement | null>; only: readonly string[] | null; label: string; onPick: (e: string) => void; onClose: () => void }) {
   const [q, setQ] = useState("");
   useDismiss(wrap, onClose);
+  // The ones Git hosts take have a name in the interface's language, the others the one they are typed with.
+  const said: Record<string, string> = { "👍": t("Thumbs up"), "👎": t("Thumbs down"), "😄": t("Laugh"), "🎉": t("Hooray"), "😕": t("emoji|Confused"), "❤️": t("Heart"), "🚀": t("Rocket"), "👀": t("emoji|Eyes") };
   const button = (e: string) => (
-    <button key={e} type="button" className="tk-pick-e" aria-label={emojiName(e).replace(/_/g, " ") || e} data-tip={`:${emojiName(e)}:`} onClick={() => onPick(e)}>
+    <button key={e} type="button" className="tk-pick-e" aria-label={said[e] ?? (emojiName(e).replace(/_/g, " ") || e)} data-tip={`:${emojiName(e)}:`} onClick={() => onPick(e)}>
       {e}
     </button>
   );
@@ -353,12 +334,12 @@ function EmojiPicker({ wrap, only, label, onPick, onClose }: { wrap: RefObject<H
 }
 
 /** Where a comment is written: its text and the files going with it, then attach, link a repository file, emoji and
- *  post. `parent`: a reply in that thread, with Cancel. Files dropped on `drop()` or pasted join it; `initial`: the ones
- *  dropped on the thread before it opened. They upload when it posts, so a reply left unsent leaves nothing behind. */
-function Composer({ t: tk, pid, name, parent, initial = [], start, drop, onDone }: { t: Ticket; pid: string; name: string; parent?: TicketComment; initial?: Attachment[]; start?: Start; drop: () => HTMLElement | null | undefined; onDone?: () => void }) {
+ *  post. `parent`: a reply in that thread, with Cancel. Files dropped on `drop()` or pasted join it. They upload when it
+ *  posts, so a reply left unsent leaves nothing behind on the tracker. */
+function Composer({ t: tk, pid, name, parent, focus, start, drop, onDone }: { t: Ticket; pid: string; name: string; parent?: TicketComment; focus?: boolean; start?: Start; drop: () => HTMLElement | null | undefined; onDone?: () => void }) {
   const can = CAN[tk.source];
-  const [text, setText] = useState("");
-  const [files, setFiles] = useState<Attachment[]>(initial);
+  const draft = useDraft(draftKey(tk, parent));
+  const { text, files, setText, setFiles } = draft;
   const [reading, setReading] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
   const chooser = useRef<HTMLInputElement>(null);
@@ -366,35 +347,26 @@ function Composer({ t: tk, pid, name, parent, initial = [], start, drop, onDone 
   useEffect(() => {
     if (start === "attach") chooser.current?.click();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  // The box grows with its text, up to a screenful; past that it scrolls.
-  useLayoutEffect(() => {
-    const el = field.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight + 2, 360)}px`;
-  }, [text]);
   const { over, add } = useAttach(drop, files, setFiles, !can.files);
+  const clear = () => {
+    setText("");
+    setFiles([]);
+    onDone?.();
+  };
   const post = useAction<unknown, { source: string; conn: string; id: string; body: string; parentId?: string; files: Upload[] }>("tickets.comment", {
     invalidate: [["ticketComments", tk.source, tk.conn, tk.id], ["ticketFiles", tk.source, tk.conn, tk.id]],
+    // Here, not where it is sent from: it lands even once another ticket shows.
+    patch: (_qc, v) => {
+      draft.sent(v.body, v.files.length);
+      onDone?.();
+    },
   });
-  const busy = post.isPending || reading;
-  const ready = (!!text.trim() || files.length > 0) && !busy;
+  const sending = useSending("tickets.comment", { source: tk.source, conn: tk.conn, id: tk.id, parentId: parent?.id });
   const send = () => {
-    if (!ready) return;
     setReading(true);
     uploads(files)
       .then(
-        (up) =>
-          post.mutate(
-            { source: tk.source, conn: tk.conn, id: tk.id, body: text.trim(), parentId: parent?.id, files: up },
-            {
-              onSuccess: () => {
-                setText("");
-                setFiles([]);
-                onDone?.();
-              },
-            },
-          ),
+        (up) => post.mutate({ source: tk.source, conn: tk.conn, id: tk.id, body: text.trim(), parentId: parent?.id, files: up }),
         (e) => toast(t("Could not read the files: {error}", { error: String(e) }), "error"),
       )
       .finally(() => setReading(false));
@@ -410,54 +382,43 @@ function Composer({ t: tk, pid, name, parent, initial = [], start, drop, onDone 
       el?.setSelectionRange(a + s.length, a + s.length);
     });
   };
-  const first = parent?.author.split(/\s+/)[0] ?? "";
-  const id = parent ? `tk-reply-${parent.id}` : "tk-new-comment";
-  const hint = [can.markdown && "Markdown", can.files && t("drop or paste files")].filter(Boolean).join(" · ");
   return (
-    <div className="tk-compose" data-over={over || undefined}>
-      <label htmlFor={id} className="sr-only">{parent ? t("Reply to {name}", { name: parent.author }) : t("New comment in {tracker}", { tracker: name })}</label>
-      <textarea
-        id={id}
-        ref={field}
-        rows={parent ? 2 : 3}
-        placeholder={parent ? t("Reply to {name}…", { name: first }) : t("Comment in {tracker}…", { tracker: name })}
-        value={text}
-        autoFocus={!!parent}
-        onChange={(e) => setText(e.target.value)}
-        onPaste={can.files ? (e) => paste(e, files, add) : undefined}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !composing(e)) {
-            e.preventDefault();
-            send();
-          } else if (e.key === "Escape" && parent && !text.trim() && !files.length) onDone?.();
-        }}
-      />
-      {files.length > 0 && (
-        <div className="ag-files tk-compose-files">
-          <Drafts files={files} onFiles={setFiles} />
-        </div>
-      )}
-      <div className="tk-compose-tools">
-        {can.files && (
-          <button type="button" className="btn btn-ghost btn-icon" aria-label={t("Attach files or pictures")} data-tip={t("Attach files or pictures")} onClick={() => chooser.current?.click()}>
-            <Icon name="attach" size={14} />
-          </button>
-        )}
-        <LinkFile t={tk} pid={pid} markdown={can.markdown} startOpen={start === "link"} onLink={insert} />
-        <EmojiInsert onPick={insert} />
-        {hint && <span className="hint hide-narrow">{hint}</span>}
-        <span className="grow" />
-        <span className="hint hide-narrow">{MAC ? "⌘" : t("key|Ctrl")} ↵</span>
-        {parent && (
-          <button type="button" className="btn btn-sm btn-ghost" onClick={onDone}>
-            {t("Cancel")}
-          </button>
-        )}
-        <button type="button" className="btn btn-sm btn-primary" disabled={!ready} onClick={send}>
-          <Busy on={busy}>{null}</Busy>
-          {parent ? t("Reply") : t("Comment")}
-        </button>
-      </div>
+    <WriteBox
+      id={parent ? `tk-reply-${parent.id}` : "tk-new-comment"}
+      label={parent ? t("Reply to {name}", { name: parent.author }) : t("New comment in {tracker}", { tracker: name })}
+      placeholder={parent ? t("Reply to {name}…", { name: parent.author.split(/\s+/)[0] }) : t("Comment in {tracker}…", { tracker: name })}
+      rows={parent ? 2 : 3}
+      text={text}
+      onText={setText}
+      field={field}
+      autoFocus={focus}
+      over={over}
+      onPaste={can.files ? (e) => paste(e, files, add) : undefined}
+      files={
+        files.length > 0 && (
+          <div className="ag-files tk-compose-files">
+            <Drafts files={files} onFiles={setFiles} />
+          </div>
+        )
+      }
+      tools={
+        <>
+          {can.files && (
+            <button type="button" className="btn btn-ghost btn-icon" aria-label={t("Attach files or pictures")} data-tip={t("Attach files or pictures")} onClick={() => chooser.current?.click()}>
+              <Icon name="attach" size={14} />
+            </button>
+          )}
+          <LinkFile t={tk} pid={pid} markdown={can.markdown} startOpen={start === "link"} onLink={insert} />
+          <EmojiInsert onPick={insert} />
+        </>
+      }
+      hint={[can.markdown && "Markdown", can.files && t("drop or paste files")].filter(Boolean).join(" · ")}
+      send={parent ? t("Reply") : t("Comment")}
+      ready={!!text.trim() || files.length > 0}
+      busy={sending || reading}
+      onSend={send}
+      onCancel={parent && clear}
+    >
       {can.files && (
         <input
           ref={chooser}
@@ -476,7 +437,7 @@ function Composer({ t: tk, pid, name, parent, initial = [], start, drop, onDone 
           {t("Drop to attach")}
         </div>
       )}
-    </div>
+    </WriteBox>
   );
 }
 

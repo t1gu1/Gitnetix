@@ -4,7 +4,7 @@
 
 use serde_json::{json, Value};
 
-use super::github::{Check, Comment, LineAnchor, PrDetail, PrSummary, Reviewer, Thread, UserRepo};
+use super::github::{review_of, Check, Comment, LineAnchor, PrDetail, PrHint, PrSummary, Reviewer, Thread, UserRepo};
 use super::RepoRef;
 use crate::error::{Error, Result};
 use crate::msg;
@@ -31,6 +31,8 @@ pub fn client() -> Result<(&'static str, &'static str)> {
 
 pub struct Bitbucket {
     http: reqwest::Client,
+    /// [`API`], or a test's.
+    api: String,
     auth: String,
     pub repo: RepoRef,
 }
@@ -51,6 +53,12 @@ fn check_status(s: &str) -> &'static str {
 
 fn split_id(id: &str) -> Result<(u64, u64)> {
     id.split_once('/').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))).ok_or_else(|| Error::Invalid(msg!("bad Bitbucket id {id}", id)))
+}
+
+/// Whether `head` is still pull request `p`'s head commit, which Bitbucket gives 12 characters long.
+fn same_commit(p: &Value, head: &str) -> bool {
+    let now = p["source"]["commit"]["hash"].as_str().unwrap_or("");
+    !now.is_empty() && !head.is_empty() && (head.starts_with(now) || now.starts_with(head))
 }
 
 /// The comment a reply chain starts from.
@@ -78,6 +86,7 @@ fn threads(number: u64, comments: &[Value], me: &str) -> Vec<Thread> {
         body: c["content"]["raw"].as_str().unwrap_or("").into(),
         created_at: c["created_on"].as_str().unwrap_or("").into(),
         reactions: vec![],
+        mine: c["user"]["uuid"].as_str() == Some(me),
         can_edit: c["user"]["uuid"].as_str() == Some(me),
     };
     let mut threads: Vec<Thread> = Vec::new();
@@ -139,11 +148,11 @@ fn reviewers(pr: &Value) -> Vec<Reviewer> {
 
 impl Bitbucket {
     pub fn new(repo: RepoRef, auth: String) -> Self {
-        Bitbucket { http: crate::net::client(), auth, repo }
+        Bitbucket { http: crate::net::client(), api: API.into(), auth, repo }
     }
 
     async fn req(&self, method: reqwest::Method, path: &str, body: Option<Value>) -> Result<Value> {
-        let url = if path.starts_with("http") { path.to_string() } else { format!("{API}{path}") };
+        let url = if path.starts_with("http") { path.to_string() } else { format!("{}{path}", self.api) };
         let mut r = self.http.request(method, url).header("authorization", &self.auth).header("accept", "application/json");
         if let Some(b) = body {
             r = r.json(&b);
@@ -153,8 +162,10 @@ impl Bitbucket {
         let text = res.text().await?;
         let v: Value = if text.is_empty() { Value::Null } else { serde_json::from_str(&text).unwrap_or(Value::String(text)) };
         if !status.is_success() {
-            let msg = v["error"]["message"].as_str().map(String::from).unwrap_or_else(|| v.to_string());
-            return Err(Error::Http(format!("Bitbucket {status}: {msg}")));
+            // The message can be only "Bad request": `fields` then says what is wrong, field by field.
+            let (e, words) = (&v["error"], super::error_words);
+            let said: Vec<String> = [words(&e["message"]), words(&e["fields"])].into_iter().filter(|w| !w.is_empty()).collect();
+            return Err(super::http_error("Bitbucket", status, &if said.is_empty() { words(&v) } else { said.join(": ") }));
         }
         Ok(v)
     }
@@ -206,12 +217,34 @@ impl Bitbucket {
         Ok(self.whoami().await?.name)
     }
 
+    /// Changes an open pull request. An update must name its title, and clears the reviewers it leaves out: what is
+    /// there goes with `change`.
+    async fn edit(&self, number: u64, change: Value) -> Result<()> {
+        let p = self.get(&self.pr(number)).await?;
+        let mut b = serde_json::Map::new();
+        for k in ["title", "description", "draft", "close_source_branch"] {
+            if !p[k].is_null() {
+                b.insert(k.into(), p[k].clone());
+            }
+        }
+        b.insert("reviewers".into(), p["reviewers"].as_array().into_iter().flatten().map(|r| json!({ "uuid": r["uuid"] })).collect());
+        b.extend(change.as_object().cloned().unwrap_or_default());
+        self.send(reqwest::Method::PUT, &self.pr(number), Value::Object(b)).await
+    }
+
     fn summary(v: &Value, me: &Me) -> PrSummary {
         let state = match v["state"].as_str().unwrap_or("") {
             "MERGED" => "merged",
             "DECLINED" | "SUPERSEDED" => "closed",
             _ if v["draft"] == true => "draft",
             _ => "open",
+        };
+        let is_me = |a: &Value| a["uuid"].as_str() == Some(me.uuid.as_str());
+        let mine = is_me(&v["author"]);
+        // A reviewer who has not voted. Without the participants, votes aren't known.
+        let asked = match v["participants"].as_array().filter(|p| !p.is_empty()) {
+            Some(p) => p.iter().any(|x| is_me(&x["user"]) && x["role"] == "REVIEWER" && x["approved"] != true && x["state"].is_null()),
+            None => v["reviewers"].as_array().is_some_and(|a| a.iter().any(is_me)),
         };
         PrSummary {
             number: v["id"].as_u64().unwrap_or(0),
@@ -220,22 +253,26 @@ impl Bitbucket {
             fork: v["source"]["repository"]["full_name"] != v["destination"]["repository"]["full_name"],
             base: v["destination"]["branch"]["name"].as_str().unwrap_or("").into(),
             state: state.into(),
-            mine: v["author"]["uuid"].as_str() == Some(me.uuid.as_str()),
-            author: v["author"]["display_name"].as_str().unwrap_or("").into(),
+            mine,
+            author: v["author"]["display_name"].as_str().unwrap_or("ghost").into(),
             author_avatar: v["author"]["links"]["avatar"]["href"].as_str().unwrap_or("").into(),
-            review_requested: v["reviewers"].as_array().is_some_and(|a| a.iter().any(|r| r["uuid"].as_str() == Some(me.uuid.as_str()))),
+            review_requested: !mine && asked,
             updated_at: v["updated_on"].as_str().unwrap_or("").into(),
             url: v["links"]["html"]["href"].as_str().unwrap_or("").into(),
+            hint: None,
         }
     }
 
     pub async fn list(&self) -> Result<Vec<PrSummary>> {
-        let me = self.whoami().await?;
-        // Lists leave out reviewers unless asked for them.
-        let v = self
-            .get(&format!("{}/pullrequests?state=OPEN&state=MERGED&state=DECLINED&state=SUPERSEDED&pagelen=50&sort=-updated_on&fields=%2Bvalues.reviewers", self.rp()))
-            .await?;
-        Ok(v["values"].as_array().into_iter().flatten().map(|p| Self::summary(p, &me)).collect())
+        let list = format!("{}/pullrequests?pagelen=50&sort=-updated_on", self.rp());
+        // Lists leave out the people unless asked for them.
+        let (open, closed) = (format!("{list}&state=OPEN&fields=%2Bvalues.reviewers,%2Bvalues.participants"), format!("{list}&state=MERGED&state=DECLINED&state=SUPERSEDED"));
+        // shortcut: the 500 open ones last updated, page further if a repository ever has more.
+        let (me, open, closed) = futures_util::try_join!(self.whoami(), self.all(&open, 10), self.get(&closed))?;
+        // Build statuses and conflicts take requests of their own for each pull request, so only votes come with the list.
+        let hint = |p: &Value| p["participants"].is_array().then(|| PrHint { review: review_of(reviewers(p).iter().map(|r| r.vote.as_str())), ..Default::default() });
+        let open = open.iter().map(|p| PrSummary { hint: hint(p), ..Self::summary(p, &me) }).collect();
+        Ok(super::both_lists(open, closed["values"].as_array().into_iter().flatten().map(|p| Self::summary(p, &me)).collect()))
     }
 
     pub async fn detail(&self, number: u64) -> Result<PrDetail> {
@@ -248,12 +285,14 @@ impl Bitbucket {
             format!("{}/diffstat?pagelen=500", self.pr(number)),
         );
         let (statuses, comments, diffstat) = futures_util::try_join!(
-            async { Ok::<_, Error>(self.all(&statuses, 3).await.unwrap_or_default()) },
+            async { Ok::<_, Error>(self.all(&statuses, 3).await.ok()) },
             self.all(&comments, 20),
             async { Ok::<_, Error>(self.all(&diffstat, 2).await.ok()) },
         )?;
+        let checks_unread = statuses.is_none();
         let checks = statuses
             .iter()
+            .flatten()
             .map(|s| Check {
                 name: s["name"].as_str().or(s["key"].as_str()).unwrap_or("").into(),
                 status: check_status(s["state"].as_str().unwrap_or("")).into(),
@@ -268,7 +307,9 @@ impl Bitbucket {
             body: p["description"].as_str().unwrap_or("").into(),
             conflict,
             mergeable: diffstat.map(|_| !conflict),
+            blocked: None,
             checks,
+            checks_unread,
             reviewers,
             threads,
             summary,
@@ -291,22 +332,34 @@ impl Bitbucket {
     }
 
     pub async fn update(&self, number: u64, title: &str, body: &str) -> Result<()> {
-        self.send(reqwest::Method::PUT, &self.pr(number), json!({ "title": title, "description": body })).await
+        self.edit(number, json!({ "title": title, "description": body })).await
     }
-    /// Changes the branch pull request `number` merges into. Bitbucket's update wants the title with it.
+
+    pub async fn set_ready(&self, number: u64) -> Result<()> {
+        self.edit(number, json!({ "draft": false })).await
+    }
+
+    /// Changes the branch pull request `number` merges into.
     pub async fn set_base(&self, number: u64, base: &str) -> Result<()> {
-        let title = self.detail(number).await?.summary.title;
-        self.send(reqwest::Method::PUT, &self.pr(number), json!({ "title": title, "destination": { "branch": { "name": base } } })).await
+        self.edit(number, json!({ "destination": { "branch": { "name": base } } })).await
     }
 
     /// method: merge | squash | rebase (a fast-forward on Bitbucket).
-    pub async fn merge(&self, number: u64, method: &str) -> Result<()> {
-        let strategy = match method {
+    pub async fn merge(&self, number: u64, method: &str, head: Option<&str>) -> Result<()> {
+        let p = self.get(&format!("{}?fields=%2Bdestination.branch.merge_strategies,%2Bdestination.branch.default_merge_strategy", self.pr(number))).await?;
+        if !head.is_none_or(|h| same_commit(&p, h)) {
+            return Err(super::merge_moved());
+        }
+        let into = &p["destination"]["branch"];
+        let mut allowed: Vec<&str> = into["merge_strategies"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        // The one the branch prefers first.
+        allowed.sort_by_key(|s| into["default_merge_strategy"].as_str() != Some(s));
+        let wanted = match method {
             "squash" => "squash",
             "rebase" => "fast_forward",
             _ => "merge_commit",
         };
-        self.send(reqwest::Method::POST, &format!("{}/merge", self.pr(number)), json!({ "merge_strategy": strategy })).await
+        self.send(reqwest::Method::POST, &format!("{}/merge", self.pr(number)), json!({ "merge_strategy": super::merge_way(wanted, &allowed) })).await
     }
 
     /// A webhook posting pushes, build statuses, pull requests and their comments to `url`, and Bitbucket's id for it
@@ -362,9 +415,7 @@ impl Bitbucket {
     /// A comment on one line of the diff. Bitbucket takes a line number in the pull request's current diff, and no
     /// commit: refused once the pull request moved on from the one the diff was drawn at.
     pub async fn line_comment(&self, number: u64, at: &LineAnchor, body: &str) -> Result<()> {
-        let p = self.get(&self.pr(number)).await?;
-        let now = p["source"]["commit"]["hash"].as_str().unwrap_or("");
-        if now.is_empty() || !(at.head.starts_with(now) || now.starts_with(&at.head)) {
+        if !same_commit(&self.get(&self.pr(number)).await?, &at.head) {
             return Err(Error::Invalid(super::MOVED.into()));
         }
         self.send(reqwest::Method::POST, &format!("{}/comments", self.pr(number)), line_comment_body(at, body)).await
@@ -436,7 +487,8 @@ mod tests {
             Bitbucket::summary(&v, &me)
         };
         let s = pr(json!({}));
-        assert_eq!((s.number, s.state.as_str(), s.mine, s.review_requested, s.head.as_str(), s.base.as_str()), (9, "open", true, true, "feat", "main"));
+        // The author is never the one asked to review.
+        assert_eq!((s.number, s.state.as_str(), s.mine, s.review_requested, s.head.as_str(), s.base.as_str()), (9, "open", true, false, "feat", "main"));
         assert_eq!(pr(json!({ "draft": true })).state, "draft");
         assert_eq!(pr(json!({ "state": "DECLINED" })).state, "closed");
         assert_eq!(pr(json!({ "state": "MERGED" })).state, "merged");
@@ -444,6 +496,97 @@ mod tests {
         let repo = |source: &str| json!({ "source": { "branch": { "name": "feat" }, "repository": { "full_name": source } }, "destination": { "branch": { "name": "main" }, "repository": { "full_name": "w/r" } } });
         assert!(pr(repo("them/r")).fork);
         assert!(!pr(repo("w/r")).fork);
+    }
+
+    use super::super::{fake, PrHost};
+
+    fn on(api: &str) -> Bitbucket {
+        Bitbucket { api: api.into(), ..Bitbucket::new(RepoRef { host: "bitbucket.org".into(), owner: "acme".into(), repo: "web".into(), port: None }, "Bearer t".into()) }
+    }
+
+    fn pull(id: u64, extra: Value) -> Value {
+        let mut v = json!({ "id": id, "title": "T", "state": "OPEN", "author": { "uuid": "{sofia}", "display_name": "Sofia" }, "source": { "branch": { "name": "feat" }, "commit": { "hash": "abcdef123456" } }, "destination": { "branch": { "name": "main" } }, "updated_on": format!("2026-12-{id:02}") });
+        v.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        v
+    }
+
+    #[tokio::test]
+    async fn lists_open_pull_requests_with_their_votes() {
+        let (api, _) = fake::serve(|line, _| {
+            let reviewer = |uuid: &str, approved: bool, state: Value| json!({ "user": { "uuid": uuid, "display_name": uuid }, "role": "REVIEWER", "approved": approved, "state": state });
+            let out = match line {
+                "GET /user" => json!({ "uuid": "{me}", "display_name": "Me" }),
+                l if l.contains("state=OPEN") => {
+                    // Lists leave the people out unless asked for them.
+                    assert!(l.contains("%2Bvalues.participants"), "{l}");
+                    json!({ "values": [
+                        pull(1, json!({ "participants": [reviewer("{me}", false, Value::Null), reviewer("{a}", true, json!("approved"))] })),
+                        pull(2, json!({ "participants": [reviewer("{me}", true, json!("approved")), reviewer("{b}", false, json!("changes_requested"))] })),
+                        pull(3, json!({ "draft": true, "author": { "uuid": "{me}" }, "participants": [] })),
+                    ] })
+                }
+                _ => json!({ "values": [pull(4, json!({ "state": "DECLINED", "author": null })), pull(5, json!({ "state": "MERGED" }))] }),
+            };
+            (200, out)
+        })
+        .await;
+        let got = on(&api).list().await.unwrap();
+        let seen: Vec<(u64, &str, bool, Option<&str>)> = got.iter().map(|p| (p.number, p.state.as_str(), p.review_requested, p.hint.as_ref().and_then(|h| h.review.as_deref()))).collect();
+        assert_eq!(seen, [(5, "merged", false, None), (4, "closed", false, None), (3, "draft", false, Some("none")), (2, "open", false, Some("changes")), (1, "open", true, Some("approve"))]);
+        // The list tells nothing of the checks and conflicts: not that there are none.
+        assert_eq!(got[4].hint.as_ref().map(|h| (h.checks.clone(), h.conflict)), Some((None, None)));
+        assert_eq!((got[2].mine, got[1].author.as_str()), (true, "ghost"));
+    }
+
+    #[tokio::test]
+    async fn an_edit_keeps_what_it_does_not_change() {
+        let (api, mut rx) = fake::serve(|_, _| (200, pull(7, json!({ "title": "Old", "description": "Why", "draft": true, "reviewers": [{ "uuid": "{a}", "display_name": "A" }, { "uuid": "{b}" }] })))).await;
+        let bb = on(&api);
+        let people = json!([{ "uuid": "{a}" }, { "uuid": "{b}" }]);
+        let sent = |rx: &mut fake::Asked| fake::asked(rx).pop().unwrap();
+        bb.update(7, "New", "Because").await.unwrap();
+        assert_eq!(sent(&mut rx), ("PUT /repositories/acme/web/pullrequests/7".into(), json!({ "title": "New", "description": "Because", "draft": true, "reviewers": people })));
+        bb.set_base(7, "release/2").await.unwrap();
+        assert_eq!(sent(&mut rx).1, json!({ "title": "Old", "description": "Why", "draft": true, "reviewers": people, "destination": { "branch": { "name": "release/2" } } }));
+        bb.set_ready(7).await.unwrap();
+        assert_eq!(sent(&mut rx).1["draft"], false);
+    }
+
+    #[tokio::test]
+    async fn merges_what_was_read_a_way_the_branch_allows() {
+        let (api, mut rx) = fake::serve(|line, _| {
+            let into = json!({ "destination": { "branch": { "name": "main", "merge_strategies": ["merge_commit", "squash", "fast_forward"], "default_merge_strategy": "squash" } } });
+            (200, match line.split('?').next().unwrap() {
+                "GET /repositories/acme/web/pullrequests/7" => pull(7, into),
+                "GET /repositories/acme/web/pullrequests/8" => pull(8, json!({ "destination": { "branch": { "merge_strategies": ["fast_forward", "squash"], "default_merge_strategy": "squash" } } })),
+                _ => pull(9, json!({})),
+            })
+        })
+        .await;
+        let bb = PrHost::Bitbucket(on(&api));
+        let sent = |rx: &mut fake::Asked| fake::asked(rx).pop().unwrap().1;
+        // The app knows the full commit, Bitbucket its first 12 characters.
+        bb.merge(7, "merge", Some("abcdef1234567890")).await.unwrap();
+        assert_eq!(sent(&mut rx), json!({ "merge_strategy": "merge_commit" }));
+        bb.merge(8, "merge", None).await.unwrap();
+        assert_eq!(sent(&mut rx), json!({ "merge_strategy": "squash" }), "the branch's default");
+        bb.merge(9, "rebase", None).await.unwrap();
+        assert_eq!(sent(&mut rx), json!({ "merge_strategy": "fast_forward" }), "it didn't say");
+        let e = bb.merge(7, "merge", Some("999999999999")).await.unwrap_err();
+        assert!(matches!(e, Error::Refused(_)), "{e}");
+        assert!(fake::asked(&mut rx).iter().all(|(l, _)| l.starts_with("GET")), "nothing merged");
+    }
+
+    #[tokio::test]
+    async fn refusals_name_the_field() {
+        let (api, _) = fake::serve(|line, _| match line {
+            "GET /user" => (200, json!({ "uuid": "{me}" })),
+            _ => (400, json!({ "type": "error", "error": { "message": "Bad request", "fields": { "source": ["branch not found: feat"] } } })),
+        })
+        .await;
+        let e = on(&api).create("feat", "main", "T", "", false).await.unwrap_err().to_string();
+        assert_eq!(e, "http error: Bitbucket 400 Bad Request: Bad request: source: branch not found: feat");
+        assert!(on(&api).set_closed(7, false).await.is_err(), "a declined one stays declined");
     }
 
     #[test]
@@ -463,7 +606,8 @@ mod tests {
         let line = &t[1];
         assert_eq!((line.path.as_deref(), line.line, line.resolvable, line.resolved), (Some("app.rs"), Some(12), true, false));
         assert_eq!(line.comments.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["7/1", "7/2", "7/3"], "a reply to a reply stays in its conversation");
-        assert_eq!((line.comments[1].can_edit, line.comments[0].can_edit), (true, false));
+        let own = |i: usize| (line.comments[i].mine, line.comments[i].can_edit);
+        assert_eq!((own(1), own(0)), ((true, true), (false, false)));
         assert_eq!((t[2].line, t[2].resolved, t[2].old), (Some(3), true, true), "a comment on a removed line");
         assert!(!line.old);
     }

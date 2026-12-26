@@ -1,9 +1,15 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { Icon } from '../../../../src/components/Icon';
+import { AgentState, WorkLine, type LineStop } from '../../../../src/components/WorkLine';
 import { withPrefix, withTicket } from '../../../../src/lib/kinds';
-import { t, tn, when } from '../../lib/t';
+import { usePick } from '../../../../src/lib/pick';
+import { prColor, prOfBranch, prRing } from '../../../../src/lib/prStatus';
+import { rankOf, ticketNext } from '../../../../src/lib/ticketStatus';
+import { t, tn, tx, when } from '../../lib/t';
+import { keyOf } from './agents';
 import { branchWords } from './charts';
-import { Avatar, Busy, Choice, EmptyState, Markdown, Menu, PageHead, Seg, useDemo, useLater, useMenu } from './ui';
+import { stepOf, wordsOf, type Pr } from './PullRequests';
+import { Avatar, Busy, Choice, Markdown, Menu, PageHead, Seg, useDemo, useLater, useMenu, type Demo } from './ui';
 
 /** src/screens/Tickets.tsx on a made-up Jira project, a Trello board and an Asana project: filter, triage, move, plan, start a branch. */
 
@@ -47,21 +53,20 @@ const STATUS = (): Record<Status, string> => ({
   todo: t("To do"),
   done: t("ticket|Done"),
 });
-const RANK: Record<string, number> = { Highest: 0, High: 1, Medium: 2, Low: 3 };
 /** A tracker's own names for its priorities and ticket types, as it shows them in the page's language. */
 const PRIORITY = (): Record<string, string> => ({ Highest: t("priority|Highest"), High: t("priority|High"), Medium: t("priority|Medium"), Low: t("priority|Low") });
 const KIND = (): Record<string, string> => ({ Story: t("Story"), Bug: t("Bug"), Task: t("Task"), Card: t("Card") });
-/** A ticket's status as a station ring: empty to do, filling up through review, green once ready or done. */
-const Ring = ({ tk }: { tk: Ticket }) => <span className="tk-ring" data-status={tk.status} title={tk.statusLabel} aria-hidden="true" />;
-/** A ticket's priority: the alert icon when urgent, else bars filled by how urgent it is; `bare` leaves its name to the tooltip. */
-function Prio({ tk, bare }: { tk: Ticket; bare?: boolean }) {
-  if (!tk.priority) return null;
-  const rank = RANK[tk.priority] ?? 4;
-  const name = PRIORITY()[tk.priority];
+/** A status as a station ring: empty to do, filling up through review, green once ready or done. */
+const Ring = ({ status, tip }: { status: Status; tip?: string }) => <span className="tk-ring" data-status={status} title={tip} aria-hidden="true" />;
+/** A priority: the alert icon when urgent, else bars filled by how urgent it is; `named` with its name, else in its tooltip. */
+function Prio({ name, named }: { name?: string; named?: boolean }) {
+  if (!name) return null;
+  const rank = rankOf(name);
+  const said = PRIORITY()[name];
   return (
-    <span className={`tk-prio ${['c-del', 'tk-prio-high', 'tk-prio-medium'][rank] ?? 'faint'}`} title={t("Priority · {priority}", { priority: name })}>
+    <span className={`tk-prio ${['c-del', 'tk-prio-high', 'tk-prio-medium'][rank] ?? 'faint'}`} title={t("Priority · {priority}", { priority: said })}>
       {rank === 0 ? <Icon name="alert" size={11} /> : <span className="tk-bars" aria-hidden="true">{[1, 2, 3].map((b) => <i key={b} data-on={b <= 4 - rank || undefined} />)}</span>}
-      {bare ? <span className="sr-only">{name}</span> : name}
+      {named ? said : <span className="sr-only">{said}</span>}
     </span>
   );
 }
@@ -73,7 +78,9 @@ const MOVES = (): Record<Ticket['source'], [Status, string][]> => ({
   asana: [['todo', t("Next up")], ['progress', t("In progress")], ['done', t("ticket|Done")]],
 });
 const VERSIONS = [['0.5.2', true], ['0.6.0', false], ['0.7.0', false]] as const;
+const RELEASE = { version: '0.6.0', branch: 'release/0.6.0' };
 const ME = 'Grace Hopper';
+const TEAM = [ME, 'Ana Moreau', 'Jules Laurent', 'Riya Kapoor'];
 const ADD = '\0add';
 
 const jira = (tk: Omit<Ticket, 'source' | 'place' | 'whereLabel' | 'statusLabel'> & { statusLabel?: string }): Ticket => ({
@@ -132,6 +139,14 @@ const SUGGEST = (): Record<string, Suggestion> => ({
   'WEB-227': { release: '0.6.0', kind: 'fix', reason: t("A bug people hit every day in the commit box: worth fixing before v0.6.0 ships.") },
 });
 
+/** A ticket's title, for its pull request's line. */
+export const titleOfTicket = (key: string) => TICKETS().find((x) => x.key === key)?.title;
+/** What the agent on `branch` is doing, as the app's branches tell it. */
+const agentAt = (agents: Demo['agents'], branch?: string) => {
+  const at = branch && agents.get(keyOf('acme-web', branch))?.status;
+  return { running: at === 'running', waiting: at === 'waiting' } as never;
+};
+
 /** Why the filtered list shows nothing, a whole sentence per case, as emptyHint in src/screens/Tickets.tsx. */
 function emptyHint(search: boolean, mine: boolean, sprint: boolean, place?: string) {
   if (search) {
@@ -147,42 +162,54 @@ function emptyHint(search: boolean, mine: boolean, sprint: boolean, place?: stri
 }
 
 export default function Tickets() {
-  const { flash, addBranch, tkPick } = useDemo();
+  const { flash, addBranch, tkPick, agents } = useDemo();
   const later = useLater();
   const [all, setAll] = useState(TICKETS);
   const [mine, setMine] = useState(true);
   const [sprint, setSprint] = useState(true);
   const [place, setPlace] = useState('all');
-  const [group, setGroup] = useState<'release' | 'status'>('status');
+  const [group, setGroup] = useState<'release' | 'status' | 'person'>('status');
   const [search, setSearch] = useState('');
-  const [sel, setSel] = useState<string>();
   // On the phone: the list, or the picked ticket in its place.
-  const [pane, setPane] = useState<'list' | 'detail'>('list');
+  const [pane, setPane] = useState<'list' | 'detail'>(tkPick ? 'detail' : 'list');
   const [suggestions, setSuggestions] = useState<Record<string, Suggestion>>({});
   const [busy, setBusy] = useState<'sync' | 'triage'>();
   const [synced, setSynced] = useState('2 min ago');
-  // A ticket picked on the branch map: open it, whoever's it is.
-  useEffect(() => {
-    if (!tkPick) return;
-    setMine(false);
-    setPlace('all');
-    setSearch('');
-    setSel(tkPick.key);
-    setPane('detail');
-  }, [tkPick]);
+  const by = mine && group === 'person' ? 'status' : group;
   const term = search.trim().toLowerCase();
   // Active sprint is Jira's: it hides Trello and Asana. The trackers menu counts before the search.
   const counted = all.filter((tk) => (!mine || tk.mine) && (!sprint || tk.sprint));
   const base = counted.filter((tk) => !term || `${tk.key} ${tk.title}`.toLowerCase().includes(term));
   const places = [...new Set(all.map((x) => x.place))].sort();
   const visible = base.filter((tk) => place === 'all' || tk.place === place);
+  const order = Object.keys(STATUS()) as Status[];
+  const people = [...new Set(visible.map((x) => x.assignee))].sort((a, b) => a.localeCompare(b));
   const groups =
-    group === 'release'
-      ? [{ id: '0.6.0', label: `${t("release|Next")} · v0.6.0` }, { id: '', label: t("Unplanned") }]
-      : (Object.entries(STATUS()) as [Status, string][]).map(([id, label]) => ({ id, label }));
-  const grouped = groups.map((g) => ({ ...g, items: visible.filter((tk) => (group === 'release' ? tk.release === g.id : tk.status === g.id)) })).filter((g) => g.items.length);
-  const tk = all.find((x) => x.key === sel) ?? visible[0];
+    by === 'release'
+      ? [{ id: RELEASE.version, label: `${t("release|Next")} · v${RELEASE.version}` }, { id: '', label: t("Unplanned") }]
+      : by === 'person'
+        ? people.map((n) => ({ id: n, label: n }))
+        : (Object.entries(STATUS()) as [string, string][]).map(([id, label]) => ({ id, label }));
+  const rows = by === 'status' ? visible : [...visible].sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status));
+  const grouped = groups
+    .map((g) => {
+      const items = rows.filter((x) => (by === 'release' ? x.release : by === 'person' ? x.assignee : x.status) === g.id);
+      const subs = mine || by === 'person' ? [{ who: '', items }] : people.map((n) => ({ who: n, items: items.filter((x) => x.assignee === n) })).filter((s) => s.items.length);
+      return { ...g, items, subs };
+    })
+    .filter((g) => g.items.length);
+  const at = usePick({ key: `${mine}/${sprint}/${place}`, first: grouped[0]?.subs[0]?.items[0]?.key, listed: (k) => visible.some((x) => x.key === k), there: (k) => all.some((x) => x.key === k) }, tkPick?.key);
+  const tk = all.find((x) => x.key === at.id);
+  const open = (key: string) => {
+    at.pick(key);
+    setPane('detail');
+  };
+  // One picked on the branch map or from a pull request.
+  useEffect(() => {
+    if (tkPick) open(tkPick.key);
+  }, [tkPick]);
   const unplanned = visible.filter((x) => !x.release && x.status !== 'done');
+  const suggested = unplanned.filter((x) => suggestions[x.key]);
   // Titles start at the same place on every row, as in the app.
   const keyW = Math.min(14, Math.max(4, ...visible.map((x) => x.key.length))) + 1;
   const set = (key: string, p: Partial<Ticket>) => setAll((l) => l.map((x) => (x.key === key ? { ...x, ...p } : x)));
@@ -191,7 +218,7 @@ export default function Tickets() {
     later(1500, () => {
       setBusy(undefined);
       const suggest = SUGGEST();
-      setSuggestions(Object.fromEntries(unplanned.map((x) => [x.key, suggest[x.key] ?? { release: '0.6.0', kind: /bug|fix/i.test(x.kind) ? 'fix' : 'feat', reason: t("Fits the scope of v0.6.0, the next release.") }])));
+      setSuggestions(Object.fromEntries(unplanned.map((x) => [x.key, suggest[x.key] ?? { release: RELEASE.version, kind: /bug|fix/i.test(x.kind) ? 'fix' : 'feat', reason: t("Fits the scope of v0.6.0, the next release.") }])));
       flash(tn(unplanned.length, "AI suggested a release for {n} ticket", "AI suggested a release for {n} tickets"));
     });
   };
@@ -217,51 +244,65 @@ export default function Tickets() {
           <span className="map-box" aria-hidden><Icon name="check" size={10} stroke={2.4} /></span>
           <span>{t("Active sprint")}</span>
         </button>
-        <Seg label={t("Group by")} value={group} onChange={setGroup} options={[['status', t("By status")], ['release', t("By release")]]} />
-        <span className="grow" />
-        <div className="pr-search">
-          <Icon name="search" size={13} className="faint" />
-          <label htmlFor="tk-q" className="sr-only">{t("Search tickets")}</label>
-          <input id="tk-q" className="input" placeholder={t("Search by key or title")} value={search} onChange={(e) => setSearch(e.target.value)} />
-        </div>
-        <button className="btn btn-sm btn-icon" aria-label={t("Sync now")} title={t("Sync now · synced {ago}", { ago: when(synced) })} onClick={() => { setBusy('sync'); later(900, () => { setBusy(undefined); setSynced('just now'); }); }}>
-          <Busy on={busy === 'sync'}><Icon name="refresh" size={14} /></Busy>
-        </button>
-        {unplanned.length > 0 && (
-          <button className="btn btn-sm tk-triage" aria-label={tn(unplanned.length, "Triage {n} unplanned with AI", "Triage {n} unplanned with AI")} disabled={busy === 'triage'} onClick={triage}>
-            <Busy on={busy === 'triage'}><Icon name="sparkle" size={12} /></Busy>
-            <span>
-              <span className="hide-narrow">{tn(unplanned.length, "Triage {n} unplanned", "Triage {n} unplanned")}</span>
-              <span className="show-narrow">{tn(unplanned.length, "Triage {n}", "Triage {n}")}</span>
-            </span>
+        <Choice
+          className="select menu-select tk-group"
+          label={t("Group by")}
+          value={by}
+          onChange={(v) => setGroup(v as typeof group)}
+          options={[{ value: 'status', label: t("By status") }, { value: 'release', label: t("By release") }, ...(mine ? [] : [{ value: 'person', label: t("tickets|By person") }])]}
+        />
+        <div className="bar-end">
+          <div className="pr-search">
+            <Icon name="search" size={13} className="faint" />
+            <label htmlFor="tk-q" className="sr-only">{t("Search tickets")}</label>
+            <input id="tk-q" className="input" placeholder={t("Key or title")} value={search} onChange={(e) => setSearch(e.target.value)} />
+          </div>
+          <button className="btn btn-sm btn-icon" aria-label={t("Sync now")} title={t("Sync now · synced {ago}", { ago: when(synced) })} onClick={() => { setBusy('sync'); later(900, () => { setBusy(undefined); setSynced('just now'); }); }}>
+            <Busy on={busy === 'sync'}><Icon name="refresh" size={14} /></Busy>
           </button>
-        )}
+          {unplanned.length > 0 && (
+            <button className="btn btn-sm" aria-label={tn(unplanned.length, "Triage {n} unplanned with AI", "Triage {n} unplanned with AI")} disabled={busy === 'triage'} onClick={triage}>
+              <Busy on={busy === 'triage'}><Icon name="sparkle" size={12} /></Busy>
+              <span>
+                <span className="hide-narrow">{tn(unplanned.length, "Triage {n} unplanned", "Triage {n} unplanned")}</span>
+                <span className="show-narrow">{tn(unplanned.length, "Triage {n}", "Triage {n}")}</span>
+              </span>
+            </button>
+          )}
+        </div>
       </div>
       <div className="body split">
-        <section className="master" style={{ '--master-w': '360px', '--key-w': `${keyW}ch` } as CSSProperties} data-pane data-active={pane === 'list'} aria-label={t("Ticket list")}>
+        <section className="master" style={{ '--master-w': '400px', '--key-w': `${keyW}ch` } as CSSProperties} data-pane data-active={pane === 'list'} aria-label={t("Ticket list")}>
           <div className="scroll tk-list">
+            {suggested.length > 0 && (
+              <div className="list-note" role="status">
+                <Icon name="sparkle" size={13} />
+                <span>{tn(suggested.length, "AI suggested a release for {n} ticket", "AI suggested a release for {n} tickets")}</span>
+                <button className="btn btn-sm btn-ghost" onClick={() => setSuggestions({})}>{t("Dismiss")}</button>
+                <button className="btn btn-sm" onClick={() => suggested.forEach((x) => set(x.key, { release: suggestions[x.key].release }))}>{t("Accept all")}</button>
+              </div>
+            )}
             {grouped.map((g) => (
               <div key={g.id || 'none'}>
-                <div className="group-head">
-                  <span>{g.label}</span>
+                <div className="group-head" data-who={by === 'person' || undefined}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    {by === 'person' && <Avatar name={g.id} size={18} decorative />}
+                    {g.label}
+                  </span>
                   <span className="mono">{g.items.length}</span>
                 </div>
                 <div className="col" style={{ gap: 1 }}>
-                  {g.items.map((x) => (
-                    <button key={x.key} className="item-btn tk-row" aria-pressed={x.key === tk?.key} onClick={() => { setSel(x.key); setPane('detail'); }}>
-                      <Ring tk={x} />
-                      <span className="mono tk-row-key">{x.key}</span>
-                      <span className="tk-row-title">{x.title}</span>
-                      <span className="sr-only">{x.statusLabel}</span>
-                      {suggestions[x.key] && !x.release && <Icon name="sparkle" size={11} className="c-acc" />}
-                      <Prio tk={x} bare />
-                      {!mine && (
-                        <span className="tk-row-who">
-                          <Avatar name={x.assignee} size={18} />
-                          <span className="tk-row-name" aria-hidden="true">{x.assignee.split(/\s+/)[0]}</span>
-                        </span>
+                  {g.subs.map((s) => (
+                    <Fragment key={s.who}>
+                      {s.who && (
+                        <div className="tk-who-head">
+                          <Avatar name={s.who} size={18} decorative />
+                          <span className="ellipsis">{s.who}</span>
+                          <span className="mono">{s.items.length}</span>
+                        </div>
                       )}
-                    </button>
+                      {s.items.map((x) => <TicketRow key={x.key} x={x} active={x === tk} agent={agentAt(agents, x.branch)} suggestion={x.release ? undefined : suggestions[x.key]} onPick={() => open(x.key)} />)}
+                    </Fragment>
                   ))}
                 </div>
               </div>
@@ -273,6 +314,7 @@ export default function Tickets() {
                 <div className="row wrap">
                   {term && <button className="btn btn-sm" onClick={() => setSearch('')}>{t("Clear search")}</button>}
                   {mine && <button className="btn btn-sm" onClick={() => setMine(false)}>{term ? t("Search everyone's tickets") : t("Show everyone's tickets")}</button>}
+                  {sprint && <button className="btn btn-sm" onClick={() => setSprint(false)}>{t("Show every sprint")}</button>}
                   {place !== 'all' && <button className="btn btn-sm" onClick={() => setPlace('all')}>{t("Show all trackers")}</button>}
                 </div>
               </div>
@@ -280,70 +322,94 @@ export default function Tickets() {
           </div>
         </section>
         <main className="detail tk-detail" data-pane data-active={pane === 'detail'}>
-          {tk ? (
+          {tk && (
             <TicketDetail
               key={tk.key}
               tk={tk}
               set={(p) => set(tk.key, p)}
-              suggestion={!tk.release ? suggestions[tk.key] : undefined}
+              suggestion={tk.release ? undefined : suggestions[tk.key]}
               onDismiss={() => setSuggestions(({ [tk.key]: _, ...rest }) => rest)}
-              onStart={(kind) => {
-                const name = withTicket(withPrefix(branchWords(tk.title) || tk.key, kind), tk.key);
-                addBranch(name, 'release/0.6.0');
-                set(tk.key, { branch: name, release: '0.6.0', status: 'progress', statusLabel: MOVES()[tk.source].find(([s]) => s === 'progress')![1], since: tn(1, "for {n} min", "for {n} min") });
-                flash(t("Created {branch} off {base}", { branch: name, base: 'release/0.6.0' }));
+              onStart={() => {
+                const name = withTicket(withPrefix(branchWords(tk.title) || tk.key, /bug|fix/i.test(tk.kind) ? 'fix' : 'feat'), tk.key);
+                addBranch(name, RELEASE.branch);
+                set(tk.key, { branch: name, release: RELEASE.version, status: 'progress', statusLabel: MOVES()[tk.source].find(([s]) => s === 'progress')![1], since: tn(1, "for {n} min", "for {n} min") });
+                flash(t("Created {branch} off {base}", { branch: name, base: RELEASE.branch }));
               }}
             />
-          ) : visible.length ? (
-            <EmptyState icon="ticket" title={t("No ticket selected")}>{t("Pick one from the list to see its details and start a branch from it.")}</EmptyState>
-          ) : null}
+          )}
         </main>
       </div>
     </>
   );
 }
 
-/** The ticket as a page, with its way to a release beside it: src/screens/Tickets.tsx TicketDetail and WorkLine. */
-function TicketDetail({ tk, set, suggestion, onDismiss, onStart }: { tk: Ticket; set: (p: Partial<Ticket>) => void; suggestion?: Suggestion; onDismiss: () => void; onStart: (kind: 'feat' | 'fix') => void }) {
-  const { flash, go, openBranch, branches } = useDemo();
+/** A row of the list: status ring, key, title, the release AI suggested, then priority. Who has it shows in the heading above. */
+function TicketRow({ x, active, agent, suggestion, onPick }: { x: Ticket; active: boolean; agent: { running: boolean; waiting: boolean }; suggestion?: Suggestion; onPick: () => void }) {
+  return (
+    <button className="item-btn tk-row" aria-pressed={active} onClick={onPick}>
+      <Ring status={x.status} tip={x.statusLabel} />
+      <span className="mono tk-row-key">{x.key}</span>
+      <span className="tk-row-title">
+        {agent.running ? <span className="pulse glow-dot" title={t("An agent is working on its branch")} /> : agent.waiting && <span className="pulse map-wait" title={t("An agent waits for you on its branch")} />}
+        {x.title}
+      </span>
+      <span className="sr-only">{x.statusLabel}</span>
+      {suggestion && (
+        <span className="mono tk-row-plan" title={t("AI suggests {release}. Open the ticket to see why.", { release: `v${suggestion.release}` })}>
+          <Icon name="sparkle" size={11} />v{suggestion.release}
+        </span>
+      )}
+      <Prio name={x.priority} />
+    </button>
+  );
+}
+
+/** The ticket as a page: its title and fields, then what it says; beside it, its way to a release and the fields that plan it. */
+function TicketDetail({ tk, set, suggestion, onDismiss, onStart }: { tk: Ticket; set: (p: Partial<Ticket>) => void; suggestion?: Suggestion; onDismiss: () => void; onStart: () => void }) {
+  const { flash } = useDemo();
   const later = useLater();
   const [moving, setMoving] = useState<string>();
-  const kind = /bug|fix/i.test(tk.kind) ? 'fix' : 'feat';
   const done = tk.criteria.filter((c) => c.done).length;
-  const b = tk.branch ? branches[tk.branch] : undefined;
-  // Ticket, branch, pull request, release, shipped: white up to where it stands, the next outlined, the ones after dashed.
-  const reached = [true, !!tk.branch, false, false, false];
-  const next = reached.indexOf(false);
-  const stop = (i: number) => (i < next ? { 'data-on': true } : i === next ? { 'data-next': true } : { 'data-later': true });
-  const line = (i: number) => (i + 1 < next ? 'on' : i + 1 > next ? 'later' : undefined);
-  const station = (i: number, name: string, body: ReactNode, big?: boolean) => (
-    <li className="tk-stn" data-link={i < 4 ? line(i) : undefined}>
-      <span className="tk-stop" {...stop(i)} data-big={big || undefined} />
-      <div className="tk-stn-body">
-        <span className="label" data-on={reached[i] || undefined}>{name}</span>
-        {body}
-      </div>
-    </li>
-  );
+  const jira = tk.source === 'jira';
+  const tracker = SRC[tk.source];
+  const saved = () => flash(t("Saved in {tracker}", { tracker }));
+  const rows: [string, ReactNode, string?][] = [
+    ...(jira ? [[t("Fix versions"), <FixVersions tk={tk} onSave={(v) => { set({ fixVersions: v }); flash(t("Fix versions changed")); }} />, 'tk-fix'] as [string, ReactNode, string]] : []),
+    ...(tk.parentKey
+      ? [[
+          t("ticket|Parent"),
+          <a className="ellipsis" style={{ display: 'block' }} href="#" title={t("Open {name} in {tracker}", { name: tk.parentKey, tracker })} onClick={(e) => { e.preventDefault(); flash(t("Opens {name} in {tracker}", { name: tk.parentKey!, tracker })); }}>
+            <span className="mono faint">{tk.parentKey}</span> {tk.parentTitle}
+          </a>,
+        ] as [string, ReactNode]]
+      : []),
+    ...(tk.timeEstimate ? [[t("Estimate"), tk.timeEstimate] as [string, ReactNode]] : []),
+    ...(tk.timeRemaining ? [[t("Time left"), tk.timeRemaining] as [string, ReactNode]] : []),
+  ];
   return (
     <div className="tk-page">
       <div className="tk-read">
         <div className="tk-col">
           <header className="tk-head">
+            <div className="tk-head-top">
+              <span className="mono tk-key">{tk.key}</span>
+              <span className="ellipsis">{tk.whereLabel}</span>
+              <div className="tk-open">
+                <button className="btn btn-sm" aria-label={t("Open in {tracker}", { tracker })} onClick={() => flash(t("Opens {name} in {tracker}", { name: tk.key, tracker }))}>
+                  <Icon name="external" size={12} />
+                  <span>{t("Open in {tracker}", { tracker })}</span>
+                </button>
+              </div>
+            </div>
             <h1>{tk.title}</h1>
-            <button className="btn btn-sm tk-open" onClick={() => flash(t("Opens {name} in {tracker}", { name: tk.key, tracker: SRC[tk.source] }))}>
-              <Icon name="external" size={11} />
-              {t("Open in {tracker}", { tracker: SRC[tk.source] })}
-            </button>
             <div className="tk-props">
-              <span className="mono faint tk-key">{tk.key}</span>
               <Choice
                 id="tk-status"
                 className="select menu-select"
                 label={t("Status")}
-                lead={<Ring tk={tk} />}
+                lead={<Ring status={tk.status} />}
                 value=""
-                options={[{ value: '', label: moving ? t("Moving to {status}…", { status: moving }) : tk.statusLabel, lead: <Ring tk={tk} /> }, ...MOVES()[tk.source].filter(([, n]) => n !== tk.statusLabel).map(([s, n]) => ({ value: s, label: n, lead: <span className="tk-ring" data-status={s} aria-hidden="true" /> }))]}
+                options={[{ value: '', label: moving ? t("Moving to {status}…", { status: moving }) : tk.statusLabel, lead: <Ring status={tk.status} /> }, ...MOVES()[tk.source].filter(([, n]) => n !== tk.statusLabel).map(([s, n]) => ({ value: s, label: n, lead: <Ring status={s} /> }))]}
                 onChange={(to) => {
                   const name = MOVES()[tk.source].find(([s]) => s === to)?.[1];
                   if (!name) return;
@@ -355,12 +421,21 @@ function TicketDetail({ tk, set, suggestion, onDismiss, onStart }: { tk: Ticket;
                   });
                 }}
               />
-              <Prio tk={tk} />
-              <span className="tk-kind">{KIND()[tk.kind]}</span>
-              <span className="tk-who" title={t("Assignee")}>
-                <Avatar name={tk.assignee} size={18} />
-                {tk.assignee}
-              </span>
+              <Choice
+                id="tk-assignee"
+                className="select menu-select"
+                label={t("Assignee")}
+                lead={<Avatar name={tk.assignee} size={18} decorative />}
+                value={tk.assignee}
+                options={TEAM.map((n) => ({ value: n, label: n, lead: <Avatar name={n} size={18} decorative /> }))}
+                onChange={(assignee) => { set({ assignee, mine: assignee === ME }); flash(t("Assignee changed")); }}
+              />
+              {tk.priority && jira ? (
+                <Choice id="tk-priority" className="select menu-select" label={t("Priority")} lead={<Prio name={tk.priority} />} value={tk.priority} options={Object.entries(PRIORITY()).map(([value, label]) => ({ value, label, lead: <Prio name={value} /> }))} onChange={(priority) => { set({ priority }); saved(); }} />
+              ) : (
+                <Prio name={tk.priority} named />
+              )}
+              {jira && <Choice id="tk-type" className="select menu-select" label={t("Type")} value={tk.kind} options={['Story', 'Bug', 'Task'].map((value) => ({ value, label: KIND()[value] }))} onChange={(kind) => { set({ kind }); saved(); }} />}
             </div>
           </header>
           <div className="tk-body">
@@ -384,126 +459,134 @@ function TicketDetail({ tk, set, suggestion, onDismiss, onStart }: { tk: Ticket;
             )}
             <section className="section">
               <h2>{t("Comments")}</h2>
-              <p className="hint">{tk.comments === 0 ? t("No comments in {tracker}.", { tracker: SRC[tk.source] }) : tn(tk.comments, "{n} comment in {tracker}, shown here in the app.", "{n} comments in {tracker}, shown here in the app.", { tracker: SRC[tk.source] })}</p>
+              <p className="hint">{tk.comments === 0 ? t("No comments in {tracker}.", { tracker }) : tn(tk.comments, "{n} comment in {tracker}, shown here in the app.", "{n} comments in {tracker}, shown here in the app.", { tracker })}</p>
             </section>
           </div>
         </div>
       </div>
       <aside className="tk-side" aria-label={t("Work")}>
         <h2 className="label">{t("Work")}</h2>
-        <ol className="tk-work">
-          {station(
-            0,
-            t("Ticket"),
-            <>
-              <span className="tk-stn-text">{t("{status} {duration}", { status: tk.statusLabel, duration: tk.since })}</span>
-              <span className="tk-stn-meta">{t("Opened {ago} by {author}", { ago: when(tk.opened), author: tk.by })}</span>
-            </>,
-          )}
-          {station(
-            1,
-            t("Branch"),
-            tk.branch ? (
-              <>
-                <span className="mono tk-stn-name">{tk.branch}</span>
-                {b && <span className="tk-stn-meta">{[tn(b.ahead, "{n} commit", "{n} commits"), b.wip.length > 0 && tn(b.wip.length, "WIP {n} file", "WIP {n} files"), b.base && t("off {parent}", { parent: b.base })].filter(Boolean).join(' · ')}</span>}
-                <span className="tk-stn-acts">
-                  <button className="btn btn-sm btn-primary" disabled={!b} title={b ? undefined : t("Not in this project")} onClick={() => openBranch(tk.branch!)}>{t("Go to branch")}</button>
-                </span>
-              </>
-            ) : (
-              <>
-                <span className="tk-stn-text">{t("No branch yet")}</span>
-                <span className="tk-stn-meta">{tk.release ? t("Branches off {branch}. AI names the branch from this ticket.", { branch: 'release/0.6.0' }) : t("Pick a release first, or choose one when you start. AI names the branch from this ticket.")}</span>
-                <span className="tk-stn-acts">
-                  <button className="btn btn-sm btn-primary" onClick={() => onStart(kind)}>
-                    <Icon name="plus" size={11} />
-                    {t("Start a branch")}
-                  </button>
-                </span>
-              </>
-            ),
-          )}
-          {station(
-            2,
-            t("Pull request"),
-            tk.branch ? (
-              <span className="tk-stn-acts">
-                <button className="btn btn-sm" onClick={() => go('prs')}>{t("Pull requests")}</button>
-              </span>
-            ) : (
-              <span className="tk-stn-meta faint">{t("Opens from the branch")}</span>
-            ),
-          )}
-          {station(
-            3,
-            t("Release"),
-            tk.release ? (
-              <>
-                <span className="tk-stn-num">
-                  {tk.release}
-                  <span className="tag">{t("release|Next")}</span>
-                </span>
-                <span className="tk-stn-meta mono">release/{tk.release}</span>
-              </>
-            ) : suggestion ? (
-              <div className="col note-box tk-suggest">
-                <span className="row" style={{ gap: 6, fontWeight: 500 }}>
-                  <Icon name="sparkle" size={12} className="c-acc" />
-                  {suggestion.kind === 'fix' ? t("Suggested: a fix in {release}", { release: `v${suggestion.release}` }) : t("Suggested: a feature in {release}", { release: `v${suggestion.release}` })}
-                </span>
-                <span className="muted">{suggestion.reason}</span>
-                <div className="row" style={{ justifyContent: 'flex-end' }}>
-                  <button className="btn btn-sm" onClick={onDismiss}>{t("Dismiss")}</button>
-                  <button className="btn btn-sm btn-primary" onClick={() => set({ release: suggestion.release })}>{t("Accept")}</button>
-                </div>
+        <TicketLine tk={tk} suggestion={suggestion} onRelease={(release) => set({ release })} onDismiss={onDismiss} onStart={onStart} />
+        {rows.length > 0 && (
+          <dl className="tk-kvs">
+            {rows.map(([name, body, id]) => (
+              <div key={name}>
+                <dt>{id ? <label htmlFor={id}>{name}</label> : name}</dt>
+                <dd>{body}</dd>
               </div>
-            ) : (
-              <span className="tk-stn-meta">{t("Unplanned · pick one below")}</span>
-            ),
-            true,
-          )}
-          {station(4, t("ticket|Shipped"), <span className="tk-stn-meta faint">{t("Not yet")}</span>)}
-        </ol>
-        <dl className="tk-kvs">
-          <div>
-            <dt><label htmlFor="tk-rel">{t("Release")}</label></dt>
-            <dd>
-              <Choice id="tk-rel" className="select menu-select" label={t("Release")} value={tk.release} options={[{ value: '0.6.0', label: `v0.6.0 · ${t("release|Next")}` }, { value: '', label: t("Unplanned") }]} onChange={(v) => set({ release: v })} />
-            </dd>
-          </div>
-          {tk.source === 'jira' && (
-            <>
-              <div>
-                <dt><label htmlFor="tk-fix">{t("Fix versions")}</label></dt>
-                <dd><FixVersions tk={tk} onSave={(v) => { set({ fixVersions: v }); flash(t("Fix versions changed")); }} /></dd>
-              </div>
-              <div>
-                <dt>{t("ticket|Parent")}</dt>
-                <dd>
-                  {tk.parentKey ? (
-                    <a className="ellipsis" style={{ display: 'block' }} href="#" title={t("Open {name} in {tracker}", { name: tk.parentKey, tracker: SRC.jira })} onClick={(e) => { e.preventDefault(); flash(t("Opens {name} in {tracker}", { name: tk.parentKey!, tracker: SRC.jira })); }}>
-                      <span className="mono faint">{tk.parentKey}</span> {tk.parentTitle}
-                    </a>
-                  ) : (
-                    <span className="faint">{t("None")}</span>
-                  )}
-                </dd>
-              </div>
-              <div>
-                <dt>{t("Time left")}</dt>
-                <dd className={tk.timeRemaining || tk.timeEstimate ? '' : 'faint'}>{tk.timeEstimate ? t("{done} of {total}", { done: tk.timeRemaining ?? '?', total: tk.timeEstimate }) : t("Not estimated")}</dd>
-              </div>
-            </>
-          )}
-          <div>
-            <dt>{t("Tracker")}</dt>
-            <dd className="muted">{SRC[tk.source]} · {tk.place}</dd>
-          </div>
-        </dl>
+            ))}
+          </dl>
+        )}
       </aside>
     </div>
   );
+}
+
+/** The ticket's way to a release, as stations down a line: the ticket, its branch, its pull request, then the release it ships in. What
+ *  comes next along it is the page's loud button. */
+function TicketLine({ tk, suggestion, onRelease, onDismiss, onStart }: { tk: Ticket; suggestion?: Suggestion; onRelease: (v: string) => void; onDismiss: () => void; onStart: () => void }) {
+  const { openBranch, openPr, newPr, prs, branches, agents } = useDemo();
+  const b = tk.branch ? branches[tk.branch] : undefined;
+  const pr = prOfBranch(prs.items as never, tk.branch) as unknown as Pr | undefined;
+  const step = pr && stepOf(pr);
+  const ring = step && prRing(step);
+  const next = ticketNext({ done: tk.status === 'done', shipped: false, branch: tk.branch, view: b && ({ parent: b.base, ahead: b.ahead, merged: b.merged } as never), pr: pr as never, read: true });
+  const loud = (what: typeof next) => `btn btn-sm${next === what ? ' btn-primary' : ''}`;
+  // None is open for it, and it holds work: one can be.
+  const canOpen = !!b?.base && b.ahead > 0 && !b.merged && (!pr || pr.state === 'closed');
+  const planned = tk.release === RELEASE.version;
+  const stops: LineStop[] = [
+    {
+      key: 'ticket',
+      name: t("Ticket"),
+      at: 'on',
+      body: (
+        <>
+          <span className="tk-stn-text">{t("{status} {duration}", { status: tk.statusLabel, duration: tk.since })}</span>
+          <span className="tk-stn-meta">{t("Opened {ago} by {author}", { ago: when(tk.opened), author: tk.by })}</span>
+        </>
+      ),
+    },
+    {
+      key: 'branch',
+      name: t("Branch"),
+      at: tk.branch ? 'on' : undefined,
+      body: tk.branch ? (
+        <>
+          <span className="mono tk-stn-name">{tk.branch}</span>
+          {b && <span className="tk-stn-meta">{[tn(b.ahead, "{n} commit", "{n} commits"), b.wip.length > 0 && tn(b.wip.length, "WIP {n} file", "WIP {n} files"), b.base && t("off {parent}", { parent: b.base })].filter(Boolean).join(' · ')}</span>}
+          <AgentState b={agentAt(agents, tk.branch)} />
+          <span className="tk-stn-acts">
+            <button className={loud('branch')} disabled={!b} title={b ? undefined : t("Not in this project")} onClick={() => openBranch(tk.branch!)}>{t("Go to branch")}</button>
+          </span>
+        </>
+      ) : (
+        <>
+          <span className="tk-stn-text">{t("No branch yet")}</span>
+          <span className="tk-stn-meta">{tx("Branches off {branch}", { branch: <span className="mono">{RELEASE.branch}</span> })}</span>
+          <span className="tk-stn-acts">
+            <button className={loud('start')} onClick={onStart}>
+              <Icon name="plus" size={11} />
+              {t("Start a branch")}
+            </button>
+          </span>
+        </>
+      ),
+    },
+    {
+      key: 'pr',
+      name: t("Pull request"),
+      at: step === 'merged' ? 'on' : ring === 'missing' ? 'fail' : ring === 'warn' ? 'warn' : undefined,
+      body: (
+        <>
+          {pr ? (
+            <span className="tk-stn-text"><span className="mono">#{pr.number}</span> · <span className={prColor(step!)}>{wordsOf(pr)}</span></span>
+          ) : (
+            !canOpen && <span className="tk-stn-meta faint">{t("Opens from the branch")}</span>
+          )}
+          <span className="tk-stn-acts">
+            {canOpen && (
+              <button className={loud('open')} disabled={!!prs.opening} onClick={() => newPr(tk.branch!, b.base!)}>
+                <span className="ellipsis">{tx("Open pull request into {parent}", { parent: <span className="mono">{b.base}</span> })}</span>
+              </button>
+            )}
+            {pr && <button className={loud('pr')} onClick={() => openPr(pr.number)}>{t("Show pull request")}</button>}
+          </span>
+        </>
+      ),
+    },
+    {
+      key: 'release',
+      name: t("Release"),
+      big: true,
+      body: (
+        <>
+          <Choice
+            className={planned ? 'tk-rel' : 'select menu-select tk-rel-none'}
+            label={t("Release")}
+            value={tk.release}
+            mark={planned && <span className="tag">{t("release|Next")}</span>}
+            options={[{ value: RELEASE.version, label: RELEASE.version, hint: t("release|Next") }, { value: '', label: t("Unplanned") }]}
+            onChange={onRelease}
+          />
+          {suggestion && !planned && (
+            <div className="col note-box tk-suggest">
+              <span className="row" style={{ gap: 6, fontWeight: 500 }}>
+                <Icon name="sparkle" size={12} />
+                {suggestion.kind === 'fix' ? t("Suggested: a fix in {release}", { release: `v${suggestion.release}` }) : t("Suggested: a feature in {release}", { release: `v${suggestion.release}` })}
+              </span>
+              <span className="muted">{suggestion.reason}</span>
+              <div className="row" style={{ justifyContent: 'flex-end' }}>
+                <button className="btn btn-sm btn-ghost" onClick={onDismiss}>{t("Dismiss")}</button>
+                <button className="btn btn-sm" onClick={() => onRelease(suggestion.release)}>{t("Accept")}</button>
+              </div>
+            </div>
+          )}
+        </>
+      ),
+    },
+  ];
+  return <WorkLine stops={stops} />;
 }
 
 /** Jira fix versions, toggled in a menu that stays open and saved when it closes. */
@@ -518,7 +601,7 @@ function FixVersions({ tk, onSave }: { tk: Ticket; onSave: (v: string[]) => void
   return (
     <>
       <button id="tk-fix" className="select menu-select" aria-haspopup="menu" aria-expanded={!!m.at} aria-label={t("Fix versions")} onClick={(e) => { if (m.at) return close(); setDraft(fix); m.toggle(e); }}>
-        <span className="ellipsis">{(m.at ? draft : fix).join(', ') || t("No fix versions")}</span>
+        <span className="ellipsis">{(m.at ? draft : fix).join(', ') || t("version|None")}</span>
         <Icon name="chevronDown" size={10} />
       </button>
       {m.at && (

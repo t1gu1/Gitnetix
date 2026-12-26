@@ -5,7 +5,7 @@
 use futures_util::{stream, StreamExt, TryStreamExt};
 use serde_json::{json, Value};
 
-use super::github::{Check, Comment, LineAnchor, PrDetail, PrSummary, Reaction, Reviewer, Thread, UserRepo, EMOJI};
+use super::github::{Check, Comment, LineAnchor, PrDetail, PrHint, PrSummary, Reaction, Reviewer, Thread, UserRepo, EMOJI, HINTS_WAIT};
 use super::RepoRef;
 use crate::error::{Error, Result};
 use crate::msg;
@@ -21,6 +21,9 @@ pub struct Gitea {
 /// The screens' reaction names (GitHub's) and Gitea's.
 const REACTIONS: &[(&str, &str)] =
     &[("THUMBS_UP", "+1"), ("THUMBS_DOWN", "-1"), ("LAUGH", "laugh"), ("HOORAY", "hooray"), ("CONFUSED", "confused"), ("HEART", "heart"), ("ROCKET", "rocket"), ("EYES", "eyes")];
+
+/// How long Gitea gets to check a pull request for conflicts before it is asked again.
+const CHECK_WAIT: std::time::Duration = std::time::Duration::from_millis(if cfg!(test) { 1 } else { 1000 });
 
 /// Page size; Gitea caps it at 50 by default.
 const PAGE: usize = 50;
@@ -93,8 +96,7 @@ impl Gitea {
         let text = res.text().await?;
         let v: Value = if text.is_empty() { Value::Null } else { serde_json::from_str(&text).unwrap_or(Value::String(text)) };
         if !status.is_success() {
-            let msg = v["message"].as_str().map(String::from).unwrap_or_else(|| v.to_string());
-            return Err(Error::Http(format!("Gitea {status}: {msg}")));
+            return Err(super::http_error("Gitea", status, &super::error_words(if v["message"].is_string() { &v["message"] } else { &v })));
         }
         Ok(v)
     }
@@ -138,7 +140,9 @@ impl Gitea {
     }
 
     fn summary(v: &Value, me: &str) -> PrSummary {
-        let author = v["user"]["login"].as_str().unwrap_or("").to_string();
+        let author = v["user"]["login"].as_str().unwrap_or("ghost").to_string();
+        let title = v["title"].as_str().unwrap_or("");
+        let head = v["head"]["ref"].as_str().unwrap_or("");
         let state = if v["merged"] == true {
             "merged"
         } else if v["state"] == "closed" {
@@ -150,42 +154,79 @@ impl Gitea {
         };
         PrSummary {
             number: v["number"].as_u64().unwrap_or(0),
-            title: v["title"].as_str().unwrap_or("").into(),
-            head: v["head"]["ref"].as_str().unwrap_or("").into(),
+            title: if v["draft"] == true { super::split_draft(title).1 } else { title }.into(),
+            // Its branch deleted, `ref` becomes `refs/pull/<n>/head`; `label` keeps the name.
+            head: v["head"]["label"].as_str().filter(|_| head.starts_with("refs/")).unwrap_or(head).into(),
             fork: v["head"]["repo"]["full_name"] != v["base"]["repo"]["full_name"],
             base: v["base"]["ref"].as_str().unwrap_or("").into(),
             state: state.into(),
-            // shortcut: Gitea lists reviewers who already reviewed here too, so their review stays "requested"; read each PR's reviews if that misleads.
+            // Gitea names the reviewers who already reviewed here too: `list` settles it with their reviews.
             review_requested: author != me && v["requested_reviewers"].as_array().is_some_and(|a| a.iter().any(|r| r["login"].as_str() == Some(me))),
             mine: author == me,
             author,
             author_avatar: v["user"]["avatar_url"].as_str().unwrap_or("").into(),
             updated_at: v["updated_at"].as_str().unwrap_or("").into(),
             url: v["html_url"].as_str().unwrap_or("").into(),
+            hint: None,
         }
     }
 
     pub async fn list(&self) -> Result<Vec<PrSummary>> {
-        let me = self.me().await?;
-        let v = self.get(&format!("{}/pulls?state=all&sort=recentupdate&limit={PAGE}", self.rp())).await?;
-        Ok(v.as_array().into_iter().flatten().map(|p| Self::summary(p, &me)).collect())
+        let pulls = format!("{}/pulls?sort=recentupdate", self.rp());
+        let (open, closed) = (format!("{pulls}&state=open"), format!("{pulls}&state=closed&limit={PAGE}"));
+        // shortcut: the 500 open ones last updated, page further if a repository ever has more.
+        let (me, open, closed) = futures_util::try_join!(self.me(), self.all(&open, 10), self.get(&closed))?;
+        // It calls unmergeable a draft too, and one it still has to check: for long when it has been quiet for days, as it
+        // waits for someone to open it. Votes and statuses take requests of their own.
+        let hint = |p: &Value| (p["mergeable"] == true).then(|| PrHint { conflict: Some(false), ..Default::default() });
+        let mut open: Vec<PrSummary> = open.iter().map(|p| PrSummary { hint: hint(p), ..Self::summary(p, &me) }).collect();
+        // A request to review is a review of its own, gone once they reviewed.
+        let asked = stream::iter(open.iter().filter(|p| p.review_requested).map(|p| p.number).collect::<Vec<_>>())
+            .map(|n| async move { (n, self.all(&format!("{}/pulls/{n}/reviews", self.rp()), 5).await) })
+            .buffer_unordered(6)
+            .take_until(tokio::time::sleep(HINTS_WAIT))
+            .collect::<Vec<_>>();
+        for (n, reviews) in asked.await {
+            let (Ok(reviews), Some(p)) = (reviews, open.iter_mut().find(|p| p.number == n)) else { continue };
+            p.review_requested = reviews.iter().any(|r| r["state"] == "REQUEST_REVIEW" && r["user"]["login"].as_str() == Some(me.as_str()));
+        }
+        Ok(super::both_lists(open, closed.as_array().into_iter().flatten().map(|p| Self::summary(p, &me)).collect()))
+    }
+
+    /// Whether open pull request `number`, `said` unmergeable, has conflicts: Gitea says so too while it still checks,
+    /// which it may only start now that it is read.
+    async fn mergeable(&self, number: u64, said: Option<bool>) -> Result<Option<bool>> {
+        for _ in 0..2 {
+            tokio::time::sleep(CHECK_WAIT).await;
+            let now = self.get(&format!("{}/pulls/{number}", self.rp())).await?["mergeable"].as_bool();
+            if now != said {
+                return Ok(now);
+            }
+        }
+        Ok(said)
     }
 
     pub async fn detail(&self, number: u64) -> Result<PrDetail> {
         let me = self.me().await?;
         let p = self.get(&format!("{}/pulls/{number}", self.rp())).await?;
         let summary = Self::summary(&p, &me);
+        let mergeable = async {
+            let said = p["mergeable"].as_bool();
+            if summary.state == "open" && said == Some(false) { self.mergeable(number, said).await } else { Ok(said) }
+        };
         let sha = p["head"]["sha"].as_str().unwrap_or("");
         let (status, reviews, notes) =
             (format!("{}/commits/{sha}/status", self.rp()), format!("{}/pulls/{number}/reviews", self.rp()), format!("{}/issues/{number}/comments", self.rp()));
-        let (status, reviews, notes) = futures_util::try_join!(
-            async { Ok::<_, Error>(self.get(&status).await.unwrap_or(Value::Null)) },
+        let (status, reviews, notes, mergeable) = futures_util::try_join!(
+            async { Ok::<_, Error>(self.get(&status).await.ok()) },
             self.all(&reviews, 20),
             self.all(&notes, 20),
+            mergeable,
         )?;
-        let checks = status["statuses"]
-            .as_array()
-            .into_iter()
+        let checks_unread = status.is_none();
+        let checks = status
+            .iter()
+            .flat_map(|s| s["statuses"].as_array())
             .flatten()
             .map(|s| Check {
                 name: s["context"].as_str().unwrap_or("").into(),
@@ -211,6 +252,7 @@ impl Gitea {
             Comment {
                 id: c["id"].to_string(),
                 database_id: c["id"].as_u64(),
+                mine: author == me,
                 can_edit: editable && author == me,
                 reactions: c["id"].as_u64().and_then(|id| reacted.get(&id).cloned()).unwrap_or_default(),
                 author,
@@ -283,20 +325,24 @@ impl Gitea {
                 None => reviewers.push(Reviewer { login, vote: v.into() }),
             }
         }
-        // A request is a review of its own; `requested_reviewers` holds everyone who reviewed.
+        // A request is a review of its own, gone once they reviewed; `requested_reviewers` holds everyone who reviewed.
         for r in reviews.iter().filter(|r| r["state"] == "REQUEST_REVIEW") {
             let login = r["user"]["login"].as_str().unwrap_or("").to_string();
-            if !login.is_empty() && !reviewers.iter().any(|x| x.login == login) {
-                reviewers.push(Reviewer { login, vote: "pending".into() });
+            match reviewers.iter_mut().find(|x| x.login == login) {
+                // Asked again since they voted: the pull request waits for them.
+                Some(x) => x.vote = "pending".into(),
+                None if !login.is_empty() => reviewers.push(Reviewer { login, vote: "pending".into() }),
+                None => {}
             }
         }
 
-        let mergeable = p["mergeable"].as_bool();
         Ok(PrDetail {
             body: p["body"].as_str().unwrap_or("").into(),
             conflict: summary.state == "open" && mergeable == Some(false),
             mergeable,
+            blocked: None,
             checks,
+            checks_unread,
             reviewers,
             threads,
             summary,
@@ -318,17 +364,35 @@ impl Gitea {
     }
 
     pub async fn update(&self, number: u64, title: &str, body: &str) -> Result<()> {
-        self.req(reqwest::Method::PATCH, &format!("{}/pulls/{number}", self.rp()), Some(json!({ "title": title, "body": body }))).await.map(|_| ())
+        let pr = format!("{}/pulls/{number}", self.rp());
+        let p = self.get(&pr).await?;
+        let title = if p["draft"] == true { super::keep_draft(p["title"].as_str().unwrap_or(""), title) } else { title.into() };
+        self.req(reqwest::Method::PATCH, &pr, Some(json!({ "title": title, "body": body }))).await.map(|_| ())
     }
+
+    pub async fn set_ready(&self, number: u64) -> Result<()> {
+        let pr = format!("{}/pulls/{number}", self.rp());
+        let p = self.get(&pr).await?;
+        self.req(reqwest::Method::PATCH, &pr, Some(json!({ "title": super::split_draft(p["title"].as_str().unwrap_or("")).1 }))).await.map(|_| ())
+    }
+
     /// Changes the branch pull request `number` merges into.
     pub async fn set_base(&self, number: u64, base: &str) -> Result<()> {
         self.req(reqwest::Method::PATCH, &format!("{}/pulls/{number}", self.rp()), Some(json!({ "base": base }))).await.map(|_| ())
     }
 
     /// method: merge | squash | rebase
-    pub async fn merge(&self, number: u64, method: &str) -> Result<()> {
-        let how = if matches!(method, "squash" | "rebase") { method } else { "merge" };
-        self.req(reqwest::Method::POST, &format!("{}/pulls/{number}/merge", self.rp()), Some(json!({ "Do": how }))).await.map(|_| ())
+    pub async fn merge(&self, number: u64, method: &str, head: Option<&str>) -> Result<()> {
+        let repo = self.get(&self.rp()).await.unwrap_or(Value::Null);
+        let ways = [("squash", "allow_squash_merge"), ("merge", "allow_merge_commits"), ("rebase", "allow_rebase"), ("rebase-merge", "allow_rebase_explicit"), ("fast-forward-only", "allow_fast_forward_only_merge")];
+        let mut allowed: Vec<&str> = ways.iter().filter(|(_, k)| repo[*k] == true).map(|(w, _)| *w).collect();
+        // The one the repository prefers first.
+        allowed.sort_by_key(|w| repo["default_merge_style"].as_str() != Some(w));
+        let mut b = json!({ "Do": super::merge_way(if matches!(method, "squash" | "rebase") { method } else { "merge" }, &allowed) });
+        if let Some(sha) = head {
+            b["head_commit_id"] = json!(sha);
+        }
+        self.req(reqwest::Method::POST, &format!("{}/pulls/{number}/merge", self.rp()), Some(b)).await.map(|_| ())
     }
 
     /// A webhook posting pushes, pull requests and commit statuses to `url`, and Gitea's id for it. Needs admin rights
@@ -432,6 +496,113 @@ mod tests {
         assert_eq!((r[0].content.as_str(), r[0].emoji.as_str(), r[0].count, r[0].mine), ("THUMBS_UP", "👍", 2, true));
         assert_eq!((r[1].content.as_str(), r[1].count, r[1].mine), ("HEART", 1, false));
         assert!(reactions(&Value::Null, "me").is_empty());
+    }
+
+    use super::super::{fake, PrHost};
+
+    fn on(base: &str) -> Gitea {
+        Gitea::new(RepoRef { host: "git.acme.io".into(), owner: "acme".into(), repo: "web".into(), port: None }, base, "Bearer t".into())
+    }
+
+    fn pull(n: u64, extra: Value) -> Value {
+        let repo = json!({ "full_name": "acme/web" });
+        let mut v = json!({ "number": n, "title": "T", "head": { "ref": "feat", "label": "feat", "repo": repo }, "base": { "ref": "main", "repo": repo }, "user": { "login": "sofia" }, "state": "open", "mergeable": true, "updated_at": format!("2026-12-{n:02}") });
+        v.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        v
+    }
+
+    #[tokio::test]
+    async fn lists_open_pull_requests_still_to_review() {
+        let (base, _) = fake::serve(|line, _| {
+            let me = json!([{ "login": "me" }]);
+            let out = match line {
+                "GET /api/v1/user" => json!({ "login": "me" }),
+                // Gitea names the user in both; only #1 still asks for their review.
+                "GET /api/v1/repos/acme/web/pulls/1/reviews?limit=50&page=1" => json!([{ "state": "APPROVED", "user": { "login": "a" } }, { "state": "REQUEST_REVIEW", "user": { "login": "me" } }]),
+                "GET /api/v1/repos/acme/web/pulls/2/reviews?limit=50&page=1" => json!([{ "state": "COMMENT", "user": { "login": "me" } }]),
+                l if l.contains("state=open") => json!([
+                    pull(1, json!({ "requested_reviewers": me })),
+                    pull(2, json!({ "requested_reviewers": me, "mergeable": false })),
+                    pull(3, json!({ "draft": true, "title": "WIP: Add search", "mergeable": false })),
+                ]),
+                // Merged, its branch deleted: `ref` is Gitea's own, `label` the branch.
+                l if l.contains("state=closed") => json!([pull(4, json!({ "merged": true, "state": "closed", "user": null, "head": { "ref": "refs/pull/4/head", "label": "feat/old", "repo": null } }))]),
+                l => panic!("{l}"),
+            };
+            (200, out)
+        })
+        .await;
+        let got = on(&base).list().await.unwrap();
+        let seen: Vec<(u64, &str, &str, bool, Option<bool>)> = got.iter().map(|p| (p.number, p.state.as_str(), p.head.as_str(), p.review_requested, p.hint.as_ref().and_then(|h| h.conflict))).collect();
+        // Not mergeable is no word of a conflict: a draft never is, nor one Gitea still has to check.
+        assert_eq!(seen, [(4, "merged", "feat/old", false, None), (3, "draft", "feat", false, None), (2, "open", "feat", false, None), (1, "open", "feat", true, Some(false))]);
+        assert_eq!((got[1].title.as_str(), got[0].author.as_str()), ("Add search", "ghost"));
+    }
+
+    #[tokio::test]
+    async fn one_still_being_checked_has_no_conflict_yet() {
+        // `after`: how many reads say it can't be merged.
+        let conflict = |after: usize| async move {
+            let reads = std::sync::atomic::AtomicUsize::new(0);
+            let (base, _) = fake::serve(move |line, _| {
+                (200, match line {
+                    "GET /api/v1/user" => json!({ "login": "me" }),
+                    "GET /api/v1/repos/acme/web/pulls/1" => pull(1, json!({ "mergeable": reads.fetch_add(1, std::sync::atomic::Ordering::Relaxed) >= after })),
+                    l if l.contains("/status") => json!({ "statuses": [] }),
+                    _ => json!([]),
+                })
+            })
+            .await;
+            let d = on(&base).detail(1).await.unwrap();
+            (d.conflict, d.mergeable)
+        };
+        assert_eq!(conflict(0).await, (false, Some(true)));
+        assert_eq!(conflict(2).await, (false, Some(true)), "checked once it was read");
+        assert_eq!(conflict(9).await, (true, Some(false)));
+    }
+
+    #[tokio::test]
+    async fn drafts_stay_drafts_until_marked_ready() {
+        let (base, mut rx) = fake::serve(|_, _| (200, pull(3, json!({ "draft": true, "title": "WIP: Add search" })))).await;
+        let g = on(&base);
+        let sent = |rx: &mut fake::Asked| fake::asked(rx).pop().unwrap().1;
+        g.update(3, "Add fast search", "Why").await.unwrap();
+        assert_eq!(sent(&mut rx), json!({ "title": "WIP: Add fast search", "body": "Why" }));
+        g.set_ready(3).await.unwrap();
+        assert_eq!(sent(&mut rx), json!({ "title": "Add search" }));
+    }
+
+    #[tokio::test]
+    async fn merges_what_was_read_the_repositorys_way() {
+        let (base, mut rx) = fake::serve(|line, body| match line {
+            "GET /api/v1/repos/acme/web" => (200, json!({ "allow_merge_commits": false, "allow_squash_merge": true, "allow_rebase": true, "default_merge_style": "rebase" })),
+            _ if body["head_commit_id"] == "old" => (409, json!({ "message": "head out of date" })),
+            _ => (200, Value::Null),
+        })
+        .await;
+        let g = PrHost::Gitea(on(&base));
+        g.merge(3, "merge", Some("h1")).await.unwrap();
+        assert_eq!(fake::asked(&mut rx).pop().unwrap(), ("POST /api/v1/repos/acme/web/pulls/3/merge".into(), json!({ "Do": "rebase", "head_commit_id": "h1" })));
+        g.merge(3, "squash", None).await.unwrap();
+        assert_eq!(fake::asked(&mut rx).pop().unwrap().1, json!({ "Do": "squash" }));
+        assert!(matches!(g.merge(3, "merge", Some("old")).await, Err(Error::Refused(_))));
+    }
+
+    #[tokio::test]
+    async fn a_new_request_outdates_the_vote() {
+        let (base, _) = fake::serve(|line, _| {
+            let review = |login: &str, state: &str| json!({ "id": 1, "state": state, "user": { "login": login }, "body": "" });
+            (200, match line {
+                "GET /api/v1/user" => json!({ "login": "me" }),
+                l if l.contains("/pulls/1/reviews") => json!([review("a", "REQUEST_CHANGES"), review("b", "APPROVED"), review("a", "REQUEST_REVIEW")]),
+                "GET /api/v1/repos/acme/web/pulls/1" => pull(1, json!({ "mergeable": false })),
+                _ => json!([]),
+            })
+        })
+        .await;
+        let d = on(&base).detail(1).await.unwrap();
+        assert_eq!(d.reviewers.iter().map(|r| (r.login.as_str(), r.vote.as_str())).collect::<Vec<_>>(), [("a", "pending"), ("b", "approve")]);
+        assert!(d.conflict);
     }
 
     #[test]

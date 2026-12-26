@@ -1,6 +1,6 @@
 import { useMemo, useState, type MouseEvent } from "react";
 
-import { committed, droppedWorktree, patchOverview, patchWip, pushed, queryClient, settle, switchedOverview, useAction, useAgents, useAiOn, useBranchWork, useOverview, usePendingBranches, useProjectPrefs, useTagV } from "../api/hooks";
+import { committed, droppedWorktree, patchOverview, patchWip, pushed, queryClient, settle, switchedOverview, useAction, useAgents, useAiOn, useBranchWork, useOpenPr, useOverview, usePendingBranches, useProjectPrefs, useTagV } from "../api/hooks";
 import { RpcError } from "../api/transport";
 import type { BranchView, InProgress, MergeResult, Overview, PrFork, PrSummary, RenameResult, Stash, StashApplied } from "../api/types";
 import { ContextMenu, type MenuItem } from "../components/ContextMenu";
@@ -13,7 +13,8 @@ import { openNewTicket } from "../lib/newTicket";
 import { copyToClipboard, toast } from "../lib/toast";
 import { undoAction } from "../lib/undo";
 import { publishName } from "./Publish";
-import { openPrOf } from "./PullRequests";
+import { openPrOf } from "../lib/prStatus";
+import { isDiverged } from "../lib/ticketStatus";
 import { useAiResolves } from "./Conflicts";
 import { byHand, carryOn, clashToast, startRebase } from "./RebaseRun";
 import { childrenOf } from "./UpdateChildren";
@@ -100,9 +101,6 @@ const abortedAndSwitched = (op: InProgress | null | undefined, branch: string) =
       }[op]
     : t("Aborted the operation and switched to {branch}", { branch });
 
-/** Origin and local each have commits the other lacks (e.g. rebased): origin only takes it forced. */
-const isDiverged = (v: BranchView) => !!v.upstream && v.upstreamAhead > 0 && v.upstreamBehind > 0;
-
 /**
  * Commits on a branch, in whichever checkout it has: its staged files, or `all` its changes. An empty message lets AI write it.
  * The branch is pushed after when the project auto-pushes. Rejects when the commit fails (its error is shown already).
@@ -180,8 +178,7 @@ export function useBranchActions(pid: string, openDialog: (d: BranchDialog, bran
     invalidate: inv,
     success: (r) => (r.conflicts.length ? undefined : t("Popped the latest stash")),
   });
-  // Opening one where the user can't push forks origin first: the head then lives in their fork.
-  const pr = useAction<PrSummary, { projectId: string; branch: string }>("prs.create", { invalidate: [["prs", pid]], success: (r) => (r.fork ? t("Forked origin and opened PR #{number}", { number: r.number }) : t("Opened PR #{number}", { number: r.number })) });
+  const pr = useOpenPr(pid);
   // Known once the Pull requests page has asked GitHub: a fork to go through, and the pull requests already open.
   const prs = queryClient.getQueryData<{ items: PrSummary[]; fork?: PrFork | null }>(["prs", pid]);
   const viaFork = prs?.fork?.canPush === false;

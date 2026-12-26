@@ -216,7 +216,7 @@ function GitHubHost({ cfg }: { cfg: Config }) {
       <div className="field">
         <label htmlFor="gh-token">{on ? t("Replace token") : t("Personal access token")}</label>
         <input id="gh-token" type="password" className="input mono" placeholder="github_pat_…" value={token} onChange={(e) => setToken(e.target.value)} />
-        <span className="hint">{t("Fine-grained token with Pull requests, Contents, Checks (read) and Issues permissions on your repos.")}</span>
+        <span className="hint">{t("Fine-grained token with Pull requests, Contents, Commit statuses (read) and Issues permissions on your repos.")}</span>
       </div>
       <div className="field">
         <label htmlFor="gh-api">{t("API base")} <span className="faint" style={{ fontWeight: 400 }}>{t("GitHub Enterprise only")}</span></label>

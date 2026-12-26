@@ -7,6 +7,7 @@ import { FileLink, link } from "./Adf";
 import { Icon } from "./Icon";
 import { Picture, PictureSource } from "./Picture";
 import { isPageRoute } from "./TopBar";
+import { useFocusBack } from "../lib/focusBack";
 import { useTokens } from "../lib/highlight";
 import { comboOf, composing, MAC, useKeys } from "../lib/keys";
 import { copyToClipboard, shownElsewhere } from "../lib/toast";
@@ -188,6 +189,7 @@ export function Modal({ title, sub, route, hint, onClose, onDismiss, children, f
   // Usage statistics: the dialog's title, as it first showed, without the user's data.
   useEffect(() => trackDialog(title), []); // eslint-disable-line react-hooks/exhaustive-deps
   const scrim = useRef<HTMLDivElement>(null);
+  useFocusBack();
   // `focusSelf`: no field takes the focus on open, the dialog does: Ctrl/⌘+Enter and Tab work in it, and Enter doesn't press the button behind it.
   useEffect(() => {
     if (focusSelf) (scrim.current?.firstElementChild as HTMLElement | null)?.focus();
@@ -459,6 +461,25 @@ export function EmptyState({ icon, title, children, action, busy }: { icon: stri
     </div>
   );
 }
+
+/** A word over a list's rows, then what to do about it: something it couldn't read, or with `icon`, something else. */
+export const ListNote = ({ text, icon, children }: { text: string; icon?: string; children?: ReactNode }) => (
+  <div className="list-note" role="status">
+    <Icon name={icon ?? "alert"} size={13} className={icon ? undefined : "c-warn"} />
+    <span>{text}</span>
+    {children}
+  </div>
+);
+
+/** A list's first load: what it waits for, then grey bars where its rows will be. */
+export const ListLoading = ({ text }: { text: string }) => (
+  <>
+    <p className="tk-sync"><span className="spinner" />{text}</p>
+    {[78, 64, 70, 82, 58, 74, 66].map((w, i) => (
+      <span key={i} className="tk-skel" aria-hidden="true"><i /><i /><i style={{ width: `${w}%` }} /></span>
+    ))}
+  </>
+);
 
 export function Loading() {
   return (

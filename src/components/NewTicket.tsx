@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
-import { useAction, useConfig, useFixVersions, useProjectPrefs, useTemplates } from "../api/hooks";
+import { editedTicket, useAction, useConfig, useFixVersions, useProjectPrefs, useTemplates } from "../api/hooks";
 import { rpc } from "../api/transport";
 import type { AgentSession, TicketPlace } from "../api/types";
 import { t, tx } from "../i18n";
@@ -98,7 +98,8 @@ function TicketForm({ projectId, branch, study, draft: kept, edit }: TicketAsk) 
     },
   });
   const save = useAction<unknown, { projectId: string; key: string; title: string; body: string; oldTitle: string; oldBody: string; study?: string }>("tickets.setText", {
-    invalidate: [["tickets", projectId], ["ticket", projectId], ["agents"], ["worktrees"]],
+    invalidate: [["agents"], ["worktrees"]],
+    patch: (qc, v) => editedTicket(qc, projectId, { key: v.key }, (x) => ({ ...x, title: v.title })),
     success: t("Saved in {tracker}", { tracker }),
   });
   // Jira only, at the review step: some workflows refuse a ticket without its Affects version.

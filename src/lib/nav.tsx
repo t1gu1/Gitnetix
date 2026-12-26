@@ -273,3 +273,12 @@ export function useNav() {
   if (!v) throw new Error("useNav outside NavProvider");
   return v;
 }
+
+/** Runs `open` when a link leads to the page already on screen, which stays as it is otherwise: each `go` is a new route. */
+export function useFollow(open: (r: Route) => void) {
+  const { route } = useNav();
+  const [at, follow] = useState(route);
+  if (route === at) return;
+  follow(route);
+  open(route);
+}

@@ -410,28 +410,7 @@ components:
   pr-row:
     textColor: "{colors.ink}"
     typography: "{typography.body-strong}"
-    padding: "9px 12px"
-  pr-line-box:
-    backgroundColor: "{colors.panel}"
-    textColor: "{colors.ink}"
-    typography: "{typography.ref}"
-    rounded: "{rounded.md}"
-    padding: "0 10px"
-    height: "26px"
-  pr-gate:
-    backgroundColor: "transparent"
-    textColor: "{colors.ink}"
-    typography: "{typography.label}"
-    rounded: "{rounded.md}"
-    padding: "0 8px"
-    height: "26px"
-  pr-gate-open:
-    backgroundColor: "{colors.selected}"
-    textColor: "{colors.ink}"
-    typography: "{typography.label}"
-    rounded: "{rounded.md}"
-    padding: "0 8px"
-    height: "26px"
+    padding: "8px 12px"
   pr-tab:
     textColor: "{colors.muted}"
     typography: "{typography.body-strong}"
@@ -642,7 +621,7 @@ Rules:
 - The One Loud Voice Rule. Antonio is used only for screen and page titles, the welcome and first-run setup headings, the next release, headline numerals and the current theme's name on Appearance; dialog titles are Inter 15px 600.
 - The Hairline Rule. Every map line is a hairline: 1.5px route, 1px other links, dashed 3/4 when falling behind.
 - The Mono Rule. Mono is for what a machine hands back: paths, SHAs, refs, URLs and code, plus the Count role's tabular numbers and key caps; plain words (menu hints, captions, route labels) are Inter.
-- The Station Action Rule. On a station line each action sits under the stop it moves the subject to, and exactly one white primary goes on the stop that fixes the state.
+- The Station Action Rule. On a station line each action sits under the stop it moves the subject to, and exactly one white primary goes on the stop that fixes the state. A pull request's one primary sits in its head instead, beside where it stands, to stay in reach over its files.
 - The Route Rule. A dialog shows the operation before its form: the route of what moves where in its head, the steps it runs as stops, then labelled rows, and exactly one loud control, last in the footer.
 Don't:
 - Don't use gradient text, glows, coloured halos or drop-shadow filters, except the rainbow on agent work and called skills under the Agent Working Rule.

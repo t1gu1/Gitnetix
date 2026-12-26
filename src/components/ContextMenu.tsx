@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 
 import { Icon } from "./Icon";
 import { t } from "../i18n";
+import { useFocusBack } from "../lib/focusBack";
 import { composing } from "../lib/keys";
 
 export type MenuItem =
@@ -73,6 +74,7 @@ export function ContextMenu({ x, y, items, label, alignRight, columns, search, o
   closeRef.current = onClose;
   // The button that opened the menu: pressing it again closes the menu instead of reopening it.
   const [opener] = useState(() => (document.activeElement as Element | null)?.closest(TRIGGER) ?? lastDown);
+  const before = useFocusBack();
   const [pos, setPos] = useState<{ left: number; top: number; minWidth?: number; maxHeight?: number; "--origin": string }>(() => ({
     left: x,
     top: y,
@@ -120,7 +122,6 @@ export function ContextMenu({ x, y, items, label, alignRight, columns, search, o
 
   useEffect(() => {
     const onClose = () => closeRef.current();
-    const prev = document.activeElement as HTMLElement | null;
     const down = (e: MouseEvent) => {
       if (ref.current?.contains(e.target as Node)) return;
       if (opener?.contains(e.target as Node)) {
@@ -170,7 +171,6 @@ export function ContextMenu({ x, y, items, label, alignRight, columns, search, o
       window.removeEventListener("touchstart", touch, true);
       window.removeEventListener("touchmove", slide, true);
       window.removeEventListener("resize", onClose);
-      prev?.focus?.();
     };
   }, []);
 
@@ -190,7 +190,12 @@ export function ContextMenu({ x, y, items, label, alignRight, columns, search, o
       disabled={it.disabled}
       data-tip={it.disabled ? it.why : undefined}
       onClick={() => {
-        if (!it.keep) closeRef.current();
+        if (!it.keep) {
+          // What opened the menu has the focus again before the item runs: a dialog the item opens then gives it back there.
+          // Not a text field: on a phone it would bring the keyboard up.
+          if (!before?.matches("input, textarea")) before?.focus({ preventScroll: true });
+          closeRef.current();
+        }
         it.run();
       }}
     >
@@ -240,7 +245,12 @@ export function ContextMenu({ x, y, items, label, alignRight, columns, search, o
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             // Enter picks the first match.
-            onKeyDown={(e) => e.key === "Enter" && !composing(e) && ref.current?.querySelector<HTMLButtonElement>(ITEM)?.click()}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" || composing(e)) return;
+              // The menu's button is about to get the focus: this Enter must not press it.
+              e.preventDefault();
+              ref.current?.querySelector<HTMLButtonElement>(ITEM)?.click();
+            }}
           />
         </div>
       )}

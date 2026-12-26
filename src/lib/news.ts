@@ -1,5 +1,6 @@
 import type { PrDetail, PrSummary, Ticket } from "../api/types";
 import { t, tn } from "../i18n";
+import { prStep } from "./prStatus";
 
 /** The pages whose tab shows a dot for news. */
 export type NewsPage = "prs" | "tickets";
@@ -26,11 +27,13 @@ export interface Seen {
   ticketComments: Record<string, string> | null;
   /** The same for the user's own pull requests, by number. */
   prComments: Record<number, string> | null;
+  /** Where the pull requests were read: another repository numbers its own, taken in without news. */
+  repo?: string;
   unread: Unread;
 }
 
 export const NONE: Seen = { pr: null, ready: null, tickets: null, filter: "", ticketComments: null, prComments: null, unread: { prs: [], tickets: [] } };
-/** Ticket keys kept: enough for a list that leaves and comes back (a sprint, a filter) not to read as news. */
+/** Ticket keys kept over the ones listed: enough for a list that leaves and comes back (a sprint, a filter) not to read as news. */
 const KEEP = 500;
 
 export const newsKey = (projectId: string) => `gnx.news.${projectId}`;
@@ -102,6 +105,16 @@ export const prOthersCommentAt = (d: PrDetail) => {
   return t ? new Date(t).toISOString() : "";
 };
 
+/** The user's own pull requests ready to merge, for {@link step}. One whose details couldn't be read, or whose host is
+ * still working out part of the answer, stays as it was last told: it would be told again once the answer is back. */
+export const readyNow = (was: Seen, own: { pr: PrSummary; d?: PrDetail }[]) =>
+  own
+    .filter(({ pr, d }) => {
+      const at = d && prStep(pr, d);
+      return at === "ready" || ((!at || at === "approved") && !!was.ready?.includes(pr.number));
+    })
+    .map((x) => x.pr);
+
 export interface News {
   page: NewsPage;
   /** One line: "New pull request #12: Fix login". */
@@ -111,13 +124,16 @@ export interface News {
 /** What is new since `was`, from the lists read so far (undefined: not read yet), and what to keep. A list's first read
  * is taken in without news. News stays unread until opened, or until it leaves the list: a pull request closed or
  * merged, a ticket gone. A kind turned off in `on` is read but tells nothing, and its dots go. `talk`: the user's own
- * pull requests, each with when someone else last commented it ({@link prOthersCommentAt}). */
+ * pull requests, each with when someone else last commented it ({@link prOthersCommentAt}). `repo`: the repository they are
+ * on. `partial`: a tracker didn't answer, so a ticket missing from `tickets` may still be there. */
 export function step(
   was: Seen,
-  now: { prs?: PrSummary[]; ready?: PrSummary[]; talk?: { pr: PrSummary; at: string }[]; tickets?: Ticket[]; filter: string },
+  now: { prs?: PrSummary[]; ready?: PrSummary[]; talk?: { pr: PrSummary; at: string }[]; repo?: string; tickets?: Ticket[]; partial?: boolean; filter: string },
   on: Notify = NOTIFY,
 ): { seen: Seen; news: News[] } {
-  const seen = { ...was };
+  // A fork's parent picked, or an origin that moved.
+  if (now.repo && was.repo && now.repo !== was.repo) was = { ...was, pr: null, ready: null, prComments: null, unread: { ...was.unread, prs: [] } };
+  const seen = { ...was, repo: now.repo ?? was.repo };
   const news: News[] = [];
   const prs = [...was.unread.prs];
   const tickets = [...was.unread.tickets];
@@ -153,16 +169,18 @@ export function step(
     const talked = quiet || said === null || !on.comments ? [] : now.tickets.filter((t) => said[t.key] !== undefined && (t.othersCommentAt ?? "") > said[t.key]);
     tell("tickets", talked.map((x) => t("New comment on {key}: {title}", { key: x.key, title: x.title })), tn(talked.length, "New comments on {n} ticket", "New comments on {n} tickets"));
     tickets.push(...fresh.map((t) => t.key), ...talked.map((t) => t.key));
-    seen.tickets = [...new Set([...now.tickets.map((t) => t.key), ...(was.tickets ?? [])])].slice(0, KEEP);
-    seen.ticketComments = Object.fromEntries(now.tickets.map((t) => [t.key, t.othersCommentAt ?? ""]));
-    seen.filter = now.filter;
+    seen.tickets = [...new Set([...now.tickets.map((t) => t.key), ...(was.tickets ?? [])])].slice(0, now.tickets.length + KEEP);
+    seen.ticketComments = { ...(now.partial && !quiet && said), ...Object.fromEntries(now.tickets.map((t) => [t.key, t.othersCommentAt ?? ""])) };
+    // The first list, or one with other filters, taken in without a tracker's tickets: quiet until they are there too, else
+    // they would all come back as news.
+    if (!quiet || !now.partial) seen.filter = now.filter;
   }
   // shortcut: a dot doesn't keep why it came, so it stays while either kind that brings it is on; keep the reason if
   // turning one kind off must take exactly its dots.
   seen.unread = {
     // The user's own unread ones are ready to merge or commented, the others new.
     prs: [...new Set(prs)].filter((n) => !now.prs || now.prs.some((p) => p.number === n && isOpen(p) && (p.mine ? on.ready || on.comments : on.prs))),
-    tickets: [...new Set(tickets)].filter((k) => (on.tickets || on.comments) && (!now.tickets || now.tickets.some((t) => t.key === k))),
+    tickets: [...new Set(tickets)].filter((k) => (on.tickets || on.comments) && (!now.tickets || now.partial || now.tickets.some((t) => t.key === k))),
   };
   return { seen, news };
 }

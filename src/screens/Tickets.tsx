@@ -1,9 +1,9 @@
-import { Fragment, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
-import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { skipToken, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
-import { useAction, useFixVersions, useOverview, useProjectPrefs, useProjects, useTagV, useTicketActivity, useTicketAssignees, useTicketChoices, useTicketComments, useTicketFields, useTicketStatuses, useTicket, useTickets, useRuns } from "../api/hooks";
+import { editedTicket, patchTicket, prsQuery, useAction, useAiOn, useFixVersions, useOpenPr, useOverview, usePendingBranches, useProjectPrefs, useProjects, useReadPrs, useRuns, useSending, useTagV, useTicket, useTicketActivity, useTicketAssignees, useTicketChoices, useTicketComments, useTicketFields, useTickets, useTicketStatuses } from "../api/hooks";
 import { openExternal, rpc } from "../api/transport";
-import type { BranchView, Choice, FieldOption, PrSummary, Suggestion, Ticket } from "../api/types";
+import type { BranchView, Choice, FieldOption, Suggestion, Ticket } from "../api/types";
 import { MenuChoice } from "../components/AgentPicker";
 import { Adf, type AdfNode } from "../components/Adf";
 import { Avatar } from "../components/Avatar";
@@ -14,14 +14,18 @@ import { Resizer, usePaneWidth } from "../components/Resizer";
 import { CheckCriteria, UpdateTicket } from "../components/TicketAi";
 import { TicketComments } from "../components/TicketComments";
 import { TicketFiles } from "../components/TicketFiles";
-import { ago, Busy, EmptyState, ErrorBox, Header, Markdown, MEDIA, MediaAsk, NewDot, PICTURES, releaseTagLabel, Seg, swipeProps } from "../components/ui";
+import { AgentState, WorkLine, type LineStop } from "../components/WorkLine";
+import { ago, Busy, EmptyState, Header, ListLoading, ListNote, Loading, Markdown, MEDIA, MediaAsk, NewDot, PICTURES, releaseTagLabel, Seg, swipeProps } from "../components/ui";
 import { list, num, t, tn, tx } from "../i18n";
 import { assigneeName, lasted, NOBODY } from "../lib/format";
-import { useNav } from "../lib/nav";
-import { isBug, openNewTicket, TRACKERS as SRC } from "../lib/newTicket";
-import { useStored } from "../lib/stored";
-import { copyToClipboard, toast } from "../lib/toast";
 import { composing } from "../lib/keys";
+import { useFollow, useNav } from "../lib/nav";
+import { isBug, openNewTicket, TRACKERS as SRC } from "../lib/newTicket";
+import { usePick, useRowInView } from "../lib/pick";
+import { prColor, prOfBranch, prRing, prStep, prWords } from "../lib/prStatus";
+import { useStored } from "../lib/stored";
+import { isDiverged, rankOf, sayStatus, ticketNext } from "../lib/ticketStatus";
+import { copyToClipboard, toast } from "../lib/toast";
 import { markOpened, useUnread } from "../lib/useNews";
 
 /** Each status's name, in the list's order: the work under way first, then what waits, then what's done. */
@@ -32,23 +36,16 @@ const STATUS = (): Record<Ticket["status"], string> => ({
   todo: t("To do"),
   done: t("ticket|Done"),
 });
-const PR_STATE = () => ({ open: t("pr|Open"), draft: t("pr|Draft"), merged: t("pr|Merged"), closed: t("pr|Closed") });
+const statusOf = (x: Ticket) => sayStatus(x.source, x.statusLabel) || STATUS()[x.status];
 const ADD = "\0add";
+/** The By release group of the tickets that went out already. */
+const SHIPPED = "\0shipped";
+/** A ticket as the list picks it: two trackers can have the same key, so its connection goes first. */
+const idOf = (x: Ticket) => `${x.conn} ${x.key}`;
+/** Whether `x` is the ticket picked as `id`, by the list or by a link, which only knows its key. */
+const isAt = (x: Ticket, id?: string) => idOf(x) === id || x.key === id;
 /** A status as a station ring: empty to do, filling up through review, green once ready or done. `tip`: its name on hover. */
 const Ring = ({ status, tip }: { status?: Ticket["status"]; tip?: string }) => <span className="tk-ring" data-status={status ?? "todo"} data-tip={tip} aria-hidden="true" />;
-const TicketRing = ({ t: tk }: { t: Ticket }) => <Ring status={tk.status} tip={tk.statusLabel || STATUS()[tk.status]} />;
-/** How urgent a priority name is, as the engine ranks it (priority_rank in tickets/mod.rs): 0 the most, 4 the least, 5 none. */
-function rankOf(name: string) {
-  const n = name.trim().toLowerCase();
-  if (!n || n === "none" || n === "no priority") return 5;
-  const p = /(?:^|[^\p{L}\p{N}])p(\d+)(?=$|[^\p{L}\p{N}])/u.exec(n);
-  if (p) return Math.min(4, Number(p[1]));
-  const has = (words: string[]) => words.some((w) => n.includes(w));
-  if (has(["urgent", "blocker", "critical", "highest", "critique", "bloquant", "très haute", "très élevée"])) return 0;
-  if (has(["lowest", "trivial", "très basse", "très faible"])) return 4;
-  if (has(["high", "major", "haute", "élevée"])) return 1;
-  return has(["low", "minor", "basse", "faible", "mineur"]) ? 3 : 2;
-}
 /** A priority's mark: the alert icon when urgent, else bars filled by how urgent it is (none lit without one). */
 const PrioMark = ({ rank }: { rank: number }) =>
   rank === 0 ? <Icon name="alert" size={11} /> : <span className="tk-bars" aria-hidden="true">{[1, 2, 3].map((b) => <i key={b} data-on={b <= 4 - rank || undefined} />)}</span>;
@@ -92,117 +89,139 @@ export function Tickets({ initial }: { initial?: string }) {
   const ov = useOverview(pid).data;
   const { label } = useTagV(pid);
   const projects = useProjects().data ?? [];
-  const home = (x: Ticket) => projects.find((p) => p.id === x.branchProject)?.name;
   const [place, setPlace] = useStored("gnx.tickets.place", "all");
   const [group, setGroup] = useStored<"release" | "status" | "person">("gnx.tickets.group", "status");
   // By person only with Everyone: Mine is all one person.
   const by = mine && group === "person" ? "status" : group;
   const [search, setSearch] = useStored("gnx.tickets.search", "");
-  const [sel, setSel] = useState<string | undefined>(initial);
   const [pane, setPane] = useState<"list" | "detail">(initial ? "detail" : "list");
   // Tickets being created from the New ticket dialog: each a row, then opened once its tracker has it.
   const { runs, shown: run, show } = useRuns<{ title: string; source: string; branch?: string }, { key: string }>("tickets.create", pid, !!initial, () => setPane("detail"));
   const making = runs.filter((r) => r.status === "pending");
   const listW = usePaneWidth("gnx.pane.tickets", 400, 280, 720);
-  const [suggestions, setSuggestions] = useState<Record<string, Suggestion>>({});
   const setRel = useAction<unknown, { projectId: string; key: string; release: string }>("tickets.setRelease", {
     invalidate: [["overview", pid]],
-    patch: (qc, v) => edited(qc, pid, v.key, (x) => ({ ...x, release: v.release })),
+    patch: (qc, v) => patchTicket(qc, pid, { key: v.key }, (x) => ({ ...x, release: v.release })),
   });
-  const triage = useAction<Suggestion[]>("tickets.triage", {
+  const plan = (key: string, release: string) => setRel.mutate({ projectId: pid, key, release });
+  // The releases AI suggested, by ticket: kept while another page shows, and there when it answers meanwhile.
+  const suggestions = useQuery<Record<string, Suggestion>>({ queryKey: ["triage", pid], queryFn: skipToken }).data ?? {};
+  const suggest = (s: Record<string, Suggestion>) => qc.setQueryData(["triage", pid], s);
+  const triage = useAction<Suggestion[], { projectId: string; keys: string[] }>("tickets.triage", {
+    patch: (qc, v, r) => qc.setQueryData(["triage", v.projectId], Object.fromEntries(r.map((s) => [s.key, s]))),
     success: (r) => (r.length ? tn(r.length, "AI suggested a release for {n} ticket", "AI suggested a release for {n} tickets") : t("Nothing to triage")),
   });
+  const triaging = useSending("tickets.triage", { projectId: pid });
+  const aiPlans = useAiOn("triage");
 
   const open = (ov?.releases ?? []).filter((r) => r.open);
   const all = q.data?.tickets ?? [];
+  // Nothing to show: the page says why. Its toolbar stays, from what the trackers last said, as a filter can be what fails.
+  const failed = !!q.error && !q.data;
+  const known = q.data ?? qc.getQueriesData<NonNullable<typeof q.data>>({ queryKey: ["tickets", pid] }).find(([, d]) => d)?.[1];
   const term = search.trim().toLowerCase();
-  const base = all.filter((t) => (!mine || t.mine) && (!term || `${t.key} ${t.title}`.toLowerCase().includes(term)));
-  const places = [...new Set(all.map((x) => x.place))].sort();
   // The trackers menu counts before the search, so a search finding nothing doesn't read as empty trackers.
-  const counted = all.filter((t) => !mine || t.mine);
-  const shown = places.includes(place) ? place : "all";
-  const visible = base.filter((t) => shown === "all" || t.place === shown);
+  const counted = all.filter((x) => !mine || x.mine);
+  const base = counted.filter((x) => !term || `${x.key} ${x.title}`.toLowerCase().includes(term));
+  const places = [...new Set((known?.tickets ?? []).map((x) => x.place))].sort();
+  const shown = !q.data || places.includes(place) ? place : "all";
+  const visible = base.filter((x) => shown === "all" || x.place === shown);
   // News not opened yet has a red dot, and so does the tracker menu while the tracker picked hides one.
   const unread = useUnread(pid).tickets;
-  const elsewhere = base.filter((t) => unread.includes(t.key) && !visible.includes(t));
-  const newsIn = (place: string) => (elsewhere.some((t) => place === "all" || t.place === place) ? <NewDot /> : undefined);
+  const elsewhere = base.filter((x) => unread.includes(x.key) && !visible.includes(x));
+  const newsIn = (place: string) => (elsewhere.some((x) => place === "all" || x.place === place) ? <NewDot /> : undefined);
   const order = Object.keys(STATUS()) as Ticket["status"][];
-  const who = (t: Ticket) => t.assignee || NOBODY;
+  const who = (x: Ticket) => x.assignee || NOBODY;
   const people = [...new Set(visible.map(who))].sort((a, b) => +(a === NOBODY) - +(b === NOBODY) || a.localeCompare(b));
-  const groupOf = (t: Ticket) => (by === "release" ? (open.some((r) => r.version === t.release) ? t.release : "") : by === "person" ? who(t) : t.status);
+  const releaseOf = (x: Ticket) => (open.some((r) => r.version === x.release) ? x.release : ov?.releases.some((r) => r.version === x.release) ? SHIPPED : "");
+  const groupOf = (x: Ticket) => (by === "release" ? releaseOf(x) : by === "person" ? who(x) : x.status);
   const groups =
     by === "release"
-      ? [...open.map((r) => ({ id: r.version, label: `${releaseTagLabel(r.tag)} · ${label(r.version)}` })), { id: "", label: t("Unplanned") }]
+      ? [...open.map((r) => ({ id: r.version, label: `${releaseTagLabel(r.tag)} · ${label(r.version)}` })), { id: "", label: t("Unplanned") }, { id: SHIPPED, label: t("ticket|Shipped") }]
       : by === "person"
         ? people.map((n) => ({ id: n, label: assigneeName(n) }))
-        : order.map((s) => ({ id: s, label: STATUS()[s] }));
-  // Each person's tickets in the status groups' order; the sort is stable, so the tracker's order holds within a status.
-  const rows = by === "person" ? [...visible].sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status)) : visible;
+        : order.map((s) => ({ id: s as string, label: STATUS()[s] }));
+  // Grouped otherwise, tickets keep the status groups' order; the sort is stable, so the tracker's order holds within a status.
+  const rows = by === "status" ? visible : [...visible].sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status));
   const grouped = groups
     .map((g) => {
-      const items = rows.filter((t) => groupOf(t) === g.id);
+      const items = rows.filter((x) => groupOf(x) === g.id);
       // With Everyone, a status or release group splits by who has each ticket, in the By person order.
-      const subs = mine || by === "person" ? [{ who: "", items }] : people.map((n) => ({ who: n, items: items.filter((t) => who(t) === n) })).filter((s) => s.items.length);
+      const subs = mine || by === "person" ? [{ who: "", items }] : people.map((n) => ({ who: n, items: items.filter((x) => who(x) === n) })).filter((s) => s.items.length);
       return { ...g, items, subs };
     })
     .filter((g) => g.items.length);
-  // A ticket opened from elsewhere (a branch's key) may sit outside the filtered list: fetch it on its own.
-  const key = run?.status === "pending" ? undefined : (run?.data?.key ?? sel);
-  const listed = all.find((x) => x.key === key);
+  const first = grouped[0]?.subs[0]?.items[0];
+  const at = usePick(
+    { key: `${mine}/${sprint}/${place}/${q.isPlaceholderData}`, first: first && idOf(first), listed: (id) => visible.some((x) => isAt(x, id)), there: (id) => all.some((x) => isAt(x, id)) },
+    initial,
+  );
+  const choose = (id: string) => {
+    at.pick(id);
+    show(undefined);
+    setPane("detail");
+  };
+  // Created now: picked like any other, as the run itself is forgotten after a while. It is known by its key alone, as one
+  // a link leads to.
+  if (run?.data) choose(run.data.key);
+  const id = run?.status === "pending" ? undefined : at.id;
+  const inView = useRowInView(id, !!q.data);
+  const keyOf = (id?: string) => id?.slice(id.lastIndexOf(" ") + 1);
+  const key = keyOf(id);
+  // Creating a ticket leads here too, to see it created.
+  useFollow((r) => (r.name === "tickets" && r.key ? choose(r.key) : making.length || setPane("list")));
+  // One opened from elsewhere (a branch's key) may sit outside the filtered list: it is fetched on its own.
+  const listed = all.find((x) => idOf(x) === id) ?? all.find((x) => x.key === id);
   const alone = useTicket(pid, listed ? undefined : key);
-  // The ticket picked here (a click, a link) or just created is opened: its dot goes, now or once it has one.
-  const fresh = !!key && unread.includes(key);
+  const tk = listed ?? alone.data ?? undefined;
+  // The ticket picked here (a click, a link, one just created) is opened: its dot goes, now or once it has one.
+  const opened = keyOf(at.picked);
+  const fresh = !!opened && unread.includes(opened);
   useEffect(() => {
-    if (fresh) markOpened(qc, pid, "tickets", key!);
-  }, [fresh, key, pid]);
+    if (fresh) markOpened(qc, pid, "tickets", opened);
+  }, [fresh, opened, pid]);
   // No tracker has it (a key read from a branch name can name nothing): say so rather than show another ticket.
   const missing = !!key && !listed && alone.data === null;
   const missingFrom = missing ? ov?.branches.find((b) => b.ticket === key && b.role === "branch" && b.local) : undefined;
-  const tk = run?.status === "pending" || missing ? undefined : (listed ?? alone.data ?? (alone.isLoading ? undefined : visible[0]));
-  const unplanned = visible.filter((x) => !x.release && x.status !== "done").length;
+  const unplanned = visible.filter((x) => !x.release && x.status !== "done");
+  const suggested = unplanned.filter((x) => suggestions[x.key]);
   // Linear calls its sprints cycles; a Linear team with cycles off has none, so no toggle for it.
-  const jira = q.data?.sources.includes("jira");
-  const cycles = q.data?.cycles;
-  // Titles start at the same place on every row: the longest key sets the column, and a long Asana gid gives up its end.
-  // One character over, as WebKitGTK sets a key a hair wider than its count of `ch`.
-  const keyW = Math.min(14, Math.max(4, ...visible.map((x) => x.key.length))) + 1;
+  const jira = known?.sources.includes("jira");
+  const cycles = known?.cycles;
+  const sprinted = !!(sprint && (jira || cycles));
+  // Titles start at the same place on every row: the longest key sets the column, and an Asana gid, all alike, gives up its
+  // end. One character over, as WebKitGTK sets a key a hair wider than its count of `ch`.
+  const keyW = Math.min(14, Math.max(4, ...visible.map((x) => (x.source === "asana" ? 8 : x.key.length)))) + 1;
   // A ticket's branch in this project, for its agent, commits and changes.
-  const here = (x: Ticket) => !!x.branch && (!x.branchProject || x.branchProject === pid);
-  const branchOf = (x: Ticket) => (here(x) ? ov?.branches.find((b) => b.name === x.branch) : undefined);
-  // Its pull request, from the list the Pull requests screen has loaded: asking the host from here could ask to sign in to it.
-  const prs = qc.getQueryData<{ items: PrSummary[] }>(["prs", pid])?.items ?? [];
-  const prOf = (x: Ticket) => {
-    const found = here(x) ? prs.filter((p) => p.head === x.branch && !p.fork) : [];
-    return found.find((p) => p.state === "open" || p.state === "draft") ?? found[0];
-  };
+  const branchOf = (x: Ticket) => (x.branch && (!x.branchProject || x.branchProject === pid) ? ov?.branches.find((b) => b.name === x.branch) : undefined);
   const settings = () => nav.go({ name: "menu", section: "tools" });
+  // The open ticket's text, comments, files and dates are fetched on their own, so a sync refreshes them too.
+  const sync = () => {
+    q.refetch();
+    for (const k of ["ticket", "ticketComments", "ticketFiles", "ticketActivity"]) qc.invalidateQueries({ queryKey: [k] });
+  };
+  const retry = (primary?: boolean) => (
+    <button className={primary ? "btn btn-primary btn-md" : "btn btn-sm"} disabled={q.isFetching} onClick={sync}>
+      <Busy on={q.isFetching}>{t("Retry")}</Busy>
+    </button>
+  );
 
-  if (q.isLoading)
-    return (
-      <>
-        <Header title={t("Tickets")} hideWide />
-        <div className="map-bar tk-bar">
-          <h2 className="map-title hide-narrow">{t("Tickets")}</h2>
-        </div>
-        <div className="body split">
-          <section className="master" style={{ "--master-w": `${listW.width}px` } as CSSProperties} data-pane data-active aria-label={t("Ticket list")} aria-busy="true">
-            <p className="tk-sync"><span className="spinner" />{t("Syncing tickets…")}</p>
-            {[78, 64, 70, 82, 58, 74, 66].map((w, i) => (
-              <span key={i} className="tk-skel" aria-hidden="true"><i /><i /><i style={{ width: `${w}%` }} /></span>
-            ))}
-          </section>
-          <main className="detail" data-pane />
-        </div>
-      </>
-    );
-  if (q.data && q.data.sources.length === 0)
-    return (
-      <>
-        <Header title={t("Tickets")} sub={ov?.project.name} hideWide />
-        <div className="map-bar tk-bar">
-          <h2 className="map-title hide-narrow">{t("Tickets")}</h2>
-          {ov && <span className="pr-where mono ellipsis hide-narrow">{ov.project.name}</span>}
-        </div>
+  return (
+    <>
+      <Header
+        title={t("Tickets")}
+        sub={[ov?.project.name, shown === "all" ? "" : shown].filter(Boolean).join(" · ")}
+        hideWide
+        onBack={pane === "detail" && !failed ? () => setPane("list") : undefined}
+        right={
+          (pane === "list" || failed) && !!known?.sources.length && (
+            <button className="btn btn-ghost btn-icon" aria-label={t("New ticket")} onClick={() => openNewTicket({ projectId: pid })}>
+              <Icon name="plus" size={16} />
+            </button>
+          )
+        }
+      />
+      {q.data?.sources.length === 0 ? (
         <div className="empty-state">
           <span className="tk-mini" aria-hidden="true">
             {[t("Ticket"), t("Branch"), t("Pull request"), t("Release")].map((s, i) => (
@@ -213,31 +232,11 @@ export function Tickets({ initial }: { initial?: string }) {
           <p>{t("Connect Jira, Trello, Asana or Linear, or sign in to GitHub under Git providers for the issues of a GitHub repository, to see tickets here, plan them into releases and start a branch from one.")}</p>
           <button className="btn btn-primary btn-md" onClick={settings}>{t("Connect a tracker")}</button>
         </div>
-      </>
-    );
-
-  return (
-    <>
-      <Header
-        title={t("Tickets")}
-        sub={[ov?.project.name, shown === "all" ? "" : shown].filter(Boolean).join(" · ")}
-        hideWide
-        onBack={pane === "detail" ? () => setPane("list") : undefined}
-      />
-      {q.error ? (
-        <div className="page" style={{ display: "flex", alignItems: "center", justifyContent: "center" }}>
-          <div style={{ maxWidth: 480, textAlign: "center" }}>
-            <ErrorBox error={q.error} />
-            <div className="row" style={{ marginTop: 14, justifyContent: "center" }}>
-              <button className="btn" onClick={() => q.refetch()}><Busy on={q.isFetching}>{t("Retry")}</Busy></button>
-              <button className="btn btn-primary" onClick={settings}>{t("Open settings")}</button>
-            </div>
-          </div>
-        </div>
       ) : (
         <>
-          {/* The branch map's toolbar: the title, the filters, then search, sync and triage. The narrow detail pane goes without it. */}
-          <div className="map-bar tk-bar" data-detail={pane === "detail" || undefined}>
+          {/* The branch map's toolbar: the title, the filters, then search, sync, triage and the new ticket. In a narrow
+              window the detail pane goes without it. */}
+          <div className="map-bar tk-bar" data-detail={(pane === "detail" && !failed) || undefined}>
             <h2 className="map-title hide-narrow">{t("Tickets")}</h2>
             <MenuChoice
               className="select menu-select tk-trackers"
@@ -245,8 +244,8 @@ export function Tickets({ initial }: { initial?: string }) {
               value={shown}
               mark={newsIn("all")}
               options={[
-                { value: "all", label: t("All trackers · {n}", { n: num(counted.length) }), mark: newsIn("all") },
-                ...places.map((p) => ({ value: p, label: `${p} · ${counted.filter((x) => x.place === p).length}`, mark: newsIn(p) })),
+                { value: "all", label: q.data ? t("All trackers · {n}", { n: num(counted.length) }) : t("All trackers"), mark: newsIn("all") },
+                ...places.map((p) => ({ value: p, label: q.data ? `${p} · ${counted.filter((x) => x.place === p).length}` : p, mark: newsIn(p) })),
                 { value: ADD, label: t("Connect another tracker…") },
               ]}
               onChange={(v) => (v === ADD ? settings() : setPlace(v))}
@@ -268,174 +267,214 @@ export function Tickets({ initial }: { initial?: string }) {
                 <span>{jira && cycles ? t("Active sprint or cycle") : jira ? t("Active sprint") : t("Active cycle")}</span>
               </button>
             )}
-            <Seg
+            <MenuChoice
+              className="select menu-select tk-group"
               label={t("Group by")}
               value={by}
-              onChange={setGroup}
-              options={[{ value: "status", label: t("By status") }, { value: "release", label: t("By release") }, ...(mine ? [] : [{ value: "person" as const, label: t("tickets|By person") }])]}
+              onChange={(v) => setGroup(v as typeof group)}
+              options={[{ value: "status", label: t("By status") }, { value: "release", label: t("By release") }, ...(mine ? [] : [{ value: "person", label: t("tickets|By person") }])]}
             />
-            <span className="grow" />
-            <div className="pr-search">
-              <Icon name="search" size={13} className="faint" />
-              <label htmlFor="tk-q" className="sr-only">{t("Search tickets")}</label>
-              <input id="tk-q" className="input" placeholder={t("Search by key or title")} value={search} onChange={(e) => setSearch(e.target.value, false)} onBlur={() => setSearch(search)} />
+            <div className="bar-end">
+              <div className="pr-search">
+                <Icon name="search" size={13} className="faint" />
+                <label htmlFor="tk-q" className="sr-only">{t("Search tickets")}</label>
+                <input id="tk-q" className="input" placeholder={t("Key or title")} value={search} onChange={(e) => setSearch(e.target.value, false)} onBlur={() => setSearch(search)} />
+              </div>
+              {unread.length > 0 && (
+                <button className="btn btn-sm btn-icon" aria-label={t("Mark all as seen")} data-tip={tn(unread.length, "Mark all as seen: clears the red dots of {n} ticket", "Mark all as seen: clears the red dots of {n} tickets")} onClick={() => markOpened(qc, pid, "tickets")}>
+                  <Icon name="check" size={14} />
+                </button>
+              )}
+              <button className="btn btn-sm btn-icon" aria-label={t("Sync now")} data-tip={q.data?.syncedAt ? t("Sync now · synced {ago}", { ago: ago(q.data.syncedAt) }) : t("Sync now")} onClick={sync}>
+                <Busy on={q.isFetching}><Icon name="refresh" size={14} /></Busy>
+              </button>
+              {aiPlans && unplanned.length > 0 && open.length > 0 && (
+                <button
+                  className="btn btn-sm"
+                  aria-label={tn(unplanned.length, "Triage {n} unplanned with AI", "Triage {n} unplanned with AI")}
+                  data-tip={tn(unplanned.length, "Ask AI which release the unplanned ticket belongs in", "Ask AI which release each of the {n} unplanned tickets belongs in")}
+                  disabled={triaging}
+                  onClick={() => triage.mutate({ projectId: pid, keys: unplanned.map((x) => x.key) })}
+                >
+                  <Busy on={triaging}><Icon name="sparkle" size={12} /></Busy>
+                  <span>
+                    <span className="hide-narrow">{tn(unplanned.length, "Triage {n} unplanned", "Triage {n} unplanned")}</span>
+                    <span className="show-narrow">{tn(unplanned.length, "Triage {n}", "Triage {n}")}</span>
+                  </span>
+                </button>
+              )}
+              <button className="btn btn-sm hide-narrow" data-tip={t("AI writes a ticket from what you describe, after studying the code if you want")} onClick={() => openNewTicket({ projectId: pid })}>
+                <Icon name="plus" size={12} />
+                {t("New ticket")}
+              </button>
             </div>
-            {unread.length > 0 && (
-              <button className="btn btn-sm btn-icon" aria-label={t("Mark all as seen")} data-tip={tn(unread.length, "Mark all as seen: clears the red dots of {n} ticket", "Mark all as seen: clears the red dots of {n} tickets")} onClick={() => markOpened(qc, pid, "tickets")}>
-                <Icon name="check" size={14} />
-              </button>
-            )}
-            <button className="btn btn-sm btn-icon" aria-label={t("Sync now")} data-tip={q.data?.syncedAt ? t("Sync now · synced {ago}", { ago: ago(q.data.syncedAt) }) : t("Sync now")} onClick={() => q.refetch()}>
-              <Busy on={q.isFetching}><Icon name="refresh" size={14} /></Busy>
-            </button>
-            {unplanned > 0 && open.length > 0 && (
-              <button
-                className="btn btn-sm tk-triage"
-                aria-label={tn(unplanned, "Triage {n} unplanned with AI", "Triage {n} unplanned with AI")}
-                data-tip={tn(unplanned, "Ask AI which release the unplanned ticket belongs in", "Ask AI which release each of the {n} unplanned tickets belongs in")}
-                disabled={triage.isPending}
-                onClick={() => triage.mutate({ projectId: pid }, { onSuccess: (r) => setSuggestions(Object.fromEntries(r.map((s) => [s.key, s]))) })}
-              >
-                <Busy on={triage.isPending}><Icon name="sparkle" size={12} /></Busy>
-                <span>
-                  <span className="hide-narrow">{tn(unplanned, "Triage {n} unplanned", "Triage {n} unplanned")}</span>
-                  <span className="show-narrow">{tn(unplanned, "Triage {n}", "Triage {n}")}</span>
-                </span>
-              </button>
-            )}
-            <button className="btn btn-sm" aria-label={t("New ticket")} data-tip={t("AI writes a ticket from what you describe, after studying the code if you want")} onClick={() => openNewTicket({ projectId: pid })}>
-              <Icon name="plus" size={12} />
-              <span className="hide-narrow">{t("New ticket")}</span>
-            </button>
           </div>
-          <div className="body split">
-            <section className="master" style={{ "--master-w": `${listW.width}px`, "--key-w": `${keyW}ch` } as CSSProperties} data-pane data-active={pane === "list"} aria-label={t("Ticket list")}>
-              <div className="scroll tk-list">
-                {making.length > 0 && (
-                  <div>
-                    <div className="group-head">
-                      <span>{t("tickets|Creating")}</span>
-                      <span className="mono">{making.length}</span>
-                    </div>
-                    <div className="col" style={{ gap: 1 }}>
-                      {making.map((r) => (
-                        <button key={r.id} className="item-btn tk-row" aria-pressed={r.id === run?.id} onClick={() => { show(r.id); setPane("detail"); }}>
-                          <span className="spinner" aria-hidden="true" />
-                          <span className="mono tk-row-key faint">{t("New")}</span>
-                          <span className="tk-row-title">{r.vars.title}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-                {grouped.map((g) => (
-                  <div key={g.id || "none"}>
-                    <div className="group-head" data-who={by === "person" || undefined}>
-                      <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                        {by === "person" && <Assignee name={g.id} picture={g.items[0]?.assigneeAvatar} decorative />}
-                        {g.label}
-                      </span>
-                      <span className="mono">{g.items.length}</span>
-                    </div>
-                    <div className="col" style={{ gap: 1 }}>
-                      {g.subs.map((s) => (
-                        <Fragment key={s.who}>
-                          {s.who && (
-                            <div className="tk-who-head">
-                              <Assignee name={s.who} picture={s.items[0]?.assigneeAvatar} decorative />
-                              <span className="ellipsis">{assigneeName(s.who)}</span>
-                              <span className="mono">{s.items.length}</span>
-                            </div>
-                          )}
-                          {s.items.map((x) => (
-                            <TicketRow
-                              key={x.key}
-                              x={x}
-                              active={x.key === tk?.key}
-                              fresh={unread.includes(x.key)}
-                              branch={branchOf(x)}
-                              suggested={!!suggestions[x.key] && !x.release}
-                              onPick={() => {
-                                setSel(x.key);
-                                show(undefined);
-                                setPane("detail");
-                              }}
-                            />
-                          ))}
-                        </Fragment>
-                      ))}
-                    </div>
-                  </div>
-                ))}
-                {grouped.length === 0 &&
-                  !making.length &&
-                  (all.length ? (
-                    <div className="tk-none">
-                      <strong>{term ? t("No tickets match “{search}”.", { search: search.trim() }) : t("No tickets match these filters.")}</strong>
-                      <p className="hint">{emptyHint(!!term, mine, !!(sprint && (jira || cycles)), shown === "all" ? undefined : shown)}</p>
-                      <div className="row wrap">
-                        {term && <button className="btn btn-sm" onClick={() => setSearch("")}>{t("Clear search")}</button>}
-                        {mine && <button className="btn btn-sm" onClick={() => setMine(false)}>{term ? t("Search everyone's tickets") : t("Show everyone's tickets")}</button>}
-                        {shown !== "all" && <button className="btn btn-sm" onClick={() => setPlace("all")}>{t("Show all trackers")}</button>}
+          {/* A failed refresh keeps the list it already has. */}
+          {failed ? (
+            <EmptyState
+              icon="ticket"
+              title={t("Couldn't load tickets")}
+              action={
+                <div className="row wrap">
+                  {retry(true)}
+                  <button className="btn btn-md" onClick={settings}>{t("Open settings")}</button>
+                </div>
+              }
+            >
+              {q.error?.message}
+            </EmptyState>
+          ) : (
+            <div className="body split">
+              <section className="master" style={{ "--master-w": `${listW.width}px`, "--key-w": `${keyW}ch` } as CSSProperties} data-pane data-active={pane === "list"} aria-label={t("Ticket list")} aria-busy={q.isLoading || undefined}>
+                <div ref={inView} className="scroll tk-list">
+                  {q.error && <ListNote text={q.error.message}>{retry()}</ListNote>}
+                  {q.data?.errors?.map((e) => (
+                    <ListNote key={e.conn} text={e.message}>
+                      <button className="btn btn-sm" onClick={settings}>{t("Open settings")}</button>
+                    </ListNote>
+                  ))}
+                  {suggested.length > 0 && (
+                    <ListNote icon="sparkle" text={tn(suggested.length, "AI suggested a release for {n} ticket", "AI suggested a release for {n} tickets")}>
+                      <button className="btn btn-sm btn-ghost" onClick={() => suggest({})}>{t("Dismiss")}</button>
+                      <button className="btn btn-sm" onClick={() => suggested.forEach((x) => plan(x.key, suggestions[x.key].release))}>{t("Accept all")}</button>
+                    </ListNote>
+                  )}
+                  {q.isLoading && <ListLoading text={t("Syncing tickets…")} />}
+                  {/* The filter just changed: the rows it had stay until the trackers answer. */}
+                  {q.isPlaceholderData && <p className="tk-sync"><span className="spinner" />{t("Syncing tickets…")}</p>}
+                  {making.length > 0 && (
+                    <div>
+                      <div className="group-head">
+                        <span>{t("tickets|Creating")}</span>
+                        <span className="mono">{making.length}</span>
+                      </div>
+                      <div className="col" style={{ gap: 1 }}>
+                        {making.map((r) => (
+                          <button key={r.id} className="item-btn tk-row" aria-pressed={r.id === run?.id} onClick={() => { show(r.id); setPane("detail"); }}>
+                            <span className="spinner" aria-hidden="true" />
+                            <span className="mono tk-row-key faint">{t("New")}</span>
+                            <span className="tk-row-title">{r.vars.title}</span>
+                          </button>
+                        ))}
                       </div>
                     </div>
-                  ) : (
-                    <div className="tk-none">
-                      <p>{t("No open tickets from {trackers}. Check the query in its settings.", { trackers: list((q.data?.sources ?? []).map((s) => SRC[s as keyof typeof SRC])) })}</p>
-                      <div className="row">
-                        <button className="btn btn-sm" onClick={settings}>{t("Open settings")}</button>
+                  )}
+                  {grouped.map((g) => (
+                    <div key={g.id || "none"}>
+                      <div className="group-head" data-who={by === "person" || undefined}>
+                        <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                          {by === "person" && <Assignee name={g.id} picture={g.items[0]?.assigneeAvatar} decorative />}
+                          {g.label}
+                        </span>
+                        <span className="mono">{g.items.length}</span>
+                      </div>
+                      <div className="col" style={{ gap: 1 }}>
+                        {g.subs.map((s) => (
+                          <Fragment key={s.who}>
+                            {s.who && (
+                              <div className="tk-who-head">
+                                <Assignee name={s.who} picture={s.items[0]?.assigneeAvatar} decorative />
+                                <span className="ellipsis">{assigneeName(s.who)}</span>
+                                <span className="mono">{s.items.length}</span>
+                              </div>
+                            )}
+                            {s.items.map((x) => (
+                              <TicketRow
+                                key={idOf(x)}
+                                x={x}
+                                active={x === listed}
+                                fresh={unread.includes(x.key)}
+                                branch={branchOf(x)}
+                                suggestion={!x.release && suggestions[x.key] ? label(suggestions[x.key].release) : undefined}
+                                onPick={() => choose(idOf(x))}
+                              />
+                            ))}
+                          </Fragment>
+                        ))}
                       </div>
                     </div>
                   ))}
-              </div>
-            </section>
-            <Resizer pane={listW} label={t("Resize ticket list")} />
-            <main className="detail tk-detail" data-pane data-active={pane === "detail"} {...swipeProps((dir) => dir < 0 && setPane("list"))}>
-              {run?.status === "pending" ? (
-                <EmptyState busy icon="ticket" title={t("Creating ticket")}>
-                  <strong>{run.vars.title}</strong>
-                  <br />
-                  {run.vars.branch
-                    ? tx("Gitnetix sends it to {tracker} and links it to {branch}. It opens here once created.", { tracker: SRC[run.vars.source as keyof typeof SRC] ?? run.vars.source, branch: <span className="mono">{run.vars.branch}</span> })
-                    : t("Gitnetix sends it to {tracker}. It opens here once created.", { tracker: SRC[run.vars.source as keyof typeof SRC] ?? run.vars.source })}
-                </EmptyState>
-              ) : missing ? (
-                <EmptyState
-                  icon="ticket"
-                  title={tx("Ticket {key} doesn't exist", { key: <span className="mono">{key}</span> })}
-                  action={
-                    <button className="btn btn-primary btn-md" onClick={() => openNewTicket({ projectId: pid, branch: missingFrom?.name })}>
-                      {missingFrom ? t("Create ticket from branch…") : t("New ticket…")}
-                    </button>
-                  }
-                >
-                  {missingFrom ? (
-                    tx("The ticket you tried to open is in none of your trackers, yet {branch} points to it. Want to create a ticket for this branch?", { branch: <span className="mono">{missingFrom.name}</span> })
-                  ) : (
-                    t("The ticket you tried to open is in none of your trackers. Want to create one?")
+                  {q.data && !q.isPlaceholderData && !grouped.length && !making.length && (
+                    <div className="tk-none">
+                      {all.length || mine || sprinted ? (
+                        <>
+                          <strong>{term ? t("No tickets match “{search}”.", { search: search.trim() }) : t("No tickets match these filters.")}</strong>
+                          <p className="hint">{emptyHint(!!term, mine, sprinted, shown === "all" ? undefined : shown)}</p>
+                          <div className="row wrap">
+                            {term && <button className="btn btn-sm" onClick={() => setSearch("")}>{t("Clear search")}</button>}
+                            {mine && <button className="btn btn-sm" onClick={() => setMine(false)}>{term ? t("Search everyone's tickets") : t("Show everyone's tickets")}</button>}
+                            {sprinted && <button className="btn btn-sm" onClick={() => setSprint(false)}>{jira ? t("Show every sprint") : t("Show every cycle")}</button>}
+                            {shown !== "all" && <button className="btn btn-sm" onClick={() => setPlace("all")}>{t("Show all trackers")}</button>}
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <p>{t("No open tickets from {trackers}. Check the query in its settings.", { trackers: list(q.data.sources.map((s) => SRC[s as keyof typeof SRC])) })}</p>
+                          <div className="row">
+                            <button className="btn btn-sm" onClick={settings}>{t("Open settings")}</button>
+                          </div>
+                        </>
+                      )}
+                    </div>
                   )}
-                </EmptyState>
-              ) : tk ? (
-                <TicketDetail
-                  t={tk}
-                  home={home(tk)}
-                  branch={branchOf(tk)}
-                  pr={prOf(tk)}
-                  releases={open.map((r) => ({ version: r.version, label: `${label(r.version)} · ${releaseTagLabel(r.tag)}`, branch: r.branch, tag: r.tag }))}
-                  shipped={ov?.releases.find((r) => r.version === tk.release && !r.open)?.version}
-                  suggestion={!tk.release ? suggestions[tk.key] : undefined}
-                  onRelease={(v) => setRel.mutate({ projectId: pid, key: tk.key, release: v })}
-                  onDismiss={() => {
-                    const n = { ...suggestions };
-                    delete n[tk.key];
-                    setSuggestions(n);
-                  }}
-                />
-              ) : visible.length ? (
-                <EmptyState icon="ticket" title={t("No ticket selected")}>{t("Pick one from the list to see its details and start a branch from it.")}</EmptyState>
-              ) : null}
-            </main>
-          </div>
+                </div>
+              </section>
+              <Resizer pane={listW} label={t("Resize ticket list")} />
+              <main className="detail tk-detail" data-pane data-active={pane === "detail"} {...swipeProps((dir) => dir < 0 && setPane("list"))}>
+                {run?.status === "pending" ? (
+                  <EmptyState busy icon="ticket" title={t("Creating ticket")}>
+                    <strong>{run.vars.title}</strong>
+                    <br />
+                    {run.vars.branch
+                      ? tx("Gitnetix sends it to {tracker} and links it to {branch}. It opens here once created.", { tracker: SRC[run.vars.source as keyof typeof SRC] ?? run.vars.source, branch: <span className="mono">{run.vars.branch}</span> })
+                      : t("Gitnetix sends it to {tracker}. It opens here once created.", { tracker: SRC[run.vars.source as keyof typeof SRC] ?? run.vars.source })}
+                  </EmptyState>
+                ) : missing ? (
+                  <EmptyState
+                    icon="ticket"
+                    title={tx("Ticket {key} doesn't exist", { key: <span className="mono">{key}</span> })}
+                    action={
+                      <button className="btn btn-primary btn-md" onClick={() => openNewTicket({ projectId: pid, branch: missingFrom?.name })}>
+                        {missingFrom ? t("Create ticket from branch…") : t("New ticket…")}
+                      </button>
+                    }
+                  >
+                    {missingFrom ? (
+                      tx("The ticket you tried to open is in none of your trackers, yet {branch} points to it. Want to create a ticket for this branch?", { branch: <span className="mono">{missingFrom.name}</span> })
+                    ) : (
+                      t("The ticket you tried to open is in none of your trackers. Want to create one?")
+                    )}
+                  </EmptyState>
+                ) : tk ? (
+                  <TicketDetail
+                    key={idOf(tk)}
+                    t={tk}
+                    home={tk.branchProject && tk.branchProject !== pid ? projects.find((p) => p.id === tk.branchProject)?.name : undefined}
+                    branch={branchOf(tk)}
+                    releases={open.map((r) => ({ version: r.version, branch: r.branch, tag: r.tag }))}
+                    shipped={releaseOf(tk) === SHIPPED ? tk.release : undefined}
+                    suggestion={tk.release ? undefined : suggestions[tk.key]}
+                    onRelease={(v) => plan(tk.key, v)}
+                    onDismiss={() => suggest(Object.fromEntries(Object.entries(suggestions).filter(([k]) => k !== tk.key)))}
+                  />
+                ) : alone.error ? (
+                  <EmptyState
+                    icon="ticket"
+                    title={tx("Couldn't load ticket {key}", { key: <span className="mono">{key}</span> })}
+                    action={
+                      <button className="btn btn-md" disabled={alone.isFetching} onClick={() => alone.refetch()}>
+                        <Busy on={alone.isFetching}>{t("Retry")}</Busy>
+                      </button>
+                    }
+                  >
+                    {alone.error.message}
+                  </EmptyState>
+                ) : alone.isLoading ? (
+                  <Loading />
+                ) : null}
+              </main>
+            </div>
+          )}
         </>
       )}
     </>
@@ -457,50 +496,38 @@ function emptyHint(search: boolean, mine: boolean, sprint: boolean, place?: stri
   return place ? t("Nothing left in {place}.", { place }) : t("Nothing left.");
 }
 
-/** A row of the list: status ring, key, title, then priority. Who has it shows in the heading above. `fresh`: news not
- * opened yet, a red dot before the title. */
-function TicketRow({ x, active, fresh, branch, suggested, onPick }: { x: Ticket; active: boolean; fresh: boolean; branch?: BranchView; suggested: boolean; onPick: () => void }) {
+/** A row of the list: status ring, key, title, the release AI suggested, then priority. Who has it shows in the heading
+ * above. `fresh`: news not opened yet, a red dot before the title. */
+function TicketRow({ x, active, fresh, branch, suggestion, onPick }: { x: Ticket; active: boolean; fresh: boolean; branch?: BranchView; suggestion?: string; onPick: () => void }) {
   return (
     <button className="item-btn tk-row" aria-pressed={active} onClick={onPick}>
-      <TicketRing t={x} />
+      <Ring status={x.status} tip={statusOf(x)} />
       <span className="mono tk-row-key">{x.key}</span>
       <span className="tk-row-title">
-        {fresh && <NewDot tip={t("New ticket. Open it to clear the dot.")} />}
+        {fresh && <NewDot tip={t("New ticket or comment. Open it to clear the dot.")} />}
         <AgentDot b={branch} />
         {x.title}
       </span>
-      <span className="sr-only">{x.statusLabel || STATUS()[x.status]}</span>
-      {suggested && <Icon name="sparkle" size={11} className="c-acc" />}
+      <span className="sr-only">{statusOf(x)}</span>
+      {suggestion && (
+        <span className="mono tk-row-plan" data-tip={t("AI suggests {release}. Open the ticket to see why.", { release: suggestion })}>
+          <Icon name="sparkle" size={11} />
+          {suggestion}
+        </span>
+      )}
       <Prio t={x} bare />
     </button>
   );
 }
 
-type Rel = { version: string; label: string; branch: string; tag: string };
+type Rel = { version: string; branch: string; tag: string };
 
-/**
- * After a change to ticket `key`: `fn`'s new values at once, then the ticket read again from its tracker. Both go in the
- * project's lists and in the ticket's own cache, which holds a ticket opened from outside the filtered list. The lists are
- * not searched again: Jira's search lags a few seconds behind a change, and would put the old values back.
- */
-const edited = (qc: QueryClient, pid: string | undefined, key: string, fn?: (x: Ticket) => Ticket) => {
-  const put = (f: (x: Ticket) => Ticket) => {
-    qc.setQueriesData<{ tickets: Ticket[] }>({ queryKey: ["tickets", pid] }, (d) => d && { ...d, tickets: d.tickets.map((x) => (x.key === key ? f(x) : x)) });
-    qc.setQueriesData<Ticket | null>({ queryKey: ["ticket", pid] }, (x) => (x?.key === key ? f(x) : x));
-  };
-  if (fn) put(fn);
-  // Reads started before the change would land with the old values.
-  void qc.cancelQueries({ queryKey: ["tickets", pid] });
-  void qc.cancelQueries({ queryKey: ["ticket", pid] });
-  rpc<Ticket | null>("tickets.get", { projectId: pid, key }).then((fresh) => fresh && put(() => fresh), () => {});
-};
-
-/** The ticket as a page: its title and fields, then what it says, its files and comments; beside it, its way to a release. */
+/** The ticket as a page: its title and fields, then what it says, its files and comments; beside it, its way to a release
+ * and the fields that plan it. */
 function TicketDetail({
   t: tk,
   home,
   branch,
-  pr,
   releases,
   shipped,
   suggestion,
@@ -508,9 +535,9 @@ function TicketDetail({
   onDismiss,
 }: {
   t: Ticket;
+  /** The other project its branch is in. */
   home?: string;
   branch?: BranchView;
-  pr?: PrSummary;
   releases: Rel[];
   shipped?: string;
   suggestion?: Suggestion;
@@ -521,8 +548,18 @@ function TicketDetail({
   const prefs = useProjectPrefs(nav.projectId);
   // Only GitHub's Markdown holds HTML; the other trackers' show their pictures, and any tag stays text.
   const github = tk.source === "github";
+  const jira = tk.source === "jira";
+  const linear = tk.source === "linear";
+  const tracker = SRC[tk.source];
   const media = prefs.dialogs.prMedia;
   const comments = useTicketComments(tk);
+  // Someone commented since: the list hears of it before the comments are read again.
+  const heard = useRef(tk.othersCommentAt);
+  useEffect(() => {
+    if (heard.current === tk.othersCommentAt) return;
+    heard.current = tk.othersCommentAt;
+    void comments.refetch();
+  }, [tk.othersCommentAt]); // eslint-disable-line react-hooks/exhaustive-deps
   // Pictures behind the tracker's sign-in load through the app, once the project allows pictures.
   const pictures = useMemo(
     () => ({ key: `${tk.source}:${tk.conn}:${tk.id}`, load: (url: string) => rpc<string>("tickets.picture", { source: tk.source, conn: tk.conn, id: tk.id, url }) }),
@@ -532,37 +569,42 @@ function TicketDetail({
   const ask = <MediaAsk html={github} onShow={() => prefs.setDialogs({ prMedia: true })} />;
   const descHidden = !media && hasPictures(tk.description, tk.doc);
   const commentsHidden = !media && !descHidden && (comments.data ?? []).some((c) => [c, ...c.replies].some((r) => hasPictures(r.body, r.doc)));
+  const edited = (qc: QueryClient, fn: (x: Ticket) => Ticket) => editedTicket(qc, nav.projectId, tk, fn);
   const statuses = useTicketStatuses(tk);
   const setStatus = useAction<unknown, { source: string; conn: string; id: string; to: string; name: string }>("tickets.setStatus", {
     success: t("Status changed"),
-    patch: (qc, v) => edited(qc, nav.projectId, tk.key, (x) => ({ ...x, statusLabel: v.name })),
+    patch: (qc, v) => edited(qc, (x) => ({ ...x, statusLabel: v.name, status: statuses.data?.find((o) => o.id === v.to)?.status ?? x.status })),
   });
   const fields = useTicketFields(tk);
   const f = fields.data;
   const nameOf = (list: FieldOption[] = [], id?: string) => list.find((o) => o.id === id)?.name;
   const setFields = useAction<unknown, Edit & { source: string; conn: string; id: string }>("tickets.setFields", {
-    success: t("Saved in {tracker}", { tracker: SRC[tk.source] }),
+    success: t("Saved in {tracker}", { tracker }),
     patch: (qc, v) =>
-      edited(qc, nav.projectId, tk.key, (x) => ({
-        ...x,
-        priority: v.priority ? nameOf(f?.priorities, v.priority) ?? x.priority : x.priority,
-        kind: v.kind ? nameOf(f?.types, v.kind) ?? x.kind : x.kind,
-        labels: v.labels ? v.labels.map((id) => nameOf(f?.labels, id) ?? id) : x.labels,
-        ...v.shown,
-      })),
+      edited(qc, (x) => {
+        const priority = v.priority ? (nameOf(f?.priorities, v.priority) ?? x.priority) : x.priority;
+        return {
+          ...x,
+          priority,
+          priorityRank: v.priority ? rankOf(priority ?? "") : x.priorityRank,
+          kind: v.kind ? (nameOf(f?.types, v.kind) ?? x.kind) : x.kind,
+          labels: v.labels ? v.labels.map((id) => nameOf(f?.labels, id) ?? id) : x.labels,
+          ...v.shown,
+        };
+      }),
   });
   const assignees = useTicketAssignees(tk);
   const setAssignee = useAction<unknown, { source: string; conn: string; id: string; to: string; name: string }>("tickets.setAssignee", {
     success: t("Assignee changed"),
-    patch: (qc, v) => edited(qc, nav.projectId, tk.key, (x) => ({ ...x, assignee: v.name })),
+    patch: (qc, v) => edited(qc, (x) => ({ ...x, assignee: v.name, assigneeAvatar: undefined })),
   });
-  const edit = (e: Edit) => setFields.mutate({ source: tk.source, conn: tk.conn, id: tk.id, ...e });
+  const here = { source: tk.source, conn: tk.conn, id: tk.id };
+  const edit = (e: Edit) => setFields.mutate({ ...here, ...e });
   const busy = (k: keyof Edit) => (setFields.isPending && setFields.variables?.[k] !== undefined ? t("Saving…") : undefined);
-  const rel = releases.find((r) => r.version === tk.release);
   const done = tk.criteria.filter((c) => c.done).length;
   const source = media ? pictures : null;
-  const tracked = tk.source === "jira" || tk.source === "linear";
-  const cycle = tk.source === "linear" ? t("Cycle") : t("Sprint");
+  const tracked = jira || linear;
+  const cycle = linear ? t("Cycle") : t("Sprint");
   const parentText = tk.parentKey ? `${tk.parentKey} ${tk.parentTitle ?? ""}`.trim() : undefined;
   const parent = tk.parentKey ? (
     <>
@@ -572,58 +614,143 @@ function TicketDetail({
   ) : (
     <span className="faint">{t("No parent")}</span>
   );
-  const link = (href: string | undefined, title: string, text: ReactNode) =>
-    href ? (
-      <a className="ellipsis" href={href} title={title} onClick={(e) => { e.preventDefault(); openExternal(href); }}>{text}</a>
-    ) : (
-      <span className="faint">{t("None")}</span>
-    );
+  // What its tracker files it under: each field with a value or one to pick, its label naming the control when there is one.
+  const rows: { name: string; id?: string; body: ReactNode; className?: string }[] = [];
+  if (jira) rows.push({ name: t("Fix versions"), id: "tk-fix", body: <FixVersions t={tk} /> });
+  if (github && tk.fixVersions?.length) rows.push({ name: t("Milestone"), body: tk.fixVersions.join(", ") });
+  if (tracked && (tk.sprint || f?.sprint))
+    rows.push({
+      name: cycle,
+      id: f?.sprint !== false ? "tk-sprint" : undefined,
+      body:
+        f?.sprint !== false ? (
+          <PickOne
+            t={tk}
+            kind="sprints"
+            id="tk-sprint"
+            label={cycle}
+            value={tk.sprint ?? ""}
+            current={tk.sprint ? <span className="ellipsis">{tk.sprint}</span> : <span className="faint">{linear ? t("No cycle") : t("No sprint")}</span>}
+            tip={tk.sprint}
+            none={linear ? t("No cycle") : t("Backlog, no sprint")}
+            empty={linear ? t("No open cycles") : t("No open sprints")}
+            saving={!!busy("sprint")}
+            onPick={(c) => edit({ sprint: c?.id ?? "", shown: { sprint: c?.name ?? "" } })}
+          />
+        ) : (
+          tk.sprint
+        ),
+    });
+  if (tracked && (tk.parentKey || f?.parent !== false))
+    rows.push({
+      name: t("ticket|Parent"),
+      id: f?.parent !== false ? "tk-parent" : undefined,
+      className: "tk-parent",
+      body: (
+        <>
+          {f?.parent !== false ? (
+            <PickOne
+              t={tk}
+              kind="parents"
+              id="tk-parent"
+              label={t("ticket|Parent")}
+              value={tk.parentKey ?? ""}
+              current={parent}
+              tip={parentText}
+              none={t("No parent")}
+              empty={t("No open issue can be its parent")}
+              saving={!!busy("parent")}
+              onPick={(c) => edit({ parent: c?.id ?? "", shown: { parentKey: c?.key ?? "", parentTitle: c?.name ?? "", parentUrl: "" } })}
+            />
+          ) : (
+            <span className="menu-lead" data-tip={parentText} data-tip-overflow>{parent}</span>
+          )}
+          {tk.parentKey && tk.parentUrl && (
+            <button className="btn btn-sm btn-icon" aria-label={t("Open {name} in {tracker}", { name: tk.parentKey, tracker })} data-tip={t("Open {name} in {tracker}", { name: tk.parentKey, tracker })} onClick={() => openExternal(tk.parentUrl!)}>
+              <Icon name="external" size={12} />
+            </button>
+          )}
+        </>
+      ),
+    });
+  if (linear && tk.projectName)
+    rows.push({
+      name: t("Project"),
+      body: tk.projectUrl ? (
+        <a href={tk.projectUrl} title={t("Open {name} in {tracker}", { name: tk.projectName, tracker })} onClick={(e) => { e.preventDefault(); openExternal(tk.projectUrl!); }}>{tk.projectName}</a>
+      ) : (
+        tk.projectName
+      ),
+    });
+  if (jira && (tk.timeEstimate || f?.estimate))
+    rows.push({
+      name: t("Estimate"),
+      id: f?.estimate !== false ? "tk-estimate" : undefined,
+      body: f?.estimate !== false ? <Estimate key={tk.timeEstimate} value={tk.timeEstimate ?? ""} saving={!!busy("estimate")} onSave={(estimate) => edit({ estimate, shown: { timeEstimate: estimate } })} /> : tk.timeEstimate,
+    });
+  if (jira && tk.timeRemaining) rows.push({ name: t("Time left"), body: tk.timeRemaining });
+  // Linear's are picked under the title.
+  if (!linear && tk.labels?.length) rows.push({ name: t("Labels"), body: tk.labels.join(", ") });
   return (
     <div className="tk-page">
       <div className="tk-read">
         <div className="tk-col">
           <header className="tk-head">
-            <h1>{tk.title}</h1>
-            <div className="tk-open">
-              <button className="btn btn-sm" data-tip={t("Rewrite its title and description, with AI or by hand")} onClick={() => nav.projectId && openNewTicket({ projectId: nav.projectId, edit: { key: tk.key, source: tk.source } })}>
-                <Icon name="edit" size={11} />
-                {t("Edit")}
-              </button>
-              {tk.url && (
-                <>
-                  <button className="btn btn-sm" onClick={() => openExternal(tk.url)}>
-                    <Icon name="external" size={11} />
-                    {t("Open in {tracker}", { tracker: SRC[tk.source] })}
-                  </button>
-                  <button className="btn btn-sm btn-icon" aria-label={t("Copy {tracker} link", { tracker: SRC[tk.source] })} data-tip={t("Copy {tracker} link", { tracker: SRC[tk.source] })} onClick={() => copyToClipboard(tk.url)}>
-                    <Icon name="copy" size={12} />
-                  </button>
-                </>
-              )}
+            <div className="tk-head-top">
+              <span className="mono tk-key">{tk.key}</span>
+              <span className="ellipsis">{tk.whereLabel}</span>
+              <div className="tk-open">
+                <button className="btn btn-sm" aria-label={t("Edit title and description")} data-tip={t("Rewrite its title and description, with AI or by hand")} onClick={() => nav.projectId && openNewTicket({ projectId: nav.projectId, edit: { key: tk.key, source: tk.source } })}>
+                  <Icon name="edit" size={12} />
+                  <span>{t("Edit")}</span>
+                </button>
+                {tk.url && (
+                  <>
+                    <button className="btn btn-sm" aria-label={t("Open in {tracker}", { tracker })} onClick={() => openExternal(tk.url)}>
+                      <Icon name="external" size={12} />
+                      <span>{t("Open in {tracker}", { tracker })}</span>
+                    </button>
+                    <button className="btn btn-sm btn-icon" aria-label={t("Copy {tracker} link", { tracker })} data-tip={t("Copy {tracker} link", { tracker })} onClick={() => copyToClipboard(tk.url)}>
+                      <Icon name="copy" size={13} />
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
+            <h1>{tk.title}</h1>
             <div className="tk-props">
-              <span className="mono faint tk-key">{tk.key}</span>
               <FieldMenu
                 id="tk-status"
                 label={t("Status")}
-                lead={<TicketRing t={tk} />}
+                lead={<Ring status={tk.status} />}
                 mark={(o) => <Ring status={o.status} />}
-                current={tk.statusLabel || STATUS()[tk.status]}
-                options={statuses.data ?? []}
-                busy={setStatus.isPending ? t("Moving to {status}…", { status: setStatus.variables?.name ?? "" }) : undefined}
-                onPick={(to) => setStatus.mutate({ source: tk.source, conn: tk.conn, id: tk.id, to, name: statuses.data?.find((o) => o.id === to)?.name ?? "" })}
+                current={statusOf(tk)}
+                options={(statuses.data ?? []).map((o) => ({ ...o, name: sayStatus(tk.source, o.name) }))}
+                busy={setStatus.isPending ? t("Moving to {status}…", { status: sayStatus(tk.source, setStatus.variables?.name ?? "") }) : undefined}
+                onPick={(to) => setStatus.mutate({ ...here, to, name: statuses.data?.find((o) => o.id === to)?.name ?? "" })}
+              />
+              <FieldMenu
+                id="tk-assignee"
+                label={t("Assignee")}
+                lead={<Assignee name={tk.assignee} picture={tk.assigneeAvatar} decorative />}
+                mark={(o) => <Assignee name={o.id === UNASSIGN ? NOBODY : o.name} decorative />}
+                current={assigneeName(tk.assignee)}
+                options={[...(assignees.data ?? []), { id: UNASSIGN, name: t("Unassigned") }]}
+                busy={setAssignee.isPending ? (setAssignee.variables?.name === NOBODY ? t("Unassigning…") : t("Assigning to {name}…", { name: setAssignee.variables?.name ?? "" })) : undefined}
+                onPick={(id) => setAssignee.mutate({ ...here, to: id === UNASSIGN ? "" : id, name: assignees.data?.find((o) => o.id === id)?.name ?? NOBODY })}
               />
               {tracked && f?.priorities.length ? (
                 <FieldMenu id="tk-priority" label={t("Priority")} lead={<Prio t={tk} bare />} mark={(o) => <PrioOption name={o.name} />} current={tk.priority || t("No priority")} options={f.priorities} busy={busy("priority")} onPick={(priority) => edit({ priority })} />
               ) : (
                 <Prio t={tk} />
               )}
-              {tk.source === "jira" && f?.types.length ? (
+              {/* Every Trello card is a card, every Asana task a task: only Jira and GitHub have types to tell. */}
+              {jira && f?.types.length ? (
                 <FieldMenu id="tk-type" label={t("Type")} current={tk.kind} options={f.types} busy={busy("kind")} onPick={(kind) => edit({ kind })} />
               ) : (
-                <span className="tk-kind">{tk.kind}</span>
+                (jira || (github && tk.kind !== "Issue")) && <span className="tk-kind">{tk.kind}</span>
               )}
-              {tk.source === "linear" && (
+              {linear && (
                 <PickMany
                   id="tk-labels"
                   label={t("Labels")}
@@ -638,16 +765,6 @@ function TicketDetail({
                   onSave={(labels) => edit({ labels })}
                 />
               )}
-              <FieldMenu
-                id="tk-assignee"
-                label={t("Assignee")}
-                lead={<Assignee name={tk.assignee} picture={tk.assigneeAvatar} decorative />}
-                mark={(o) => <Assignee name={o.id === UNASSIGN ? NOBODY : o.name} decorative />}
-                current={assigneeName(tk.assignee)}
-                options={[...(assignees.data ?? []), { id: UNASSIGN, name: t("Unassigned") }]}
-                busy={setAssignee.isPending ? (setAssignee.variables?.name === NOBODY ? t("Unassigning…") : t("Assigning to {name}…", { name: setAssignee.variables?.name ?? "" })) : undefined}
-                onPick={(id) => setAssignee.mutate({ source: tk.source, conn: tk.conn, id: tk.id, to: id === UNASSIGN ? "" : id, name: assignees.data?.find((o) => o.id === id)?.name ?? NOBODY })}
-              />
             </div>
           </header>
           <div className="tk-body">
@@ -678,120 +795,38 @@ function TicketDetail({
                 </ul>
               </section>
             )}
-            <TicketFiles key={`${tk.source}:${tk.id}`} t={tk} pictures={media} />
+            <TicketFiles t={tk} pictures={media} />
             <PictureSource.Provider value={source}>
-              <TicketComments t={tk} name={SRC[tk.source]} html={media && (github || "pictures")} ask={commentsHidden && ask} />
+              <TicketComments t={tk} name={tracker} html={media && (github || "pictures")} ask={commentsHidden && ask} />
             </PictureSource.Provider>
           </div>
         </div>
       </div>
       <aside className="tk-side" aria-label={t("Work")}>
         <h2 className="label">{t("Work")}</h2>
-        <WorkLine t={tk} home={home} branch={branch} pr={pr} rel={rel} shipped={shipped} suggestion={suggestion} onRelease={onRelease} onDismiss={onDismiss} />
-        <dl className="tk-kvs">
-          <div>
-            <dt><label htmlFor="tk-rel">{t("Release")}</label></dt>
-            <dd>
-              <MenuChoice id="tk-rel" className="select menu-select" label={t("Release")} value={rel ? tk.release : ""} options={[...releases.map((r) => ({ value: r.version, label: r.label })), { value: "", label: t("Unplanned") }]} onChange={onRelease} />
-            </dd>
-          </div>
-          {tk.source === "jira" && (
-            <div>
-              <dt><label htmlFor="tk-fix">{t("Fix versions")}</label></dt>
-              <dd><FixVersions t={tk} /></dd>
-            </div>
-          )}
-          {tracked && (tk.sprint || f?.sprint) && (
-            <div>
-              <dt><label htmlFor="tk-sprint">{cycle}</label></dt>
-              <dd>
-                {f?.sprint !== false ? (
-                  <PickOne
-                    t={tk}
-                    kind="sprints"
-                    id="tk-sprint"
-                    label={cycle}
-                    value={tk.sprint ?? ""}
-                    current={tk.sprint ? <span className="ellipsis">{tk.sprint}</span> : <span className="faint">{tk.source === "linear" ? t("No cycle") : t("No sprint")}</span>}
-                    tip={tk.sprint}
-                    none={tk.source === "linear" ? t("No cycle") : t("Backlog, no sprint")}
-                    empty={tk.source === "linear" ? t("No open cycles") : t("No open sprints")}
-                    saving={!!busy("sprint")}
-                    onPick={(c) => edit({ sprint: c?.id ?? "", shown: { sprint: c?.name ?? "" } })}
-                  />
-                ) : (
-                  <span className="ellipsis">{tk.sprint}</span>
-                )}
-              </dd>
-            </div>
-          )}
-          {tracked && (
-            <div>
-              <dt><label htmlFor="tk-parent">{t("ticket|Parent")}</label></dt>
-              <dd className="tk-parent">
-                {f?.parent !== false ? (
-                  <PickOne
-                    t={tk}
-                    kind="parents"
-                    id="tk-parent"
-                    label={t("ticket|Parent")}
-                    value={tk.parentKey ?? ""}
-                    current={parent}
-                    tip={parentText}
-                    none={t("No parent")}
-                    empty={t("No open issue can be its parent")}
-                    saving={!!busy("parent")}
-                    onPick={(c) => edit({ parent: c?.id ?? "", shown: { parentKey: c?.key ?? "", parentTitle: c?.name ?? "", parentUrl: "" } })}
-                  />
-                ) : (
-                  <span className="menu-lead" data-tip={parentText} data-tip-overflow>{parent}</span>
-                )}
-                {tk.parentKey && tk.parentUrl && (
-                  <button className="btn btn-sm btn-icon" aria-label={t("Open {name} in {tracker}", { name: tk.parentKey, tracker: SRC[tk.source] })} data-tip={t("Open {name} in {tracker}", { name: tk.parentKey, tracker: SRC[tk.source] })} onClick={() => openExternal(tk.parentUrl!)}>
-                    <Icon name="external" size={12} />
-                  </button>
-                )}
-              </dd>
-            </div>
-          )}
-          {tk.source === "linear" && (
-            <div>
-              <dt>{t("Project")}</dt>
-              <dd>{link(tk.projectName && tk.projectUrl, t("Open {name} in {tracker}", { name: tk.projectName ?? "", tracker: "Linear" }), tk.projectName)}</dd>
-            </div>
-          )}
-          {tk.source === "jira" && (tk.timeEstimate || f?.estimate) && (
-            <div>
-              <dt><label htmlFor="tk-estimate">{t("Estimate")}</label></dt>
-              <dd>{f?.estimate !== false ? <Estimate key={`${tk.key}:${tk.timeEstimate}`} value={tk.timeEstimate ?? ""} saving={!!busy("estimate")} onSave={(estimate) => edit({ estimate, shown: { timeEstimate: estimate } })} /> : tk.timeEstimate}</dd>
-            </div>
-          )}
-          {tk.source === "jira" && (
-            <div>
-              <dt>{t("Time left")}</dt>
-              <dd className={tk.timeRemaining ? "" : "faint"}>{tk.timeRemaining || t("Not estimated")}</dd>
-            </div>
-          )}
-          <div>
-            <dt>{t("Tracker")}</dt>
-            <dd className="muted">{tk.whereLabel}</dd>
-          </div>
-        </dl>
+        <TicketLine t={tk} home={home} branch={branch} releases={releases} shipped={shipped} suggestion={suggestion} onRelease={onRelease} onDismiss={onDismiss} />
+        {rows.length > 0 && (
+          <dl className="tk-kvs">
+            {rows.map((r) => (
+              <div key={r.name}>
+                <dt>{r.id ? <label htmlFor={r.id}>{r.name}</label> : r.name}</dt>
+                <dd className={r.className}>{r.body}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
       </aside>
     </div>
   );
 }
 
-/**
- * The ticket's way to a release, as stations down a line: the ticket, its branch, pull request, release and shipping.
- * White up to where it stands, the next station outlined, the ones after dashed; each holds what can be done there.
- */
-function WorkLine({
+/** The ticket's way to a release, as stations down a line: the ticket, its branch, its pull request, then the release it
+ * ships in. What comes next along it is the page's loud button. */
+function TicketLine({
   t: tk,
   home,
   branch,
-  pr,
-  rel,
+  releases,
   shipped,
   suggestion,
   onRelease,
@@ -800,159 +835,183 @@ function WorkLine({
   t: Ticket;
   home?: string;
   branch?: BranchView;
-  pr?: PrSummary;
-  rel?: Rel;
+  releases: Rel[];
   shipped?: string;
   suggestion?: Suggestion;
   onRelease: (v: string) => void;
   onDismiss: () => void;
 }) {
   const nav = useNav();
-  const qc = useQueryClient();
   const { label } = useTagV(nav.projectId);
   const activity = useTicketActivity(tk).data;
+  // Its pull request, from the lists the app already reads: asking the host from here could ask to sign in to it.
+  const pid = tk.branchProject ?? nav.projectId!;
+  const prs = useQuery({ ...prsQuery(pid), enabled: false });
+  const pr = tk.branch ? prOfBranch(prs.data?.items, tk.branch) : undefined;
+  const read = useReadPrs(pid, pr ? [pr.number] : [], prs.dataUpdatedAt);
+  const d = pr && read.get(pr.number);
+  const step = pr && prStep(pr, d);
+  const openPr = useOpenPr(pid);
+  const opening = usePendingBranches("prs.create", pid).includes(tk.branch ?? "");
+  const aiChecks = useAiOn("criteria");
+  const aiWrites = useAiOn("ticket");
   // The AI dialog open on the branch's work.
   const [ai, setAi] = useState<"check" | "update">();
-  const bare = branch?.ahead === 0;
+  const rel = releases.find((r) => r.version === tk.release);
+  const next = ticketNext({ done: tk.status === "done", shipped: !!shipped, branch: tk.branch, view: branch, pr, read: !!prs.data });
+  const loud = (what: typeof next) => `btn btn-sm${next === what ? " btn-primary" : ""}`;
   const go = (then: () => void) => () => {
     if (tk.branchProject) nav.setProject(tk.branchProject);
     then();
   };
-  const reached = [true, !!tk.branch, !!pr && pr.state !== "closed", !!shipped, !!shipped];
-  const next = reached.indexOf(false);
-  const stop = (i: number) => (next === -1 || i < next ? { "data-on": true } : i === next ? { "data-next": true } : { "data-later": true });
-  const line = (i: number) => (next === -1 || i + 1 < next ? "on" : i + 1 > next ? "later" : undefined);
-  const station = (i: number, name: string, body: ReactNode, big?: boolean) => (
-    <li className="tk-stn" data-link={i < 4 ? line(i) : undefined}>
-      <span className="tk-stop" {...stop(i)} data-big={big || undefined} />
-      <div className="tk-stn-body">
-        <span className="label" data-on={reached[i] || undefined}>{name}</span>
-        {body}
-      </div>
-    </li>
-  );
-  const kind = isBug(tk) || /fix/i.test(tk.kind) ? "fix" : "feat";
-  const status = tk.statusLabel || STATUS()[tk.status];
-  return (
-    <ol className="tk-work">
-      {station(
-        0,
-        t("Ticket"),
-        <>
-          <span className="tk-stn-text">
-            {activity?.statusAt ? t("{status} {duration}", { status, duration: lasted(activity.statusAt) }) : status}
+  // Nothing on it yet for AI to read; one in another project isn't known here.
+  const bare = branch?.ahead === 0;
+  // None is open for it, and it holds work: one can be.
+  const canOpen = !!prs.data && !!branch?.parent && branch.ahead > 0 && !branch.merged && (!pr || pr.state === "closed");
+  const status = statusOf(tk);
+  const stops: LineStop[] = [];
+
+  stops.push({
+    key: "ticket",
+    name: t("Ticket"),
+    at: "on",
+    body: (
+      <>
+        <span className="tk-stn-text">{activity?.statusAt ? t("{status} {duration}", { status, duration: lasted(activity.statusAt) }) : status}</span>
+        {activity?.createdAt && (
+          <span className="tk-stn-meta">
+            {activity.createdBy ? t("Opened {ago} by {author}", { ago: ago(activity.createdAt), author: activity.createdBy }) : t("Opened {ago}", { ago: ago(activity.createdAt) })}
           </span>
-          {activity?.createdAt && (
+        )}
+      </>
+    ),
+  });
+  // Shipped with its branch gone, it has nothing left to say of them.
+  if (tk.branch || !shipped) {
+    stops.push({
+      key: "branch",
+      name: t("Branch"),
+      at: tk.branch ? "on" : undefined,
+      body: tk.branch ? (
+        <>
+          <span className="mono tk-stn-name">
+            {tk.branch}
+            {home && <span className="faint"> {t("in {project}", { project: home })}</span>}
+          </span>
+          {branch && (
             <span className="tk-stn-meta">
-              {activity.createdBy ? t("Opened {ago} by {author}", { ago: ago(activity.createdAt), author: activity.createdBy }) : t("Opened {ago}", { ago: ago(activity.createdAt) })}
+              {[tn(branch.ahead, "{n} commit", "{n} commits"), branch.wip > 0 && tn(branch.wip, "WIP {n} file", "WIP {n} files"), branch.parent && t("off {parent}", { parent: branch.parent })].filter(Boolean).join(" · ")}
             </span>
           )}
-        </>,
-      )}
-      {station(
-        1,
-        t("Branch"),
-        tk.branch ? (
-          <>
-            <span className="mono tk-stn-name">
-              {tk.branch}
-              {home && <span className="faint"> {t("in {project}", { project: home })}</span>}
-            </span>
-            {branch && (
-              <span className="tk-stn-meta">
-                {[tn(branch.ahead, "{n} commit", "{n} commits"), branch.wip > 0 && tn(branch.wip, "WIP {n} file", "WIP {n} files"), branch.parent && t("off {parent}", { parent: branch.parent })].filter(Boolean).join(" · ")}
-              </span>
-            )}
-            {branch?.running ? (
-              <span className="tk-stn-meta">
-                <span className="pulse glow-dot" />
-                <span className="glow-working"><span>{t("An agent is working on it")}</span></span>
-              </span>
-            ) : branch?.waiting ? (
-              <span className="tk-stn-meta c-warn"><span className="pulse map-wait" />{t("An agent waits for you")}</span>
-            ) : null}
-            <span className="tk-stn-acts">
-              <button className="btn btn-sm btn-primary" onClick={go(() => { nav.selectBranch(tk.branch!); nav.go({ name: "workspace" }); })}>{t("Go to branch")}</button>
-            </span>
-            <span className="tk-stn-acts">
-              <button className="btn btn-sm" disabled={bare} data-tip={bare ? t("No commits on it yet") : t("AI reads the ticket and the branch's changes, and says which acceptance criteria they seem to meet")} onClick={() => setAi("check")}>
+          <AgentState b={branch} />
+          <span className="tk-stn-acts">
+            <button className={loud("branch")} onClick={go(() => { nav.selectBranch(tk.branch!); nav.go({ name: "workspace" }); })}>{t("Go to branch")}</button>
+          </span>
+          <span className="tk-stn-acts">
+            {!bare && aiChecks && (
+              <button className="btn btn-sm btn-ghost" data-tip={t("AI reads the ticket and the branch's changes, and says which acceptance criteria they seem to meet")} onClick={() => setAi("check")}>
                 <Icon name="sparkle" size={11} />
                 {t("Check criteria")}
               </button>
-              <button className="btn btn-sm" disabled={bare} data-tip={bare ? t("No commits on it yet") : t("AI brings the ticket up to date with the branch's work. You review it before it is saved")} onClick={() => setAi("update")}>
+            )}
+            {!bare && aiWrites && (
+              <button className="btn btn-sm btn-ghost" data-tip={t("AI brings the ticket up to date with the branch's work. You review it before it is saved")} onClick={() => setAi("update")}>
                 <Icon name="sparkle" size={11} />
                 {t("Update ticket")}
               </button>
-            </span>
-          </>
-        ) : (
-          <>
-            <span className="tk-stn-text">{t("No branch yet")}</span>
-            <span className="tk-stn-meta">{rel ? t("Branches off {branch}. AI names the branch from this ticket.", { branch: rel.branch }) : t("Pick a release first, or choose one when you start. AI names the branch from this ticket.")}</span>
-            <span className="tk-stn-acts">
-              <button className="btn btn-sm btn-primary" onClick={() => nav.openNewItem({ release: rel?.version, ticket: tk.key, description: tk.title, kind })}>
-                <Icon name="plus" size={11} />
-                {t("Start a branch")}
-              </button>
-            </span>
-          </>
-        ),
-      )}
-      {station(
-        2,
-        t("Pull request"),
-        !tk.branch ? (
-          <span className="tk-stn-meta faint">{t("Opens from the branch")}</span>
-        ) : pr ? (
-          <>
-            <span className="tk-stn-text"><span className="mono">#{pr.number}</span> · {PR_STATE()[pr.state]}</span>
-            <span className="tk-stn-acts">
-              <button className="btn btn-sm" onClick={go(() => nav.go({ name: "prs", number: pr.number }))}>{t("view|Open pull request")}</button>
-            </span>
-          </>
-        ) : (
-          <span className="tk-stn-acts">
-            <button className="btn btn-sm" onClick={go(() => nav.go({ name: "prs" }))}>{t("Pull requests")}</button>
+            )}
           </span>
-        ),
-      )}
-      {station(
-        3,
-        t("Release"),
-        shipped ? (
-          <span className="tk-stn-text">{label(shipped)}</span>
-        ) : rel ? (
-          <>
-            <span className="tk-stn-num">
-              {rel.version}
-              <span className="tag">{releaseTagLabel(rel.tag)}</span>
+        </>
+      ) : (
+        <>
+          <span className="tk-stn-text">{t("No branch yet")}</span>
+          {rel && <span className="tk-stn-meta">{tx("Branches off {branch}", { branch: <span className="mono">{rel.branch}</span> })}</span>}
+          <span className="tk-stn-acts">
+            <button className={loud("start")} onClick={() => nav.openNewItem({ release: rel?.version, ticket: tk.key, description: tk.title, kind: isBug(tk) || /fix/i.test(tk.kind) ? "fix" : "feat" })}>
+              <Icon name="plus" size={11} />
+              {t("Start a branch")}
+            </button>
+          </span>
+        </>
+      ),
+    });
+    const ring = step && prRing(step);
+    stops.push({
+      key: "pr",
+      name: t("Pull request"),
+      at: step === "merged" || (!pr && branch?.merged) ? "on" : ring === "missing" ? "fail" : ring === "warn" ? "warn" : undefined,
+      body: (
+        <>
+          {pr ? (
+            <span className="tk-stn-text"><span className="mono">#{pr.number}</span> · <span className={prColor(step!)}>{prWords(pr, step!, d)}</span></span>
+          ) : branch?.merged ? (
+            <span className="tk-stn-meta">{t("Merged into {branch}", { branch: branch.parent ?? "" })}</span>
+          ) : (
+            !canOpen && !(tk.branch && !prs.data) && <span className="tk-stn-meta faint">{t("Opens from the branch")}</span>
+          )}
+          {(pr || canOpen || (tk.branch && !prs.data)) && (
+            <span className="tk-stn-acts">
+              {canOpen && (
+                <button className={loud("open")} disabled={opening || isDiverged(branch)} data-tip={isDiverged(branch) ? t("Origin has another history of it: force push the branch first") : undefined} onClick={go(() => { openPr.mutate({ projectId: pid, branch: tk.branch! }); nav.go({ name: "prs" }); })}>
+                  <Busy on={opening}>{null}</Busy>
+                  <span className="ellipsis">{tx("Open pull request into {parent}", { parent: <span className="mono">{branch.parent}</span> })}</span>
+                </button>
+              )}
+              {pr ? (
+                <button className={loud("pr")} onClick={go(() => nav.go({ name: "prs", number: pr.number }))}>{t("Show pull request")}</button>
+              ) : (
+                !canOpen && <button className="btn btn-sm" onClick={go(() => nav.go({ name: "prs" }))}>{t("Pull requests")}</button>
+              )}
             </span>
-            <span className="tk-stn-meta mono">{rel.branch}</span>
-          </>
-        ) : suggestion ? (
-          <div className="col note-box tk-suggest">
-            <span className="row" style={{ gap: 6, fontWeight: 500 }}>
-              <Icon name="sparkle" size={12} className="c-acc" />
-              {suggestion.kind === "fix" ? t("Suggested: a fix in {release}", { release: label(suggestion.release) }) : t("Suggested: a feature in {release}", { release: label(suggestion.release) })}
-            </span>
-            <span className="muted">{suggestion.reason}</span>
-            <div className="row" style={{ justifyContent: "flex-end" }}>
-              <button className="btn btn-sm" onClick={onDismiss}>{t("Dismiss")}</button>
-              <button className="btn btn-sm btn-primary" onClick={() => onRelease(suggestion.release)}>{t("Accept")}</button>
+          )}
+        </>
+      ),
+    });
+  }
+  // A project with no release open has none to plan it into.
+  if (shipped || releases.length)
+    stops.push({
+      key: "release",
+      name: t("Release"),
+      at: shipped ? "on" : undefined,
+      body: shipped ? (
+        <span className="tk-stn-text">{t("Shipped in {release}", { release: label(shipped) })}</span>
+      ) : (
+        <>
+          <MenuChoice
+            className={rel ? "tk-rel" : "select menu-select tk-rel-none"}
+            label={t("Release")}
+            value={rel?.version ?? ""}
+            mark={rel && <span className="tag">{releaseTagLabel(rel.tag)}</span>}
+            options={[...releases.map((r) => ({ value: r.version, label: r.version, hint: releaseTagLabel(r.tag) })), { value: "", label: t("Unplanned") }]}
+            onChange={onRelease}
+          />
+          {suggestion && !rel && (
+            <div className="col note-box tk-suggest">
+              <span className="row" style={{ gap: 6, fontWeight: 500 }}>
+                <Icon name="sparkle" size={12} />
+                {suggestion.kind === "fix" ? t("Suggested: a fix in {release}", { release: label(suggestion.release) }) : t("Suggested: a feature in {release}", { release: label(suggestion.release) })}
+              </span>
+              <span className="muted">{suggestion.reason}</span>
+              <div className="row" style={{ justifyContent: "flex-end" }}>
+                <button className="btn btn-sm btn-ghost" onClick={onDismiss}>{t("Dismiss")}</button>
+                <button className="btn btn-sm" onClick={() => onRelease(suggestion.release)}>{t("Accept")}</button>
+              </div>
             </div>
-          </div>
-        ) : (
-          <span className="tk-stn-meta">{t("Unplanned · pick one below")}</span>
-        ),
-        true,
-      )}
-      {station(4, t("ticket|Shipped"), <span className={shipped ? "tk-stn-meta" : "tk-stn-meta faint"}>{shipped ? t("In {release}", { release: label(shipped) }) : t("Not yet")}</span>)}
+          )}
+        </>
+      ),
+    });
+  stops[stops.length - 1].big = true;
+  return (
+    <>
+      <WorkLine stops={stops} />
       {ai && nav.projectId && tk.branch && (ai === "check" ? (
         <CheckCriteria t={tk} projectId={nav.projectId} tracker={SRC[tk.source]} wip={!!branch?.wip} onClose={() => setAi(undefined)} />
       ) : (
-        <UpdateTicket t={tk} projectId={nav.projectId} tracker={SRC[tk.source]} wip={!!branch?.wip} onClose={() => setAi(undefined)} onSaved={(title) => edited(qc, nav.projectId, tk.key, (x) => ({ ...x, title }))} />
+        <UpdateTicket t={tk} projectId={nav.projectId} tracker={SRC[tk.source]} wip={!!branch?.wip} onClose={() => setAi(undefined)} />
       ))}
-    </ol>
+    </>
   );
 }
 
@@ -1135,7 +1194,7 @@ function FixVersions({ t: tk }: { t: Ticket }) {
   const save = useAction<unknown, { id: string; key: string; versions: string[] }>("jira.setFixVersions", {
     invalidate: [["overview", nav.projectId]],
     success: t("Fix versions changed"),
-    patch: (qc, v) => edited(qc, nav.projectId, tk.key, (x) => ({ ...x, fixVersions: v.versions.map((id) => versions.data?.find((o) => o.id === id)?.name ?? id) })),
+    patch: (qc, v) => editedTicket(qc, nav.projectId, tk, (x) => ({ ...x, fixVersions: v.versions.map((id) => versions.data?.find((o) => o.id === id)?.name ?? id) })),
   });
   const fix = tk.fixVersions ?? [];
   // Archived versions only when the ticket still has them, as in Jira.
@@ -1148,7 +1207,7 @@ function FixVersions({ t: tk }: { t: Ticket }) {
       options={offered.map((v) => ({ id: v.id, name: v.name, label: v.released ? t("{version} (released)", { version: v.name }) : v.name }))}
       loading={versions.isLoading}
       saving={save.isPending}
-      none={t("No fix versions")}
+      none={t("version|None")}
       empty={t("No versions in this project")}
       search={t("Filter versions")}
       missing={t("Couldn't find every fix version in the project, nothing changed")}

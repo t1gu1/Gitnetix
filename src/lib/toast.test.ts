@@ -29,10 +29,10 @@ test("four errors at most: the oldest goes, never what is not an error", () => {
 const staying = () => texts(shown().filter((t) => !t.leaving));
 
 test("what was said of an operation goes once it moves on, never the work under way", () => {
-  toast("stopped", "info", 99, { of: "op" });
-  toast("a is resolved", "ok", 99, { of: "op" });
-  toast("failed", "error", 99, { of: "op" });
-  toast("elsewhere", "error", 99, { of: "other" });
+  toast("stopped", "info", Infinity, { of: "op" });
+  toast("a is resolved", "ok", Infinity, { of: "op" });
+  toast("failed", "error", Infinity, { of: "op" });
+  toast("elsewhere", "error", Infinity, { of: "other" });
   const run = progress("op");
   forget("op");
   expect(staying()).toEqual(["elsewhere", "op"]);

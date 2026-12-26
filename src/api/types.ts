@@ -964,6 +964,19 @@ export interface PrSummary {
   reviewRequested: boolean;
   updatedAt: string;
   url: string;
+  /** Where it stands, as its host's list says it; missing when that list says nothing (closed ones, some hosts). */
+  hint?: PrHint | null;
+  /** `hint` is from the read before this one (`keepHints`). */
+  hintKept?: boolean;
+}
+
+/** What a host's list says of an open pull request; each part missing when it doesn't tell. */
+export interface PrHint {
+  checks?: "pass" | "fail" | "run" | "none";
+  review?: "approve" | "changes" | "none";
+  conflict?: boolean;
+  unresolved?: boolean;
+  blocked?: PrDetail["blocked"];
 }
 
 /** A GitHub origin that is a fork, or that the user can't push to (`prs.list`). */
@@ -991,6 +1004,9 @@ export interface PrComment {
   body: string;
   createdAt: string;
   reactions: Reaction[];
+  /** The user wrote it. */
+  mine: boolean;
+  /** They may edit it: their own, and other people's too on some hosts. */
   canEdit: boolean;
 }
 
@@ -1014,7 +1030,11 @@ export interface PrDetail extends PrSummary {
   body: string;
   conflict: boolean;
   mergeable?: boolean | null;
+  /** Why its host holds the merge back though it has no conflict; missing when it doesn't, or doesn't say. */
+  blocked?: "behind" | "checks" | "review" | "threads" | "rules" | null;
   checks: { name: string; status: "pass" | "fail" | "run" | "wait"; url?: string | null }[];
+  /** Some could not be read: `checks` isn't all of them. */
+  checksUnread?: boolean;
   reviewers: { login: string; vote: "approve" | "changes" | "comment" | "pending" }[];
   threads: PrThread[];
   /** The commits its host diffs: the base's (its branch's tip, or where the head left it) and the head's. */

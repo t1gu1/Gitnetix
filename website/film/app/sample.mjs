@@ -200,7 +200,7 @@ export function sample(pid, box) {
                 resolved: false,
                 resolvable: true,
                 snippet: ["export function Address() {", "  const fill = usePostcode();"],
-                comments: [{ id: "c1", databaseId: 1, author: "malik", body: T.pr.comment, createdAt: iso(35), reactions: [], canEdit: false }],
+                comments: [{ id: "c1", databaseId: 1, author: "malik", body: T.pr.comment, createdAt: iso(35), reactions: [], canEdit: false, mine: false }],
                 review: null,
               },
             ],

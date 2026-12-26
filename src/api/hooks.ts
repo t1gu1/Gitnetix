@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { QueryClient, useMutation, useMutationState, useQueries, useQuery, useQueryClient, type MutateOptions } from "@tanstack/react-query";
+import { QueryClient, replaceEqualDeep, useMutation, useMutationState, useQueries, useQuery, useQueryClient, type MutateOptions } from "@tanstack/react-query";
 
 import { base64, command, isLocal, localImage, rpc, RpcError, subscribe } from "./transport";
 import type {
@@ -58,6 +58,7 @@ import { askFork } from "../lib/forkAsk";
 import { askGitLogin } from "../lib/gitLogin";
 import { askRoom } from "../lib/makeRoom";
 import { DEFAULT_TYPES } from "../lib/kinds";
+import { keepHints, rereadIn } from "../lib/prStatus";
 import { dictationModel } from "../lib/dictation";
 import { readNotify } from "../lib/news";
 import { heard } from "../lib/rebaseRuns";
@@ -784,12 +785,20 @@ export const useTemplates = () =>
 /** A pull request read that failed on the network gets one more try; a missing or unsupported provider fails at once. */
 const retryNetwork = (n: number, e: Error) => n < 1 && e instanceof RpcError && e.code === "http";
 
+interface PrList {
+  provider: string;
+  repo: { owner: string; repo: string };
+  items: PrSummary[];
+  fork?: PrFork | null;
+}
+
 /** The `prs.list` query, also read by the news poller (`useNews`). */
 export const prsQuery = (projectId?: string) => ({
   queryKey: ["prs", projectId],
-  queryFn: () => rpc<{ provider: string; repo: { owner: string; repo: string }; items: PrSummary[]; fork?: PrFork | null }>("prs.list", { projectId }),
+  queryFn: () => rpc<PrList>("prs.list", { projectId }),
   enabled: !!projectId,
   retry: retryNetwork,
+  structuralSharing: (was: unknown, now: unknown) => replaceEqualDeep(was, { ...(now as PrList), items: keepHints((was as PrList | undefined)?.items, (now as PrList).items) }),
 });
 
 export const usePrs = (projectId?: string) => useQuery(prsQuery(projectId));
@@ -802,13 +811,27 @@ export const prQuery = (projectId?: string, number?: number) => ({
   retry: retryNetwork,
 });
 
-export const usePr = (projectId?: string, number?: number) => useQuery(prQuery(projectId, number));
+/** Opens a pull request of a branch into its parent, pushing the branch first. Where the user can't push, origin is forked
+ * and the head lives in their fork. */
+export const useOpenPr = (projectId: string) =>
+  useAction<PrSummary, { projectId: string; branch: string }>("prs.create", { invalidate: [["prs", projectId]], success: (r) => (r.fork ? t("Forked origin and opened PR #{number}", { number: r.number }) : t("Opened PR #{number}", { number: r.number })) });
+
+/** The pull request on screen, read again as it moves at its host (see `rereadIn`). */
+export const usePr = (projectId?: string, number?: number) => useQuery({ ...prQuery(projectId, number), refetchInterval: (q) => rereadIn(q.state.data) });
 
 /** [`usePr`] of several pull requests (the same queries), by number. */
 export const usePrDetails = (projectId: string | undefined, numbers: number[]) =>
   useQueries({
     queries: numbers.map((number) => prQuery(projectId, number)),
     combine: (rs) => new Map(numbers.map((n, i) => [n, rs[i].data])),
+  });
+
+/** The details of pull requests `numbers` already read, by number, asking their host nothing: only the ones about as
+ * recent as their list, read at `since`. The news poller reads the user's own every 2 minutes. */
+export const useReadPrs = (projectId: string | undefined, numbers: number[], since: number) =>
+  useQueries({
+    queries: numbers.map((number) => ({ ...prQuery(projectId, number), enabled: false })),
+    combine: (rs) => new Map(rs.flatMap((r, i): [number, PrDetail][] => (r.data && r.dataUpdatedAt > since - 150_000 ? [[numbers[i], r.data]] : []))),
   });
 
 /** What `prs.files` and `prs.diff` need of a pull request: its branches and the commits its host diffs. */
@@ -855,13 +878,33 @@ export const useTicket = (projectId?: string, key?: string) =>
     staleTime: 5 * 60_000,
   });
 
+interface TicketList {
+  sources: string[];
+  cycles?: boolean;
+  tickets: Ticket[];
+  /** The trackers that couldn't be read, `conn` as their tickets have it. */
+  errors?: { conn: string; message: string }[];
+  syncedAt?: string;
+}
+
+/** The tickets of `now`, with those `was` had from each tracker that couldn't be read this time, where they were: the list
+ * keeps them, as it keeps them all when none could. */
+function keepUnread(was: TicketList | undefined, now: TicketList) {
+  const here = new Set(now.tickets.map((x) => x.conn));
+  const kept = was?.tickets.filter((x) => !here.has(x.conn) && now.errors?.some((e) => e.conn === x.conn));
+  if (!was || !kept?.length) return now.tickets;
+  const order = [...new Set(was.tickets.map((x) => x.conn))];
+  return [...now.tickets, ...kept].sort((a, b) => order.indexOf(a.conn) - order.indexOf(b.conn));
+}
+
 /** The `tickets.list` query, also read by the news poller (`useNews`). */
 export const ticketsQuery = (projectId?: string, mine = false, sprint = false) => ({
   queryKey: ["tickets", projectId, mine, sprint],
-  queryFn: () => rpc<{ sources: string[]; cycles?: boolean; tickets: Ticket[]; syncedAt?: string }>("tickets.list", { projectId, mine, sprint }),
+  queryFn: () => rpc<TicketList>("tickets.list", { projectId, mine, sprint }),
   enabled: !!projectId,
   retry: false,
   staleTime: 60_000,
+  structuralSharing: (was: unknown, now: unknown) => replaceEqualDeep(was, { ...(now as TicketList), tickets: keepUnread(was as TicketList | undefined, now as TicketList) }),
 });
 
 export const useTickets = (projectId?: string, mine = false, sprint = false) =>
@@ -870,6 +913,36 @@ export const useTickets = (projectId?: string, mine = false, sprint = false) =>
     // Toggling a filter keeps the list on screen while it refetches.
     placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === projectId ? prev : undefined),
   });
+
+/** How many times each ticket was changed here, by project and key. */
+const changes = new Map<string, number>();
+
+/** Gives ticket `at` (its key, and its connection when another could have the same key) `fn`'s new values, in the
+ * project's lists and in the ticket's own cache, which holds one opened from outside the filtered list. */
+export function patchTicket(qc: QueryClient, pid: string | undefined, at: { key: string; conn?: string }, fn: (x: Ticket) => Ticket) {
+  const id = `${pid} ${at.key}`;
+  changes.set(id, (changes.get(id) ?? 0) + 1);
+  const one = (x: Ticket) => (x.key === at.key && (at.conn === undefined || x.conn === at.conn) ? fn(x) : x);
+  qc.setQueriesData<{ tickets: Ticket[] }>({ queryKey: ["tickets", pid] }, (d) => d && { ...d, tickets: d.tickets.map(one) });
+  qc.setQueriesData<Ticket | null>({ queryKey: ["ticket", pid] }, (x) => x && one(x));
+  // Reads started before the change would land with the old values. One with nothing to show yet goes on.
+  for (const k of ["tickets", "ticket"]) void qc.cancelQueries({ queryKey: [k, pid], predicate: (x) => x.state.data !== undefined });
+}
+
+/** [`patchTicket`] after a change its tracker took, then the ticket read again from it. The lists are not searched again:
+ * Jira's search lags a few seconds behind a change, and would put the old values back. */
+export function editedTicket(qc: QueryClient, pid: string | undefined, at: { key: string; conn?: string }, fn: (x: Ticket) => Ticket) {
+  patchTicket(qc, pid, at, fn);
+  const id = `${pid} ${at.key}`;
+  const read = async (): Promise<void> => {
+    const n = changes.get(id);
+    const fresh = await rpc<Ticket | null>("tickets.get", { projectId: pid, key: at.key });
+    // Changed again meanwhile (its release picked): this answer would undo it.
+    if (changes.get(id) !== n) return read();
+    if (fresh) patchTicket(qc, pid, fresh, () => fresh);
+  };
+  read().catch(() => {});
+}
 
 export const useTicketStatuses = (t?: Ticket) =>
   useQuery({
@@ -1066,6 +1139,12 @@ export function usePendingMerges(projectId: string, into: string): string[] {
     select: (m) => m.state.variables as { projectId?: string; branch?: string; into?: string } | undefined,
   });
   return vars.flatMap((v) => (v?.projectId === projectId && v.branch && (!v.into || v.into === into) ? [v.branch] : []));
+}
+
+/** Whether `method` is still at work on `vars`, wherever it was started: a page left and opened again must not send twice. */
+export function useSending(method: string, vars: Record<string, unknown>) {
+  const all = useMutationState({ filters: { status: "pending", mutationKey: [method] }, select: (m) => m.state.variables as Record<string, unknown> | undefined });
+  return all.some((v) => Object.entries(vars).every(([k, x]) => v?.[k] === x));
 }
 
 /** Names an action on a branch, a file or an agent, for the error it leaves: run again, that error goes. */

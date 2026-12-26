@@ -4129,43 +4129,61 @@ button.map-card-key:hover {
 }
 /* The pull requests' and tickets' toolbars wrap instead, the search on a row of its own under the filters. */
 @media (max-width: 720px) {
+  /* Half the gap between rows: the empty line that breaks each one has it on both sides. */
   .pr-bar,
   .tk-bar {
     flex-wrap: wrap;
+    row-gap: 4px;
     overflow-x: visible;
   }
-  /* Tickets: the segments, then the sprint toggle and trackers, then the search with sync and triage at its end. A little
-     less padding keeps both segments on one row down to the website's 322px phone frame. */
-  .tk-bar > .seg {
-    order: 1;
-  }
-  .tk-bar > .seg > button {
+  /* Where and whose; then the other filters; then the search, with sync and the rest at its end. The new one is in the
+     page's header. A little less padding keeps the segments on one row down to the website's 322px phone frame. */
+  :is(.pr-bar, .tk-bar) > .seg > button {
     padding-inline: 9px;
   }
-  .tk-bar > :is(.map-toggle, .tk-trackers) {
+  :is(.pr-bar, .tk-bar)::before,
+  :is(.pr-bar, .tk-bar)::after {
+    content: "";
+    order: 1;
+    flex: 1 0 100%;
+  }
+  :is(.pr-bar, .tk-bar) > :is(.seg ~ .seg, .map-toggle, .tk-group) {
     order: 2;
   }
-  .tk-bar > .pr-search {
+  :is(.pr-bar, .tk-bar)::after {
     order: 3;
-    flex: 1 1 140px;
-    min-width: 0;
   }
-  /* Its placeholder whole beside Sync and Triage, down to the 322px phone frame. */
-  .tk-bar > .pr-search > .input {
-    padding-right: 4px;
+  :is(.pr-bar, .tk-bar) > .bar-end {
+    display: contents;
   }
-  .tk-bar > :is(.btn-icon, .tk-triage) {
+  .bar-end > .pr-search {
     order: 4;
+    flex-basis: 110px;
   }
-  .pr-search {
-    order: 1;
-    flex: 1 1 100%;
+  .bar-end > .btn {
+    order: 5;
   }
-  .pr-search > .input {
-    width: 100%;
+  /* The tracker gives way to the segments beside it. */
+  .tk-bar > .tk-trackers {
+    flex: 1 1 96px;
+    min-width: 0;
+    max-width: max-content;
   }
-  .pr-new-from {
+  /* The page of the one opened names its host. */
+  .pr-bar > .pr-where {
     display: none;
+  }
+}
+/* A small window, wider than a phone: the filters share their rows. */
+@media (min-width: 481px) and (max-width: 720px) {
+  :is(.pr-bar, .tk-bar)::before {
+    display: none;
+  }
+  :is(.pr-bar, .tk-bar) > :is(.seg ~ .seg, .map-toggle, .tk-group) {
+    order: 0;
+  }
+  .tk-bar > .tk-trackers {
+    flex: none;
   }
 }
 
@@ -8004,6 +8022,8 @@ button.picker-act {
 .master {
   flex: 0 0 var(--master-w, 400px);
   min-width: 0;
+  /* Half a small window is left to what the list opens, whatever width the list was given in a larger one. */
+  max-width: 50%;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -8268,8 +8288,9 @@ button.picker-act {
 }
 
 /* ---------- tickets ---------- */
-/* The list: one row a ticket, its status ring, key, title, priority and, with Everyone, who has it. */
-.tk-trackers {
+/* The list: one row a ticket, its status ring, key, title and priority. */
+.tk-trackers,
+.tk-group {
   height: 28px;
   max-width: 220px;
 }
@@ -8312,20 +8333,18 @@ button.picker-act {
   margin-right: 7px;
   vertical-align: 1px;
 }
-.tk-row > :is(.tk-prio, .tk-row-who, svg) {
+.tk-row > :is(.tk-prio, .tk-row-plan) {
   flex: none;
 }
-/* Who has the ticket, on the website demo's rows. */
-.tk-row-who {
+/* The release AI suggested for it, until accepted or dismissed. */
+.tk-row-plan {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--muted);
 }
-/* The first name only shows on a phone, which can't hover the avatar for its tooltip. */
-.tk-row-name {
-  display: none;
-}
-/* With Everyone, who has the tickets below (with Others or All, who opened the pull requests below): avatar, name and
+/* With Everyone, who has the tickets below (with Everyone or To review, who opened the pull requests): avatar, name and
    count, the avatar over the rows' status rings and the name over their keys. By person's group headings line up the same way. */
 .tk-list .group-head[data-who],
 .pr-list .group-head[data-who] {
@@ -8397,6 +8416,33 @@ button.picker-act {
   background: var(--bg);
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8l3 3 7-7' fill='none' stroke='%23000' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8l3 3 7-7' fill='none' stroke='%23000' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% no-repeat;
+}
+/* Something the list couldn't read, over the rows it still has. */
+.list-note {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 14px 4px;
+  padding: 8px 8px 8px 12px;
+  border: 1px solid var(--line2);
+  border-radius: var(--r);
+  font-size: 12.5px;
+  line-height: 17px;
+  color: var(--muted);
+}
+.list-note > svg {
+  flex: none;
+}
+.list-note > span {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.list-note > .btn {
+  flex: none;
+}
+.tk-body > .list-note {
+  margin: 0;
 }
 /* First load: what it waits for, then grey bars where the rows will be. */
 .tk-sync {
@@ -8472,7 +8518,7 @@ button.picker-act {
 .tk-mini .tk-stop[data-big] {
   margin: 0 -3px;
 }
-/* The detail reads like a page: a centred column of text, with the ticket's way to a release beside it. Each scrolls on its
+/* The detail reads like a page: a column of text, with the ticket's way to a release beside it. Each scrolls on its
    own; a narrow pane stacks the title and fields, the work line, then the text, and scrolls as one. */
 /* `main`: above the phone layout's `.detail` padding, also once the website demo scopes both under its root. */
 main.detail.tk-detail {
@@ -8487,33 +8533,38 @@ main.detail.tk-detail {
   flex: 1 1 auto;
   min-width: 0;
   overflow-y: auto;
-  padding: 40px 32px 64px;
+  padding: 24px 32px 64px;
 }
-/* One right edge for the text, criteria and comments, wide enough for a ticket's pictures and code blocks. */
-.tk-col {
+/* One right edge for the head, text, criteria and comments, wide enough for a ticket's pictures and code blocks. */
+.tk-col > :is(.tk-head, .tk-body) {
   max-width: 1180px;
-  margin-inline: auto;
 }
-/* The title with the tracker's link at its right, as on the pull request screen; the fields under both. */
-.tk-head {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 0 16px;
+/* What it is and what can be done to it on its tracker or host, then its title, then its fields or where it stands. */
+.tk-head-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-height: 28px;
+  margin-bottom: 8px;
+  font-size: 12.5px;
+  color: var(--muted);
 }
-.tk-head > .tk-props {
-  grid-column: 1 / -1;
+.tk-head-top > .ellipsis {
+  flex: 1 1 0;
 }
 .tk-open {
+  flex: none;
   display: flex;
   gap: 6px;
-  margin-top: 4px;
+  margin-left: auto;
 }
 .tk-head h1 {
   font-size: 26px;
   line-height: 32px;
   letter-spacing: -0.015em;
   text-wrap: balance;
+  overflow-wrap: anywhere;
 }
 .tk-props {
   display: flex;
@@ -8528,20 +8579,16 @@ main.detail.tk-detail {
   max-width: 240px;
 }
 .tk-key {
-  margin-right: 6px;
-  font-size: 12px;
+  flex: none;
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--fg);
 }
 .tk-props > :is(.tk-prio, .tk-kind) {
   padding: 0 6px;
 }
 .tk-kind {
-  color: var(--muted);
-}
-.tk-who {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  margin-left: 6px;
   color: var(--muted);
 }
 .tk-body {
@@ -8554,8 +8601,13 @@ main.detail.tk-detail {
   font-size: 14px;
   line-height: 1.65;
 }
+/* A text opening with a heading starts where the column does. */
+.tk-desc > :is(.md, .adf) > :first-child {
+  margin-top: 0;
+}
 /* Section heads in the Label type, their counts in mono. */
-.tk-read .section > h2 {
+.tk-read .section > h2,
+.tk-read .section > .row > h2 {
   display: flex;
   align-items: baseline;
   gap: 10px;
@@ -8563,6 +8615,10 @@ main.detail.tk-detail {
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--faint);
+}
+.tk-read .section > .row {
+  min-height: 28px;
+  margin: 0;
 }
 .tk-read .section > h2 > :is(.mono, .faint) {
   font: 500 11px var(--mono);
@@ -8581,6 +8637,7 @@ main.detail.tk-detail {
   align-items: center;
   gap: 12px;
   min-height: 36px;
+  padding-block: 8px;
   border-bottom: 1px solid var(--line);
 }
 .tk-criteria > li:first-child {
@@ -8593,6 +8650,15 @@ main.detail.tk-detail {
 }
 .tk-ring[data-status="unclear"] {
   border-style: dashed;
+}
+/* A pull request's: amber while its author has something to answer, a bar across once closed without merging. */
+.tk-ring[data-status="warn"] {
+  border-color: var(--warn-fg);
+}
+.tk-ring[data-status="closed"]::after {
+  inset: 4px 2px;
+  border-radius: 0;
+  background: var(--faint);
 }
 .tk-verdict {
   gap: 10px;
@@ -8659,8 +8725,18 @@ main.detail.tk-detail {
 .tk-cm-name {
   font-weight: 500;
 }
-.tk-cm-head > .faint {
+/* A review's name, vote and date go to a second line under each other, never cut nor under the buttons. */
+.tk-cm-who {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  min-width: 0;
+}
+:is(.tk-cm-head, .tk-cm-who) > .faint {
   font-size: 12px;
+  white-space: nowrap;
 }
 .tk-cm .comment-body {
   margin-top: 2px;
@@ -8783,15 +8859,28 @@ main.detail.tk-detail {
   border-color: var(--fg);
   color: var(--fg);
 }
-.tk-cm-head > .tk-rx-add {
+.tk-cm-head > :is(.tk-rx-add, .tk-cm-acts) {
   align-self: center;
   margin-left: auto;
   opacity: 0;
 }
-.tk-cm:hover > .tk-cm-main > .tk-cm-head > .tk-rx-add,
-.tk-cm-head > .tk-rx-add:focus-within,
-.tk-cm-head > .tk-rx-add[data-open] {
+.tk-cm-acts {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+/* No taller than the line they sit on: the text under it starts at the same place with or without them. */
+.tk-cm-head > :is(.tk-rx-add, .tk-cm-acts, .btn-icon) {
+  margin-block: -4px;
+}
+.tk-cm:hover > .tk-cm-main > .tk-cm-head > :is(.tk-rx-add, .tk-cm-acts),
+.tk-cm-head > :is(.tk-rx-add, .tk-cm-acts):focus-within,
+.tk-cm-head > .tk-rx-add[data-open],
+.tk-cm-acts:has([data-open]) {
   opacity: 1;
+}
+.tk-cm-head > .btn-icon {
+  align-self: center;
 }
 /* Without hover (phones), it stands under the comment where its reactions will. */
 .tk-rx-touch {
@@ -8800,6 +8889,9 @@ main.detail.tk-detail {
 @media (hover: none) {
   .tk-cm-head > .tk-rx-add {
     display: none;
+  }
+  .tk-cm-head > .tk-cm-acts {
+    opacity: 1;
   }
   .tk-rx-touch {
     display: flex;
@@ -8897,6 +8989,12 @@ main.detail.tk-detail {
   border-radius: 0 0 var(--r) var(--r);
   background: transparent;
 }
+/* A comment being rewritten, in its place. */
+.tk-cm .tk-compose {
+  margin-top: 6px;
+  border: 1px solid var(--line2);
+  border-radius: var(--r);
+}
 .tk-compose > textarea {
   display: block;
   width: 100%;
@@ -8918,19 +9016,32 @@ main.detail.tk-detail {
 }
 .tk-compose-tools {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 2px;
+  gap: 4px 2px;
   min-height: 40px;
   padding: 4px 6px 4px 4px;
   border-top: 1px solid var(--line);
 }
-.tk-compose-tools > .hint {
+.tk-compose-tools .hint {
   margin: 0 8px;
   font-size: 11.5px;
   white-space: nowrap;
 }
+/* The hint goes on a second line before the row wraps. */
+.tk-compose-tools > .hint {
+  flex: 1 1 80px;
+  white-space: normal;
+}
 .tk-compose-tools > .btn-sm {
   margin-left: 4px;
+}
+/* What gives up a text and what sends it, together at the end of their row, or on the next one. */
+.write-end {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
 }
 .tk-tool-pop {
   position: relative;
@@ -9132,6 +9243,13 @@ main.detail.tk-detail {
 .tk-stop[data-next] {
   border-color: var(--fg);
 }
+/* What holds the rest back: something failed, or waits for an answer. */
+.tk-stop[data-fail] {
+  border-color: var(--del-fg);
+}
+.tk-stop[data-warn] {
+  border-color: var(--warn-fg);
+}
 .tk-stop[data-later] {
   border-style: dashed;
 }
@@ -9173,15 +9291,51 @@ main.detail.tk-detail {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+  max-width: 100%;
   margin-top: 5px;
 }
-/* The next release: its number in the screen's display face, as on the branch map. */
-.tk-stn-num {
-  display: flex;
+.tk-stn-acts:empty {
+  display: none;
+}
+/* The AI's after the others, quieter: a row of their own, their marks under the text over them. */
+.tk-stn-acts + .tk-stn-acts {
+  gap: 0 6px;
+  margin: 0 0 0 -7px;
+}
+.tk-stn-acts > .btn-ghost {
+  padding-inline: 6px;
+}
+.tk-stn-acts > .btn {
+  max-width: 100%;
+}
+/* The release it is planned into, and the menu to change it: its number in the screen's display face, as on the branch map. */
+.tk-rel {
+  display: inline-flex;
   align-items: center;
   gap: 10px;
-  font: 600 30px/1 var(--display);
+  max-width: 100%;
+  margin-left: -6px;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: var(--r);
+  background: none;
   color: var(--fg);
+  font: 600 30px/1 var(--display);
+  cursor: pointer;
+}
+.tk-rel:hover {
+  background: var(--raised);
+}
+.tk-rel > .menu-lead {
+  gap: 10px;
+}
+.tk-rel > svg {
+  flex: none;
+}
+.tk-rel-none {
+  height: 28px;
+  min-width: 132px;
+  font-size: 12.5px;
 }
 .tk-suggest {
   gap: 8px;
@@ -9197,10 +9351,11 @@ main.detail.tk-detail {
 }
 .tk-kvs > div {
   display: grid;
-  grid-template-columns: 104px minmax(0, 1fr);
+  grid-template-columns: 112px minmax(0, 1fr);
   align-items: center;
   gap: 12px;
   min-height: 40px;
+  padding-block: 4px;
   border-bottom: 1px solid var(--line);
 }
 .tk-kvs > div:last-child {
@@ -9251,7 +9406,7 @@ main.detail.tk-detail {
   }
   .tk-head {
     order: 1;
-    padding: 28px 24px 22px;
+    padding: 24px 24px 22px;
   }
   .tk-side {
     order: 2;
@@ -9266,13 +9421,41 @@ main.detail.tk-detail {
     margin: 0;
     padding: 24px 24px 56px;
   }
+  /* The head says where it stands already: what it is about comes before its line, what was said of it after. */
+  .tk-body:has(> .tk-desc) {
+    display: contents;
+  }
+  .tk-body > .section {
+    order: 3;
+    padding: 24px 24px 0;
+  }
+  .tk-body > .section:last-child {
+    padding-bottom: 56px;
+  }
+  .tk-body > :is(.tk-desc, :has(> .tk-criteria)) {
+    order: 1;
+    padding: 0 24px 28px;
+  }
 }
-/* Touch rows on two lines: the title, then key, priority and, on the website demo, who has it. */
+/* Touch rows on two lines: the title, then the key, the priority and the release AI suggested. */
 @media (max-width: 900px) and (pointer: coarse), (max-width: 480px) {
+  .tk-props .menu-select,
+  .tk-kvs :is(.menu-select, .input),
+  .tk-stn :is(.pr-base-pick, .tk-rel-none),
+  :is(.pr-bar, .tk-bar) > :is(.menu-select, .map-toggle),
+  .bar-end > .pr-search > .input {
+    height: 36px;
+  }
+  :is(.pr-bar, .tk-bar) > .seg > button {
+    min-height: 34px;
+  }
+  .tk-kvs > div {
+    min-height: 46px;
+  }
   .tk-row {
     display: grid;
-    grid-template-columns: 11px auto auto minmax(0, 1fr) auto;
-    grid-template-areas: "ring title title title title" ". key prio spark who";
+    grid-template-columns: 11px auto auto minmax(0, 1fr);
+    grid-template-areas: "ring title title title" ". key prio spark";
     align-items: center;
     gap: 4px 10px;
     min-height: 44px;
@@ -9290,32 +9473,27 @@ main.detail.tk-detail {
   .tk-row > .tk-prio {
     grid-area: prio;
   }
-  .tk-row > svg {
+  .tk-row > .tk-row-plan {
     grid-area: spark;
-  }
-  .tk-row > .tk-row-who {
-    grid-area: who;
-  }
-  .tk-row-name {
-    display: inline;
-    max-width: 96px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: 12px;
-    color: var(--muted);
   }
 }
 @container tk-detail (max-width: 520px) {
-  /* The tracker's link drops under the fields: beside the title it would squeeze it to a word a line. */
   .tk-head {
-    grid-template-columns: minmax(0, 1fr);
-    padding: 20px 16px 18px;
+    padding: 16px 16px 18px;
   }
-  .tk-open {
-    order: 1;
-    justify-self: start;
-    margin-top: 12px;
+  .tk-head-top {
+    flex-wrap: nowrap;
+  }
+  /* The links and actions as icons, on the first line with the number. */
+  .tk-open > .btn > span {
+    display: none;
+  }
+  .tk-open > .btn {
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border-color: transparent;
+    background: transparent;
   }
   .tk-head h1 {
     font-size: 22px;
@@ -9326,6 +9504,9 @@ main.detail.tk-detail {
   }
   .tk-body {
     padding: 20px 16px 48px;
+  }
+  .tk-body > .section {
+    padding-inline: 16px;
   }
   .tk-thread-in {
     padding: 14px 12px;
@@ -9344,11 +9525,6 @@ main.detail.tk-detail {
   }
 }
 
-.thread {
-  border: 1px solid var(--line);
-  border-radius: var(--r);
-  background: var(--panel);
-}
 .thread-file > .btn {
   margin-block: -4px;
   font-family: var(--sans);
@@ -9987,16 +10163,54 @@ main.detail.tk-detail {
 /* ---------- pull requests ---------- */
 /* The toolbar, as on the branch map: the title and repository, the filters, then search, sync and New pull request. */
 .pr-where {
+  /* Takes only the room the filters leave, so that a narrow window cuts it before it wraps the toolbar. The search gets
+     the larger share (`.bar-end`), for its placeholder. */
+  flex: 75 1 0;
   min-width: 0;
-  max-width: 280px;
+  max-width: max-content;
   margin-right: 6px;
   font-size: 12px;
   color: var(--faint);
 }
-.pr-search {
-  position: relative;
+/* The host, then its repository: cut when room runs short, then left out, on a second line nobody sees. */
+.pr-repo-name {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 1ch;
+  height: 18px;
+  line-height: 18px;
+  overflow: hidden;
+}
+.pr-repo-name > span + span {
+  flex: 1 1 80px;
+}
+/* The search, sync and the buttons after them: at the end of the filters' row or, with no room for all of them there,
+   together on the next one, which the search fills. */
+.bar-end {
+  flex: 100 1 auto;
   display: flex;
   align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+.bar-end > .btn {
+  flex: none;
+}
+.pr-search {
+  position: relative;
+  flex: 1 1 auto;
+  width: 120px;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 280px;
+}
+/* Where some languages take two rows. */
+@media (max-width: 1279px) {
+  .pr-search {
+    max-width: none;
+  }
 }
 .pr-search > svg {
   position: absolute;
@@ -10004,19 +10218,10 @@ main.detail.tk-detail {
   pointer-events: none;
 }
 .pr-search > .input {
-  width: 280px;
+  width: 100%;
   height: 28px;
   padding-left: 28px;
-}
-/* Past the phone layout, the search gives up width before New pull request wraps to a second row. */
-@media (min-width: 721px) {
-  .pr-bar > .pr-search {
-    flex: 1 1 160px;
-    max-width: 280px;
-  }
-  .pr-bar > .pr-search > .input {
-    width: 100%;
-  }
+  text-overflow: ellipsis;
 }
 .pr-new-btn {
   max-width: 360px;
@@ -10032,6 +10237,11 @@ main.detail.tk-detail {
 .pr-new-btn[aria-disabled] {
   opacity: 0.4;
   cursor: not-allowed;
+}
+@media (max-width: 1439px) {
+  .pr-new-from {
+    display: none;
+  }
 }
 /* The new pull request modal: on a fork, the repository it opens on; From → To; then its commits, or why it can't open. */
 .pr-new {
@@ -10134,7 +10344,7 @@ main.detail.tk-detail {
   line-height: 17px;
   color: var(--muted);
 }
-/* The base on the merge line, while it can change: a branch picker. */
+/* The branch it merges into, while it can change: a branch picker. */
 .pr-base-pick {
   display: inline-flex;
   align-items: center;
@@ -10149,92 +10359,75 @@ main.detail.tk-detail {
   font: 500 13px var(--mono);
   cursor: pointer;
 }
-.pr-base-pick:hover,
-.pr-base-pick[aria-expanded="true"] {
+.pr-base-pick:hover {
   border-color: var(--fg);
 }
-/* List rows: the state as a station ring, the title and age on top, number and branch under it. */
+/* List rows: where it stands as a ring, its title and age, then its number and branch and what it waits for. */
 .pr-row {
-  flex-direction: row;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 9px 12px;
+  display: grid;
+  grid-template-columns: 11px minmax(0, 1fr);
+  align-items: center;
+  gap: 3px 12px;
+  margin-bottom: 1px;
+  padding: 8px 12px;
   box-shadow: inset 0 0 0 1px transparent;
 }
 .pr-row[aria-pressed="true"] {
   box-shadow: inset 0 0 0 1px var(--fg);
 }
-.pr-row > :is(.pr-ring, .spinner) {
-  margin-top: 4px;
-}
-/* Open: an ink ring; draft: dashed; merged: filled, like a station on the route; closed: faint. */
-.pr-ring {
-  position: relative;
-  flex: none;
-  width: 11px;
-  height: 11px;
-  border: 1px solid var(--fg);
-  border-radius: 50%;
-  background: var(--bg);
-}
-.pr-ring[data-state="draft"] {
-  border-style: dashed;
-  border-color: var(--muted);
-}
-.pr-ring[data-state="closed"] {
-  border-color: var(--faint);
-}
-.pr-ring[data-state="merged"]::after {
-  content: "";
-  position: absolute;
-  inset: 2px;
-  border-radius: 50%;
-  background: var(--fg);
-}
-.pr-row-text {
-  flex: 1 1 auto;
-  min-width: 0;
+.pr-row-line {
+  grid-column: 2;
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+  white-space: nowrap;
 }
 .pr-row-title {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
   font-weight: 500;
   color: var(--fg);
-}
-.pr-row-meta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--faint);
-  white-space: nowrap;
-}
-.pr-row-meta > .mono {
-  font-size: 11.5px;
-}
-.pr-row-meta > .tag {
-  padding: 0 5px;
-}
-.pr-row-meta > :not(.tag) + :not(.tag)::before {
-  content: "·";
-  margin-right: 8px;
-  font-family: var(--sans);
-}
-.pr-row-route {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .pr-row-age {
   flex: none;
   font: 400 11px/20px var(--mono);
   color: var(--faint);
+}
+.pr-row-meta {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 11.5px;
+  line-height: 16px;
+  color: var(--faint);
+  overflow: hidden;
+}
+.pr-row-meta > .tag {
+  padding: 0 5px;
+}
+/* What it waits for keeps its width: the branch gives way first. */
+.pr-row-say {
+  flex: 0 0 auto;
+  max-width: 80%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted);
+}
+.pr-row-say.c-del {
+  color: var(--del-fg);
+}
+.pr-row-say.c-warn {
+  color: var(--warn-fg);
+}
+.pr-row-say.c-current {
+  color: var(--fg);
 }
 .pr-list {
   flex: 1 1 auto;
@@ -10250,26 +10443,6 @@ main.detail.tk-detail {
   letter-spacing: 0;
   font-weight: 500;
 }
-.pr-legend {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px 16px 14px;
-  border-top: 1px solid var(--line);
-}
-.pr-legend-keys {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 18px;
-  font-size: 12px;
-  color: var(--muted);
-}
-.pr-legend-keys > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-}
 /* Where a fork's pull requests go, over the list. */
 .pr-repo {
   display: flex;
@@ -10279,341 +10452,147 @@ main.detail.tk-detail {
 .pr-repo > .hint {
   margin: 0;
 }
-/* The detail fills its pane: the strip (title, facts and actions, then the merge line), the view tabs, then the view.
-   Wide, the conversation's two columns scroll on their own; narrow, the pane scrolls as one. */
-.detail:has(> .pr-detail) {
-  container-type: inline-size;
+/* The pull request's page is a ticket's, with tabs under its head. Its files take the whole pane, the side gone: the head
+   stays where it is, the code scrolls on its own. */
+/* Who opened it, then when it last moved, left out when it doesn't fit whole: on a second line nobody sees. */
+.pr-by {
+  flex: 1 1 0;
+  min-width: 0;
   display: flex;
-  flex-direction: column;
-  padding: 0;
+  flex-wrap: wrap;
+  column-gap: 10px;
+  height: 20px;
+  line-height: 20px;
+  overflow: hidden;
 }
-.detail-inner.pr-detail {
-  flex: 1 0 auto;
-  max-width: none;
-  gap: 0;
+.pr-by > :first-child {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  color: var(--fg);
 }
-.pr-strip {
-  flex: none;
+.pr-by > .faint {
+  white-space: nowrap;
+}
+/* Where it stands, then what can be done about it: right after the words, so that nothing moves from a tab to the other. */
+.pr-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  margin-top: 12px;
+}
+.pr-say {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  margin-right: 10px;
+  font-weight: 500;
+}
+/* The buttons go under the words together. */
+.pr-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pr-acts:empty {
+  display: none;
+}
+.pr-review {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 14px 20px 12px;
+  margin-top: 16px;
+}
+.pr-review-kind {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.pr-review > .tk-compose {
+  margin: 0;
+}
+.pr-tabs {
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  height: 38px;
+  margin: 18px -32px 0;
+  padding: 0 22px;
   border-bottom: 1px solid var(--line);
 }
-.pr-strip-top {
+.pr-tabs > button {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 16px;
-  min-width: 0;
-}
-.pr-title {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-}
-.detail .pr-title > h1 {
-  flex: 1 1 auto;
-  min-width: 0;
-  text-wrap: balance;
-}
-.pr-title > .btn {
-  margin-top: -2px;
-}
-.pr-strip .pr-title {
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-}
-.detail .pr-strip .pr-title > h1 {
-  font-size: 17px;
-  line-height: 22px;
-}
-.pr-strip .pr-title > .btn {
-  margin-top: 0;
-}
-.pr-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 14px;
-  font-size: 12px;
-  color: var(--muted);
-}
-.pr-meta-by {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-/* Between two branch names: the mono face draws a small arrow sitting low, Inter's sits on the middle of the names. */
-.pr-arrow {
-  font-family: var(--sans);
-  font-size: 1.15em;
-  line-height: 1;
-  color: var(--faint);
-}
-.tag.c-del {
-  border-color: currentColor;
-  color: var(--del-fg);
-}
-.tag.c-warn {
-  border-color: currentColor;
-  color: var(--warn-fg);
-}
-.pr-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-/* The merge line: the branch's box, a station per gate on a hairline (solid up to the first gate not passed, dashed
-   after it), the base's large station, what holds it back, then the action. Wraps in a narrow pane. */
-.pr-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  row-gap: 8px;
-  min-height: 28px;
-}
-.pr-line-head {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  max-width: 100%;
-}
-.pr-line-box {
-  flex: none;
-  display: inline-flex;
   align-items: center;
   gap: 8px;
-  max-width: 300px;
-  height: 26px;
   padding: 0 10px;
-  border: 1px solid var(--fg);
-  border-radius: var(--r);
-  background: var(--panel);
-}
-.pr-line-box[data-draft] {
-  border-style: dashed;
-}
-.pr-line-box > .mono {
-  min-width: 0;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--fg);
-}
-.pr-seg {
-  flex: 1 1 24px;
-  min-width: 16px;
-  height: 0;
-  border-top: 1px dashed var(--line2);
-}
-.pr-seg[data-on] {
-  border-top: 1px solid var(--route);
-}
-.pr-chip {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  height: 18px;
-  margin-left: 10px;
-  padding: 0 6px;
-  border: 1px solid var(--line2);
-  border-radius: 2px;
-  background: var(--bg);
-  font-size: 11px;
-  font-weight: 500;
-}
-.pr-gate-wrap {
-  position: relative;
-  flex: none;
-}
-.pr-gate {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 26px;
-  padding: 0 8px;
-  border: 1px solid transparent;
-  border-radius: var(--r);
+  border: 0;
   background: none;
-  color: var(--fg);
-  font: inherit;
-  white-space: nowrap;
+  color: var(--muted);
+  font: 500 13px var(--sans);
   cursor: pointer;
 }
-.pr-gate:hover {
-  border-color: var(--line2);
-}
-.pr-gate[aria-expanded="true"] {
-  border-color: var(--fg);
-  background: var(--sel);
-}
-.pr-gate > .label {
-  font-size: 10.5px;
-}
-.pr-gate > b {
-  font: 600 13px var(--mono);
-}
-.pr-gate > b > small {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--faint);
-}
-/* A gate's station: passed fills on the route, failing turns Delete, the one the pull request waits at is ink, the
-   ones after it faint. */
-.pr-stn {
-  position: relative;
-  flex: none;
-  width: 11px;
-  height: 11px;
-  border: 1px solid var(--faint);
-  border-radius: 50%;
-  background: var(--bg);
-}
-.pr-stn[data-state="now"] {
-  border-color: var(--fg);
-}
-.pr-stn[data-state="fail"] {
-  border-color: var(--del-fg);
-}
-.pr-stn[data-state="pass"] {
-  border-color: var(--route);
-}
-.pr-stn[data-state="pass"]::after {
-  content: "";
-  position: absolute;
-  inset: 2px;
-  border-radius: 50%;
-  background: var(--route);
-}
-.pr-stn[data-main] {
-  width: 17px;
-  height: 17px;
-  border-width: 1.5px;
-}
-.pr-stn[data-main]::after {
-  inset: 3px;
-}
-.pr-line-base {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font: 500 13px var(--mono);
+.pr-tabs > button:hover,
+.pr-tabs > button[aria-selected="true"] {
   color: var(--fg);
 }
-.pr-line-say {
-  flex: 0 1 auto;
-  min-width: 0;
-  margin: 0 12px 0 20px;
-  font-size: 12px;
-  color: var(--muted);
+.pr-tabs > button[aria-selected="true"] {
+  box-shadow: inset 0 -2px 0 var(--fg);
 }
-.pr-line > .btn {
-  flex: none;
+.pr-tabs > button > .mono {
+  font-size: 11px;
 }
-/* Narrow, the line stands up like the map's trunk: the branch's box on top, a row per gate, then the base, what holds it
-   back and the action. Every ring is centred on the hairline: an 11px ring's centre is 14.5px in (the gate's 1px border
-   and 8px padding, then half the ring), so the 1px line runs at 14px; the base's 17px ring starts 6px in. The pieces of
-   line reach 8px into the rows to meet the rings, which sit above them. Its ⋯ menu stands in for Open on, Copy link,
-   Edit and Close. */
-.pr-narrow {
-  display: none;
-}
-.pr-stn {
-  z-index: 1;
-}
-@container (max-width: 1100px) {
-  .pr-wide {
-    display: none;
-  }
-  .pr-narrow {
-    display: inline-flex;
-  }
-  .pr-strip .pr-title,
-  .pr-strip-top > .pr-meta,
-  .pr-strip-top > .pr-actions {
-    flex: 1 1 100%;
-  }
-  .pr-strip-top > .grow {
-    display: none;
-  }
-  .pr-actions > .pr-narrow {
-    margin-left: auto;
-  }
-  .pr-line {
-    flex-direction: column;
-    flex-wrap: nowrap;
-    align-items: flex-start;
-    row-gap: 0;
-  }
-  .pr-seg {
-    flex: none;
-    width: 0;
-    min-width: 0;
-    height: 30px;
-    margin: -8px 0 -8px 14px;
-    border-top: 0;
-    border-left: 1px dashed var(--line2);
-  }
-  .pr-seg[data-on] {
-    border-top: 0;
-    border-left: 1px solid var(--route);
-  }
-  .pr-line-head + .pr-seg {
-    height: 22px;
-    margin-top: 0;
-  }
-  .pr-line-base {
-    margin-top: 3px;
-    padding-left: 6px;
-  }
-  .pr-line-say {
-    margin: 12px 0 0;
-  }
-  .pr-line > .btn {
-    margin-top: 8px;
-  }
-}
-@container (max-width: 560px) {
-  .pr-line > .btn {
-    align-self: stretch;
-    justify-content: center;
-    height: 36px;
-  }
-}
-/* What a station holds, floating under it until a press elsewhere or Escape. */
-.pr-pop {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 0;
-  z-index: 30;
-  width: 300px;
-  max-height: 360px;
-  overflow-y: auto;
+.pr-page[data-files] .tk-read {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-  padding: 6px 12px 10px;
-  border: 1px solid var(--line2);
-  border-radius: var(--r);
-  background: var(--panel);
-  box-shadow: var(--shadow-pop);
+  padding-bottom: 0;
+  overflow: hidden;
 }
-.pr-pop > .hint {
-  padding: 6px 0 0;
+.pr-page[data-files] .tk-col {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }
-.pr-status-list {
+.pr-page[data-files] .pr-files {
+  margin-inline: -32px;
+}
+/* Its host is still to answer: grey bars where the text will be. */
+.pr-skel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.pr-skel > i {
+  height: 11px;
+  border-radius: var(--r-sm);
+  background: var(--raised);
+}
+.pr-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.pr-edit > .row {
+  margin: 0;
+}
+.pr-edit > .hint {
+  margin: 0;
+}
+.pr-edit .textarea {
+  font-size: 12.5px;
+}
+/* A check or a reviewer at its station of the line. */
+.pr-rows {
   align-self: stretch;
-  display: flex;
-  flex-direction: column;
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.pr-status-row {
+.pr-line-row {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -10627,15 +10606,15 @@ main.detail.tk-detail {
   font-size: 12px;
   text-align: left;
 }
-.pr-status-row > :last-child {
+.pr-line-row > :not(.grow) {
   flex: none;
 }
-.pr-status-row > span:not(.grow) {
+.pr-line-row > span:not(.grow, .pulse) {
   display: inline-flex;
   align-items: center;
   gap: 4px;
 }
-button.pr-status-row:hover > .grow {
+button.pr-line-row:hover > .grow {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -10662,159 +10641,122 @@ button.pr-status-row:hover > .grow {
     animation: none;
   }
 }
-.pr-review {
-  flex: none;
-  padding: 16px 20px;
-  border-bottom: 1px solid var(--line);
+/* Between two branch names: the mono face draws a small arrow sitting low, Inter's sits on the middle of the names. */
+.pr-arrow {
+  font-family: var(--sans);
+  font-size: 1.15em;
+  line-height: 1;
+  color: var(--faint);
 }
-.pr-tabs {
-  flex: none;
-  display: flex;
-  align-items: stretch;
-  height: 38px;
-  padding: 0 10px;
-  border-bottom: 1px solid var(--line);
+.tag.c-del {
+  border-color: currentColor;
+  color: var(--del-fg);
 }
-.pr-tabs > button {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 10px;
-  border: 0;
-  background: none;
-  color: var(--muted);
-  font: 500 13px var(--sans);
-  cursor: pointer;
+.tag.c-warn {
+  border-color: currentColor;
+  color: var(--warn-fg);
 }
-.pr-tabs > button:hover,
-.pr-tabs > button[aria-selected="true"] {
-  color: var(--fg);
-}
-.pr-tabs > button[aria-selected="true"] {
-  box-shadow: inset 0 -2px 0 var(--fg);
-}
-.pr-tabs > button > .mono {
-  font-size: 11px;
-}
-/* The conversation: the description and the talk, half the pane each; a short description sits above the talk. */
-.pr-conv {
-  display: flex;
-  flex-direction: column;
-}
-.pr-conv > section {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
-  padding: 18px 24px;
-}
-.pr-conv > section + section {
-  border-top: 1px solid var(--line);
-}
-.pr-sec-head {
+/* A resolved conversation, folded to a line. */
+.pr-folded {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 28px;
+  min-width: 0;
+  padding: 4px 6px 4px 16px;
+  font-size: 12.5px;
+  white-space: nowrap;
 }
-.pr-sec-head > .seg {
+.pr-folded > :is(svg, .btn, .faint:not(.mono)) {
   flex: none;
 }
-.detail .pr-sec-head > h2 {
-  margin: 0;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  line-height: 13px;
-  text-transform: uppercase;
-  color: var(--faint);
+.pr-folded > .mono {
+  flex: 0 1 auto;
+  max-width: 45%;
+  font-size: 11.5px;
 }
-.pr-body > .md {
-  max-width: 76ch;
-}
-/* The website demo still draws its description in a card. */
-.card.pr-body {
-  padding: 6px 16px;
-}
-/* The conversations on a hairline, each on a ring: ink while unresolved. */
-.pr-rail {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding-left: 22px;
-}
-.pr-rail::before {
-  content: "";
-  position: absolute;
-  left: 5px;
-  top: 14px;
-  bottom: 14px;
-  width: 1px;
-  background: var(--line2);
-}
-.pr-rail-item {
-  position: relative;
-}
-.pr-rail-item::before {
-  content: "";
-  position: absolute;
-  left: -21px;
-  top: 12px;
-  /* `* { box-sizing }` skips pseudo-elements: without this the ring is 11px wide and sits 1px right of the line. */
-  box-sizing: border-box;
-  width: 9px;
-  height: 9px;
-  border: 1px solid var(--faint);
-  border-radius: 50%;
-  background: var(--bg);
-}
-.pr-rail-item[data-open]::before {
-  border-color: var(--fg);
-}
-/* The new comment stays at the foot of the talk while it scrolls: the section's bottom padding moves into it, or the
-   threads would show through under it. */
-.pr-conv > .pr-talk {
-  padding-bottom: 0;
-}
-.pr-talk-new {
-  position: sticky;
-  bottom: 0;
-  margin-top: auto;
-  padding: 4px 0 18px;
-  background: var(--bg);
-}
-@container (min-width: 760px) {
-  .detail-inner.pr-detail {
-    flex: 1 1 0;
-    min-height: 0;
+/* A narrow pane keeps a writing box's row for its buttons, and a hunk's header for its lines. A review's kinds share the
+   width, the longest on two lines. */
+@container tk-detail (max-width: 520px) {
+  .tk-compose-tools .hint,
+  .hunk-act > span {
+    display: none;
   }
-  .pr-conv {
-    flex: 1 1 0;
-    min-height: 0;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  .pr-review-kind > .seg {
+    width: 100%;
   }
-  .pr-conv > section {
-    min-height: 0;
-    overflow-y: auto;
+  .pr-review-kind > .seg > button {
+    flex: 1 1 auto;
+    height: auto;
+    min-height: 34px;
+    padding: 4px 8px;
+    line-height: 16px;
+    white-space: normal;
   }
-  .pr-conv > section + section {
-    border-top: 0;
-    border-left: 1px solid var(--line);
+}
+/* How to comment is said only with room for the whole sentence beside the file's path. */
+@container tk-detail (max-width: 1279px) {
+  .pr-code-bar > .hint {
+    display: none;
   }
-  .pr-conv[data-stacked] {
-    display: flex;
-    overflow-y: auto;
+}
+/* Beside the line, a narrow head has its links and actions as icons, on the first line with the number. */
+@container tk-detail (760px <= width <= 999px) {
+  .tk-page:not([data-files]) .tk-open > .btn > span {
+    display: none;
   }
-  .pr-conv[data-stacked] > section {
-    flex: none;
-    overflow: visible;
+  .tk-page:not([data-files]) .tk-open > .btn {
+    width: 28px;
+    padding: 0;
   }
-  .pr-conv[data-stacked] > section + section {
-    flex: 1 0 auto;
-    border-left: 0;
-    border-top: 1px solid var(--line);
+}
+@container tk-detail (max-width: 759px) {
+  .pr-tabs {
+    order: 1;
+    margin: 0;
+    padding-inline: 14px;
+  }
+  /* Its files fill what the head leaves of the pane, and at least a readable height. */
+  .pr-page[data-files] {
+    height: 100%;
+  }
+  .pr-page[data-files] :is(.tk-read, .tk-col) {
+    display: contents;
+  }
+  .pr-page[data-files] .pr-files {
+    order: 3;
+    margin: 0;
+  }
+  .pr-page .tk-body > .tk-desc {
+    padding-top: 24px;
+  }
+}
+@container tk-detail (max-width: 520px) {
+  .pr-tabs {
+    padding-inline: 6px;
+  }
+  /* The file's path takes a line of its own over what goes with it. */
+  .pr-code-bar {
+    flex-wrap: wrap;
+  }
+  .pr-code-bar > .code-path {
+    flex: 1 0 100%;
+  }
+  .pr-say,
+  .pr-acts {
+    flex: 1 0 100%;
+  }
+  .pr-acts > .btn {
+    flex: 1 1 auto;
+    height: 36px;
+  }
+  .pr-review-kind > .seg {
+    flex: 1 1 100%;
+  }
+  .pr-review-kind > .seg > button {
+    flex: 1 1 auto;
+  }
+  .pr-folded > .mono {
+    display: none;
   }
 }
 
@@ -10912,14 +10854,13 @@ button.pr-status-row:hover > .grow {
 .diff-note > .col {
   max-width: 900px;
 }
-.note-form {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--r);
-  background: var(--panel);
+.note-form > .tk-compose {
+  margin: 0;
+}
+/* Its hint is a sentence: the buttons go under it rather than squeeze it. On a row of its own it starts where they do. */
+.note-form .tk-compose-tools > .hint {
+  flex-basis: 200px;
+  margin-left: 14px;
 }
 /* Commenting on the code: a line's numbers start a comment there, the "+" over its sign shows it. */
 :is(.diff-u, .diff-split).reviewing :is(.diff-row, .diff-half):not(.hunk, .blank) > :is(.ln, .sg) {
@@ -11023,8 +10964,21 @@ button.pr-status-row:hover > .grow {
   left: 10px;
   right: 10px;
 }
-.pr-mcard.on > .thread {
+.pr-mcard.on > .tk-thread {
   border-color: var(--fg);
+}
+/* No room there for the replies' own column, nor for hints. */
+.pr-margin .tk-thread-in {
+  padding: 10px 12px;
+}
+.pr-margin .tk-replies {
+  padding-left: 0;
+}
+.pr-margin :is(.tk-cm[data-rail], .tk-reply)::after,
+.pr-margin .tk-reply::before,
+.pr-margin .tk-compose-tools .hint,
+.pr-margin .pr-agent > span {
+  display: none;
 }
 .pr-card {
   display: flex;
@@ -11089,7 +11043,7 @@ button.pr-status-row:hover > .grow {
   padding: 12px 14px 0;
 }
 /* The reply box stays in reach under a long conversation. */
-.pr-thread-pane .thread > :last-child {
+.pr-thread-pane .tk-thread > :is(.tk-compose, .tk-reply-row) {
   position: sticky;
   bottom: 0;
   background: var(--panel);
@@ -11116,14 +11070,6 @@ button.pr-status-row:hover > .grow {
 .snippet > div {
   white-space: pre;
   padding: 0 14px;
-}
-.comment {
-  display: flex;
-  gap: 12px;
-  padding: 8px 14px;
-}
-.comment + .comment {
-  border-top: 1px solid var(--line);
 }
 .comment-body {
   word-break: break-word;
@@ -14704,12 +14650,6 @@ label.sheet-row {
 .spr-hbar-btn[aria-pressed="true"] {
   background: var(--raised);
 }
-/* Labels keep their own case, unlike the other tags. */
-.tag.tk-label {
-  text-transform: none;
-  letter-spacing: 0;
-  font-weight: 500;
-}
 .spr-facts {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -14966,6 +14906,7 @@ label.sheet-row {
   .page {
     flex: 1 1 100%;
     width: 100%;
+    max-width: none;
     border-right: 0;
   }
   .focus-body > [data-pane]:not([data-active="true"]),

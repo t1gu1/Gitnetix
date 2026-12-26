@@ -3,8 +3,7 @@ import { type QueryClient, useQueries, useQueryClient } from "@tanstack/react-qu
 
 import { announce, prQuery, prsQuery, ticketsQuery, useProjects } from "../api/hooks";
 import type { Config, Ticket } from "../api/types";
-import { newsKey, type NewsPage, NONE, NOTIFY, notifyKey, opened, parseNotify, parseSeen, prOthersCommentAt, readSeen, sameTickets, type Seen, step, stringifySeen } from "./news";
-import { prTone } from "./prStatus";
+import { newsKey, type NewsPage, NONE, NOTIFY, notifyKey, opened, parseNotify, parseSeen, prOthersCommentAt, readSeen, readyNow, sameTickets, type Seen, step, stringifySeen } from "./news";
 import { saveView, useStored } from "./stored";
 
 /** How often the lists are read again, the window behind or not. Own pull requests' details are read half as often. */
@@ -81,15 +80,17 @@ export function useNews() {
     const view = qc.getQueryData<Config>(["config"])?.ui.view;
     if (!view) return;
     projects.forEach((p, i) => {
+      const key = newsKey(p.id);
+      const was = readSeen(saved.get(key) ?? view[key]);
       const mineHere = own.flatMap((o, j) => (o.pid === p.id ? [{ pr: o.pr, d: details[j] }] : []));
       // Only once the list and each one of them are read (or failed): one not read yet would read as newly ready next time.
-      const ready = prs[i]?.data && mineHere.every((x) => x.d?.data || x.d?.isError) ? mineHere.filter((x) => x.d?.data && prTone(x.pr, x.d.data) === "ready").map((x) => x.pr) : undefined;
+      const ready = prs[i]?.data && mineHere.every((x) => x.d?.data || x.d?.isError) ? readyNow(was, mineHere.map((x) => ({ pr: x.pr, d: x.d?.data }))) : undefined;
       // shortcut: one of them never read holds back the comments of the others; tell each apart if a host keeps failing one.
       const talk = prs[i]?.data && mineHere.every((x) => x.d?.data) ? mineHere.map((x) => ({ pr: x.pr, at: prOthersCommentAt(x.d.data!) })) : undefined;
-      const key = newsKey(p.id);
+      const at = prs[i]?.data;
       // Mine also hides the Trello and Asana tickets of others, which the tracker sends.
       const list = tickets[i]?.data?.tickets.filter((t) => !mine || t.mine);
-      const { seen, news } = step(readSeen(saved.get(key) ?? view[key]), { prs: prs[i]?.data?.items, ready, talk, tickets: list, filter: `${mine}/${sprint}` }, on);
+      const { seen, news } = step(was, { prs: prs[i]?.data?.items, ready, talk, repo: at && `${at.provider}:${at.repo.owner}/${at.repo.repo}`, tickets: list, partial: !!tickets[i]?.data?.errors?.length, filter: `${mine}/${sprint}` }, on);
       const s = stringifySeen(seen);
       saved.set(key, s);
       if (s !== view[key]) void saveView(qc, key, s);

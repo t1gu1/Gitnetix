@@ -9263,14 +9263,17 @@ impl Gitnetix {
             convo.push_str(&format!("{}: {}\n\n", c.author, c.body));
         }
         let p = self.store.project(project_id)?;
+        let (who, how) = if d.summary.mine {
+            (format!("You are the author of pull request “{}”", d.summary.title), "If a change is needed, say what you will change.")
+        } else {
+            (format!("You are reviewing pull request “{}”, opened by {}", d.summary.title, d.summary.author), "Say whether the last answer settles the point, or what is still missing.")
+        };
         let ask = match draft.map(str::trim).filter(|d| !d.is_empty()) {
             Some(draft) => format!(
-                "You are the author of pull request “{}” and started a reply to this review conversation. Improve it: fix spelling, grammar and punctuation, and rephrase what reads awkwardly or unclearly. Keep its meaning, tone and roughly its length, and add nothing it does not say. Answer with the reply only, in the language the draft is written in (if unclear, {{language}}).\n\n{convo}Draft reply:\n{draft}",
-                d.summary.title
+                "{who}, and started a reply to this review conversation. Improve it: fix spelling, grammar and punctuation, and rephrase what reads awkwardly or unclearly. Keep its meaning, tone and roughly its length, and add nothing it does not say. Answer with the reply only, in the language the draft is written in (if unclear, {{language}}).\n\n{convo}Draft reply:\n{draft}"
             ),
             None => format!(
-                "You are the author of pull request “{}”. Draft a short, friendly reply to this review conversation. If a change is needed, say what you will change. Answer with the reply only, in the language the conversation is written in (if unclear, {{language}}).\n\n{convo}",
-                d.summary.title
+                "{who}. Draft a short, friendly reply to this review conversation. {how} Answer with the reply only, in the language the conversation is written in (if unclear, {{language}}).\n\n{convo}"
             ),
         };
         let t = self.with_globals(Template { kind: "pr".into(), body: ask, ..Default::default() }, project_id);
@@ -9281,12 +9284,9 @@ impl Gitnetix {
         let p = self.store.project(project_id)?;
         let gh = self.prs_host(project_id).await?;
         let d = gh.detail(number).await?;
-        let git = self.git(&p);
-        let _ = git.fetch().await;
-        let diff = git
-            .range_diff(&format!("origin/{}...origin/{}", d.summary.base, d.summary.head), 60_000)
-            .await
-            .unwrap_or_default();
+        // As its host diffs it: a fork's branch, or a deleted one, has no copy on origin.
+        let refs = PrRefs { base: d.summary.base.clone(), head: d.summary.head.clone(), base_sha: d.base_sha.clone(), head_sha: d.head_sha.clone() };
+        let diff = self.git(&p).range_diff(&self.pr_range(&p, number, &refs).await?, 60_000).await?;
         let t = Template {
             kind: "pr".into(),
             body: format!(
@@ -9301,59 +9301,58 @@ impl Gitnetix {
 
     // ---------- tickets ----------
 
-    /// `mine`: only Jira, Linear and GitHub tickets assigned to the user (Trello and Asana ones are always theirs).
+    /// The project's tickets, and the trackers that could not be read. An error when none answered.
+    /// `mine`: only those assigned to the user, and the Trello cards and Asana tasks of nobody yet.
     /// `sprint`: only Jira tickets in an open sprint and Linear issues in an active cycle; the others have no sprints, so none of theirs.
     /// Callers turn it off when the project has neither Jira nor Linear cycles: it would hide every ticket.
     /// GitHub issues come from the project's own origin repository, with the GitHub account of Git providers.
-    pub async fn tickets(&self, project_id: &str, mine: bool, sprint: bool) -> Result<Vec<TicketView>> {
+    pub async fn tickets(&self, project_id: &str, mine: bool, sprint: bool) -> Result<(Vec<TicketView>, Vec<tickets::Down>)> {
         let mut p = self.store.project(project_id)?;
         let integ = self.store.read(|c| c.integrations.clone());
-        // One source failing (missing token, keychain refusal, HTTP error)
-        // must not hide tickets from the others.
-        // Each with the projects its connection shows in.
-        let mut results: Vec<(&[String], std::result::Result<Vec<Ticket>, String>)> = Vec::new();
+        let on = |repos: &[String]| crate::store::shows_in(repos, project_id);
+        // Each with the projects its connection shows in, all asked at once: a slow tracker doesn't add to the others.
         let here = [project_id.to_string()];
-        if !sprint {
-            if let Ok(gh) = self.github(project_id).await {
-                results.push((&here[..], tickets::github(&gh, mine).await.map_err(|e| e.to_string())));
+        let github = async {
+            match self.github(project_id).await {
+                Ok(gh) if !sprint => vec![(tickets::github_repo(&gh), &here[..], tickets::github(&gh, mine).await)],
+                _ => vec![],
             }
-        }
-        for j in integ.jira.iter().filter(|j| crate::store::shows_in(&j.repos, project_id)) {
-            results.push((&j.repos, match tickets::jira_auth::token(j).await {
-                Ok(tok) => tickets::jira(j, &tok, mine, sprint).await.map_err(|e| e.to_string()),
-                Err(e) => Err(e.to_string()),
-            }));
-        }
-        for t in integ.trello.iter().filter(|t| !sprint && crate::store::shows_in(&t.repos, project_id)) {
-            results.push((&t.repos, match tickets::trello_token(t).await {
-                Ok(tok) => tickets::trello(t, &tok).await.map_err(|e| e.to_string()),
-                Err(e) => Err(e.to_string()),
-            }));
-        }
-        for a in integ.asana.iter().filter(|a| !sprint && crate::store::shows_in(&a.repos, project_id)) {
-            results.push((&a.repos, match tickets::asana_token(a).await {
-                Ok(tok) => tickets::asana(a, &tok).await.map_err(|e| e.to_string()),
-                Err(e) => Err(e.to_string()),
-            }));
-        }
-        for l in integ.linear.iter().filter(|l| crate::store::shows_in(&l.repos, project_id)) {
-            results.push((&l.repos, match tickets::linear_token(l).await {
-                Ok(tok) => tickets::linear(l, &tok, mine, sprint).await.map_err(|e| e.to_string()),
-                Err(e) => Err(e.to_string()),
-            }));
-        }
+        };
+        let jira = join_all(integ.jira.iter().filter(|j| on(&j.repos)).map(|j| async move {
+            (j.id.clone(), &j.repos[..], async { tickets::jira(j, &tickets::jira_auth::token(j).await?, mine, sprint).await }.await)
+        }));
+        let trello = join_all(integ.trello.iter().filter(|t| !sprint && on(&t.repos)).map(|t| async move {
+            (t.id.clone(), &t.repos[..], async { tickets::trello(t, &tickets::trello_token(t).await?).await }.await)
+        }));
+        let asana = join_all(integ.asana.iter().filter(|a| !sprint && on(&a.repos)).map(|a| async move {
+            (a.id.clone(), &a.repos[..], async { tickets::asana(a, &tickets::asana_token(a).await?).await }.await)
+        }));
+        let linear = join_all(integ.linear.iter().filter(|l| on(&l.repos)).map(|l| async move {
+            (l.id.clone(), &l.repos[..], async { tickets::linear(l, &tickets::linear_token(l).await?, mine, sprint).await }.await)
+        }));
+        let (github, jira, trello, asana, linear) = tokio::join!(github, jira, trello, asana, linear);
         let mut all: Vec<(Ticket, &[String])> = Vec::new();
+        // Two connections to the same site give the same ticket twice.
+        let mut urls = std::collections::HashSet::new();
         let mut errors = Vec::new();
-        for (repos, r) in results {
+        for (conn, repos, r) in github.into_iter().chain(jira).chain(trello).chain(asana).chain(linear) {
             match r {
-                Ok(v) => all.extend(v.into_iter().map(|t| (t, repos))),
-                Err(e) => errors.push(e),
+                Ok(v) => all.extend(v.into_iter().filter(|t| (!mine || t.mine) && (t.url.is_empty() || urls.insert(t.url.clone()))).map(|t| (t, repos))),
+                Err(e) => errors.push((conn, e)),
             }
         }
+        // One tracker failing (missing token, keychain refusal, HTTP error) must not hide the others' tickets.
         if all.is_empty() && !errors.is_empty() {
-            // Each message already carries its own "http error:" prefix.
-            return Err(Error::Other(errors.join(" · ")));
+            return Err(match errors.len() {
+                1 => errors.remove(0).1,
+                // Each message already carries its own "http error:" prefix.
+                _ => Error::Other(errors.iter().map(|(_, e)| e.to_string()).collect::<Vec<_>>().join(" · ")),
+            });
         }
+        for (_, e) in errors.iter().filter(|(_, e)| !matches!(e, Error::NotConnected(_) | Error::KeychainWait)) {
+            crate::log::error(format!("Read the other trackers' tickets, but one failed: {e}"));
+        }
+        let errors = errors.into_iter().map(|(conn, e)| tickets::Down { conn, message: ErrorBody::new(&e, &self.lang()).message }).collect();
         // Only this project's links move: another project's old key can name a card of a connection not listed here.
         let moves: Vec<(String, String)> = all.iter().filter_map(|(t, _)| t.old_key.clone().filter(|o| *o != t.key).map(|o| (o, t.key.clone()))).collect();
         if move_ticket_keys(&mut p, &moves) {
@@ -9363,7 +9362,7 @@ impl Gitnetix {
             })?;
             self.changed(project_id);
         }
-        Ok(self.ticket_views(&p, all).await)
+        Ok((self.ticket_views(&p, all).await, errors))
     }
 
     /// `all` (each with the projects its connection shows in) as project `p` shows them: with their branch and release.
@@ -9449,8 +9448,9 @@ impl Gitnetix {
         let mut err = None;
         if let Some(n) = key.trim().strip_prefix('#').and_then(|n| n.parse::<u64>().ok()) {
             if let Ok(gh) = self.github(project_id).await {
-                match gh.issue(n).await {
-                    Ok(Some(i)) => return Ok(Some((tickets::github_ticket(&i, &tickets::github_repo(&gh), ""), vec![project_id.to_string()]))),
+                let (issue, me) = tokio::join!(gh.issue(n), gh.me());
+                match issue {
+                    Ok(Some(i)) => return Ok(Some((tickets::github_ticket(&i, &tickets::github_repo(&gh), &me.unwrap_or_default()), vec![project_id.to_string()]))),
                     Ok(None) => {}
                     Err(e) => err = Some(e),
                 }
@@ -9797,7 +9797,7 @@ impl Gitnetix {
                 let tok = tickets::asana_token(a).await?;
                 match to {
                     Some(to) => tickets::asana_set_status(&tok, id, to).await.map(|_| vec![]),
-                    None => tickets::asana_statuses(&tok, id).await,
+                    None => tickets::asana_statuses(a, &tok, id).await,
                 }
             }
             "linear" => {
@@ -10329,10 +10329,11 @@ impl Gitnetix {
         Ok(())
     }
 
-    pub async fn triage(&self, project_id: &str) -> Result<Vec<Suggestion>> {
+    /// The open release AI would plan each unplanned ticket of `keys` into, or of the whole project when empty.
+    pub async fn triage(&self, project_id: &str, keys: &[String]) -> Result<Vec<Suggestion>> {
         let p = self.store.project(project_id)?;
-        let list = self.tickets(project_id, false, false).await?;
-        let unplanned: Vec<&TicketView> = list.iter().filter(|t| t.release.is_empty() && t.ticket.status != "done").collect();
+        let (list, _) = self.tickets(project_id, false, false).await?;
+        let unplanned: Vec<&TicketView> = list.iter().filter(|t| t.release.is_empty() && t.ticket.status != "done" && (keys.is_empty() || keys.contains(&t.ticket.key))).collect();
         if unplanned.is_empty() {
             return Ok(Vec::new());
         }
@@ -10364,7 +10365,7 @@ impl Gitnetix {
         let versions: Vec<&str> = p.releases.iter().filter(|r| r.shipped_at.is_none()).map(|r| r.version.as_str()).collect();
         v.retain_mut(|s| {
             s.release = s.release.trim_start_matches('v').into();
-            versions.contains(&s.release.as_str())
+            versions.contains(&s.release.as_str()) && unplanned.iter().any(|t| t.ticket.key == s.key)
         });
         Ok(v)
     }
@@ -12108,6 +12109,45 @@ mod tests {
         let again = Instant::now();
         assert!(!k.auto_fetch(&pid, false).await.unwrap());
         assert!(again.elapsed() < std::time::Duration::from_secs(1));
+    }
+
+    #[tokio::test]
+    async fn one_tracker_failing_leaves_the_others_tickets() {
+        use crate::{providers::fake, store::Connection};
+        let issue = |key: &str| serde_json::json!({ "key": key, "fields": { "summary": key, "assignee": { "accountId": "me" } } });
+        let (site, _rx) = fake::serve(move |line, _| match line {
+            "GET /rest/api/3/myself" => (200, serde_json::json!({ "accountId": "me" })),
+            "POST /rest/api/3/search/jql" => (200, serde_json::json!({ "issues": [issue("A-1"), issue("A-2")] })),
+            _ => (200, serde_json::json!([])),
+        })
+        .await;
+        let (down, _rx) = fake::serve(|_, _| (503, serde_json::Value::Null)).await;
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        assert!(std::process::Command::new("git").current_dir(&repo).args(["init", "-q", "-b", "main"]).status().unwrap().success());
+        let k = Gitnetix::open(&tmp.path().join("home")).unwrap();
+        let added = crate::rpc::call(&k, "projects.add", serde_json::json!({ "paths": [repo.to_string_lossy()] })).await.unwrap();
+        let pid = added[0]["id"].as_str().unwrap().to_string();
+        let conn = |id: &str, url: &str| crate::store::JiraConf { id: id.into(), base_url: url.into(), ..Default::default() };
+        let set = |jira: Vec<crate::store::JiraConf>| {
+            for j in &jira {
+                crate::secrets::set(&j.secret(), "token").unwrap();
+            }
+            k.store.write(|c| Ok(c.integrations.jira = jira)).unwrap();
+        };
+        let list = || crate::rpc::call(&k, "tickets.list", serde_json::json!({ "projectId": pid, "mine": true }));
+
+        // The same site connected twice, and one that is down.
+        set(vec![conn("t1", &site), conn("t2", &site), conn("t3", &down)]);
+        let v = list().await.unwrap();
+        assert_eq!(v["tickets"].as_array().unwrap().iter().map(|t| t["key"].as_str().unwrap()).collect::<Vec<_>>(), ["A-1", "A-2"]);
+        assert!(v["errors"].as_array().unwrap().len() == 1 && v["errors"][0]["message"].as_str().unwrap().contains("503"), "{}", v["errors"]);
+        // Named, as the tickets it gave before stay on screen.
+        assert_eq!(v["errors"][0]["conn"], "t3");
+        // Nothing came at all: the error itself, not an empty list.
+        set(vec![conn("t3", &down)]);
+        assert!(list().await.unwrap_err().to_string().contains("503"));
     }
 
     #[tokio::test]

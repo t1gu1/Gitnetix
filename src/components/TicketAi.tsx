@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
-import { useAction } from "../api/hooks";
+import { editedTicket, useAction } from "../api/hooks";
 import { rpc } from "../api/transport";
 import type { CriteriaCheck, Ticket, TicketRewrite } from "../api/types";
 import { t, tn, tx } from "../i18n";
@@ -28,7 +28,7 @@ function Waiting({ text }: { text: string }) {
 }
 
 /** AI's update of ticket `t` from the work on its branch, to review and edit before it goes to the tracker. */
-export function UpdateTicket({ t: tk, projectId, tracker, wip, onClose, onSaved }: Props & { onSaved: (title: string) => void }) {
+export function UpdateTicket({ t: tk, projectId, tracker, wip, onClose }: Props) {
   const ask = { projectId, key: tk.key, branch: tk.branch, branchProject: tk.branchProject };
   const q = useQuery({ queryKey: ["ticketRefine", ask], queryFn: () => rpc<TicketRewrite>("tickets.refine", ask), ...once });
   const draft = q.data;
@@ -37,7 +37,10 @@ export function UpdateTicket({ t: tk, projectId, tracker, wip, onClose, onSaved 
   const cur = draft && (edit?.at === q.dataUpdatedAt ? edit : { at: q.dataUpdatedAt, title: draft.title, body: draft.body });
   const set = (v: Partial<{ title: string; body: string }>) => cur && setEdit({ ...cur, ...v });
   const [view, setView] = useState<"changes" | "write" | "preview">("changes");
-  const save = useAction<unknown, { projectId: string; key: string; title: string; body: string; oldTitle: string; oldBody: string }>("tickets.setText", { success: t("Saved in {tracker}", { tracker }) });
+  const save = useAction<unknown, { projectId: string; key: string; title: string; body: string; oldTitle: string; oldBody: string }>("tickets.setText", {
+    success: t("Saved in {tracker}", { tracker }),
+    patch: (qc, v) => editedTicket(qc, projectId, tk, (x) => ({ ...x, title: v.title })),
+  });
   const same = !!cur && !!draft && cur.title.trim() === draft.oldTitle.trim() && cur.body.trim() === draft.oldBody.trim();
   const busy = q.isFetching || save.isPending;
   const submit = () =>
@@ -45,12 +48,7 @@ export function UpdateTicket({ t: tk, projectId, tracker, wip, onClose, onSaved 
     draft &&
     save.mutate(
       { projectId, key: tk.key, title: cur.title, body: cur.body, oldTitle: draft.oldTitle, oldBody: draft.oldBody },
-      {
-        onSuccess: () => {
-          onSaved(cur.title);
-          onClose();
-        },
-      },
+      { onSuccess: onClose },
     );
   const close = () => !save.isPending && onClose();
   return (
@@ -58,6 +56,7 @@ export function UpdateTicket({ t: tk, projectId, tracker, wip, onClose, onSaved 
       title={t("Update {key}", { key: tk.key })}
       sub={tx("AI brings it up to date with the work on {branch}. Check it before it goes to {tracker}", { branch: <span className="mono">{tk.branch}</span>, tracker })}
       width={720}
+      focusSelf
       onClose={close}
       // An answer or edits would be lost: Escape and a click outside leave it open, the close button still closes.
       onDismiss={draft ? () => {} : close}
@@ -137,6 +136,7 @@ export function CheckCriteria({ t: tk, projectId, wip, onClose }: Props) {
       title={t("Acceptance criteria")}
       sub={tx("AI reads {key} and the changes on {branch}. A quick read: nothing runs", { key: tk.key, branch: <span className="mono">{tk.branch}</span> })}
       width={640}
+      focusSelf
       onClose={onClose}
       hint={wip ? wipHint() : undefined}
       footer={

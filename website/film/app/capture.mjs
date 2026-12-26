@@ -234,6 +234,9 @@ try {
         page(async (p) => {
           await p.getByText(t("Pull requests"), { exact: true }).first().click();
           await p.waitForTimeout(1800);
+          await save(p, "pr-ready"); // the first one is ready to merge
+          await p.locator(".pr-row", { hasText: "#48" }).click();
+          await p.waitForTimeout(900);
           await save(p, "pr");
         }),
         page(async (p) => {
@@ -347,10 +350,12 @@ try {
         page(async (p) => {
           await p.getByText(t("Pull requests"), { exact: true }).first().click();
           await p.waitForTimeout(1500);
-          await p
-            .getByRole("button", { name: t("Draft reply") })
-            .first()
-            .click();
+          await p.locator(".pr-row", { hasText: "#48" }).click();
+          await p.locator(".tk-reply-open").click();
+          await p.locator(".tk-thread").evaluate((e) => e.scrollIntoView({ block: "center" }));
+          await p.waitForTimeout(400);
+          await save(p, "pr-reply-0");
+          await p.getByRole("button", { name: t("Draft reply") }).click();
           await p.waitForTimeout(800);
           await save(p, "pr-reply");
         }),

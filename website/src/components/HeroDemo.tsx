@@ -11,7 +11,7 @@ import { num, t, tn, tx, when } from '../lib/t';
 import Analytics from './demo/Analytics';
 import { AgentInput, AgentLog, AgentPicker, FinishCard, ME, TRY, keyOf, pathOf, shown, useAgents, type Ai, type Pick } from './demo/agents';
 import { CARD_ROOM, MapLayer, MapLegendBox, PREFS, TeamWords, layoutMap, lineageOf, onMap, type AgentInfo, type MapHandlers, type MapPrefs, type Shipped } from './demo/BranchMap';
-import PullRequests, { openPrOf } from './demo/PullRequests';
+import PullRequests, { prDotOf, usePrs } from './demo/PullRequests';
 import ReleaseNotes from './demo/ReleaseNotes';
 import Submodules from './demo/Submodules';
 import Tickets from './demo/Tickets';
@@ -574,6 +574,8 @@ export default function HeroDemo({ phone }: { phone?: boolean }) {
     if (p !== 'worktrees') setPage(p);
     setSeen((s) => (s.includes(p) ? s : [...s, p]));
   };
+  const prs = usePrs();
+  const prOf = (n: string) => prDotOf(prs.items, n);
   const openPr = (n: number) => (setPrPick({ n }), go('prs'));
   const openTicket = (key: string) => (setTkPick({ key }), go('tickets'));
 
@@ -917,6 +919,11 @@ export default function HeroDemo({ phone }: { phone?: boolean }) {
     wtPick,
     openPr,
     prPick,
+    prs,
+    newPr: (from, to) => {
+      const n = prs.open(bs[from], to, () => flash(t("Opened #{number}", { number: n })));
+      openPr(n);
+    },
     openTicket,
     tkPick,
     branches: bs,
@@ -1063,7 +1070,7 @@ export default function HeroDemo({ phone }: { phone?: boolean }) {
     const name = c.role === 'release' ? `${labelOf(c.name)} · ${c.name}` : kind ? c.name.slice(kind.length + 1) : c.name;
     // With no uncommitted work, the files under the card wait for this button (filesButton in Workspace.tsx).
     const filesShown = mapFiles === c.name;
-    const pr = openPrOf(c.name);
+    const pr = prOf(c.name);
     return (
       <aside className="map-card" aria-label={t("Selected branch {branch}", { branch: c.name })} data-folded={folded || undefined}>
         <div className="map-card-head">
@@ -1530,7 +1537,7 @@ export default function HeroDemo({ phone }: { phone?: boolean }) {
                   {/* Room on the right for the card too, so a tile can be scrolled out from under it. */}
                   <div className="map-size" style={{ width: layout.W * zoom + (phone ? 0 : CARD_ROOM), height: layout.H * zoom, minWidth: '100%', minHeight: '100%' }}>
                     <div className="map-layer" style={{ width: layout.W, height: layout.H, transform: zoom === 1 ? undefined : `scale(${zoom})` }}>
-                      <MapLayer layout={layout} head={head} shown={shownSel} toggles={toggles} q={q} hit={hit} agentOf={agentOf} prOf={openPrOf} logOf={logOf} labelOf={labelOf} on={handlers} />
+                      <MapLayer layout={layout} head={head} shown={shownSel} toggles={toggles} q={q} hit={hit} agentOf={agentOf} prOf={prOf} logOf={logOf} labelOf={labelOf} on={handlers} />
                     </div>
                   </div>
                 </div>

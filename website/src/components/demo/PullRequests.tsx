@@ -1,15 +1,19 @@
 import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Icon } from '../../../../src/components/Icon';
+import { WorkLine, type LineStop } from '../../../../src/components/WorkLine';
 import { plural } from '../../../../src/lib/format';
-import { prTone } from '../../../../src/lib/prStatus';
-import { list as names, locale, num, t, tn, tx, when } from '../../lib/t';
-import { Avatar, Busy, Choice, Empty, EmptyState, Markdown, Menu, Modal, PageHead, Seg, useDemo, useLater, useMenu, type MenuItem } from './ui';
+import { usePick } from '../../../../src/lib/pick';
+import { mergeNext, openPrOf, PR_GROUPS, prColor, prGroup, prGroupLabel, prRing, prStep, prTone, prWords } from '../../../../src/lib/prStatus';
+import { locale, t, tn, tx, when } from '../../lib/t';
+import type { Branch } from '../HeroDemo';
+import { titleOfTicket } from './Tickets';
+import { Avatar, Busy, Choice, EmptyState, Markdown, Modal, PageHead, Seg, useDemo, useLater, WriteBox } from './ui';
 
 /** src/screens/PullRequests.tsx on a made-up GitHub repo: merge, close, review, comment, react, resolve; checks finish as you watch. */
 
-type Tab = 'open' | 'review' | 'closed';
 type View = 'conversation' | 'files';
-type Who = 'mine' | 'others' | 'all';
+type Who = 'mine' | 'review' | 'all';
+type Shown = 'open' | 'closed';
 type Vote = 'approve' | 'changes' | 'comment' | 'pending';
 type Check = { name: string; status: 'pass' | 'fail' | 'run' | 'wait' };
 type Reaction = { content: string; count: number; mine: boolean };
@@ -17,13 +21,12 @@ type Comment = { id: string; author: string; body: string; ago: string; reaction
 type Thread = { id: string; path?: string; line?: number; snippet?: string[]; comments: Comment[]; resolvable: boolean; resolved: boolean; review?: Exclude<Vote, 'pending'> };
 /** A changed file and its one hunk: lines starting with ' ', '+' or '-', the first new one numbered `start`. */
 type PrFile = { path: string; s: 'A' | 'M' | 'D'; start: number; lines: string[] };
-type Pr = { number: number; title: string; body: string; author: string; mine?: boolean; review?: boolean; state: 'open' | 'draft' | 'merged' | 'closed'; head: string; base: string; ago: string; conflict?: boolean; checks: Check[]; reviewers: { login: string; vote: Vote }[]; threads: Thread[]; files: PrFile[] };
+export type Pr = { number: number; title: string; body: string; author: string; mine?: boolean; review?: boolean; state: 'open' | 'draft' | 'merged' | 'closed'; head: string; base: string; ago: string; conflict?: boolean; checks: Check[]; reviewers: { login: string; vote: Vote }[]; threads: Thread[]; files: PrFile[] };
+type Update = (f: (p: Pr) => Pr) => void;
 
 const LOGIN = 'grace-hopper';
 const HOST = 'GitHub';
 const REPO = 'acme/acme-web';
-const GROUPS: Pr['state'][] = ['open', 'draft', 'merged', 'closed'];
-const groupLabel = (s: Pr['state']) => ({ open: t("prs|Open"), draft: t("prs|Draft"), merged: t("prs|Merged"), closed: t("prs|Closed") })[s];
 const emojis = (): [string, string, string][] => [
   ['THUMBS_UP', '👍', t("Thumbs up")],
   ['THUMBS_DOWN', '👎', t("Thumbs down")],
@@ -32,7 +35,7 @@ const emojis = (): [string, string, string][] => [
   ['HEART', '❤️', t("Heart")],
   ['ROCKET', '🚀', t("Rocket")],
 ];
-const emojiOf = (content: string) => emojis().find((e) => e[0] === content)?.[1];
+const emojiOf = (content: string) => emojis().find((e) => e[0] === content)?.[1] ?? '';
 const pass = (...names: string[]): Check[] => names.map((name) => ({ name, status: 'pass' }));
 const say = (id: string, author: string, body: string, ago: string, reactions: Reaction[] = []): Comment => ({ id, author, body, ago, reactions });
 const file = (path: string, start: number, lines: string[], s: PrFile['s'] = 'M'): PrFile => ({ path, s, start, lines });
@@ -111,21 +114,64 @@ const HUNKS: Record<string, PrFile> = Object.fromEntries([
   file('src/styles/app.css', 2310, [' .tree-path {', '+  stroke-dasharray: 2 4;', '+  animation: path-run 1.6s linear infinite;', ' }']),
 ].map((f) => [f.path, f]));
 
-/** Branch `head`'s open pull request and its status dot, as openPrOf and prTone give them to the app's map. The demo's
- *  checks, reviewers and threads have the app's shape, so prTone reads them as they are.
- *  shortcut: reads the seed list, not the page's state, so a PR merged or closed on the page keeps its dot on the map; lift the PR state into HeroDemo if that matters. */
-export function openPrOf(head: string) {
-  const p = seed().find((x) => x.head === head && (x.state === 'open' || x.state === 'draft'));
+/** Where `p` stands and the words for it, by the app's own rules: the demo's have the shape of its list and of its details. */
+export const stepOf = (p: Pr) => prStep(p as never, p as never);
+export const wordsOf = (p: Pr) => prWords(p as never, stepOf(p), p as never);
+/** Branch `head`'s open pull request. */
+export const openOf = (items: Pr[], head: string) => openPrOf(items as never, head) as unknown as Pr | undefined;
+/** It and its status dot, for the branch map. */
+export function prDotOf(items: Pr[], head: string) {
+  const p = openOf(items, head);
   return p && { number: p.number, tone: prTone(p as never, p as never) };
 }
 
-const inTab = (p: Pr, t: Tab, who: Who) =>
-  t === 'review'
-    ? !!p.review && p.state !== 'merged' && p.state !== 'closed'
-    : (who === 'all' || !!p.mine === (who === 'mine')) && (t === 'closed' ? p.state === 'merged' || p.state === 'closed' : p.state === 'open' || p.state === 'draft');
+const isOpen = (p: Pr) => p.state === 'open' || p.state === 'draft';
+const asksMe = (p: Pr) => p.state === 'open' && !!p.review;
+const listed = (p: Pr, who: Who, shown: Shown) => (who === 'review' ? !!p.review && isOpen(p) : (who === 'all' || !!p.mine) && isOpen(p) === (shown === 'open'));
 const pending = (p: Pr) => p.checks.some((c) => c.status === 'run' || c.status === 'wait');
+const left = (p: Pr) => p.threads.filter((x) => x.resolvable && !x.resolved);
 /** A title from the branch name: feat/tree-keys → Tree keys. */
 const titleOf = (branch: string) => branch.replace(/^\w+\//, '').replace(/[-_]/g, ' ').replace(/^./, (c) => c.toUpperCase());
+
+/** The demo's pull requests. HeroDemo holds them: the map's dots and a ticket's line follow what happens on their page. */
+export function usePrs() {
+  const later = useLater();
+  const [items, setItems] = useState(seed);
+  const [opening, setOpening] = useState<{ number: number; from: string; to: string }>();
+  return {
+    items,
+    /** The one being opened, a row of the list until its host has it. */
+    opening,
+    update: (n: number, f: (p: Pr) => Pr) => setItems((ps) => ps.map((p) => (p.number === n ? f(p) : p))),
+    /** CI moves on: running checks pass, waiting ones start. */
+    tick: () => setItems((ps) => (ps.some(pending) ? ps.map((p) => ({ ...p, checks: p.checks.map((c) => ({ ...c, status: c.status === 'run' ? 'pass' : c.status === 'wait' ? 'run' : c.status })) })) : ps)),
+    /** Opens one from `b` into `to`, and says its number. `done` hears once its host has it. */
+    open: (b: Branch, to: string, done: () => void) => {
+      const number = Math.max(...items.map((p) => p.number)) + 1;
+      const ours = b.name === 'feat/branch-tree';
+      setOpening({ number, from: b.name, to });
+      later(1500, () => {
+        setItems((ps) => [
+          {
+            number, author: LOGIN, mine: true, state: 'open', head: b.name, base: to, ago: 'just now', reviewers: [], threads: [],
+            title: ours ? 'Animate the path to the checked-out branch' : titleOf(b.name),
+            body: ours
+              ? t("A light runs along the branch path, from `main` to the branch you have checked out.\n\n- Restarts when you switch branch\n- Stays still when the system asks for reduced motion\n\nCloses WEB-212")
+              : tn(b.ahead, "{title}, as described in its commits.\n\n- {n} commit on top of {base}", "{title}, as described in its commits.\n\n- {n} commits on top of {base}", { title: titleOf(b.name), base: to }),
+            checks: [{ name: 'lint', status: 'run' }, { name: 'typecheck', status: 'wait' }, { name: 'test (ubuntu-latest)', status: 'wait' }],
+            files: b.files.map((f) => (ours && HUNKS[f.path]) || file(f.path, 1, [` // ${f.path.slice(f.path.lastIndexOf('/') + 1)}`, `+// ${plural(f.add, 'line')} added on ${b.name}`], f.s === 'A' ? 'A' : f.s === 'D' ? 'D' : 'M')),
+          },
+          ...ps,
+        ]);
+        setOpening(undefined);
+        done();
+      });
+      return number;
+    },
+  };
+}
+export type Prs = ReturnType<typeof usePrs>;
+
 /** What "Rewrite with AI" makes of a description: the Standard PR template's sections. */
 function rewrite(body: string) {
   const lines = body.split('\n').filter((l) => l.trim());
@@ -144,150 +190,191 @@ const branchOptions = (branches: Record<string, { name: string; merged?: boolean
   Object.values(branches).filter((b) => b.name !== not && !b.merged).map((b) => ({ value: b.name, label: b.name }));
 
 export default function PullRequests() {
-  const { flash, sel: branch, branches, prPick } = useDemo();
+  const { flash, sel: branch, branches, prPick, prs, newPr } = useDemo();
   const later = useLater();
-  const [prs, setPrs] = useState(seed);
-  const [tab, setTab] = useState<Tab>('open');
   const [who, setWho] = useState<Who>('mine');
+  const [state, setState] = useState<Shown>('open');
+  const [group, setGroup] = useState<'status' | 'person'>('status');
   const [search, setSearch] = useState('');
-  const [sel, setSel] = useState<number>();
   // On the phone: the list, or the picked pull request in its place.
-  const [pane, setPane] = useState<'list' | 'detail'>('list');
+  const [pane, setPane] = useState<'list' | 'detail'>(prPick ? 'detail' : 'list');
   const [asking, setAsking] = useState(false);
-  const [creating, setCreating] = useState(false);
   const [syncing, setSyncing] = useState(false);
-  // A PR picked on the branch map: open it, whoever's it is.
   useEffect(() => {
-    if (!prPick) return;
-    setTab('open');
-    setWho('all');
-    setSearch('');
-    setSel(prPick.n);
-    setPane('detail');
-  }, [prPick]);
-  const term = search.trim().toLowerCase();
-  const items = prs.filter((p) => !term || `#${p.number} ${p.title} ${p.head} ${p.author}`.toLowerCase().includes(term));
-  const list = items.filter((p) => inTab(p, tab, who));
-  const current = prs.find((p) => p.number === (sel ?? list[0]?.number));
-  const update = (n: number) => (f: (p: Pr) => Pr) => setPrs((ps) => ps.map((p) => (p.number === n ? f(p) : p)));
-  // CI moves on as you watch: running checks pass, waiting ones start.
-  useEffect(() => {
-    const t = setInterval(() => setPrs((ps) => (ps.some(pending) ? ps.map((p) => ({ ...p, checks: p.checks.map((c) => ({ ...c, status: c.status === 'run' ? 'pass' : c.status === 'wait' ? 'run' : c.status })) })) : ps)), 5000);
-    return () => clearInterval(t);
+    const id = setInterval(prs.tick, 5000);
+    return () => clearInterval(id);
   }, []);
-  const opened = (n: number) => {
-    setSel(n);
+  const { items: all, opening } = prs;
+  const term = search.trim().toLowerCase();
+  const items = all.filter((p) => !term || `#${p.number} ${p.title} ${p.head} ${p.author}`.toLowerCase().includes(term));
+  const list = items.filter((p) => listed(p, who, state));
+  const groupOf = (p: Pr) => prGroup(p as never, stepOf(p));
+  const by = who === 'mine' ? 'status' : group;
+  const people = [...new Set(list.map((p) => p.author))].sort((a, b) => a.localeCompare(b));
+  const rows = by === 'person' ? [...list].sort((a, b) => PR_GROUPS.indexOf(groupOf(a)) - PR_GROUPS.indexOf(groupOf(b))) : list;
+  const grouped = (by === 'person' ? people.map((n) => ({ id: n, label: n })) : PR_GROUPS.map((g) => ({ id: g as string, label: prGroupLabel(g) })))
+    .map((g) => {
+      const items = rows.filter((p) => (by === 'person' ? p.author : groupOf(p)) === g.id);
+      const subs = who === 'mine' || by === 'person' ? [{ who: '', items }] : people.map((n) => ({ who: n, items: items.filter((p) => p.author === n) })).filter((s) => s.items.length);
+      return { ...g, items, subs };
+    })
+    .filter((g) => g.items.length);
+  const first = grouped[0]?.subs[0]?.items[0]?.number;
+  const at = usePick({ key: `${who}/${state}`, first: first ? String(first) : undefined, listed: (n) => list.some((p) => p.number === +n), there: (n) => all.some((p) => p.number === +n) }, prPick && String(prPick.n));
+  const current = all.find((p) => p.number === Number(at.id));
+  const open = (n: number) => {
+    at.pick(String(n));
     setPane('detail');
   };
-  const create = (from: string, to: string) => {
-    setAsking(false);
-    setCreating(true);
-    later(1500, () => {
-      const number = Math.max(...prs.map((p) => p.number)) + 1;
-      const b = branches[from];
-      const ours = from === 'feat/branch-tree';
-      setPrs((ps) => [
-        {
-          number, author: LOGIN, mine: true, state: 'open', head: from, base: to, ago: 'just now', reviewers: [], threads: [],
-          title: ours ? 'Animate the path to the checked-out branch' : titleOf(from),
-          body: ours
-            ? t("A light runs along the branch path, from `main` to the branch you have checked out.\n\n- Restarts when you switch branch\n- Stays still when the system asks for reduced motion\n\nCloses WEB-212")
-            : tn(b?.ahead ?? 1, "{title}, as described in its commits.\n\n- {n} commit on top of {base}", "{title}, as described in its commits.\n\n- {n} commits on top of {base}", { title: titleOf(from), base: to }),
-          checks: [{ name: 'lint', status: 'run' }, { name: 'typecheck', status: 'wait' }, { name: 'test (ubuntu-latest)', status: 'wait' }],
-          files: (b?.files ?? []).map((f) => (ours && HUNKS[f.path]) || file(f.path, 1, [` // ${f.path.slice(f.path.lastIndexOf('/') + 1)}`, `+// ${plural(f.add, 'line')} added on ${from}`], f.s === 'A' ? 'A' : f.s === 'D' ? 'D' : 'M')),
-        },
-        ...ps,
-      ]);
-      setCreating(false);
-      setTab('open');
-      setWho('mine');
-      opened(number);
-      flash(t("Opened #{number}", { number }));
-    });
-  };
+  // One picked on the branch map or from a ticket, or just asked for here.
+  useEffect(() => {
+    if (prPick) open(prPick.n);
+  }, [prPick]);
+  const routes = new Set(list.map((p) => p.base)).size > 1;
+  const work = branches[branch]?.role === 'branch' && branches[branch].ahead > 0 && !openOf(all, branch);
 
   return (
     <>
-      <PageHead title={t("Pull requests")} sub={`acme-web · ${HOST} ${REPO}`} onBack={pane === 'detail' ? () => setPane('list') : undefined} />
+      <PageHead
+        title={t("Pull requests")}
+        sub={`acme-web · ${HOST} ${REPO}`}
+        onBack={pane === 'detail' ? () => setPane('list') : undefined}
+        right={
+          pane === 'list' && (
+            <button className="btn btn-ghost btn-icon" aria-label={t("New pull request")} aria-disabled={!!opening || undefined} onClick={() => !opening && setAsking(true)}>
+              <Busy on={!!opening}><Icon name="plus" size={16} /></Busy>
+            </button>
+          )
+        }
+      />
       {/* The branch map's toolbar: the title, the filters, then search, sync and the new pull request. On a phone the detail pane goes without it. */}
       <div className="map-bar pr-bar" data-detail={pane === 'detail' || undefined}>
         <h2 className="map-title hide-narrow">{t("Pull requests")}</h2>
-        <span className="pr-where mono ellipsis hide-narrow">{HOST} · {REPO}</span>
-        <Seg
-          label={t("Filter")}
-          value={tab}
-          onChange={(t) => { setTab(t); setSel(undefined); }}
-          options={(['open', 'review', 'closed'] as Tab[]).map((v) => [v, <>{v === 'open' ? t("prs|Open") : v === 'review' ? t("To review") : t("prs|Closed")} <span className="faint">{num(items.filter((p) => inTab(p, v, who)).length)}</span></>])}
+        <span className="pr-where pr-repo-name mono hide-narrow"><span className="ellipsis">{HOST}</span> <span className="ellipsis">· {REPO}</span></span>
+        <Seg<Who>
+          label={t("Whose pull requests")}
+          value={who}
+          onChange={setWho}
+          options={(['mine', 'review', 'all'] as Who[]).map((w) => [w, <>{w === 'mine' ? t("prs|Mine") : w === 'review' ? t("To review") : t("prs|Everyone")} <span className="faint">{items.filter((p) => listed(p, w, state)).length}</span></>])}
         />
-        {tab !== 'review' && <Seg label={t("Author")} value={who} onChange={(w) => { setWho(w); setSel(undefined); }} options={[['mine', t("Mine")], ['others', t("Others")], ['all', t("prs|All")]]} />}
-        <span className="grow" />
-        <div className="pr-search">
-          <Icon name="search" size={13} className="faint" />
-          <label htmlFor="pr-q" className="sr-only">{t("Search pull requests")}</label>
-          <input id="pr-q" className="input" placeholder={t("Search by number, title, branch or author")} value={search} onChange={(e) => setSearch(e.target.value)} />
-        </div>
-        <button className="btn btn-sm btn-icon" aria-label={t("Sync now")} title={t("Sync now")} onClick={() => { setSyncing(true); later(700, () => { setSyncing(false); flash(t("Synced with {host}", { host: HOST })); }); }}>
-          <Busy on={syncing}><Icon name="refresh" size={14} /></Busy>
-        </button>
-        <button className="btn btn-sm btn-primary pr-new-btn" aria-disabled={creating || undefined} title={creating ? undefined : t("Pick its branches; AI writes its title and description")} onClick={() => !creating && setAsking(true)}>
-          <Busy on={creating}><Icon name="sparkle" size={13} /></Busy>
-          <span>{creating ? t("Opening pull request…") : t("New pull request")}</span>
-          {!creating && <span className="pr-new-from mono ellipsis">{branch}</span>}
-        </button>
-      </div>
-      {asking && <NewPrModal start={branch} prs={prs} onClose={() => setAsking(false)} onShow={(n) => { setAsking(false); setTab('open'); opened(n); }} onCreate={create} />}
-      <div className="body split">
-        <section aria-label={t("Pull request list")} className="master" style={{ '--master-w': '380px' } as CSSProperties} data-pane data-active={pane === 'list'}>
-          <div className="scroll pr-list">
-            {list.length === 0 && <Empty>{term ? t("No pull requests match this search.") : t("Nothing here.")}</Empty>}
-            {GROUPS.map((s) => ({ s, items: list.filter((p) => p.state === s) }))
-              .filter((g) => g.items.length)
-              .map(({ s, items }) => (
-                <div key={s}>
-                  <div className="group-head">
-                    <span>{groupLabel(s)}</span>
-                    <span className="mono">{items.length}</span>
-                  </div>
-                  <div className="col" style={{ gap: 2 }}>
-                    {items.map((p) => <PrRow key={p.number} p={p} active={p.number === current?.number} onPick={() => opened(p.number)} />)}
-                  </div>
-                </div>
-              ))}
+        {who !== 'review' && <Seg<Shown> label={t("State")} value={state} onChange={setState} options={[['open', t("prs|Open")], ['closed', t("prs|Closed")]]} />}
+        {who !== 'mine' && (
+          <Choice className="select menu-select tk-group" label={t("Group by")} value={by} onChange={(v) => setGroup(v as typeof group)} options={[{ value: 'status', label: t("By status") }, { value: 'person', label: t("By person") }]} />
+        )}
+        <div className="bar-end">
+          <div className="pr-search">
+            <Icon name="search" size={13} className="faint" />
+            <label htmlFor="pr-q" className="sr-only">{t("Search pull requests")}</label>
+            <input id="pr-q" className="input" placeholder={t("Number, title, branch or author")} value={search} onChange={(e) => setSearch(e.target.value)} />
           </div>
-          <div className="pr-legend" aria-hidden="true">
-            <span className="label">{t("Legend")}</span>
-            <span className="pr-legend-keys">
-              {(tab === 'closed' ? (['merged', 'closed'] as const) : (['open', 'draft'] as const)).map((s) => (
-                <span key={s}><span className="pr-ring" data-state={s} />{groupLabel(s)}</span>
-              ))}
-            </span>
+          <button className="btn btn-sm btn-icon" aria-label={t("Sync now")} title={t("Sync now")} onClick={() => { setSyncing(true); later(700, () => { setSyncing(false); flash(t("Synced with {host}", { host: HOST })); }); }}>
+            <Busy on={syncing}><Icon name="refresh" size={14} /></Busy>
+          </button>
+          <button className="btn btn-sm pr-new-btn hide-narrow" aria-label={t("New pull request")} aria-disabled={!!opening || undefined} title={opening ? undefined : t("Pick its branches; AI writes its title and description")} onClick={() => !opening && setAsking(true)}>
+            <Busy on={!!opening}><Icon name="plus" size={12} /></Busy>
+            <span>{opening ? t("Opening pull request…") : t("New pull request")}</span>
+            {!opening && work && <span className="pr-new-from mono ellipsis">{branch}</span>}
+          </button>
+        </div>
+      </div>
+      {asking && <NewPrModal start={branch} prs={all} onClose={() => setAsking(false)} onShow={(n) => { setAsking(false); open(n); }} onCreate={(from, to) => { setAsking(false); newPr(from, to); }} />}
+      <div className="body split">
+        <section aria-label={t("Pull request list")} className="master" style={{ '--master-w': '400px' } as CSSProperties} data-pane data-active={pane === 'list'}>
+          <div className="scroll pr-list">
+            {opening && (
+              <div>
+                <div className="group-head">
+                  <span>{t("pr|Opening")}</span>
+                  <span className="mono">1</span>
+                </div>
+                <button className="item-btn pr-row" aria-pressed={at.id === String(opening.number)} onClick={() => open(opening.number)}>
+                  <span className="spinner" aria-hidden="true" />
+                  <span className="pr-row-line"><span className="pr-row-title">{t("Opening pull request…")}</span></span>
+                  <span className="pr-row-line"><span className="mono pr-row-meta"><span className="ellipsis">{opening.from}<Into base={opening.to} /></span></span></span>
+                </button>
+              </div>
+            )}
+            {!list.length && !opening && (
+              <div className="tk-none">
+                <strong>{term ? t("No pull requests match “{search}”.", { search: search.trim() }) : nothing(who, state)}</strong>
+                <div className="row wrap">
+                  {term && <button className="btn btn-sm" onClick={() => setSearch('')}>{t("Clear search")}</button>}
+                  {who !== 'all' && items.some((p) => listed(p, 'all', state)) && <button className="btn btn-sm" onClick={() => setWho('all')}>{t("Show everyone's pull requests")}</button>}
+                </div>
+              </div>
+            )}
+            {grouped.map((g) => (
+              <div key={g.id}>
+                <div className="group-head" data-who={by === 'person' || undefined}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    {by === 'person' && <Avatar name={g.id} size={18} decorative />}
+                    {g.label}
+                  </span>
+                  <span className="mono">{g.items.length}</span>
+                </div>
+                {g.subs.map((s) => (
+                  <Fragment key={s.who}>
+                    {s.who && (
+                      <div className="pr-who-head">
+                        <Avatar name={s.who} size={18} decorative />
+                        <span className="ellipsis">{s.who}</span>
+                        <span className="mono">{s.items.length}</span>
+                      </div>
+                    )}
+                    {s.items.map((p) => <PrRow key={p.number} p={p} who={who} grouped={by === 'status'} route={routes} active={p.number === current?.number} onPick={() => open(p.number)} />)}
+                  </Fragment>
+                ))}
+              </div>
+            ))}
           </div>
         </section>
-        <main className="detail" data-pane data-active={pane === 'detail'}>
-          {current ? <Detail key={current.number} p={current} set={update(current.number)} /> : <EmptyState icon="pr" title={t("No pull request selected")}>{t("Pick one from the list to read its description, checks and reviews.")}</EmptyState>}
+        <main className="detail tk-detail" data-pane data-active={pane === 'detail'}>
+          {opening && at.id === String(opening.number) ? (
+            <EmptyState busy icon="pr" title={t("Opening pull request")}>
+              <span className="mono">{opening.from} → {opening.to}</span>
+              <br />
+              {t("Gitnetix pushes the branch, then AI writes the title and description from its commits. It shows here once {host} has it.", { host: HOST })}
+            </EmptyState>
+          ) : (
+            current && <Detail key={current.number} p={current} set={(f) => prs.update(current.number, f)} later={later} />
+          )}
         </main>
       </div>
     </>
   );
 }
 
-/** A row of the list: its state as a station ring, the title, then number, author and branch (and its base, when it is not main). */
-function PrRow({ p, active, onPick }: { p: Pr; active: boolean; onPick: () => void }) {
+/** What the list says with nothing in it, before any search. */
+const nothing = (who: Who, state: Shown) =>
+  who === 'review'
+    ? t("No review is waiting for you.")
+    : who === 'mine'
+      ? state === 'open' ? t("You have no open pull requests.") : t("You have no closed pull requests.")
+      : state === 'open' ? t("No open pull requests.") : t("No closed pull requests.");
+
+/** The branch a pull request goes to, after the one it comes from. */
+const Into = ({ base }: { base: string }) => <> <span className="pr-arrow">→</span> {base}</>;
+
+/** A row of the list: where it stands as a ring, its title and age, then its number and branch (with `route`, the one it goes to) and
+ *  what it waits for, left out when the filter or the group's heading (`grouped` by status) says it already. */
+function PrRow({ p, who, grouped, route, active, onPick }: { p: Pr; who: Who; grouped: boolean; route: boolean; active: boolean; onPick: () => void }) {
+  const step = stepOf(p);
+  const ask = who !== 'review' && asksMe(p);
+  const quiet = !ask && ((who === 'review' && step === 'review') || (grouped && (step === 'ready' || step === 'draft' || step === 'merged' || step === 'closed')));
   return (
     <button className="item-btn pr-row" aria-pressed={active} onClick={onPick}>
-      <span className="pr-ring" data-state={p.state} />
-      <span className="pr-row-text">
+      <span className="tk-ring" data-status={prRing(step)} title={wordsOf(p)} aria-hidden="true" />
+      <span className="pr-row-line">
         <span className="pr-row-title">{p.title}</span>
-        <span className="pr-row-meta">
-          <span className="mono">#{p.number}</span>
-          <span>{p.mine ? t("You") : p.author}</span>
-          <span className="mono pr-row-route">
-            {p.head}
-            {p.base !== 'main' && <> <span className="pr-arrow">→</span> {p.base}</>}
-          </span>
-        </span>
+        <span className="pr-row-age">{when(p.ago)}</span>
       </span>
-      <span className="pr-row-age">{when(p.ago)}</span>
+      <span className="pr-row-line">
+        <span className="mono pr-row-meta">
+          <span>#{p.number}</span>
+          <span className="ellipsis">{p.head}{route && <Into base={p.base} />}</span>
+        </span>
+        <span className={quiet ? 'sr-only' : `pr-row-say ${ask ? 'c-current' : (prColor(step) ?? '')}`}>{ask ? t("Waits for your review") : wordsOf(p)}</span>
+      </span>
     </button>
   );
 }
@@ -302,7 +389,7 @@ function NewPrModal({ start, prs, onClose, onShow, onCreate }: { start: string; 
   const b = branches[from];
   const to = picked ?? b?.base ?? 'main';
   const self = to === from;
-  const already = prs.find((p) => p.head === from && (p.state === 'open' || p.state === 'draft'));
+  const already = openOf(prs, from);
   const list = b ? logOf(b).slice(0, b.ahead).map((c): [string, string, string] => [c.sha, c.subject, c.when]) : [];
   const blocked = self
     ? t("{branch} can't merge into itself: pick another branch to merge into.", { branch: from })
@@ -365,286 +452,276 @@ function NewPrModal({ start, prs, onClose, onShow, onCreate }: { start: string; 
   );
 }
 
-function Detail({ p, set }: { p: Pr; set: (f: (p: Pr) => Pr) => void }) {
-  const { flash, openBranch } = useDemo();
-  const later = useLater();
-  const [editing, setEditing] = useState(false);
-  const [title, setTitle] = useState('');
-  const [body, setBody] = useState('');
-  const [reviewOpen, setReviewOpen] = useState(false);
+/** The pull request as a page, laid out like a ticket's: what it is, where it stands and what comes next, then its conversation with
+ *  its way to its base beside it, or its files. */
+function Detail({ p, set, later }: { p: Pr; set: Update; later: ReturnType<typeof useLater> }) {
+  const { flash, openBranch, branches } = useDemo();
+  const [edit, setEdit] = useState<{ title: string; body: string }>();
+  const [reviewing, setReviewing] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
   const [deleteBranch, setDeleteBranch] = useState(false);
-  const [retarget, setRetarget] = useState<string | null>(null);
+  const [early, setEarly] = useState(false);
+  const [target, setTarget] = useState<string | null>(null);
   const [rewriteIt, setRewriteIt] = useState(true);
   const [filter, setFilter] = useState<'all' | 'open'>('all');
   const [view, setView] = useState<View>('conversation');
   // A conversation to see in the code: the files view opens on its file and line.
   const [focus, setFocus] = useState<Thread | null>(null);
-  const [busy, setBusy] = useState<'merge' | 'gen' | 'move'>();
-  const more = useMenu();
-  const open = p.state === 'open' || p.state === 'draft';
-  const running = p.checks.filter((c) => c.status === 'run' || c.status === 'wait').length;
-  const unresolved = p.threads.filter((t) => t.resolvable && !t.resolved).length;
-  const threads = filter === 'open' ? p.threads.filter((t) => t.resolvable && !t.resolved) : p.threads;
-  // A short description sits above the conversation, a long one beside it.
-  const short = p.body.length < 400 && p.body.split('\n').length <= 6;
+  const [busy, setBusy] = useState<'merge' | 'gen' | 'move' | 'ready'>();
+  const open = isOpen(p);
+  const step = stepOf(p);
+  const asked = asksMe(p);
+  const unresolved = left(p);
+  const only = filter === 'open' && unresolved.length > 0;
   const setThread = (id: string, f: (t: Thread) => Thread) => set((x) => ({ ...x, threads: x.threads.map((t) => (t.id === id ? f(t) : t)) }));
-  const startEdit = (t = p.title, b = p.body) => {
-    setTitle(t);
-    setBody(b);
-    setEditing(true);
+  const show = (v: View, to: Thread | null = null) => {
+    setView(v);
+    setFocus(to);
   };
-  const gen = () => {
+  const startEdit = () => {
+    show('conversation');
+    setEdit((e) => e ?? { title: p.title, body: p.body });
+  };
+  const write = () => {
     setBusy('gen');
     later(1300, () => {
       setBusy(undefined);
-      startEdit(p.title.replace(/^.*?: /, '').replace(/^./, (c) => c.toUpperCase()), rewrite(p.body));
+      setEdit((e) => e && { title: p.title.replace(/^.*?: /, '').replace(/^./, (c) => c.toUpperCase()), body: rewrite(p.body) });
+    });
+  };
+  const become = (what: 'merge' | 'ready', state: Pr['state'], said: string) => {
+    setBusy(what);
+    later(900, () => {
+      setBusy(undefined);
+      set((x) => ({ ...x, state, ago: 'just now' }));
+      flash(said);
     });
   };
 
-  // What moves it on, at the end of its line: merge it, resolve its conflicts, or reopen it.
-  const action =
-    open && !p.conflict && p.state !== 'draft' ? (
+  const mergeNow = () => become('merge', 'merged', t("Merged #{number}", { number: p.number }));
+
+  // One thing to do next, the page's loud button unless the user's own review is what it waits for, or is being written.
+  const loud = (on: boolean) => `btn btn-sm${on && !reviewing ? ' btn-primary' : ''}`;
+  const next =
+    step === 'conflict' ? (
+      <button className={loud(!asked)} onClick={() => openBranch(p.head)}>
+        <Icon name="sparkle" size={12} />
+        {t("Resolve conflicts with AI")}
+      </button>
+    ) : p.state === 'draft' ? (
+      <button className={loud(!asked && step === 'draft')} disabled={busy === 'ready'} onClick={() => become('ready', 'open', t("#{number} is ready for review", { number: p.number }))}>
+        <Busy on={busy === 'ready'}>{null}</Busy>
+        {t("Ready for review")}
+      </button>
+    ) : open ? (
       <button
-        className="btn btn-primary btn-sm"
-        disabled={busy === 'merge' || running > 0}
-        onClick={() => {
-          setBusy('merge');
-          later(900, () => {
-            setBusy(undefined);
-            set((x) => ({ ...x, state: 'merged', ago: 'just now' }));
-            flash(t("Merged #{number}", { number: p.number }));
-          });
-        }}
+        className={loud(!asked && mergeNext(p as never, step))}
+        disabled={busy === 'merge'}
+        onClick={() => (pending(p) ? setEarly(true) : mergeNow())}
       >
         {busy === 'merge' && <span className="spinner" />}
         {busy === 'merge' ? t("Merging into {branch}…", { branch: p.base }) : t("Merge into {branch}", { branch: p.base })}
       </button>
-    ) : open && p.conflict ? (
-      <button className="btn btn-primary btn-sm" onClick={() => openBranch(p.head)}>
-        <Icon name="sparkle" size={12} />
-        {t("Resolve conflicts with AI")}
-      </button>
     ) : p.state === 'closed' ? (
-      <button className="btn btn-primary btn-sm" onClick={() => { set((x) => ({ ...x, state: 'open' })); flash(t("Reopened #{number}", { number: p.number })); }}>{t("Reopen")}</button>
+      <button className="btn btn-sm" onClick={() => { set((x) => ({ ...x, state: 'open' })); flash(t("Reopened #{number}", { number: p.number })); }}>{t("Reopen")}</button>
     ) : null;
 
   return (
-    <div className="detail-inner pr-detail">
-      <header className="pr-strip">
-        <div className="pr-strip-top">
-          {editing ? (
-            <div className="field grow">
-              <label htmlFor="pr-title">{t("Title")}</label>
-              <input id="pr-title" className="input" value={title} onChange={(e) => setTitle(e.target.value)} />
-            </div>
-          ) : (
-            <div className="pr-title">
-              <h1>{p.title}</h1>
-              {open && (
-                <button className="btn btn-ghost btn-icon btn-sm pr-wide" aria-label={t("Edit title and description")} onClick={() => startEdit()}>
-                  <Icon name="edit" size={13} />
+    <div className="tk-page pr-page" data-files={view === 'files' || undefined}>
+      <div className="tk-read">
+        <div className="tk-col">
+          <header className="tk-head">
+            <div className="tk-head-top">
+              <span className="mono tk-key">#{p.number}</span>
+              <span className="pr-by">
+                <span>
+                  <Avatar name={p.author} size={18} decorative />
+                  <span className="ellipsis">{p.mine ? t("You") : p.author}</span>
+                </span>
+                <span className="faint">{t("updated {ago}", { ago: when(p.ago) })}</span>
+              </span>
+              <div className="tk-open">
+                {open && (
+                  <button className="btn btn-sm" aria-label={t("Edit title and description")} title={t("Edit title and description")} disabled={!!edit} onClick={startEdit}>
+                    <Icon name="edit" size={12} />
+                    <span>{t("Edit")}</span>
+                  </button>
+                )}
+                <button className="btn btn-sm" aria-label={t("Open on {host}", { host: HOST })} onClick={() => flash(t("Opens #{number} on {host}", { number: p.number, host: HOST }))}>
+                  <Icon name="external" size={12} />
+                  <span>{t("Open on {host}", { host: HOST })}</span>
                 </button>
-              )}
+                {open && (
+                  <button className="btn btn-sm btn-icon btn-danger" aria-label={t("Close pull request")} title={t("Close pull request")} onClick={() => setConfirmClose(true)}>
+                    <Icon name="prClosed" size={14} />
+                  </button>
+                )}
+              </div>
+            </div>
+            <h1>{p.title}</h1>
+            <div className="pr-status">
+              <span className="pr-say">
+                <span className="tk-ring" data-status={prRing(step)} aria-hidden="true" />
+                <span className={asked ? undefined : prColor(step)}>{asked ? t("Waits for your review") : wordsOf(p)}</span>
+              </span>
+              <span className="pr-acts">
+                {open && <button className={loud(asked)} aria-expanded={reviewing} onClick={() => setReviewing(!reviewing)}>{t("Review")}</button>}
+                {next}
+              </span>
+            </div>
+            {reviewing && open && <ReviewForm p={p} set={set} onDone={() => setReviewing(false)} />}
+          </header>
+
+          {early && (
+            <Modal
+              title={t("Merge before the checks are done?")}
+              onClose={() => setEarly(false)}
+              footer={
+                <>
+                  <button className="btn btn-md" autoFocus onClick={() => setEarly(false)}>{t("Back")}</button>
+                  <button className="btn btn-md btn-primary" onClick={() => { setEarly(false); mergeNow(); }}>{t("Merge anyway")}</button>
+                </>
+              }
+            >
+              <p style={{ margin: 0, lineHeight: 1.55 }}>
+                {tn(p.checks.filter((c) => c.status === 'run' || c.status === 'wait').length, "{n} check is not done yet. {host} refuses the merge if that check is required.", "{n} checks are not done yet. {host} refuses the merge if one of them is required.", { host: HOST })}
+              </p>
+            </Modal>
+          )}
+
+          {confirmClose && (
+            <Modal
+              title={t("Close #{number}?", { number: p.number })}
+              onClose={() => setConfirmClose(false)}
+              footer={
+                <>
+                  <button className="btn btn-md" autoFocus onClick={() => setConfirmClose(false)}>{t("Back")}</button>
+                  <button className="btn btn-md btn-danger" onClick={() => { set((x) => ({ ...x, state: 'closed' })); setConfirmClose(false); flash(t("Closed #{number}", { number: p.number })); }}>
+                    {deleteBranch ? t("Close and delete branch") : t("Close without merging")}
+                  </button>
+                </>
+              }
+            >
+              <p style={{ margin: 0, lineHeight: 1.55 }}>
+                {deleteBranch
+                  ? tx("Abandons the pull request on {host} and deletes {branch} here and on origin, with its worktree. You can undo the deletion for 30 days.", { host: HOST, branch: <span className="mono">{p.head}</span> })
+                  : tx("Abandons the pull request on {host}. The branch {branch} and its commits stay, and you can reopen it later.", { host: HOST, branch: <span className="mono">{p.head}</span> })}
+              </p>
+              <label className="check" style={{ marginTop: 12 }}>
+                <input type="checkbox" checked={deleteBranch} onChange={() => setDeleteBranch(!deleteBranch)} />
+                <span>{tx("Also delete {branch}, locally and on origin", { branch: <span className="mono">{p.head}</span> })}</span>
+              </label>
+            </Modal>
+          )}
+
+          {target && (
+            <Modal
+              title={t("Change #{number}'s target to {branch}?", { number: p.number, branch: target })}
+              sub={tx("From {base} to {branch} on {host}.", { base: <span className="mono">{p.base}</span>, branch: <span className="mono">{target}</span>, host: HOST })}
+              onClose={() => setTarget(null)}
+              width={480}
+              footer={
+                <button
+                  className="btn btn-md btn-primary"
+                  disabled={busy === 'move'}
+                  onClick={() => {
+                    setBusy('move');
+                    later(700, () => {
+                      setBusy(undefined);
+                      set((x) => ({ ...x, base: target }));
+                      flash(t("#{number} now merges into {branch}", { number: p.number, branch: target }));
+                      setTarget(null);
+                      // Rewritten into the editor: saved only once looked at.
+                      if (rewriteIt) {
+                        startEdit();
+                        write();
+                      }
+                    });
+                  }}
+                >
+                  {busy === 'move' && <span className="spinner" />}
+                  {t("Change target")}
+                </button>
+              }
+            >
+              <label className="check pr-rewrite">
+                <input type="checkbox" checked={rewriteIt} onChange={() => setRewriteIt(!rewriteIt)} />
+                <span>
+                  {t("Rewrite the title and description with AI")}
+                  <small>{t("They were written from the changes against {base}. You see the new ones before they are saved.", { base: p.base })}</small>
+                </span>
+              </label>
+            </Modal>
+          )}
+
+          <div className="pr-tabs" role="tablist" aria-label={t("Show")}>
+            {(['conversation', 'files'] as View[]).map((v) => (
+              <button key={v} role="tab" aria-selected={view === v} onClick={() => show(v)}>
+                {v === 'files' ? t("Files changed") : t("Conversation")}
+                <span className="faint mono">{v === 'files' ? p.files.length : p.threads.length}</span>
+              </button>
+            ))}
+          </div>
+
+          {view === 'files' ? (
+            <PrFiles key={focus?.id} p={p} focus={focus} setThread={setThread} />
+          ) : (
+            <div className="tk-body">
+              <section className="section tk-desc">
+                <h2 className="sr-only">{t("Description")}</h2>
+                {edit ? (
+                  <div className="pr-edit" aria-busy={busy === 'gen' || undefined}>
+                    <div className="field">
+                      <label htmlFor="pr-title">{t("Title")}</label>
+                      <input id="pr-title" className="input" autoFocus value={edit.title} disabled={busy === 'gen'} onChange={(e) => setEdit({ ...edit, title: e.target.value })} />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="pr-body">{t("Description")}</label>
+                      <textarea id="pr-body" className="textarea mono" rows={12} value={edit.body} disabled={busy === 'gen'} onChange={(e) => setEdit({ ...edit, body: e.target.value })} />
+                    </div>
+                    <div className="row wrap">
+                      <button className="btn btn-sm" disabled={busy === 'gen'} onClick={write}>
+                        <Busy on={busy === 'gen'}><Icon name="sparkle" size={12} /></Busy>
+                        {t("Rewrite with AI")}
+                      </button>
+                      <span className="write-end">
+                        <button className="btn btn-sm btn-ghost" onClick={() => setEdit(undefined)}>{t("Cancel")}</button>
+                        <button className="btn btn-sm btn-primary" disabled={!edit.title.trim() || busy === 'gen' || (edit.title === p.title && edit.body === p.body)} onClick={() => { set((x) => ({ ...x, ...edit })); setEdit(undefined); flash(t("Saved to {host}", { host: HOST })); }}>{t("Save to {host}", { host: HOST })}</button>
+                      </span>
+                    </div>
+                  </div>
+                ) : p.body ? (
+                  <Markdown text={p.body} />
+                ) : (
+                  <p className="muted" style={{ margin: 0 }}>{t("No description.")}</p>
+                )}
+              </section>
+              <section className="section">
+                <div className="row">
+                  <h2>{t("Comments")}</h2>
+                  <span className="grow" />
+                  {unresolved.length > 0 && unresolved.length < p.threads.length && (
+                    <Seg label={t("Show")} value={only ? 'open' : 'all'} onChange={setFilter} options={[['all', t("conversations|All")], ['open', <>{t("Unresolved")} <span className="faint">{unresolved.length}</span></>]]} />
+                  )}
+                </div>
+                {p.threads.length > 0 ? (
+                  <div className="tk-threads">
+                    {(only ? unresolved : p.threads).map((x) => <ThreadView key={x.id} t={x} set={(f) => setThread(x.id, f)} onShowCode={x.path ? () => show('files', x) : undefined} />)}
+                  </div>
+                ) : (
+                  <span className="muted">{t("No comments yet.")}</span>
+                )}
+                <NewComment onSend={(text) => set((x) => ({ ...x, threads: [...x.threads, { id: `n${Date.now()}`, resolvable: false, resolved: false, comments: [say(`n${Date.now()}`, LOGIN, text, 'just now')] }] }))} />
+              </section>
             </div>
           )}
-          <div className="pr-meta">
-            <span className="mono faint">#{p.number}</span>
-            <span className="pr-meta-by">
-              <Avatar name={p.author} size={16} />
-              {p.mine ? t("Opened by you · updated {ago}", { ago: when(p.ago) }) : t("Opened by {author} · updated {ago}", { author: p.author, ago: when(p.ago) })}
-            </span>
-          </div>
-          <span className="grow" />
-          <div className="pr-actions">
-            {open && <button className="btn btn-sm" aria-expanded={reviewOpen} onClick={() => setReviewOpen(!reviewOpen)}>{t("Review")}</button>}
-            {open && (
-              <button className="btn btn-sm" disabled={busy === 'gen'} onClick={gen}>
-                <Busy on={busy === 'gen'}><Icon name="sparkle" size={12} /></Busy>
-                {t("Rewrite with AI")}
-              </button>
-            )}
-            <button className="btn btn-sm pr-wide" onClick={() => flash(t("Opens #{number} on {host}", { number: p.number, host: HOST }))}>
-              <Icon name="external" size={12} />
-              {t("Open on {host}", { host: HOST })}
-            </button>
-            {open && (
-              <button className="btn btn-sm btn-icon btn-danger pr-wide" aria-label={t("Close pull request")} title={t("Close pull request")} onClick={() => setConfirmClose(true)}>
-                <Icon name="prClosed" size={14} />
-              </button>
-            )}
-            {/* Narrow, the rest goes in a menu. */}
-            <button className="btn btn-sm btn-icon pr-narrow" aria-label={t("More actions")} aria-haspopup="menu" aria-expanded={!!more.at} onClick={(e) => more.toggle(e, true)}>
-              <Icon name="more" size={14} />
-            </button>
-            {more.at && (
-              <Menu
-                {...more.at}
-                alignRight
-                label={t("More actions")}
-                onClose={more.close}
-                items={[
-                  { id: 'open', label: t("Open on {host}", { host: HOST }), icon: 'external', run: () => flash(t("Opens #{number} on {host}", { number: p.number, host: HOST })) },
-                  ...(open
-                    ? ([
-                        { id: 'edit', label: t("Edit title and description"), icon: 'edit', run: () => startEdit() },
-                        'sep',
-                        { id: 'close', label: t("Close pull request"), icon: 'prClosed', danger: true, run: () => setConfirmClose(true) },
-                      ] as MenuItem[])
-                    : []),
-                ]}
-              />
-            )}
-          </div>
         </div>
-        <PrLine
-          p={p}
-          action={action}
-          onBase={open ? setRetarget : undefined}
-          onUnresolved={() => {
-            setView('conversation');
-            setFocus(null);
-            setFilter('open');
-          }}
-        />
-      </header>
-
-      {confirmClose && (
-        <Modal
-          title={t("Close #{number}?", { number: p.number })}
-          onClose={() => setConfirmClose(false)}
-          footer={
-            <>
-              <button className="btn btn-md" autoFocus onClick={() => setConfirmClose(false)}>{t("Back")}</button>
-              <button className="btn btn-md btn-danger" onClick={() => { set((x) => ({ ...x, state: 'closed' })); setConfirmClose(false); flash(t("Closed #{number}", { number: p.number })); }}>
-                {deleteBranch ? t("Close and delete branch") : t("Close without merging")}
-              </button>
-            </>
-          }
-        >
-          <p style={{ margin: 0, lineHeight: 1.55 }}>
-            {deleteBranch ? (
-              tx("Abandons the pull request on {host} and deletes {branch} here and on origin, with its worktree. You can undo the deletion for 30 days.", { host: HOST, branch: <span className="mono">{p.head}</span> })
-            ) : (
-              tx("Abandons the pull request on {host}. The branch {branch} and its commits stay, and you can reopen it later.", { host: HOST, branch: <span className="mono">{p.head}</span> })
-            )}
-          </p>
-          <label className="check" style={{ marginTop: 12 }}>
-            <input type="checkbox" checked={deleteBranch} onChange={() => setDeleteBranch(!deleteBranch)} />
-            <span>{tx("Also delete {branch}, locally and on origin", { branch: <span className="mono">{p.head}</span> })}</span>
-          </label>
-        </Modal>
-      )}
-
-      {retarget && (
-        <Modal
-          title={t("Change #{number}'s target to {branch}?", { number: p.number, branch: retarget })}
-          sub={tx("From {base} to {branch} on {host}.", { base: <span className="mono">{p.base}</span>, branch: <span className="mono">{retarget}</span>, host: HOST })}
-          onClose={() => setRetarget(null)}
-          width={480}
-          footer={
-            <>
-              <button
-                className="btn btn-md btn-primary"
-                disabled={busy === 'move'}
-                onClick={() => {
-                  setBusy('move');
-                  later(700, () => {
-                    setBusy(undefined);
-                    set((x) => ({ ...x, base: retarget }));
-                    flash(t("#{number} now merges into {branch}", { number: p.number, branch: retarget }));
-                    setRetarget(null);
-                    // Rewritten into the editor: saved only once looked at.
-                    if (rewriteIt) gen();
-                  });
-                }}
-              >
-                {busy === 'move' && <span className="spinner" />}
-                {t("Change target")}
-              </button>
-            </>
-          }
-        >
-          <label className="check pr-rewrite">
-            <input type="checkbox" checked={rewriteIt} onChange={() => setRewriteIt(!rewriteIt)} />
-            <span>
-              {t("Rewrite the title and description with AI")}
-              <small>{t("They were written from the changes against {base}. You see the new ones before they are saved.", { base: p.base })}</small>
-            </span>
-          </label>
-        </Modal>
-      )}
-
-      {reviewOpen && (
-        <div className="pr-review">
-          <ReviewForm p={p} set={set} onDone={() => setReviewOpen(false)} />
-        </div>
-      )}
-
-      <div className="pr-tabs" role="tablist" aria-label={t("Show")}>
-        {(['conversation', 'files'] as View[]).map((v) => (
-          <button key={v} role="tab" aria-selected={view === v} onClick={() => { setView(v); setFocus(null); }}>
-            <Icon name={v === 'files' ? 'file' : 'comment'} size={13} />
-            {v === 'files' ? t("Files changed") : t("Conversation")}
-            <span className="faint mono">{v === 'files' ? p.files.length : p.threads.length}</span>
-          </button>
-        ))}
       </div>
-
-      {view === 'files' && <PrFiles key={focus?.id} p={p} focus={focus} setThread={setThread} />}
-
       {view === 'conversation' && (
-        <div className="pr-conv" data-stacked={short || undefined}>
-          <section className="pr-desc" aria-label={t("Description")}>
-            <div className="pr-sec-head">
-              <h2>{t("Description")}</h2>
-              <span className="grow" />
-              {open && !editing && (
-                <button className="btn btn-sm btn-ghost" onClick={() => startEdit()}>
-                  <Icon name="edit" size={12} />
-                  {t("Edit")}
-                </button>
-              )}
-            </div>
-            {editing ? (
-              <div className="col">
-                <label htmlFor="pr-body" className="sr-only">{t("Description")}</label>
-                <textarea id="pr-body" className="textarea mono" rows={14} style={{ fontSize: 12.5 }} value={body} onChange={(e) => setBody(e.target.value)} />
-                <div className="row wrap">
-                  <span className="grow" />
-                  <button className="btn" onClick={() => setEditing(false)}>{t("Cancel")}</button>
-                  <button className="btn btn-primary" disabled={!title.trim()} onClick={() => { set((x) => ({ ...x, title, body })); setEditing(false); flash(t("Saved to {host}", { host: HOST })); }}>{t("Save to {host}", { host: HOST })}</button>
-                </div>
-              </div>
-            ) : p.body ? (
-              <div className="pr-body"><Markdown text={p.body} /></div>
-            ) : (
-              <span className="muted">{t("No description.")}</span>
-            )}
-          </section>
-
-          <section className="pr-talk" aria-label={t("Conversation")}>
-            <div className="pr-sec-head">
-              <h2>{t("Conversation")}</h2>
-              <span className="hint">{p.threads.length ? tn(unresolved, "{n} unresolved of {total}", "{n} unresolved of {total}", { total: p.threads.length }) : ''}</span>
-              <span className="grow" />
-              <Seg label={t("Show")} value={filter} onChange={setFilter} options={[['all', t("conversations|All")], ['open', t("Unresolved")]]} />
-            </div>
-            {threads.length > 0 && (
-              <div className="pr-rail">
-                {threads.map((t) => (
-                  <div key={t.id} className="pr-rail-item" data-open={(t.resolvable && !t.resolved) || undefined}>
-                    <ThreadView t={t} set={(f) => setThread(t.id, f)} onShowCode={t.path ? () => { setFocus(t); setView('files'); } : undefined} />
-                  </div>
-                ))}
-              </div>
-            )}
-            {threads.length === 0 && <span className="muted">{p.threads.length === 0 ? t("No comments yet.") : t("Every conversation is resolved.")}</span>}
-            <div className="pr-talk-new">
-              <NewComment onSend={(text) => set((x) => ({ ...x, threads: [...x.threads, { id: `n${Date.now()}`, resolvable: false, resolved: false, comments: [say(`n${Date.now()}`, LOGIN, text, 'just now')] }] }))} />
-            </div>
-          </section>
-        </div>
+        <aside className="tk-side" aria-label={t("noun|Merge")}>
+          <h2 className="label">{t("noun|Merge")}</h2>
+          <PrLine p={p} bases={open ? branchOptions(branches, p.head) : undefined} onBase={setTarget} onUnresolved={() => setFilter('open')} />
+        </aside>
       )}
     </div>
   );
@@ -653,139 +730,139 @@ function Detail({ p, set }: { p: Pr; set: (f: (p: Pr) => Pr) => void }) {
 const CHECK_ORDER = { fail: 0, run: 1, wait: 2, pass: 3 };
 const checkWord = (s: Check['status']) => ({ pass: t("check|Passed"), fail: t("check|Failed"), run: t("check|Running"), wait: t("check|Waiting") })[s];
 const voteWord = (v: Vote) => ({ approve: t("Approved"), changes: t("Changes requested"), comment: t("Commented"), pending: t("Review requested") })[v];
-type Gate = { key: 'checks' | 'review' | 'talk'; label: string; value: ReactNode; state: 'pass' | 'fail' | 'wait'; running?: boolean };
 
-/** The pull request as a line of the branch map: its branch's box, a station for each gate it passes (checks, review,
- *  conversations), then its base. The route runs solid up to the first gate not passed. After the base: what holds it
- *  back, and `action`. */
-function PrLine({ p, action, onBase, onUnresolved }: { p: Pr; action: ReactNode; onBase?: (base: string) => void; onUnresolved: () => void }) {
-  const { branches } = useDemo();
-  const [pop, setPop] = useState<'checks' | 'review' | null>(null);
-  const line = useRef<HTMLDivElement>(null);
-  // Closed by a press anywhere else or Escape, like a menu.
-  useEffect(() => {
-    if (!pop) return;
-    const down = (e: PointerEvent) => !line.current?.contains(e.target as Node) && setPop(null);
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && setPop(null);
-    document.addEventListener('pointerdown', down);
-    window.addEventListener('keydown', key);
-    return () => {
-      document.removeEventListener('pointerdown', down);
-      window.removeEventListener('keydown', key);
-    };
-  }, [pop]);
-  const count = (s: string) => p.checks.filter((c) => c.status === s).length;
-  const [passed, failing, waits] = [count('pass'), count('fail'), count('run') + count('wait')];
-  const approvals = p.reviewers.filter((r) => r.vote === 'approve').length;
-  const asked = p.reviewers.filter((r) => r.vote === 'changes').map((r) => r.login);
-  const unresolved = p.threads.filter((t) => t.resolvable && !t.resolved).length;
-  const checks = [...p.checks].sort((a, b) => CHECK_ORDER[a.status] - CHECK_ORDER[b.status]);
-  const sentence =
-    p.state === 'merged' ? t("Merged into {base}.", { base: p.base })
-    : p.state === 'closed' ? t("Closed without merging.")
-    : p.conflict ? t("Conflicts with {base}: resolve them on {branch} to merge it.", { base: p.base, branch: p.head })
-    : failing ? tn(failing, "{n} check failing.", "{n} checks failing.")
-    : waits ? tn(waits, "Merge waits for {n} check still running.", "Merge waits for {n} checks still running.")
-    : p.state === 'draft' ? t("A draft: mark it ready for review on {host} to merge it.", { host: HOST })
-    : asked.length ? tn(asked.length, "{names} asked for changes.", "{names} asked for changes.", { names: names(asked) })
-    : approvals ? t("Ready to merge into {base}.", { base: p.base })
-    : p.reviewers.length ? t("Waiting for a review.")
-    : t("No review asked for yet.");
-  const gates: Gate[] = [
-    ...(p.checks.length ? [{ key: 'checks', label: t("Checks"), value: <>{passed}<small>/{p.checks.length}</small></>, state: failing ? 'fail' : waits ? 'wait' : 'pass', running: waits > 0 } as Gate] : []),
-    { key: 'review', label: t("noun|Review"), value: <>{approvals}<small>/{p.reviewers.length}</small></>, state: asked.length ? 'fail' : approvals ? 'pass' : 'wait' },
-    { key: 'talk', label: t("Unresolved"), value: unresolved, state: unresolved ? 'wait' : 'pass' },
-  ];
+/** The pull request's way to its base, as stations down a line like a ticket's: its ticket, its branch, what its host checks, who
+ *  reviews it, the conversations, then the branch it merges into. One nothing asks for has no station. */
+function PrLine({ p, bases, onBase, onUnresolved }: { p: Pr; bases?: { value: string; label: string }[]; onBase: (base: string) => void; onUnresolved: () => void }) {
+  const { branches, openBranch, openTicket } = useDemo();
+  const b = branches[p.head];
   const merged = p.state === 'merged';
-  const shut = p.state === 'closed';
-  // How far the route runs: through every gate passed in a row (all of them once merged, none once closed).
-  const reach = merged ? gates.length : shut ? -1 : (gates.findIndex((g) => g.state !== 'pass') + 1 || gates.length + 1) - 1;
-  const seg = (i: number) => <span className="pr-seg" data-on={(i <= reach && !shut) || undefined} />;
-  // Its branch here: its type and how far behind its base it is.
-  const bv = branches[p.head];
-  const kind = bv?.role === 'branch' && bv.kind;
-  return (
-    <div className="pr-line" ref={line}>
-      <span className="pr-line-head">
-        <span className="pr-line-box" data-draft={p.state === 'draft' || undefined}>
-          {kind && <span className="map-kind">{kind}</span>}
-          <span className="mono ellipsis" title={p.head}>{kind ? p.head.slice(kind.length + 1) : p.head}</span>
+  const open = isOpen(p);
+  const failing = p.checks.filter((c) => c.status === 'fail').length;
+  const changes = p.reviewers.some((r) => r.vote === 'changes');
+  const approved = p.reviewers.some((r) => r.vote === 'approve');
+  const unresolved = left(p).length;
+  const stops: LineStop[] = [];
+  // Merged, it went all the way, whatever was left on it.
+  const stop = (key: string, name: string, at: LineStop['at'], body: ReactNode, big?: boolean) => stops.push({ key, name, at: merged ? 'on' : at, big, body });
+
+  if (b?.ticket)
+    stop(
+      'ticket',
+      t("Ticket"),
+      'on',
+      <>
+        <span className="tk-stn-text"><span className="mono faint">{b.ticket}</span> {titleOfTicket(b.ticket)}</span>
+        <span className="tk-stn-acts">
+          <button className="btn btn-sm" onClick={() => openTicket(b.ticket!)}>{t("Show ticket")}</button>
         </span>
-        {bv && bv.base === p.base && bv.behind > 0 && (
-          <span className="pr-chip mono" title={tn(bv.behind, "{n} commit of {base} not in {branch} yet", "{n} commits of {base} not in {branch} yet", { base: p.base, branch: p.head })}>
-            <span className="c-del">↓{bv.behind}</span>
-          </span>
-        )}
-      </span>
-      {gates.map((g, i) => (
-        <Fragment key={g.key}>
-          {seg(i)}
-          <span className="pr-gate-wrap">
-            <button
-              className="pr-gate"
-              aria-expanded={g.key === 'talk' ? undefined : pop === g.key}
-              aria-label={g.key === 'talk' ? tn(unresolved, "{n} unresolved conversation, show it", "{n} unresolved conversations, show them") : undefined}
-              onClick={() => (g.key === 'talk' ? onUnresolved() : setPop(pop === g.key ? null : g.key))}
-            >
-              <span className="pr-stn" data-state={g.state === 'pass' ? 'pass' : g.state === 'fail' ? 'fail' : i === reach ? 'now' : undefined} />
-              <span className="label">{g.label}</span>
-              <b>{g.value}</b>
-              {g.running && <span className="pulse pr-check-dot run" />}
-            </button>
-            {pop === 'checks' && g.key === 'checks' && (
-              <div className="pr-pop" role="group" aria-label={t("Checks")}>
-                <ul className="pr-status-list">
-                  {checks.map((c) => (
-                    <li key={c.name}>
-                      <button className="pr-status-row" title={t("Open its logs")} onClick={() => setPop(null)}>
-                        <span className={`pulse pr-check-dot ${c.status}`} />
-                        <span className="grow ellipsis">{c.name}</span>
-                        <span className={c.status === 'fail' ? 'c-del' : 'muted'}>{checkWord(c.status)}</span>
-                        <Icon name="external" size={11} className="faint" />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {pop === 'review' && g.key === 'review' && (
-              <div className="pr-pop" role="group" aria-label={t("Reviewers")}>
-                {p.reviewers.length === 0 ? (
-                  <span className="hint">{t("No reviewers yet.")}</span>
-                ) : (
-                  <ul className="pr-status-list">
-                    {p.reviewers.map((r) => (
-                      <li key={r.login} className="pr-status-row">
-                        <Avatar name={r.login} size={18} />
-                        <span className="grow ellipsis">{r.login}</span>
-                        <span className={r.vote === 'changes' ? 'c-warn' : r.vote === 'approve' ? 'c-current' : 'faint'}>
-                          {r.vote === 'approve' && <Icon name="check" size={11} />}
-                          {voteWord(r.vote)}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            )}
-          </span>
-        </Fragment>
-      ))}
-      {seg(gates.length)}
-      <span className="pr-line-base">
-        <span className="pr-stn" data-main data-state={merged ? 'pass' : undefined} />
-        {onBase ? <BasePick head={p.head} base={p.base} onPick={onBase} /> : p.base}
-      </span>
-      <span className="pr-line-say">{sentence}</span>
-      {action}
-    </div>
+      </>,
+    );
+  stop(
+    'branch',
+    t("Branch"),
+    p.conflict ? 'fail' : 'on',
+    <>
+      <span className="mono tk-stn-name">{p.head}</span>
+      {open && b?.base === p.base && (
+        <span className="tk-stn-meta">{[tn(b.ahead, "{n} commit", "{n} commits"), b.behind > 0 && tn(b.behind, "{n} commit behind {base}", "{n} commits behind {base}", { base: p.base })].filter(Boolean).join(' · ')}</span>
+      )}
+      {open && p.conflict && <span className="tk-stn-meta c-del">{t("Conflicts with {base}", { base: p.base })}</span>}
+      {b && (
+        <span className="tk-stn-acts">
+          <button className="btn btn-sm" onClick={() => openBranch(p.head)}>{t("Go to branch")}</button>
+        </span>
+      )}
+    </>,
   );
+  if (p.checks.length) stop('checks', t("Checks"), failing ? 'fail' : pending(p) ? undefined : 'on', <Checks checks={p.checks} />);
+  if (p.reviewers.length)
+    stop(
+      'review',
+      t("noun|Review"),
+      changes ? 'warn' : approved ? 'on' : undefined,
+      <>
+        {open && !changes && !approved && <span className="tk-stn-meta">{t("Waiting for a review")}</span>}
+        <ul className="pr-rows">
+          {p.reviewers.map((r) => (
+            <li key={r.login} className="pr-line-row">
+              <Avatar name={r.login} size={18} decorative />
+              <span className="grow ellipsis">{r.login}</span>
+              <span className={r.vote === 'changes' ? 'c-warn' : r.vote === 'approve' ? 'c-current' : 'faint'}>
+                {r.vote === 'approve' && <Icon name="check" size={11} />}
+                {voteWord(r.vote)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </>,
+    );
+  if (p.threads.some((x) => x.resolvable))
+    stop(
+      'talks',
+      t("Conversations"),
+      unresolved ? 'warn' : 'on',
+      unresolved ? (
+        <>
+          <span className="tk-stn-text">{tn(unresolved, "{n} left to resolve", "{n} left to resolve")}</span>
+          {unresolved < p.threads.length && (
+            <span className="tk-stn-acts">
+              <button className="btn btn-sm" onClick={onUnresolved}>{t("Show only these")}</button>
+            </span>
+          )}
+        </>
+      ) : (
+        <span className="tk-stn-meta">{t("All resolved")}</span>
+      ),
+    );
+  stop(
+    'base',
+    merged ? t("pr|Merged into") : t("pr|Merges into"),
+    undefined,
+    <>
+      {bases ? (
+        <Choice className="pr-base-pick" label={t("Merges into {base}: change it", { base: p.base })} value={p.base} options={bases} onChange={(to) => to !== p.base && onBase(to)} />
+      ) : (
+        <span className="mono tk-stn-name">{p.base}</span>
+      )}
+      {p.state === 'closed' && <span className="tk-stn-meta">{t("Closed without merging.")}</span>}
+    </>,
+    true,
+  );
+  return <WorkLine stops={stops} />;
 }
 
-/** The base on the line, a branch picker while it is open: MenuChoice with className pr-base-pick. */
-function BasePick({ head, base, onPick }: { head: string; base: string; onPick: (b: string) => void }) {
-  const { branches } = useDemo();
-  return <Choice className="pr-base-pick" label={t("Merges into {base}: change it", { base })} value={base} options={branchOptions(branches, head)} onChange={(b) => b !== base && onPick(b)} />;
+/** The checks in short, then the ones that failed or still run; the ones that passed once asked. */
+function Checks({ checks }: { checks: Check[] }) {
+  const [all, setAll] = useState(false);
+  const sorted = [...checks].sort((a, b) => CHECK_ORDER[a.status] - CHECK_ORDER[b.status]);
+  const rows = all ? sorted : sorted.filter((c) => c.status !== 'pass');
+  const failing = checks.filter((c) => c.status === 'fail').length;
+  const running = rows.filter((c) => c.status === 'run' || c.status === 'wait').length;
+  const total = checks.length;
+  return (
+    <>
+      <span className={failing ? 'tk-stn-text c-del' : 'tk-stn-text'}>
+        {failing ? tn(failing, "{n} of {total} failing", "{n} of {total} failing", { total }) : running ? tn(running, "{n} of {total} running", "{n} of {total} running", { total }) : tn(total, "{n} passed", "{n} passed")}
+      </span>
+      {rows.length > 0 && (
+        <ul className="pr-rows">
+          {rows.map((c) => (
+            <li key={c.name} className="pr-line-row">
+              <span className={`pulse pr-check-dot ${c.status}`} />
+              <span className="grow ellipsis">{c.name}</span>
+              <span className={c.status === 'fail' ? 'c-del' : 'muted'}>{checkWord(c.status)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {(all || rows.length < total) && (
+        <span className="tk-stn-acts">
+          <button className="btn btn-sm" aria-expanded={all} onClick={() => setAll(!all)}>{all ? t("Show fewer") : tn(total, "Show all {n}", "Show all {n}")}</button>
+        </span>
+      )}
+    </>
+  );
 }
 
 /** Files changed: the list, then the picked file's diff with the conversations on its lines under them. */
@@ -837,29 +914,33 @@ function PrFiles({ p, focus, setThread }: { p: Pr; focus: Thread | null; setThre
   return (
     <section className="pr-files" aria-label={t("Files changed")}>
       <nav className="pr-files-list" aria-label={t("Changed files")}>
-        {p.files.map((x) => {
-          const [add, del] = nums(x);
-          const threads = p.threads.filter((t) => t.path === x.path).length;
-          const c = x.path.lastIndexOf('/');
-          return (
-            <button key={x.path} className="file-btn" aria-pressed={x === f} onClick={() => setSel(x.path)}>
-              <span className={`file-st ${{ A: 'c-add', D: 'c-del', M: 'c-mod' }[x.s]}`}>{x.s}</span>
-              <span className="grow ellipsis" title={x.path}>
-                <span>{x.path.slice(c + 1)}</span> <span className="faint" style={{ fontSize: 11.5 }}>{x.path.slice(0, Math.max(c, 0))}</span>
-              </span>
-              {threads > 0 && (
-                <span className="pr-file-threads" aria-label={tn(threads, "{n} conversation", "{n} conversations")}>
-                  <Icon name="comment" size={11} />
-                  {threads}
-                </span>
-              )}
-              <span className="row mono file-nums">
-                <span className="c-add">{add > 0 && `+${add}`}</span>
-                <span className="c-del">{del > 0 && `−${del}`}</span>
-              </span>
-            </button>
-          );
-        })}
+        <ul className="scroll">
+          {p.files.map((x) => {
+            const [add, del] = nums(x);
+            const threads = p.threads.filter((t) => t.path === x.path).length;
+            const c = x.path.lastIndexOf('/');
+            return (
+              <li key={x.path}>
+                <button className="file-btn" aria-pressed={x === f} onClick={() => setSel(x.path)}>
+                  <span className={`file-st ${{ A: 'c-add', D: 'c-del', M: 'c-mod' }[x.s]}`}>{x.s}</span>
+                  <span className="grow ellipsis" title={x.path}>
+                    <span>{x.path.slice(c + 1)}</span> <span className="faint" style={{ fontSize: 11.5 }}>{x.path.slice(0, Math.max(c, 0))}</span>
+                  </span>
+                  {threads > 0 && (
+                    <span className="pr-file-threads" aria-label={tn(threads, "{n} conversation", "{n} conversations")}>
+                      <Icon name="comment" size={11} />
+                      {threads}
+                    </span>
+                  )}
+                  <span className="row mono file-nums">
+                    <span className="c-add">{add > 0 && `+${add}`}</span>
+                    <span className="c-del">{del > 0 && `−${del}`}</span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
       </nav>
       <div className="pr-code">
         <div className="code-file pr-code-bar">
@@ -933,123 +1014,127 @@ function PrFiles({ p, focus, setThread }: { p: Pr; focus: Thread | null; setThre
   );
 }
 
-function ReviewForm({ p, set, onDone }: { p: Pr; set: (f: (p: Pr) => Pr) => void; onDone: () => void }) {
+/** The visitor's review: what it says of the pull request, and its text. */
+function ReviewForm({ p, set, onDone }: { p: Pr; set: Update; onDone: () => void }) {
   const { flash } = useDemo();
   const later = useLater();
-  // GitHub refuses votes from a PR's author.
-  const opts: [Exclude<Vote, 'pending'>, string, string][] = p.mine
-    ? [['comment', t("Comment"), t("General feedback, no explicit approval.")]]
-    : [
-        ['comment', t("Comment"), t("General feedback, no explicit approval.")],
-        ['approve', t("Approve"), t("Ready to merge.")],
-        ['changes', t("Request changes"), t("Must be addressed before merging.")],
-      ];
-  const [vote, setVote] = useState(opts[0][0]);
+  const [vote, setVote] = useState<Exclude<Vote, 'pending'>>('comment');
   const [text, setText] = useState('');
   const [drafting, setDrafting] = useState(false);
   const submit = () => {
     set((x) => ({
       ...x,
+      review: false,
       reviewers: [...x.reviewers.filter((r) => r.login !== LOGIN), { login: LOGIN, vote }],
-      threads: [...x.threads, { id: `r${Date.now()}`, review: vote, resolvable: false, resolved: false, comments: [say(`r${Date.now()}`, LOGIN, text.trim() || { approve: t("Approved."), changes: t("Changes requested."), comment: '' }[vote], 'just now')] }],
+      threads: text.trim() ? [...x.threads, { id: `r${Date.now()}`, review: vote, resolvable: false, resolved: false, comments: [say(`r${Date.now()}`, LOGIN, text.trim(), 'just now')] }] : x.threads,
     }));
     flash(t("Review posted to {host}", { host: HOST }));
     onDone();
   };
   return (
-    <section aria-label={t("Submit review")} className="col card" style={{ padding: 16, gap: 12 }}>
-      <div className="row wrap" style={{ margin: '0 0 4px', alignItems: 'baseline', rowGap: 2 }}>
-        <h2 className="grow" style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>{t("Submit review")}</h2>
-        <span className="hint">{t("Posted to {host} as a review", { host: HOST })}</span>
+    <section className="pr-review" aria-label={t("Submit review")}>
+      <div className="pr-review-kind">
+        {/* GitHub refuses votes from a PR's author. */}
+        {!p.mine && <Seg label={t("Review type")} value={vote} onChange={setVote} options={[['comment', t("Comment")], ['approve', t("Approve")], ['changes', t("Request changes")]]} />}
+        <span className="hint">
+          {p.mine
+            ? t("You opened this pull request, so {host} only lets you comment on it.", { host: HOST })
+            : vote === 'comment'
+              ? t("General feedback, no explicit approval.")
+              : vote === 'approve'
+                ? t("Ready to merge. A text is optional.")
+                : t("Must be addressed before merging. Say what has to change.")}
+        </span>
       </div>
-      <div className="field">
-        <label htmlFor="pr-review-text">{t("Summary")} <span className="faint" style={{ fontWeight: 400 }}>{t("optional")}</span></label>
-        <textarea id="pr-review-text" className="textarea" rows={3} placeholder={t("Overall feedback for the author…")} value={text} onChange={(e) => setText(e.target.value)} />
-      </div>
-      <fieldset className="col" style={{ margin: 0, padding: 0, border: 0, gap: 6 }}>
-        <legend className="muted" style={{ fontSize: 12, fontWeight: 500, padding: '0 0 6px' }}>{t("Review type")}</legend>
-        {opts.map(([v, t, s]) => (
-          <button key={v} type="button" className="radio-card" aria-pressed={vote === v} onClick={() => setVote(v)}>
-            <span className="radio-dot" />
-            <span className="col" style={{ gap: 2 }}>
-              <span style={{ fontWeight: 500 }}>{t}</span>
-              <span className="muted" style={{ fontSize: 12 }}>{s}</span>
-            </span>
+      <WriteBox
+        id="pr-review-text"
+        label={t("Summary")}
+        placeholder={t("Overall feedback for the author…")}
+        text={text}
+        onText={setText}
+        autoFocus
+        tools={
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            disabled={drafting}
+            onClick={() => {
+              setDrafting(true);
+              later(1100, () => {
+                setDrafting(false);
+                setText(p.conflict ? t("The streaming reads well. It conflicts with main in the terminal pane, so it needs a rebase before it can go in.") : t("Small, focused change with tests. One question inline about tags; otherwise good to go."));
+              });
+            }}
+          >
+            <Busy on={drafting}><Icon name="sparkle" size={12} /></Busy>
+            {t("Draft with AI")}
           </button>
-        ))}
-      </fieldset>
-      {p.mine && <span className="hint">{t("You opened this pull request, so {host} only lets you comment on it.", { host: HOST })}</span>}
-      <div className="row wrap" style={{ margin: 0 }}>
-        <button
-          className="btn"
-          disabled={drafting}
-          onClick={() => {
-            setDrafting(true);
-            later(1100, () => {
-              setDrafting(false);
-              setText(p.conflict ? t("The streaming reads well. It conflicts with main in the terminal pane, so it needs a rebase before it can go in.") : t("Small, focused change with tests. One question inline about tags; otherwise good to go."));
-            });
-          }}
-        >
-          <Busy on={drafting}><Icon name="sparkle" size={12} className="c-acc" /></Busy>
-          {t("Draft with AI")}
-        </button>
-        <span className="grow" />
-        <button className="btn" onClick={onDone}>{t("Cancel")}</button>
-        <button className="btn btn-primary" disabled={vote === 'comment' && !text.trim()} onClick={submit}>{t("Submit review")}</button>
-      </div>
+        }
+        send={t("Submit review")}
+        ready={vote === 'approve' || !!text.trim()}
+        onSend={submit}
+        onCancel={onDone}
+      />
     </section>
   );
 }
 
-/** `inline`: drawn in the diff under its line, so without its file and code. `onShowCode` opens it in the files view. */
-function ThreadView({ t: th, set, inline, onShowCode }: { t: Thread; set: (f: (t: Thread) => Thread) => void; inline?: boolean; onShowCode?: () => void }) {
+/** Improves what is typed, or with nothing yet, drafts a reply (to a comment on the code, with `code`). */
+function DraftReply({ text, setText, code }: { text: string; setText: (s: string) => void; code?: boolean }) {
   const later = useLater();
-  const [open, setOpen] = useState(!th.resolved);
-  const [draft, setDraft] = useState('');
-  const [picker, setPicker] = useState<string | null>(null);
-  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [drafting, setDrafting] = useState(false);
+  const typed = !!text.trim();
+  return (
+    <button
+      type="button"
+      className="btn btn-sm btn-ghost"
+      disabled={drafting}
+      title={typed ? t("Fix spelling and grammar and smooth the wording") : undefined}
+      onClick={() => {
+        if (typed) return setText(tidy(text));
+        setDrafting(true);
+        later(1000, () => {
+          setDrafting(false);
+          setText(code ? t("Good catch, thanks. Done in the last commit.") : t("Thanks! Looking at it this afternoon."));
+        });
+      }}
+    >
+      <Busy on={drafting}><Icon name="sparkle" size={12} /></Busy>
+      {typed ? t("Improve") : t("Draft reply")}
+    </button>
+  );
+}
+
+/** A conversation, boxed like a ticket's: the code it is on, who said what, then Reply as its last row. `inline`: drawn in the diff under
+ *  its line, so without its file and code. `onShowCode` opens it in the files view. */
+function ThreadView({ t: th, set, inline, onShowCode }: { t: Thread; set: (f: (t: Thread) => Thread) => void; inline?: boolean; onShowCode?: () => void }) {
+  const [open, setOpen] = useState(!th.resolved);
+  const [writing, setWriting] = useState(false);
+  const [draft, setDraft] = useState('');
   useEffect(() => setOpen(!th.resolved), [th.resolved]);
   const first = th.comments[0];
   const where = th.path ? `${th.path}${th.line ? `:${th.line}` : ''}` : null;
   const setComment = (id: string, f: (c: Comment) => Comment) => set((x) => ({ ...x, comments: x.comments.map((c) => (c.id === id ? f(c) : c)) }));
-  const react = (id: string, content: string, add: boolean) =>
-    setComment(id, (c) => {
-      const had = c.reactions.find((r) => r.content === content);
-      if (add && had?.mine) return c;
-      const reactions = had ? c.reactions.map((r) => (r === had ? { ...r, mine: add, count: r.count + (add ? 1 : -1) } : r)) : [...c.reactions, { content, count: 1, mine: true }];
-      return { ...c, reactions: reactions.filter((r) => r.count > 0) };
-    });
+  const said = (c: Comment, reply?: boolean) => <Said key={c.id} t={th} c={c} reply={reply} rail={!reply && th.comments.length > 1} set={(f) => setComment(c.id, f)} />;
 
-  if (!open) {
+  if (!open)
     return (
-      <article id={`pr-thread-${th.id}`} className="thread row" style={{ padding: '8px 14px', gap: 10 }}>
-        <span className="tag">{t("Resolved")}</span>
-        {where && !inline && <span className="mono faint" style={{ fontSize: 11.5 }}>{where}</span>}
-        <span className="ellipsis grow muted">{first ? `${first.author}: ${first.body}` : ''}</span>
-        <button className="btn btn-sm" onClick={() => setOpen(true)}>{t("Show")}</button>
+      <article id={`pr-thread-${th.id}`} className="tk-thread pr-folded">
+        <Icon name="check" size={12} className="faint" />
+        <span className="faint">{t("Resolved")}</span>
+        {where && !inline && <span className="mono faint ellipsis">{where}</span>}
+        <span className="ellipsis grow muted">{first.author}: {first.body}</span>
+        <button className="btn btn-sm btn-ghost" onClick={() => setOpen(true)}>{t("Show")}</button>
       </article>
     );
-  }
-  const send = () => {
-    if (!draft.trim()) return;
-    set((x) => ({ ...x, comments: [...x.comments, say(`c${Date.now()}`, LOGIN, draft.trim(), 'just now')] }));
-    setDraft('');
-  };
   return (
-    <article id={`pr-thread-${th.id}`} className="thread">
+    <article id={`pr-thread-${th.id}`} className="tk-thread" data-writing={writing || undefined}>
       {where && !inline && (
         <>
           <div className="thread-file">
             <Icon name="file" size={12} />
             <span className="grow ellipsis">{where}</span>
-            {onShowCode && (
-              <button className="btn btn-ghost btn-sm" onClick={onShowCode}>
-                <Icon name="file" size={11} />
-                {t("Show in code")}
-              </button>
-            )}
+            {onShowCode && <button className="btn btn-ghost btn-sm" onClick={onShowCode}>{t("Show in code")}</button>}
           </div>
           {th.snippet && (
             <div className="snippet">
@@ -1058,107 +1143,158 @@ function ThreadView({ t: th, set, inline, onShowCode }: { t: Thread; set: (f: (t
           )}
         </>
       )}
-      {th.comments.map((c) => (
-        <div key={c.id} className="comment">
-          <Avatar name={c.author} size={28} />
-          <div className="col grow" style={{ gap: 6, minWidth: 0 }}>
-            <div className="row" style={{ gap: 8 }}>
-              <span style={{ fontWeight: 500 }}>{c.author}</span>
-              {th.review && <span className={`tag ${th.review === 'changes' ? 'c-warn' : ''}`}>{{ approve: t("Approved"), changes: t("Requested changes"), comment: t("Reviewed") }[th.review]}</span>}
-              <span className="faint grow" style={{ fontSize: 12 }}>{when(c.ago)}</span>
-              {c.author === LOGIN && editing?.id !== c.id && (
-                <button className="btn btn-ghost btn-icon btn-sm" aria-label={t("Edit comment")} onClick={() => setEditing({ id: c.id, text: c.body })}>
-                  <Icon name="edit" size={12} />
-                </button>
-              )}
-            </div>
-            {editing?.id === c.id ? (
-              <div className="col" style={{ gap: 6 }}>
-                <label htmlFor={`edit-${c.id}`} className="sr-only">{t("Edit comment")}</label>
-                <textarea id={`edit-${c.id}`} className="textarea" rows={3} autoFocus value={editing.text} onChange={(e) => setEditing({ id: c.id, text: e.target.value })} />
-                <div className="row" style={{ gap: 6 }}>
-                  <button className="btn btn-sm" disabled={!editing.text.trim()} title={t("Fix spelling and grammar and smooth the wording")} onClick={() => setEditing({ id: c.id, text: tidy(editing.text) })}>
-                    <Icon name="sparkle" size={11} className="c-acc" />
-                    {t("Improve")}
-                  </button>
-                  <span className="grow" />
-                  <button className="btn btn-sm" onClick={() => setEditing(null)}>{t("Cancel")}</button>
-                  <button className="btn btn-sm btn-primary" disabled={!editing.text.trim() || editing.text === c.body} onClick={() => { setComment(c.id, (x) => ({ ...x, body: editing.text })); setEditing(null); }}>{t("Save")}</button>
-                </div>
-              </div>
-            ) : (
-              <div className="comment-body"><Markdown text={c.body} /></div>
-            )}
-            <div className="row wrap" style={{ gap: 6, position: 'relative' }}>
-              {c.reactions.map((r) => (
-                <button key={r.content} className="reaction" aria-pressed={r.mine} aria-label={r.mine ? t("{reaction} {count}, you reacted", { reaction: emojiOf(r.content)!, count: r.count }) : `${emojiOf(r.content)} ${r.count}`} onClick={() => react(c.id, r.content, !r.mine)}>
-                  <span>{emojiOf(r.content)}</span>
-                  <span>{r.count}</span>
-                </button>
-              ))}
-              <button className="reaction" aria-label={t("Add reaction")} aria-expanded={picker === c.id} onClick={() => setPicker(picker === c.id ? null : c.id)}>
-                <Icon name="smile" size={13} stroke={1.3} />
-              </button>
-              {picker === c.id && (
-                <div role="group" aria-label={t("Pick a reaction")} className="row card" style={{ gap: 2, padding: 4 }}>
-                  {emojis().map(([content, e, label]) => (
-                    <button key={content} className="btn btn-ghost btn-sm" aria-label={label} onClick={() => { react(c.id, content, true); setPicker(null); }}>{e}</button>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      ))}
-      <div className="col" style={{ padding: '10px 14px 14px', borderTop: '1px solid var(--line)' }}>
-        <label htmlFor={`reply-${th.id}`} className="sr-only">{t("noun|Reply")}</label>
-        <textarea id={`reply-${th.id}`} className="textarea" rows={2} placeholder={t("Reply…")} value={draft} onChange={(e) => setDraft(e.target.value)} />
-        <div className="row wrap">
-          <button
-            className="btn btn-sm"
-            disabled={drafting}
-            title={draft.trim() ? t("Fix spelling and grammar and smooth the wording of your reply") : undefined}
-            onClick={() => {
-              if (draft.trim()) return setDraft(tidy(draft));
-              setDrafting(true);
-              later(1000, () => {
-                setDrafting(false);
-                setDraft(th.path ? t("Good catch, thanks. Done in the last commit.") : t("Thanks! Looking at it this afternoon."));
-              });
-            }}
-          >
-            <Busy on={drafting}><Icon name="sparkle" size={11} className="c-acc" /></Busy>
-            {draft.trim() ? t("Improve reply") : t("Draft reply")}
-          </button>
-          <span className="grow" />
-          {th.resolvable && !th.resolved && (
-            <button className="btn btn-sm" onClick={() => set((x) => ({ ...x, resolved: true }))}>
-              <Icon name="check" size={11} />
-              {t("Resolve")}
-            </button>
-          )}
-          {th.resolved && (
-            <>
-              <button className="btn btn-sm" onClick={() => setOpen(false)}>{t("Hide")}</button>
-              <button className="btn btn-sm" onClick={() => set((x) => ({ ...x, resolved: false }))}>{t("Reopen")}</button>
-            </>
-          )}
-          <button className="btn btn-sm btn-primary" disabled={!draft.trim()} onClick={send}>{t("Reply")}</button>
-        </div>
+      <div className="tk-thread-in">
+        {said(first)}
+        {th.comments.length > 1 && <div className="tk-replies">{th.comments.slice(1).map((c) => said(c, true))}</div>}
       </div>
+      {/* A general comment takes no reply of its own: the box under the comments answers it. */}
+      {th.resolvable &&
+        (writing ? (
+          <WriteBox
+            id={`pr-reply-${th.id}`}
+            label={t("Reply to {name}", { name: first.author })}
+            placeholder={t("Reply to {name}…", { name: first.author })}
+            rows={2}
+            text={draft}
+            onText={setDraft}
+            autoFocus
+            tools={<DraftReply text={draft} setText={setDraft} code={!!th.path} />}
+            send={t("Reply")}
+            ready={!!draft.trim()}
+            onSend={() => {
+              set((x) => ({ ...x, comments: [...x.comments, say(`c${Date.now()}`, LOGIN, draft.trim(), 'just now')] }));
+              setDraft('');
+              setWriting(false);
+            }}
+            onCancel={() => {
+              setDraft('');
+              setWriting(false);
+            }}
+          />
+        ) : (
+          <div className="tk-reply-row">
+            <button type="button" className="tk-reply-open" aria-label={t("Reply to {name}", { name: first.author })} onClick={() => setWriting(true)}>
+              <Icon name="undo" size={13} />
+              <span className="ellipsis hide-narrow">{t("Reply to {name}…", { name: first.author })}</span>
+              <span className="show-narrow">{t("Reply")}</span>
+            </button>
+            {th.resolved && <button type="button" className="btn btn-sm btn-ghost" onClick={() => setOpen(false)}>{t("Hide")}</button>}
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => set((x) => ({ ...x, resolved: !x.resolved }))}>
+              {!th.resolved && <Icon name="check" size={12} />}
+              {th.resolved ? t("Reopen") : t("Resolve")}
+            </button>
+          </div>
+        ))}
     </article>
+  );
+}
+
+/** One comment of a conversation: who wrote it and when, what it says, its reactions. The visitor's own can be edited there. */
+function Said({ t: th, c, reply, rail, set }: { t: Thread; c: Comment; reply?: boolean; rail?: boolean; set: (f: (c: Comment) => Comment) => void }) {
+  const [text, setText] = useState<string>();
+  const react = (content: string, add: boolean) =>
+    set((x) => {
+      const had = x.reactions.find((r) => r.content === content);
+      if (add && had?.mine) return x;
+      const reactions = had ? x.reactions.map((r) => (r === had ? { ...r, mine: add, count: r.count + (add ? 1 : -1) } : r)) : [...x.reactions, { content, count: 1, mine: true }];
+      return { ...x, reactions: reactions.filter((r) => r.count > 0) };
+    });
+  const add = <AddReaction onPick={(content) => react(content, true)} />;
+  return (
+    <div className={reply ? 'tk-cm tk-reply' : 'tk-cm'} data-rail={rail || undefined}>
+      <Avatar name={c.author} size={reply ? 24 : 28} decorative />
+      <div className="tk-cm-main">
+        <div className="tk-cm-head">
+          <span className="tk-cm-who">
+            <span className="tk-cm-name ellipsis">{c.author}</span>
+            {!reply && th.review && <span className={`tag ${th.review === 'changes' ? 'c-warn' : ''}`}>{{ approve: t("Approved"), changes: t("Requested changes"), comment: t("Reviewed") }[th.review]}</span>}
+            <span className="faint">{when(c.ago)}</span>
+          </span>
+          <span className="tk-cm-acts">
+            {!c.reactions.length && add}
+            {c.author === LOGIN && text === undefined && (
+              <button type="button" className="btn btn-ghost btn-icon btn-sm" aria-label={t("Edit comment")} title={t("Edit comment")} onClick={() => setText(c.body)}>
+                <Icon name="edit" size={12} />
+              </button>
+            )}
+          </span>
+        </div>
+        {text !== undefined ? (
+          <WriteBox
+            id={`pr-edit-${c.id}`}
+            label={t("Edit comment")}
+            placeholder={t("Edit comment")}
+            text={text}
+            onText={setText}
+            autoFocus
+            tools={!!text.trim() && <DraftReply text={text} setText={setText} />}
+            send={t("Save")}
+            ready={!!text.trim() && text !== c.body}
+            onSend={() => {
+              set((x) => ({ ...x, body: text.trim() }));
+              setText(undefined);
+            }}
+            onCancel={() => setText(undefined)}
+          />
+        ) : (
+          <div className="comment-body"><Markdown text={c.body} /></div>
+        )}
+        {c.reactions.length > 0 && (
+          <div className="tk-rx">
+            {c.reactions.map((r) => (
+              <button key={r.content} type="button" className="reaction" aria-pressed={r.mine} aria-label={r.mine ? t("{emoji} {count}, you reacted", { emoji: emojiOf(r.content), count: r.count }) : `${emojiOf(r.content)} ${r.count}`} onClick={() => react(r.content, !r.mine)}>
+                <span className="tk-emoji">{emojiOf(r.content)}</span>
+                <span>{r.count}</span>
+              </button>
+            ))}
+            {add}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** AddReaction in src/components/TicketComments.tsx, with the ones GitHub takes most. */
+function AddReaction({ onPick }: { onPick: (content: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const wrap = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: PointerEvent) => !wrap.current?.contains(e.target as Node) && setOpen(false);
+    document.addEventListener('pointerdown', down, true);
+    return () => document.removeEventListener('pointerdown', down, true);
+  }, [open]);
+  return (
+    <span ref={wrap} className="tk-rx-add" data-open={open || undefined}>
+      <button type="button" className="reaction" aria-label={t("Add a reaction")} aria-expanded={open} title={t("Add a reaction")} onClick={() => setOpen(!open)}>
+        <Icon name="smilePlus" size={14} />
+      </button>
+      {open && (
+        <div className="tk-pop tk-pick-row" role="dialog" aria-label={t("Pick a reaction")}>
+          {emojis().map(([content, e, label]) => <button key={content} type="button" className="tk-pick-e" aria-label={label} title={label} onClick={() => { setOpen(false); onPick(content); }}>{e}</button>)}
+        </div>
+      )}
+    </span>
   );
 }
 
 function NewComment({ onSend }: { onSend: (text: string) => void }) {
   const [text, setText] = useState('');
   return (
-    <div className="col" style={{ marginTop: 10 }}>
-      <label htmlFor="pr-new-comment" className="sr-only">{t("New comment")}</label>
-      <textarea id="pr-new-comment" className="textarea" rows={3} placeholder={t("Leave a comment on this pull request…")} value={text} onChange={(e) => setText(e.target.value)} />
-      <div className="row" style={{ justifyContent: 'flex-end' }}>
-        <button className="btn btn-primary" disabled={!text.trim()} onClick={() => { onSend(text.trim()); setText(''); }}>{t("Comment")}</button>
-      </div>
-    </div>
+    <WriteBox
+      id="pr-new-comment"
+      label={t("New comment")}
+      placeholder={t("Leave a comment on this pull request…")}
+      text={text}
+      onText={setText}
+      tools={!!text.trim() && <DraftReply text={text} setText={setText} />}
+      send={t("Comment")}
+      ready={!!text.trim()}
+      onSend={() => {
+        onSend(text.trim());
+        setText('');
+      }}
+    />
   );
 }

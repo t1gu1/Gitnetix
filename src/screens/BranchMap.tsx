@@ -16,7 +16,7 @@ import { lastWorkIn, shownStatus, subagents, subState, worktreeTask, type ShownS
 import { ago, stashCount } from "../lib/format";
 import { keyTip, showKeys, useKeys } from "../lib/keys";
 import { useNav } from "../lib/nav";
-import { prTone, prToneLabel, type PrTone } from "../lib/prStatus";
+import { openPrOf, prTone, prToneLabel, type PrTone } from "../lib/prStatus";
 import { lockTip, showRun, useRebasing } from "../lib/rebaseRuns";
 import { fold, openSearch, rank, wordsOf } from "../lib/search";
 import { useStored, useStoredChoice } from "../lib/stored";
@@ -24,7 +24,6 @@ import { teamLine, type TeamLine } from "../lib/team";
 import { copyToClipboard } from "../lib/toast";
 import type { BranchActions, BranchTarget } from "./BranchMenu";
 import { useCommitMenu } from "./CommitMenu";
-import { openPrOf } from "./PullRequests";
 
 /** Branches this many commits behind their base count as falling behind. */
 const BEHIND_LIMIT = 25;

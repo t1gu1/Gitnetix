@@ -538,7 +538,7 @@ function HunkComment({ reviewing, hunk }: { reviewing: Reviewing; hunk: number }
       onClick={() => reviewing.review.onPick(lines[0], lines[lines.length - 1])}
     >
       <Icon name="comment" size={11} />
-      {t("Comment")}
+      <span>{t("Comment")}</span>
     </button>
   );
 }
