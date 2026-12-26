@@ -13,7 +13,7 @@ import { PictureSource } from "../components/Picture";
 import { Resizer, usePaneWidth } from "../components/Resizer";
 import { AddReaction } from "../components/TicketComments";
 import { AgentState, WorkLine, type LineStop } from "../components/WorkLine";
-import { WriteBox } from "../components/WriteBox";
+import { TextArea, WriteBox } from "../components/WriteBox";
 import { WriteOptions } from "../components/WriteOptions";
 import { ago, Busy, EmptyState, ErrorBox, Header, ListLoading, ListNote, Loading, Markdown, MarkdownDoc, MEDIA, MediaAsk, Modal, NewDot, repoPath, Seg, swipeProps } from "../components/ui";
 import { t, tn, tx } from "../i18n";
@@ -1040,7 +1040,7 @@ function EditForm({ pid, d, edit, focus, writing, saving, onWrite, onEdit, onCan
       </div>
       <div className="field">
         <label htmlFor="pr-body">{t("Description")}</label>
-        <textarea id="pr-body" className="textarea mono" rows={14} value={edit.body} disabled={writing} onChange={(e) => onEdit({ body: e.target.value })} />
+        <TextArea id="pr-body" className="mono" rows={14} value={edit.body} disabled={writing} onChange={(e) => onEdit({ body: e.target.value })} />
       </div>
       {moved && <p className="hint c-warn">{t("It changed on {host} since you started. Saving replaces that version.", { host: host.name })}</p>}
       <div className="row wrap">

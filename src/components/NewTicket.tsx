@@ -14,6 +14,7 @@ import { markMade } from "../lib/useNews";
 import { MenuChoice } from "./AgentPicker";
 import { Icon } from "./Icon";
 import { Confirm, ErrorBox, LANGS, Loading, Markdown, Modal, orAsked, Seg, WRITE_LANGS } from "./ui";
+import { TextArea } from "./WriteBox";
 
 const placeKey = (p: { source: string; conn: string; id: string }) => `${p.source}|${p.conn}|${p.id}`;
 
@@ -319,7 +320,7 @@ function TicketForm({ projectId, branch, study, draft: kept, edit }: TicketAsk) 
                 <span>{t("Notes for AI")}</span>
                 <span className="faint" style={{ fontWeight: 400 }}>{t("optional")}</span>
               </label>
-              <textarea id="nt-request" className="textarea" rows={3} autoFocus placeholder={t("What the commits don't say: who asked for it, the goal, a link…")} value={request} onChange={(e) => setRequest(e.target.value)} />
+              <TextArea id="nt-request" rows={3} autoFocus placeholder={t("What the commits don't say: who asked for it, the goal, a link…")} value={request} onChange={(e) => setRequest(e.target.value)} />
             </div>
           ) : (
             <>
@@ -328,7 +329,7 @@ function TicketForm({ projectId, branch, study, draft: kept, edit }: TicketAsk) 
                   <span>{t("What should the ticket ask for?")}</span>
                   {edit && <span className="faint" style={{ fontWeight: 400 }}>{t("optional")}</span>}
                 </label>
-                <textarea id="nt-request" className="textarea" rows={5} autoFocus placeholder={t("Let people export the monthly report as CSV from the Reports screen…")} value={request} onChange={(e) => setRequest(e.target.value)} />
+                <TextArea id="nt-request" rows={5} autoFocus placeholder={t("Let people export the monthly report as CSV from the Reports screen…")} value={request} onChange={(e) => setRequest(e.target.value)} />
               </div>
               <label className="check">
                 <input type="checkbox" checked={studyOn} onChange={() => setStudyOn(!studyOn)} />
@@ -385,7 +386,7 @@ function TicketForm({ projectId, branch, study, draft: kept, edit }: TicketAsk) 
               <Seg label={t("Description view")} value={view} onChange={setView} options={[{ value: "write", label: t("Write") }, { value: "preview", label: t("Preview") }]} />
             </div>
             {view === "write" ? (
-              <textarea id="nt-body" className="textarea" rows={14} value={body} onChange={(e) => setBody(e.target.value)} />
+              <TextArea id="nt-body" rows={14} value={body} onChange={(e) => setBody(e.target.value)} />
             ) : (
               <div className="nt-preview">{body.trim() ? <Markdown text={body} /> : <span className="faint">{t("No description.")}</span>}</div>
             )}

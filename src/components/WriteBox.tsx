@@ -1,10 +1,26 @@
-import { useLayoutEffect, useRef, type ClipboardEvent, type ReactNode, type RefObject } from "react";
+import { useLayoutEffect, useRef, type ClipboardEvent, type ComponentProps, type ReactNode, type RefObject } from "react";
 
 import { t } from "../i18n";
+import { Mic } from "../lib/dictation";
 import { composing, MAC } from "../lib/keys";
 import { Busy } from "./ui";
 
-/** Where a comment is written: a text growing with what is typed, up to a screenful, then a row with its `tools` and the
+/** A large text box of a form: its text, then a bar with the mic and `children`. For explanations; a title, a name or a branch is a plain
+ *  `<input>`, with no mic (dictation.test.ts checks both). */
+export function TextArea({ className = "", children, ...text }: ComponentProps<"textarea">) {
+  const area = useRef<HTMLTextAreaElement>(null);
+  return (
+    <div className="text-box">
+      <textarea ref={area} className={`textarea ${className}`} {...text} />
+      <div className="text-bar">
+        <Mic field={area} disabled={text.disabled} label />
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/** Where a comment is written: a text growing with what is typed, up to a screenful, then a row with the mic, its `tools` and the
  * button that sends it. Ctrl or ⌘ with Enter sends it too; Escape closes one with nothing in it. */
 export function WriteBox({ id, label, placeholder, rows = 3, text, onText, field, autoFocus, over, onPaste, files, tools, hint, send, ready, busy, onSend, onCancel, children }: {
   id: string;
@@ -68,6 +84,7 @@ export function WriteBox({ id, label, placeholder, rows = 3, text, onText, field
       />
       {files}
       <div className="tk-compose-tools">
+        <Mic field={area} />
         {tools}
         {hint && <span className="hint hide-narrow">{hint}</span>}
         <span className="write-end">

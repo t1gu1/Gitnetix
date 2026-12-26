@@ -1146,6 +1146,74 @@ body.dragging-tab * {
   outline: none;
   box-shadow: none;
 }
+/* A large text and the bar under it, one field (WriteBox.tsx TextArea): the mic is there at all times, clear of the text, its scrollbar
+   and its resize grip. */
+.text-box {
+  position: relative;
+  min-width: 0;
+  border: 1px solid var(--line2);
+  border-radius: var(--r);
+  background: var(--bg);
+  transition: border-color var(--t-fast) var(--ease);
+}
+/* In :where(), so its focus and its mic's light win over it. */
+.text-box:where(:hover:not(:has(textarea:disabled))) {
+  border-color: color-mix(in srgb, var(--line2), var(--fg) 20%);
+}
+.text-box:has(textarea:focus) {
+  border-color: var(--fg);
+}
+.text-box .textarea {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: transparent;
+}
+.text-box > .ag-files {
+  margin: 0;
+  padding: 0 10px 10px;
+}
+.text-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  border-top: 1px solid var(--line);
+}
+.text-bar > .hint {
+  flex: 1 1 0;
+  margin-inline: 6px;
+  text-align: right;
+}
+.text-bar > .btn-primary {
+  margin-left: auto;
+}
+/* Cut by what scrolls it, or by a phone's keyboard (--kb, src/lib/dictation.tsx), a box keeps its bar at the bottom of the part in view.
+   A sticky box stops at its scroller's bottom padding (--end), so that is taken back. Its corners are the box's, less the border.
+   A filled button (the mic while it listens, Comment) keeps 8px clear of the bar's edges and of the row above or below. */
+.text-bar,
+.tk-compose-tools {
+  position: sticky;
+  gap: 8px 4px;
+  padding: 8px;
+  bottom: calc(var(--kb, 0px) - var(--end, 0px));
+  border-radius: 0 0 calc(var(--r) - 1px) calc(var(--r) - 1px);
+  background: inherit;
+}
+/* The line being typed stays above that bar: one row in a form, up to three under a comment. */
+:is(.modal-body, .menu, .rn-paper) {
+  scroll-padding-bottom: calc(var(--kb, 0px) + 56px);
+}
+:is(.tk-read, .tk-detail, .diff-pane-scroll) {
+  scroll-padding-bottom: calc(var(--kb, 0px) + 144px);
+}
+/* Room to scroll the box's last line above the keyboard. Out of the flow, so a dialog doesn't grow with it. */
+:is(.text-box, .tk-compose)::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  width: 1px;
+  height: var(--kb, 0px);
+}
 .check {
   display: flex;
   align-items: center;
@@ -7299,20 +7367,7 @@ button.picker-act {
 }
 .ag-view-reply {
   flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
   min-width: 0;
-}
-.ag-view-reply > textarea {
-  width: 100%;
-}
-.ag-view-send {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 12px;
 }
 /* The same view in a page (SubagentView, Worktrees & agents): its head, its work scrolling under it, the box to message it. */
 .ag-view {
@@ -7438,28 +7493,13 @@ button.picker-act {
   flex: none;
 }
 /* Every tool a button with its outline, as tall as Send: attach and dictate too (36px on phones, below). */
-.term-tools .term-attach {
+.term-tools :is(.term-attach, .field-mic) {
   width: 30px;
   height: 30px;
 }
-.term-tools .term-attach,
-.term-tools .term-attach:hover:not(:disabled) {
+.term-tools :is(.term-attach, .field-mic),
+.term-tools :is(.term-attach, .field-mic):hover:not(:disabled) {
   border-color: var(--line2);
-}
-/* In the row, not floating over the box like other fields' mics (src/lib/dictation.tsx). */
-.term-tools .field-mic {
-  position: static;
-  /* A flex item keeps its z-index even when static: 61 would put it over modal scrims (50). */
-  z-index: auto;
-  --mic-h: 30px;
-  border: 1px solid var(--line2);
-  border-radius: var(--r);
-  background: transparent;
-  color: var(--muted);
-}
-.term-tools .field-mic > svg {
-  width: 14px;
-  height: 14px;
 }
 .term-send {
   flex: none;
@@ -8009,12 +8049,9 @@ button.picker-act {
   .term-acts .term-label {
     display: none;
   }
-  .term-tools .term-attach {
+  .term-tools :is(.term-attach, .field-mic) {
     width: 36px;
     height: 36px;
-  }
-  .term-tools .field-mic {
-    --mic-h: 36px;
   }
 }
 
@@ -8533,7 +8570,8 @@ main.detail.tk-detail {
   flex: 1 1 auto;
   min-width: 0;
   overflow-y: auto;
-  padding: 24px 32px 64px;
+  --end: 64px;
+  padding: 24px 32px var(--end);
 }
 /* One right edge for the head, text, criteria and comments, wide enough for a ticket's pictures and code blocks. */
 .tk-col > :is(.tk-head, .tk-body) {
@@ -8914,10 +8952,13 @@ main.detail.tk-detail {
   left: auto;
   right: 0;
 }
-/* From the writing box's tools they open upward, over the text. */
+/* From the writing box's tools they open upward, over the text. The row is sticky, a layer of its own, so it rises with them. */
 .tk-compose-tools .tk-pop {
   top: auto;
   bottom: calc(100% + 6px);
+}
+.tk-compose-tools:has(.tk-pop) {
+  z-index: 30;
 }
 .tk-pick {
   width: 320px;
@@ -8987,7 +9028,6 @@ main.detail.tk-detail {
   border: 0;
   border-top: 1px solid var(--line);
   border-radius: 0 0 var(--r) var(--r);
-  background: transparent;
 }
 /* A comment being rewritten, in its place. */
 .tk-cm .tk-compose {
@@ -9018,9 +9058,6 @@ main.detail.tk-detail {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 2px;
-  min-height: 40px;
-  padding: 4px 6px 4px 4px;
   border-top: 1px solid var(--line);
 }
 .tk-compose-tools .hint {
@@ -9403,6 +9440,9 @@ main.detail.tk-detail {
   .tk-read,
   .tk-col {
     display: contents;
+  }
+  .tk-read {
+    --end: 0px;
   }
   .tk-head {
     order: 1;
@@ -10548,7 +10588,7 @@ main.detail.tk-detail {
 .pr-page[data-files] .tk-read {
   display: flex;
   flex-direction: column;
-  padding-bottom: 0;
+  --end: 0px;
   overflow: hidden;
 }
 .pr-page[data-files] .tk-col {
@@ -11404,7 +11444,8 @@ button.pr-line-row:hover > .grow {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 24px;
+  --end: 24px;
+  padding: 24px 24px var(--end);
   background: var(--panel);
   overflow-y: auto;
   container-type: inline-size;
@@ -12128,7 +12169,8 @@ label.sheet-row {
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding: 16px 20px 20px;
+  --end: 20px;
+  padding: 16px 20px var(--end);
   overflow-y: auto;
 }
 /* Nothing to pick (its fields need an AI set up): the head and the footer meet on one line. */
@@ -12718,6 +12760,12 @@ label.sheet-row {
   translate: -50% 0;
   animation: dictation-in var(--t) var(--ease);
 }
+/* Where it would hide the box being dictated into. */
+.dictation[data-top] {
+  top: calc(24px + env(safe-area-inset-top));
+  bottom: auto;
+  translate: -50% 0;
+}
 .dictation-head {
   display: flex;
   align-items: center;
@@ -12775,41 +12823,15 @@ label.sheet-row {
   justify-content: space-between;
   gap: 12px;
 }
-/* The mic inside the focused box's right edge (src/lib/dictation.tsx places it), with room made for it.
-   A small rounded square; the shortcut is in its tooltip. */
-.field-mic {
-  position: fixed;
-  left: 0;
-  top: 0;
-  z-index: 61;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  /* Smaller in a one-line box under 30px tall (--mic-fit). */
-  --mic-h: min(22px, var(--mic-fit, 22px));
-  width: var(--mic-h);
-  height: var(--mic-h);
-  padding: 0;
-  border: 0;
-  border-radius: var(--r-sm);
-  background: var(--raised);
-  /* Not --accent-fg: the light theme's is too pale to read on this tint. */
-  color: var(--fg);
-}
-/* The icon shrinks with the mic: 14px of its 22px. */
-.field-mic > svg {
-  width: calc(var(--mic-h) * 14 / 22);
-  height: calc(var(--mic-h) * 14 / 22);
-}
-.field-mic:hover:not([data-on]) {
-  background: var(--sel);
-}
-.field-mic[data-on] {
+/* The mic under a large text (src/lib/dictation.tsx): a button like the tools beside it. While it listens it is filled, and its box lit
+   even when it isn't the one being typed in. */
+.field-mic[data-on],
+.field-mic[data-on]:hover:not(:disabled) {
   background: var(--accent);
   color: var(--on-accent);
 }
-[data-mic] {
-  padding-right: calc(var(--mic-w, 22px) + 10px) !important;
+:is(.text-box, .tk-compose, .term-input):has(.field-mic[data-on]) {
+  border-color: var(--fg);
 }
 /* Shortcuts as key caps; the button around them listens for new keys once clicked. */
 .keys {
@@ -14970,7 +14992,8 @@ label.sheet-row {
   }
   .menu {
     flex: 1 1 100%;
-    padding: 16px;
+    --end: 16px;
+    padding: 16px 16px var(--end);
   }
   .menu-panel {
     width: 100%;
@@ -16057,7 +16080,8 @@ label.sheet-row {
 }
 .rn-paper {
   flex: 1 1 auto;
-  padding: 32px 48px 64px;
+  --end: 64px;
+  padding: 32px 48px var(--end);
 }
 .rn-paper > article {
   max-width: 680px;
@@ -16188,7 +16212,8 @@ label.sheet-row {
     border-right: 0;
   }
   .rn-paper {
-    padding: 20px 16px 32px;
+    --end: 32px;
+    padding: 20px 16px var(--end);
   }
   .rn-ship {
     flex-direction: column;
@@ -18204,8 +18229,7 @@ label.sheet-row {
     flex: 1 1 120px;
   }
 }
-/* A one-line box with an AI button in its right edge, where the dictation mic would be (Menu.tsx LinkDescription):
-   the mic's size and look, in the box's row. */
+/* A one-line box with an AI button in its right edge (Menu.tsx LinkDescription). */
 .field-ai {
   position: relative;
 }

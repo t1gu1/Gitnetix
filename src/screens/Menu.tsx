@@ -451,7 +451,7 @@ function ProjectSettings({ project: p, open }: { project: Project; open: (id: st
 }
 
 /** What a linked project holds, in one line, for the agents of the projects linked to it: saved when the field is left,
- *  or written by AI from the project's files with the button in its right edge (in place of the dictation mic). */
+ *  or written by AI from the project's files with the button in its right edge. */
 function LinkDescription({ project: o }: { project: Project }) {
   const save = useAction("projects.setDescription", { invalidate: [["config"]] });
   const describe = useAction<{ text: string }>("projects.describe");

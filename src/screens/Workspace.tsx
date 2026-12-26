@@ -44,6 +44,7 @@ import { ContextMenu, type MenuItem } from "../components/ContextMenu";
 import { Icon } from "../components/Icon";
 import { Resizer, usePaneWidth } from "../components/Resizer";
 import { ShellPane, TermTabs, useTermView } from "../components/Shell";
+import { TextArea } from "../components/WriteBox";
 import { WriteOptions } from "../components/WriteOptions";
 import { Busy, Confirm, EnterHint, ErrorBox, Loading, MarkdownDoc, Modal, repoPath, Route, Seg, Stop, swipeProps } from "../components/ui";
 import { num, t, tn, tx, withNodes } from "../i18n";
@@ -3236,10 +3237,9 @@ function CommitBox({ pid, branch, enabled: free, locked: why, stopped, staged, c
           onChange={(e) => setSummary(e.target.value)}
           onKeyDown={onKey}
         />
-        <textarea
-          className="textarea"
+        <TextArea
           rows={3}
-          style={{ fontSize: 12.5, padding: "8px 10px", resize: "none" }}
+          style={{ resize: "none" }}
           placeholder={t("Description (optional)")}
           aria-label={t("Description")}
           value={body}

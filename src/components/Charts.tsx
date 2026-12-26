@@ -4,6 +4,7 @@ import { useAction } from "../api/hooks";
 import { locale, num, t } from "../i18n";
 import { Icon } from "./Icon";
 import { Busy, Markdown, Modal } from "./ui";
+import { TextArea } from "./WriteBox";
 import { downloadCsv } from "../lib/format";
 import { composing } from "../lib/keys";
 import { enterSends } from "../lib/touch";
@@ -274,27 +275,25 @@ export function Ask({ title, sub, intro, suggestions, data, chat, setChat, onClo
       width={720}
       actions={chat.length > 0 && <button className="btn btn-ghost btn-sm" disabled={ask.isPending} onClick={() => setChat([])}>{t("Clear")}</button>}
       footer={
-        <div className="row" style={{ gap: 8, margin: 0, alignItems: "flex-end" }}>
-          <textarea
-            className="textarea grow"
-            rows={2}
-            autoFocus
-            aria-label={t("Question")}
-            placeholder={t("Ask about velocity, workload, risks…")}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => {
-              if (enterSends(e) && !composing(e)) {
-                e.preventDefault();
-                send(text);
-              }
-            }}
-          />
-          <button className="btn btn-primary btn-md" disabled={!text.trim() || ask.isPending} onClick={() => send(text)}>
-            <Busy on={ask.isPending}><Icon name="send" size={13} /></Busy>
+        <TextArea
+          rows={2}
+          autoFocus
+          aria-label={t("Question")}
+          placeholder={t("Ask about velocity, workload, risks…")}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (enterSends(e) && !composing(e)) {
+              e.preventDefault();
+              send(text);
+            }
+          }}
+        >
+          <button className="btn btn-primary btn-sm" disabled={!text.trim() || ask.isPending} onClick={() => send(text)}>
+            <Busy on={ask.isPending}><Icon name="send" size={12} /></Busy>
             {t("Ask")}
           </button>
-        </div>
+        </TextArea>
       }
     >
       {chat.length === 0 && !ask.isPending && (

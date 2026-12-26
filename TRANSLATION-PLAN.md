@@ -66,7 +66,7 @@ Moved out of step 1:
 
 Most seen first: onboarding and welcome, workspace (branch map, branch card and its dialogs), agent panel, menu and settings, pull requests, tickets, release notes, analytics with sprints and weekly, worktrees, stash, file history, templates, account, update prompt, logs page, desktop notifications (`src/api/hooks.ts`), the submodules page and the docs page, then usage stats.
 
-Each batch is one change. Wrap the texts in `t()`, translate them into the five catalogs following the skill, run `check:i18n`, and screenshot the batch in each language and in the pseudo-language with the headless setup of `scripts/ui-branch-check.mjs`. The owner reads the French screenshots.
+Each batch is one change. Wrap the texts in `t()`, translate them into the five catalogs following the skill, run `check:i18n`, and screenshot the batch in each language and in the pseudo-language with the headless setup of `scripts/ui-app.mjs`. The owner reads the French screenshots.
 
 Batch 1, first run and welcome (done 2026-12-11): the six first-run steps, Welcome with its add and drop area, the Clone and Create repository dialogs, First branch, the profile menu and profile form, the theme and dictation shortcut rows they share with Settings, and all of `src/screens/Connections.tsx`: the Git host and tracker forms of first-run steps 4 and 5, which are also Settings › Git providers and Ticket trackers, and Settings › Companion & MCP. 316 texts in each catalog.
 

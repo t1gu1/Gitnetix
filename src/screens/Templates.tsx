@@ -6,6 +6,7 @@ import { MenuChoice } from "../components/AgentPicker";
 import { Icon } from "../components/Icon";
 import { PageTools, SheetBox, SheetKey, SheetRow, SheetSwitch } from "../components/Sheet";
 import { Busy, Confirm, LANGS, Loading, RELEASE_LANGS, Seg } from "../components/ui";
+import { TextArea } from "../components/WriteBox";
 import { list as listOf, locale, t, tn, tx } from "../i18n";
 import { useNav } from "../lib/nav";
 
@@ -149,7 +150,7 @@ function TemplateEditor({ id, open, back }: { id: string; open: (id: string, tit
         <div className="tpl-body">
           {isGlobal && <p className="hint">{t("While on, these instructions go in front of every other template. Not sent with {kinds}.", { kinds: unaffected })}</p>}
           {kind && !isGlobal && !kind.globals && <p className="hint">{t("Global skills are not sent with this template.")}</p>}
-          <textarea aria-label={t("Instructions")} className="textarea mono tpl-text" rows={18} value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} />
+          <TextArea aria-label={t("Instructions")} className="mono tpl-text" rows={18} value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} />
           <div className="tpl-insert">
             <span className="hint">{t("Insert")}</span>
             {kind?.variables.map((v) => (

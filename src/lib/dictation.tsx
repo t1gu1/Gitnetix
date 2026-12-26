@@ -1,4 +1,4 @@
-import { type CSSProperties, type Ref, type RefObject, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type CSSProperties, type RefObject, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { useConfig } from "../api/hooks";
 import { base64, isLocal, rpc } from "../api/transport";
@@ -10,12 +10,12 @@ import { useNav } from "./nav";
 import { toast, writeClipboard } from "./toast";
 import { coarse } from "./touch";
 
-// Voice dictation into any text box: the shortcut (or the mic on phones) records here,
+// Voice dictation into any text box: the shortcut, or the mic under a large one, records here,
 // the desktop turns the recording into text with its local speech model, the words land at the box's caret at once,
 // and AI's rewrite with the project's context takes their place when that is on.
 
 type Field = HTMLInputElement | HTMLTextAreaElement;
-// The terminal's hidden textarea is left out: what it gets goes to the shell, not into a box. So are boxes marked data-no-mic (search bars).
+// Where the shortcut works. The terminal's hidden textarea is left out: what it gets goes to the shell, not into a box. So are boxes marked data-no-mic (search bars).
 const FIELD = "textarea:not(.xterm-helper-textarea), input:is(:not([type]), [type=text], [type=search], [type=url], [type=email]):not([data-no-mic])";
 const asField = (el: Element | null) => (el?.matches(FIELD) && !(el as Field).readOnly && !(el as Field).disabled ? (el as Field) : null);
 
@@ -216,7 +216,10 @@ function put(el: Field, text: string) {
   text = flat(el, text);
   // The box closed meanwhile (its dialog, say): keep the words rather than drop them.
   if (!el.isConnected) return void writeClipboard(text).then(() => toast(t("The text box closed, so the text was copied"), "ok"), () => toast(text, "info", 15000));
+  // Dictated into from its mic without a click in it first: its caret is still at the start, and the words go after its text.
+  const untouched = document.activeElement !== el && !el.selectionEnd;
   el.focus();
+  if (untouched) el.setSelectionRange(el.value.length, el.value.length);
   const at = el.selectionStart ?? el.value.length;
   const end = el.selectionEnd ?? at;
   const typed = el.value.slice(0, at);
@@ -283,179 +286,71 @@ export function Dictation() {
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [keys]);
-  return (
-    <>
-      {p !== "idle" && <Wave listening={p === "listening"} polishing={p === "polishing"} keys={keys} />}
-      {/* Touch screens show their mics even where the page can't record: a tap tells why. */}
-      {coarse ? <BoxMics phase={p} /> : canDictate && <FieldMic phase={p} keys={showKeys(keys)} />}
-    </>
-  );
-}
-
-/** Fits mic `b` to `field`, with room made for it on the box's right; `place` puts it inside the box's right edge. */
-function attach(field: Field, b: HTMLElement) {
-  // What scrolls the box (a dialog's body, say) hides part of it: the mic stays in the part in view, not over the dialog's footer.
-  // Not the body: CSS gives its overflow to the window, so it cuts nothing of its own.
-  const clips: HTMLElement[] = [];
-  for (let el = field.parentElement; el && el !== document.body; el = el.parentElement) if (getComputedStyle(el).overflowY !== "visible") clips.push(el);
-  const one = field.tagName === "INPUT";
-  const s = getComputedStyle(field);
-  field.dataset.mic = ""; // room for it on the right, in the stylesheet
-  const place = () => {
-    // A one-line box under 30px tall shrinks the mic, keeping it 4px clear of its top and bottom (the stylesheet caps it at 22px).
-    // Read each time: a box hidden when its mic came (another project's screen, say) has no height until shown.
-    if (one) b.style.setProperty("--mic-fit", `${field.offsetHeight - 8}px`);
-    const w = `${b.offsetWidth}px`;
-    // Only on a change: touch screens re-place their mics when the page changes.
-    if (field.style.getPropertyValue("--mic-w") !== w) field.style.setProperty("--mic-w", w);
-    const r = field.getBoundingClientRect();
-    let [lo, hi] = [-Infinity, Infinity];
-    for (const c of clips) {
-      const top = c.getBoundingClientRect().top + c.clientTop;
-      lo = Math.max(lo, top);
-      hi = Math.min(hi, top + c.clientHeight);
-    }
-    // The bottom of the page on screen: a phone's keyboard covers it without resizing the page, so the mic rises above the keyboard.
-    // It only moves the mic, never cuts it: an installed iPhone app can report it wrong as the keyboard opens (WebKit bug 237851), which cut the mic away.
+  // A phone's keyboard covers the page without resizing it: what scrolls the box typed in is told how much of its bottom is covered (--kb),
+  // so the bar under the text stays above the keyboard and the line being typed above the bar (app.css).
+  useEffect(() => {
     const v = visualViewport;
-    const bottom = Math.min(hi, v ? v.offsetTop + v.height : Infinity);
-    // Centered in a one-line box; on the last line of a multi-line one (or of its part in view), so it keeps to the bottom corner as the box grows.
-    // As far from the right edge as from the bottom. A multi-line box's last line, from its bottom edge: border, padding, then half a line less half the mic.
-    // "normal" lines are about 1.2 times the font.
-    const gap = one ? (r.height - b.offsetHeight) / 2 : parseFloat(s.borderBottomWidth) + parseFloat(s.paddingBottom) + ((parseFloat(s.lineHeight) || parseFloat(s.fontSize) * 1.2) - b.offsetHeight) / 2;
-    // Never above the box's top corner (a sliver in view): the clip below cuts it there instead of it riding the box's border.
-    const top = one ? r.top + gap : Math.max(r.top + gap, Math.min(r.bottom, bottom) - b.offsetHeight - gap);
-    b.style.transform = `translate(${r.right - b.offsetWidth - gap}px, ${top}px)`;
-    // Cut where the box is cut, clicks included.
-    b.style.clipPath = `inset(${Math.max(0, lo - top)}px 0 ${Math.max(0, top + b.offsetHeight - hi)}px)`;
-  };
-  const detach = () => {
-    delete field.dataset.mic;
-    field.style.removeProperty("--mic-w");
-    b.style.removeProperty("--mic-fit");
-  };
-  return { place, detach };
+    if (!coarse || !v) return;
+    let view: HTMLElement | null | undefined;
+    const fit = () => {
+      let el = document.activeElement?.closest(".text-box, .tk-compose")?.parentElement;
+      // No height: `display: contents`, which scrolls nothing whatever its overflow says.
+      while (el && (getComputedStyle(el).overflowY === "visible" || !el.clientHeight)) el = el.parentElement;
+      // In a part that doesn't scroll (a dialog's footer), the raised bar would only hide the text.
+      if (el && getComputedStyle(el).overflowY === "hidden") el = null;
+      if (el !== view) view?.style.removeProperty("--kb");
+      view = el;
+      view?.style.setProperty("--kb", `${Math.max(0, view.getBoundingClientRect().bottom - v.offsetTop - v.height)}px`);
+    };
+    document.addEventListener("focusin", fit);
+    for (const e of ["resize", "scroll"]) v.addEventListener(e, fit);
+    return () => {
+      document.removeEventListener("focusin", fit);
+      for (const e of ["resize", "scroll"]) v.removeEventListener(e, fit);
+    };
+  }, []);
+  return p !== "idle" && <Wave listening={p === "listening"} polishing={p === "polishing"} keys={keys} />;
 }
 
-/** The mic for `field`; lit while dictating into that box. */
-function Mic({ ref, field, phase, keys = "", disabled }: { ref?: Ref<HTMLButtonElement>; field: Field; phase: Phase; keys?: string; disabled?: boolean }) {
+/** The mic of a large text box, in the bar under its text: there at all times, typed in or not. A one-line box has none: a title or a
+ *  branch name is as quick to type. Filled while it listens. `label`: its name beside it, where the bar has room. */
+export function Mic({ field, disabled, label }: { field: RefObject<HTMLTextAreaElement | null>; disabled?: boolean; label?: boolean }) {
+  const p = useSyncExternalStore(subscribe, () => phase);
+  const keys = useKeys().dictation;
+  // While another box is dictated into, this mic waits for its turn.
+  const mine = p === "idle" || session?.field === field.current;
+  const name = p === "idle" || !mine ? t("Dictate") : p === "listening" ? t("Stop dictating") : t("Cancel dictation");
+  const tip = coarse ? name : `${name} ${showKeys(keys)}`.trim();
   return (
     <button
-      ref={ref}
-      className="field-mic"
-      disabled={disabled}
-      data-on={(phase === "listening" && session?.field === field) || undefined}
-      aria-label={`${phase === "idle" ? t("Dictate") : phase === "listening" ? t("Stop dictating") : t("Cancel dictation")} ${keys}`.trim()}
+      // Not a submit button: in the agent's chat, that sent what was typed so far.
+      type="button"
+      className={`btn btn-ghost field-mic ${label ? "btn-sm" : "btn-icon"}`}
+      disabled={disabled || !mine}
+      data-on={(mine && p === "listening") || undefined}
+      aria-label={tip}
+      data-tip={tip}
       // Keeps the box focused, and the keyboard up (or down).
       onPointerDown={(e) => e.preventDefault()}
-      onClick={() => toggleDictation(field)}
+      onClick={() => toggleDictation(field.current)}
     >
-      <Icon name="mic" size={14} stroke={1.7} />
+      <Icon name="mic" size={label ? 12 : 14} />
+      {label && name}
     </button>
   );
 }
 
-// shortcut: mics move for a second after each touch, scroll, animation or change to the page, not every frame (battery); a box moved by none of those keeps its mic behind until the next one.
-/** Touch screens: a mic in every text box in view, without tapping the box first. */
-function BoxMics({ phase }: { phase: Phase }) {
-  const [fields, setFields] = useState<Field[]>([]);
-  const mics = useRef<(HTMLButtonElement | null)[]>([]);
-  useEffect(() => {
-    const placed = fields.map((f, i) => [f, mics.current[i]!, attach(f, mics.current[i]!)] as const);
-    let raf = 0;
-    let until = 0;
-    const frame = () => {
-      raf = 0;
-      const now = [...document.querySelectorAll(FIELD)].flatMap((el) => floating(asField(el)) ?? []);
-      if (now.length !== fields.length || now.some((f, i) => f !== fields[i])) return setFields(now);
-      for (const [f, b, { place }] of placed) {
-        place();
-        // Only where the box is what's seen there: not under a dialog or menu, nor in a hidden screen or scrolled out of view.
-        // The box being typed in keeps its mic: with the keyboard up, phone browsers may hit-test nothing there.
-        const r = b.getBoundingClientRect();
-        const seen = f.getClientRects().length > 0 && (f === document.activeElement || document.elementsFromPoint(r.x + r.width / 2, r.y + r.height / 2).find((el) => !el.closest(".field-mic")) === f);
-        b.style.visibility = seen ? "" : "hidden";
-      }
-      if (performance.now() < until) raf = requestAnimationFrame(frame);
-    };
-    const wake = () => {
-      until = performance.now() + 1000;
-      raf ||= requestAnimationFrame(frame);
-    };
-    // The mics' own moves don't count.
-    const mo = new MutationObserver((rs) => rs.some((r) => !(r.target as Element).classList?.contains("field-mic")) && wake());
-    mo.observe(document.body, { childList: true, subtree: true, attributes: true });
-    const events = ["pointerdown", "scroll", "resize", "transitionrun", "transitionend", "animationstart", "animationend"];
-    for (const e of events) window.addEventListener(e, wake, { capture: true, passive: true });
-    // The keyboard opening or closing moves only the visual viewport, whose events don't reach window.
-    for (const e of ["resize", "scroll"]) visualViewport?.addEventListener(e, wake, { passive: true });
-    wake();
-    return () => {
-      cancelAnimationFrame(raf);
-      mo.disconnect();
-      for (const e of events) window.removeEventListener(e, wake, { capture: true });
-      for (const e of ["resize", "scroll"]) visualViewport?.removeEventListener(e, wake);
-      for (const [, , { detach }] of placed) detach();
-    };
-  }, [fields]);
-  return fields.map((f, i) => <Mic key={i} ref={(b) => void (mics.current[i] = b)} field={f} phase={phase} />);
-}
-
-/** Boxes with a mic of their own in their layout (OwnMic): the floating mics leave them alone. */
-const own = new Set<Field>();
-const floating = (f: Field | null) => (f && !own.has(f) ? f : null);
-
-/** `field`'s mic in the box's own layout, shown at all times, with the shortcut in its tooltip. */
-export function OwnMic({ field, disabled }: { field: RefObject<Field | null>; disabled?: boolean }) {
-  const p = useSyncExternalStore(subscribe, () => phase);
-  const keys = useKeys().dictation;
-  const [f, setF] = useState<Field | null>(null);
-  useEffect(() => {
-    const el = field.current!;
-    own.add(el);
-    setF(el);
-    return () => void own.delete(el);
-  }, [field]);
-  return f && <Mic field={f} phase={p} keys={coarse ? "" : showKeys(keys)} disabled={disabled} />;
-}
-
-/** The mic inside the right edge of the text box being typed in, with the shortcut in its tooltip. */
-function FieldMic({ phase, keys }: { phase: Phase; keys: string }) {
-  const [field, setField] = useState<Field | null>(null);
-  const mic = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    // Read once focus has settled: a webview that blurs the box when the mic is touched must not remove the mic before its click.
-    const sync = () => setTimeout(() => setField(floating(asField(document.activeElement))));
-    document.addEventListener("focusin", sync);
-    document.addEventListener("focusout", sync);
-    return () => {
-      document.removeEventListener("focusin", sync);
-      document.removeEventListener("focusout", sync);
-    };
-  }, []);
-  // shortcut: reads the box's place every frame while it is focused, which follows scrolling, the keyboard and animations alike; use scroll and visualViewport listeners if battery matters.
-  useEffect(() => {
-    if (!field) return;
-    const { place, detach } = attach(field, mic.current!);
-    let raf = 0;
-    const frame = () => {
-      // A box removed while focused (a dialog closed by a click outside it) sends no focusout in WebKit.
-      if (!field.isConnected) return setField(null);
-      place();
-      raf = requestAnimationFrame(frame);
-    };
-    frame();
-    return () => {
-      cancelAnimationFrame(raf);
-      detach();
-    };
-  }, [field]);
-  return field && <Mic ref={mic} field={field} phase={phase} keys={keys} />;
-}
-
 function Wave({ listening, polishing, keys }: { listening: boolean; polishing: boolean; keys: string }) {
+  const panel = useRef<HTMLDivElement>(null);
   const wave = useRef<HTMLDivElement>(null);
   const got = useSyncExternalStore(subscribe, () => download);
+  // Not over the box being dictated into, nor its mic: it opens at the top instead.
+  useLayoutEffect(() => {
+    const el = session?.field;
+    const r = (el?.closest(".text-box, .tk-compose, .term-input") ?? el)?.getBoundingClientRect();
+    const p = panel.current!.getBoundingClientRect();
+    if (r && r.right > p.left && r.left < p.right && r.bottom > p.top && r.top < p.bottom) panel.current!.dataset.top = "";
+  }, []);
   const [secs, setSecs] = useState(0);
   useEffect(() => {
     if (!listening) return;
@@ -484,7 +379,7 @@ function Wave({ listening, polishing, keys }: { listening: boolean; polishing: b
     return () => cancelAnimationFrame(raf);
   }, [listening]);
   return (
-    <div className="dictation" role="status" aria-live="polite">
+    <div ref={panel} className="dictation" role="status" aria-live="polite">
       <div className="dictation-head">
         <span className="dictation-mic" data-on={listening || undefined}>
           <Icon name="mic" size={14} stroke={1.7} />

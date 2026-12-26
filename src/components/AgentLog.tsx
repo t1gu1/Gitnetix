@@ -7,7 +7,7 @@ import { base64, captureArtifact, clipboardFiles, copyAgentFile, copyImage, down
 import type { AgentAsk, AgentLimit, AgentSession, AgentTask, Blobs, Hunk, LogLine, PromptCache, Skill, TaskOutput } from "../api/types";
 import { locale, num, t, tn, tx, useLang } from "../i18n";
 import { askFields, askReply, blocks, engineText, errText, folds, lastOwn, lastReply, outputFile, questions, said, serverLabel, signInLinks, signInsNamed, stepsLabel, subagents, subBlocks, subName, subState, tasksLabel, toSub, took, withYours, type Block, type Field, type Fold, type Got, type Opt, type Question, type SubBlock } from "../lib/agentLog";
-import { OwnMic } from "../lib/dictation";
+import { Mic } from "../lib/dictation";
 import { bytes, clock } from "../lib/format";
 import { copyToClipboard, toast } from "../lib/toast";
 import { composing } from "../lib/keys";
@@ -20,6 +20,7 @@ import { Icon } from "./Icon";
 import { ImageDiff, MARKDOWN, comparable, dataUrl, decodeText, isImage, useImageMode } from "./ImageDiff";
 import { FindBar, findRanges, Markdown, MarkdownDoc, Modal, repoPath, useFindKey } from "./ui";
 import { VideoPlayer, isVideo } from "./VideoPlayer";
+import { TextArea } from "./WriteBox";
 import { Zoom } from "./Zoom";
 
 // A new line regroups the whole log: every block gets fresh arrays of the same line objects, so compare items.
@@ -844,8 +845,7 @@ function TaskView({ v, lines, sub, task, working, held, tasks, asks, over, onClo
   );
   const reply = sub && (
     <div className="ag-view-reply">
-      <textarea
-        className="textarea"
+      <TextArea
         rows={2}
         value={text}
         placeholder={asksYou ? t("Answer the subagent…") : t("Message the subagent…")}
@@ -856,14 +856,13 @@ function TaskView({ v, lines, sub, task, working, held, tasks, asks, over, onClo
           e.preventDefault();
           go();
         }}
-      />
-      <div className="ag-view-send">
-        <span className="faint">{over || !working ? t("The agent passes it on now.") : t("The agent passes it on once its turn ends.")}</span>
+      >
+        <span className="hint">{over || !working ? t("The agent passes it on now.") : t("The agent passes it on once its turn ends.")}</span>
         <button type="button" className="btn btn-primary btn-sm" disabled={!text.trim() || send.isPending} onClick={go}>
           <Icon name="send" size={12} />
           {t("Send")}
         </button>
-      </div>
+      </TextArea>
     </div>
   );
   const body = (
@@ -2189,40 +2188,43 @@ export function RequestField({ value, onChange, files, onFiles, onSubmit, projec
   return (
     <div ref={field} className="field">
       <label htmlFor="ag-req">{t("What should the agent do?")}</label>
-      <div className="skill-box">
-        {skills.marks}
-        <textarea
-          id="ag-req"
-          ref={box}
-          {...skills.bind}
-          className="textarea"
-          rows={10}
-          placeholder={t("Let users sign in with Google and GitHub.")}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          onKeyDown={(e) => {
-            if (skills.keyDown(e) || e.key !== "Enter" || !(e.metaKey || e.ctrlKey) || composing(e)) return;
-            // Taken here, so the dialog around it doesn't press its primary too.
-            e.preventDefault();
-            onSubmit();
-          }}
-          onPaste={(e) => paste(e, files, add)}
-          autoFocus={autoFocus}
-        />
+      <div className="text-box">
+        <div className="skill-box">
+          {skills.marks}
+          <textarea
+            id="ag-req"
+            ref={box}
+            {...skills.bind}
+            className="textarea"
+            rows={10}
+            placeholder={t("Let users sign in with Google and GitHub.")}
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (skills.keyDown(e) || e.key !== "Enter" || !(e.metaKey || e.ctrlKey) || composing(e)) return;
+              // Taken here, so the dialog around it doesn't press its primary too.
+              e.preventDefault();
+              onSubmit();
+            }}
+            onPaste={(e) => paste(e, files, add)}
+            autoFocus={autoFocus}
+          />
+        </div>
+        {files.length > 0 && (
+          <div ref={chips} className="ag-files">
+            <Drafts files={files} onFiles={onFiles} />
+          </div>
+        )}
+        <div className="text-bar">
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => chooser.current?.click()}>
+            <Icon name="attach" size={12} />
+            {t("Attach files")}
+          </button>
+          <Mic field={box} label />
+          <span className="hint hide-narrow">{t("⌘↵ to start · / for skills · drop files to attach")}</span>
+        </div>
       </div>
       {skills.menu}
-      {files.length > 0 && (
-        <div ref={chips} className="ag-files">
-          <Drafts files={files} onFiles={onFiles} />
-        </div>
-      )}
-      <div className="row" style={{ justifyContent: "space-between" }}>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => chooser.current?.click()}>
-          <Icon name="attach" size={12} />
-          {t("Attach files")}
-        </button>
-        <span className="hint">{t("⌘↵ to start · / for skills · drop files to attach")}</span>
-      </div>
       {linked.length > 0 && (
         <span className="hint" data-tip={t("Linked in the project's settings. The agent knows where they are and reads their code only when the work needs it, without editing them.")}>
           {tn(linked.length, "Knows about the linked project {projects}", "Knows about the linked projects {projects}", { projects: linked.join(", ") })}
@@ -2404,7 +2406,7 @@ export function AgentInput({ id, label, value, onChange, files, onFiles, picks, 
           <button type="button" className="btn btn-ghost btn-icon term-attach" aria-label={t("Attach files")} data-tip={t("Attach files or images")} disabled={disabled} onClick={() => chooser.current?.click()}>
             <Icon name="attach" size={14} />
           </button>
-          <OwnMic field={input} disabled={disabled} />
+          <Mic field={input} disabled={disabled} />
           {picker}
           {/* Done and Send together at the right, only their icons in a narrow box; still short of room, they go to a line of their own. */}
           <span className="term-acts">

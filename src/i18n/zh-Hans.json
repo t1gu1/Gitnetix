@@ -1894,7 +1894,7 @@
   "Notifications from your computer, even while Gitnetix is behind other windows. Off, only the red dots tell": "来自电脑的通知，即使 Gitnetix 位于其他窗口后面也会显示。关闭后，只有红点提示",
   "A buzz and a message while this page is open. Off, only the red dots tell": "此页面打开时振动并显示消息。关闭后，只有红点提示",
   "No AI set up": "未设置 AI",
-  "Speak into any text box. Press the shortcut or click the mic at the right of the box to start listening, then press either again or Stop to put the words in.": "在任意文本框中说话。按快捷键或点击文本框右侧的麦克风开始聆听，然后再次按快捷键、点击麦克风或点击“停止”，即可填入文字。",
+  "Speak into any text box with the shortcut, or with the mic under the larger ones. Press either again, or Stop, to put the words in.": "按快捷键即可在任意文本框中说话，较大的文本框也可以点击下方的麦克风。再次按快捷键、点击麦克风或点击“停止”，即可填入文字。",
   "Dictating": "听写",
   "Rewrite with AI": "用 AI 改写",
   "AI turns what you said into clear, structured text, and fixes misheard names with the project's files, branch, ticket and recent commits. Sends the words and that context to the AI set for “Voice dictation” in AI setup (Ollama stays on this computer). Skipped when no AI is set up.": "AI 会把你说的话整理成清晰、有条理的文字，并借助项目的文件、分支、工单和最近的提交修正听错的名称。会将这些文字和上下文发送给“AI 设置”中为“语音听写”设置的 AI（Ollama 则留在这台电脑上）。未设置 AI 时跳过。",

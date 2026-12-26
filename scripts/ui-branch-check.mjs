@@ -2,39 +2,14 @@
 // per state, opens it in the app with a headless browser, selects each branch and checks the action its card
 // suggests. Exits 1 when a check fails.
 //
-//   bun scripts/ui-branch-check.mjs [--out <dir>] [--keep]
-//
-// Runs gitnetix-server (built here) and Vite on free ports with a random token, in a temp folder (GITNETIX_HOME):
-// your projects and settings are not touched. --out: where the screenshots go. --keep: keep the temp folder.
-// Needs Playwright with Chromium: `bun add -g playwright && bunx playwright install chromium` once, or PLAYWRIGHT_DIR=<playwright package>.
-import { spawn, spawnSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { createServer } from "node:net";
-import { homedir, tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+//   bun scripts/ui-branch-check.mjs [--out <dir>] [--keep]     (see ui-app.mjs)
+import { spawnSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
-const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const arg = (name) => process.argv.includes(name) && process.argv[process.argv.indexOf(name) + 1];
-const out = arg("--out") || join(tmpdir(), "gitnetix-ui-check-shots");
-const keep = process.argv.includes("--keep");
-const tmp = mkdtempSync(join(tmpdir(), "gitnetix-ui-check-"));
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+import { check, commit, errors, git, open, out, rpc, run, SERVER, sleep, startBrowser, startServer, tmp } from "./ui-app.mjs";
 
 // ---------------------------------------------------------------- Scenario repo
-
-const git = (cwd, ...args) => {
-  const r = spawnSync("git", ["-c", "user.email=t@example.com", "-c", "user.name=Test", "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8" });
-  if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
-  return r.stdout;
-};
-const commit = (cwd, file, message) => {
-  writeFileSync(join(cwd, `${file}.txt`), `${file}\n`);
-  git(cwd, "add", ".");
-  git(cwd, "commit", "-qm", message);
-};
 
 const repo = join(tmp, "repo");
 git(tmp, "init", "-q", "--bare", "-b", "main", "origin.git");
@@ -98,109 +73,18 @@ writeFileSync(join(tmp, "twice", "notes.txt"), "notes\n");
 // Uncommitted work where origin moved on: SA-11.
 writeFileSync(join(tmp, "wipreset", "wipreset.txt"), "edited\n");
 
-// ---------------------------------------------------------------- Server and Vite
+// ---------------------------------------------------------------- Checks
 
-const freePort = () =>
-  new Promise((ok) => {
-    const s = createServer();
-    s.listen(0, "127.0.0.1", () => {
-      const { port } = s.address();
-      s.close(() => ok(port));
-    });
-  });
-const children = [];
-const start = (name, cmd, args, env) => {
-  const log = join(tmp, `${name}.log`);
-  const child = spawn(cmd, args, { cwd: root, env: { ...process.env, ...env }, stdio: ["ignore", openSync(log, "w"), openSync(log, "a")] });
-  children.push(child);
-  return { child, log };
-};
-// Up once it answers, and still ours: a server that lost its port to another exits.
-const waitFor = async (url, { child, log }, name) => {
-  for (let i = 0; i < 240; i++) {
-    if (child.exitCode !== null) throw new Error(`${name} exited:\n${readFileSync(log, "utf8")}`);
-    try {
-      await fetch(url);
-      await sleep(300);
-      if (child.exitCode === null) return;
-    } catch {}
-    await sleep(500);
-  }
-  throw new Error(`${name} did not start, see ${log}`);
-};
-
-const cargo = spawnSync("cargo", ["build", "-q", "-p", "gitnetix-server"], { cwd: root, stdio: "inherit" });
-if (cargo.status !== 0) throw new Error("cargo build -p gitnetix-server failed");
-const port = await freePort();
-const vitePort = await freePort();
-const token = randomUUID();
-const home = join(tmp, "home");
-mkdirSync(home);
-writeFileSync(join(home, "config.json"), JSON.stringify({ server: { enabled: true, port, token }, ui: { onboarding: false } }));
-const SERVER = `http://127.0.0.1:${port}`;
-const rpc = async (method, params) => {
-  const r = await fetch(`${SERVER}/rpc`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ method, params }) });
-  const json = await r.json();
-  if (!r.ok || json?.code) throw new Error(`${method}: ${JSON.stringify(json)}`);
-  return json;
-};
-
-let failed = 0;
-let browser;
-try {
-  const server = start("server", join(root, "target", "debug", "gitnetix-server"), [], { GITNETIX_HOME: home });
-  await waitFor(`${SERVER}/`, server, "gitnetix-server");
+await run(async () => {
+  await startServer();
   const pid = (await rpc("projects.add", { paths: [repo] }))[0].id;
   await rpc("branches.setParent", { projectId: pid, branch: "feat/stack", parent: "feat/local" });
   // Before the app opens: conflicts are left to the user, never sent to this machine's AI.
   await rpc("projects.setPrefs", { projectId: pid, merge: { resolveConflicts: false } });
-  const vite = start("vite", process.execPath, [join("node_modules", "vite", "bin", "vite.js"), "--port", String(vitePort), "--strictPort"], {});
-  await waitFor(`http://localhost:${vitePort}/`, vite, "Vite");
-
-  // ---------------------------------------------------------------- Browser
-
-  const require = createRequire(join(root, "package.json"));
-  const npx = join(homedir(), ".npm", "_npx");
-  // Bun's global install first, then an older `npx playwright` download.
-  const dirs = [process.env.PLAYWRIGHT_DIR, "playwright", join(homedir(), ".bun", "install", "global", "node_modules", "playwright"), ...(existsSync(npx) ? readdirSync(npx).map((d) => join(npx, d, "node_modules", "playwright")) : [])].filter(Boolean);
-  const pw = dirs.map((d) => { try { return require(d); } catch { return null; } }).find(Boolean);
-  if (!pw) throw new Error("Playwright not found: run `bun add -g playwright && bunx playwright install chromium` once, or set PLAYWRIGHT_DIR");
-  // shortcut: the fallback only knows the macOS arm64 cache layout; set CHROME elsewhere when the default launch fails.
-  const cache = join(homedir(), "Library", "Caches", "ms-playwright");
-  const cached = existsSync(cache) ? readdirSync(cache).filter((d) => /^chromium-\d+$/.test(d)).sort().reverse().map((d) => join(cache, d, "chrome-mac-arm64", "Google Chrome for Testing.app", "Contents", "MacOS", "Google Chrome for Testing")) : [];
-  for (const executablePath of [process.env.CHROME, undefined, ...cached]) {
-    try {
-      browser = await pw.chromium.launch(executablePath ? { executablePath } : {});
-      break;
-    } catch {}
-  }
-  if (!browser) throw new Error("No Chromium Playwright can launch: run `bunx playwright install chromium`, or set CHROME");
-
-  const errors = [];
-  const open = async (page) => {
-    page.on("pageerror", (e) => errors.push(String(e)));
-    await page.addInitScript((r) => localStorage.setItem("gitnetix.remote", JSON.stringify(r)), { url: SERVER, token });
-    // "Mine" goes by this machine's Git identity, not the scenario's author: every branch, merged ones hidden (the default).
-    await page.addInitScript(() => localStorage.getItem("gnx.map") || localStorage.setItem("gnx.map", JSON.stringify({ who: "all" })));
-    // The sandbox has no AI set up: without this the app opens on the AI setup instead of the map.
-    await page.route(`${SERVER}/rpc`, async (route) => {
-      if (JSON.parse(route.request().postData() || "{}").method !== "config.get") return route.continue();
-      const res = await route.fetch();
-      const json = await res.json();
-      json.ai = { ...json.ai, providers: { ...json.ai?.providers, claude: { connected: true, method: "cli" } } };
-      json.ui = { ...json.ui, onboarding: false, theme: "light" };
-      return route.fulfill({ response: res, json, headers: { ...res.headers(), "access-control-allow-origin": "*" } });
-    });
-    await page.goto(`http://localhost:${vitePort}`);
-    await page.waitForSelector(".map-crow[data-on]", { timeout: 60000 });
-  };
+  const browser = await startBrowser();
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
   await open(page);
 
-  const check = (id, ok, what) => {
-    if (!ok) failed++;
-    console.log(`${ok ? "PASS" : "FAIL"}  ${id.padEnd(6)} ${what}`);
-  };
   const select = async (name) => {
     await page.locator(`button.map-hitbox[aria-label="Select ${name}"]`).click();
     const card = page.locator(`.map-card[aria-label="Selected branch ${name}"]`);
@@ -248,7 +132,6 @@ try {
   await page.getByRole("button", { name: /^Merged/ }).click();
   check("UI", errors.length === 0, `no page errors ${errors.length ? JSON.stringify(errors) : ""}`);
 
-  mkdirSync(out, { recursive: true });
   await page.screenshot({ path: join(out, "branch-map-rebase.png") });
   await select("feat/wtdone");
   await page.screenshot({ path: join(out, "branch-map-merged-worktree.png") });
@@ -362,12 +245,4 @@ try {
   const stayed = (await page.locator(".map-diff", { hasText: "notes.txt" }).count()) === 1 && (await page.locator(".cf-side").count()) === 0;
   check("UI-14", answered && stayed && readFileSync(join(tmp, "twice", "local.txt"), "utf8") === "both\n", `local.txt is resolved while notes.txt is open (${answered}), which stays on screen (${stayed})`);
   check("UI", errors.length === 0, `still no page errors ${errors.length ? JSON.stringify(errors) : ""}`);
-} finally {
-  await browser?.close();
-  // Only the processes started here.
-  for (const c of children) c.kill();
-  if (keep) console.log(`Kept ${tmp}`);
-  else rmSync(tmp, { recursive: true, force: true });
-}
-console.log(failed ? `\n${failed} check(s) failed` : "\nAll checks passed");
-process.exit(failed ? 1 : 0);
+});

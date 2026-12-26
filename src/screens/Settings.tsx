@@ -308,7 +308,7 @@ export function DictationSection({ open }: { open: (id: string) => void }) {
   const rewriter = provider?.conf ? (model ? `${provider.info.name} · ${model.label}` : provider.info.name) : t("No AI set up");
   return (
     <>
-      <p className="hint dict-lead">{t("Speak into any text box. Press the shortcut or click the mic at the right of the box to start listening, then press either again or Stop to put the words in.")}</p>
+      <p className="hint dict-lead">{t("Speak into any text box with the shortcut, or with the mic under the larger ones. Press either again, or Stop, to put the words in.")}</p>
       <div className="dict-grid">
         <SheetBox title={t("Dictating")} sub={t("every project")}>
           <div className="sheet-col">

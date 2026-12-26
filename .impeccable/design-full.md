@@ -807,7 +807,9 @@ The app's left rail in the new style, 320px, hairline on the right.
 A person is a small neutral circle, or their picture. `Avatar` (`src/components/Avatar.tsx`, class `.user-avatar`) draws the person's picture when there is one: their Gravatar when it is turned on in the profile, and for your own commits your profile's photo or Gravatar. Otherwise it shows initials on one disc for everyone: Hairline Strong (`--line2`) with the initials in ink, Inter 600 whatever face the row around it uses, slightly tight (-0.02em), the capitals centred; no per-person hue, in any theme (Meaning Rule). From 22px it holds two initials at 42% of its size, never under 11px; under 22px the first initial alone at 11px, or 3px under the dot's size when the dot can't hold 11px (the 12px commit avatar in the focus timeline, 9px). Sizes in use: 12, 14, 16, 18, 20, 24 and 28px. The full name is its tooltip and label; where the name already shows beside it (Analytics, ticket comment authors) it is decorative, hidden from assistive tech and without a tooltip. Not part of this rule: your own profile picture (`ProfileAvatar`), which keeps the colour and emoji you chose for it, and the agent provider's logo mark (`.ag-avatar`).
 
 ### Inputs
-Ground fill, 1px hairline-strong border, 3px corners, Field type in ink, faint placeholder. A single line is 32px with 0 10px padding; a textarea is 64px with 8px 10px padding and no resize handle. Focus: the border turns ink (no outline).
+Ground fill, 1px hairline-strong border, 3px corners, Field type in ink, faint placeholder. A single line is 32px with 0 10px padding; a textarea is 64px with 8px 10px padding. Focus: the border turns ink (no outline).
+
+A large text box, for an explanation, is one field in one border: the text, then a bar under a hairline, 8px of padding around its buttons, with Dictate (mic icon and word, icon only in a row of icon tools) and what else goes with the text (Attach files, Send). The mic is there at all times: when a scroller or a phone's keyboard cuts the box, its bar stays at the bottom of the part in view. While it listens, it is filled and the border is ink: a filled button never comes closer than 8px to the bar's edges. A one-line box (title, name, branch) and the code of a conflict have no mic; the shortcut still dictates into a one-line box.
 
 ### Agent activity
 A 6px dot that blinks in two steps (1.5s, no smooth pulse) plus the words "Claude working". While the agent works, dot and words follow the Agent Working Rule. A waiting agent's dot is plain Warn with "Codex waiting for you". Under reduced motion nothing blinks or flows.
@@ -854,7 +856,7 @@ Every page the sheet opens (`SettingsPage` in `Menu.tsx`) is built from the same
 - **Worktree paths (`.wtp-*`):** one path per 30px row with a leading faint file, folder or link icon, its remove button shown on hover and keyboard focus, an add field with its button as tall as the field; paths inherited from elsewhere read faint.
 - **Branch types (`.bty-*`):** Row 1 and Row 2 in two columns of 32px rows, each type's tag last on its row; its tools show on hover and keyboard focus, always on touch. In a narrow panel the release tag wraps under its name.
 - **Logs (`.lgs-*`):** this run and the file on disk side by side, then the entries box filling the rest of the panel height, scrolled inside, with an All / Errors segment and Find in its head; entries are Mono 12px rows of time, level and message.
-- **Search fields** on these pages carry `data-no-mic`, so dictation adds no mic to a search bar.
+- **Search fields** on these pages carry `data-no-mic`, so the dictation shortcut leaves a search bar alone.
 
 ### First-run setup
 Two panes split by a hairline (`.ob` in `app.css`, `Onboarding.tsx`): the step at the left (40%, 440px at least), the map the setup draws at the right. Under 1000px only the step stays, in a 640px column.

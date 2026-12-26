@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useAction, useAiOn, useOverview, usePendingBranches, usePendingMerges, useProjectPrefs, useSuggestedVersion, useTagV, withV } from "../api/hooks";
 import type { BranchView, PublishResult, ReleaseView } from "../api/types";
 import { Modal, Seg } from "../components/ui";
+import { TextArea } from "../components/WriteBox";
 import { t, tx } from "../i18n";
 
 type Bump = "major" | "minor" | "patch" | "custom";
@@ -190,9 +191,8 @@ export function PublishModal({ pid, view, onClose }: { pid: string; view: Branch
             <span>{t("Notes for AI")}</span>
             <span className="faint" style={{ fontWeight: 400 }}>{t("optional")}</span>
           </label>
-          <textarea
+          <TextArea
             id="pub-ai"
-            className="textarea"
             rows={2}
             placeholder={t("Leave it empty and we will manage it. Or ask, like \"Keep each entry short\" or \"Mention the new CSV export\"")}
             value={aiRequest}

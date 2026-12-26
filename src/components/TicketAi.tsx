@@ -8,6 +8,7 @@ import { t, tn, tx } from "../i18n";
 import { lineDiff } from "../lib/lineDiff";
 import { Icon } from "./Icon";
 import { ErrorBox, Markdown, Modal, Seg } from "./ui";
+import { TextArea } from "./WriteBox";
 
 /** What both dialogs need: the ticket, the project showing it, its tracker's name, and whether its branch has
  *  uncommitted changes, which AI doesn't read. */
@@ -98,7 +99,7 @@ export function UpdateTicket({ t: tk, projectId, tracker, wip, onClose }: Props)
               />
             </div>
             {view === "write" ? (
-              <textarea id="ut-body" className="textarea" rows={16} value={cur.body} onChange={(e) => set({ body: e.target.value })} />
+              <TextArea id="ut-body" rows={16} value={cur.body} onChange={(e) => set({ body: e.target.value })} />
             ) : (
               <div className="nt-preview" data-changes={view === "changes" || undefined}>
                 {cur.body.trim() ? <Markdown text={cur.body} diff={view === "changes" ? lineDiff(draft.oldBody, cur.body) : undefined} /> : <span className="faint">{t("No description.")}</span>}

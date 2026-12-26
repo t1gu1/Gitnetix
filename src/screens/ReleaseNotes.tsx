@@ -7,6 +7,7 @@ import type { Config } from "../api/types";
 import { MenuChoice } from "../components/AgentPicker";
 import { Icon } from "../components/Icon";
 import { Busy, EmptyState, Header, Loading, Markdown, orAsked, RELEASE_LANGS, Seg } from "../components/ui";
+import { TextArea } from "../components/WriteBox";
 import { num, t, tn, tx, withNodes } from "../i18n";
 import { useNav } from "../lib/nav";
 import { copyToClipboard } from "../lib/toast";
@@ -270,7 +271,7 @@ export function ReleaseNotes() {
               {md && !gen.isPending && view === "markdown" && (
                 <>
                   <label htmlFor="rn-md" className="sr-only">Markdown</label>
-                  <textarea id="rn-md" className="textarea mono" style={{ width: "100%", minHeight: 420, fontSize: 12.5 }} value={md} onChange={(e) => setMd(e.target.value)} />
+                  <TextArea id="rn-md" className="mono" style={{ minHeight: 420, fontSize: 12.5 }} value={md} onChange={(e) => setMd(e.target.value)} />
                 </>
               )}
             </article>

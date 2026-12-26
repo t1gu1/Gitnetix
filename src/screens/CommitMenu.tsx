@@ -4,6 +4,7 @@ import { queryClient, useAction, useFiles, useOverview, useTagV } from "../api/h
 import type { Amended, BranchView, Commit, Overview } from "../api/types";
 import { ContextMenu, type Entry, type MenuItem } from "../components/ContextMenu";
 import { ErrorBox, Modal } from "../components/ui";
+import { TextArea } from "../components/WriteBox";
 import { t, tn, tx, withNodes } from "../i18n";
 import { composing } from "../lib/keys";
 import { useNav } from "../lib/nav";
@@ -378,7 +379,7 @@ export function AmendModal({ pid, branch, commit, onClose }: { pid: string; bran
       </div>
       <div className="field">
         <label htmlFor="amend-body">{t("Description (optional)")}</label>
-        <textarea id="amend-body" className="textarea" rows={6} value={body} onChange={(e) => setBody(e.target.value)} />
+        <TextArea id="amend-body" rows={6} value={body} onChange={(e) => setBody(e.target.value)} />
       </div>
       {staged > 0 && (
         <label className="check">
