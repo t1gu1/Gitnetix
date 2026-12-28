@@ -487,16 +487,18 @@ static BUSY: std::sync::Mutex<usize> = std::sync::Mutex::new(0);
 
 /// One action in flight. While any is, the file named by `GITNETIX_BUSY_FILE` exists:
 /// `bun run app` (scripts/dev.mjs) waits for it to go before restarting the app on a Rust change, and Vite before reloading the page.
-struct Busy;
+/// Holds that file, read once: an action that started without one was not counted, so it must not count down.
+struct Busy(Option<std::ffi::OsString>);
 
 impl Busy {
-    fn enter() -> Busy {
-        Busy::count(true);
-        Busy
+    fn enter(file: Option<std::ffi::OsString>) -> Busy {
+        let busy = Busy(file);
+        busy.count(true);
+        busy
     }
 
-    fn count(up: bool) {
-        let Some(file) = std::env::var_os("GITNETIX_BUSY_FILE") else { return };
+    fn count(&self, up: bool) {
+        let Some(file) = &self.0 else { return };
         let mut n = BUSY.lock().unwrap_or_else(|e| e.into_inner());
         if up {
             *n += 1;
@@ -504,25 +506,25 @@ impl Busy {
             *n -= 1;
         }
         if up && *n == 1 {
-            let _ = std::fs::write(&file, "");
+            let _ = std::fs::write(file, "");
         } else if *n == 0 {
-            let _ = std::fs::remove_file(&file);
+            let _ = std::fs::remove_file(file);
         }
     }
 }
 
 impl Drop for Busy {
     fn drop(&mut self) {
-        Busy::count(false);
+        self.count(false);
     }
 }
 
 #[test]
 fn busy_file_lives_while_any_action_runs() {
     let file = std::env::temp_dir().join(format!("gitnetix-busy-test-{}", std::process::id()));
-    std::env::set_var("GITNETIX_BUSY_FILE", &file);
-    let a = Busy::enter();
-    let b = Busy::enter();
+    // Given here, not through the environment: the actions other tests run at the same time would count too.
+    let a = Busy::enter(Some(file.clone().into()));
+    let b = Busy::enter(Some(file.clone().into()));
     assert!(file.exists());
     drop(a);
     assert!(file.exists());
@@ -538,7 +540,7 @@ pub fn error_body(k: &Gitnetix, e: &Error) -> ErrorBody {
 /// Run `method`, logging what it will attempt and how it ended.
 pub async fn call(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
     let quiet = QUIET.iter().any(|q| method.ends_with(q));
-    let _busy = (!quiet).then(Busy::enter);
+    let _busy = (!quiet).then(|| Busy::enter(std::env::var_os("GITNETIX_BUSY_FILE")));
     if !quiet {
         crate::log::info(format!("Will attempt to {method} {}", scrub(&p, "")));
     }

@@ -1798,7 +1798,8 @@ async fn cf13_continue_finds_the_markers_of_any_file() {
 async fn cf14_a_file_git_merged_no_lines_of() {
     use std::os::unix::fs::PermissionsExt;
     let e = env().await;
-    // A filter like Git LFS': a pointer in the repository, the file itself in the folder.
+    // A filter like Git LFS': a pointer in the repository, the file itself in the folder. Not named `lfs`: where Git LFS is
+    // installed (GitHub's runners), its own `filter.lfs.process` would run instead.
     let store = e.root.join("store");
     std::fs::create_dir(&store).unwrap();
     let script = |name: &str, body: String| {
@@ -1808,11 +1809,11 @@ async fn cf14_a_file_git_merged_no_lines_of() {
         f.to_string_lossy().into_owned()
     };
     let at = store.display();
-    let clean = script("clean.sh", format!("if head -c 7 \"$t\" | grep -q '^version'; then cat \"$t\"; else o=$(git hash-object --no-filters \"$t\"); cp \"$t\" \"{at}/$o\"; printf 'version https://git-lfs.github.com/spec/v1\\noid sha256:%s\\nsize 9\\n' $o; fi"));
+    let clean = script("clean.sh", format!("if head -c 7 \"$t\" | grep -q '^version' && [ $(wc -l < \"$t\") -eq 3 ]; then cat \"$t\"; else o=$(git hash-object --no-filters \"$t\"); cp \"$t\" \"{at}/$o\"; printf 'version https://git-lfs.github.com/spec/v1\\noid sha256:%s\\nsize 9\\n' $o; fi"));
     let smudge = script("smudge.sh", format!("o=$(sed -n 's/^oid sha256://p' \"$t\"); if [ $(wc -l < \"$t\") -eq 3 ] && [ -e \"{at}/$o\" ]; then cat \"{at}/$o\"; else cat \"$t\"; fi"));
-    sh(&e.repo, &["config", "filter.lfs.clean", &clean]);
-    sh(&e.repo, &["config", "filter.lfs.smudge", &smudge]);
-    commit_file(&e.repo, ".gitattributes", "yarn.lock merge=binary\nmine.lock merge=binary\n*.png filter=lfs diff=lfs merge=lfs -text\n*.strings text working-tree-encoding=UTF-16LE-BOM\n");
+    sh(&e.repo, &["config", "filter.fake-lfs.clean", &clean]);
+    sh(&e.repo, &["config", "filter.fake-lfs.smudge", &smudge]);
+    commit_file(&e.repo, ".gitattributes", "yarn.lock merge=binary\nmine.lock merge=binary\n*.png filter=fake-lfs diff=lfs merge=lfs -text\n*.strings text working-tree-encoding=UTF-16LE-BOM\n");
     diverge(&e, &[("yarn.lock", "a\n", "a\nfeat\n", "a\nmain\n"), ("mine.lock", "a\n", "a\nfeat\n", "a\nmain\n"), ("logo.png", "base \0", "feat \0", "main \0"), ("both.sh", "", "feat\n", "main\n"), ("run.sh", "", "same\n", "same\n")]);
     let utf16 = |s: &str| [0xFFu8, 0xFE].into_iter().chain(s.encode_utf16().flat_map(u16::to_le_bytes)).collect::<Vec<u8>>();
     for (branch, text) in [("main", "main\n"), ("feat/x", "feat\n")] {
@@ -2762,9 +2763,9 @@ async fn un18_a_hard_reset_never_takes_what_it_could_not_keep() {
     e.undo(&r).await;
     assert_eq!((rev(&e.repo, "feat/x"), e.read("a.txt").as_str()), (tip.clone(), "1\nmine\n2\n"));
 
-    std::fs::write(e.repo.join(".git/info/attributes"), "*.bin filter=lfs\n").unwrap();
-    set("filter.lfs.clean", "false");
-    set("filter.lfs.required", "true");
+    std::fs::write(e.repo.join(".git/info/attributes"), "*.bin filter=gone\n").unwrap();
+    set("filter.gone.clean", "false");
+    set("filter.gone.required", "true");
     std::fs::write(e.repo.join("x.bin"), "mine\n").unwrap();
     let why = e.refused("commits.reset", hard.clone()).await;
     assert!(why.contains("Nothing was reset") && why.contains("x.bin"), "{why}");

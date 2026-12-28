@@ -155,7 +155,7 @@ async fn team() -> Team {
     let origin = root.join("origin.git");
     sh(&root, &["init", "-q", "--bare", "-b", "main", origin.to_str().unwrap()]);
     let seed = root.join("seed");
-    sh(&root, &["clone", "-q", origin.to_str().unwrap(), seed.to_str().unwrap()]);
+    sh(&root, &["clone", "-q", "-c", "core.autocrlf=false", origin.to_str().unwrap(), seed.to_str().unwrap()]);
     sh(&seed, &["switch", "-qc", "main"]);
     config(&seed, "Carol");
     std::fs::write(seed.join("README.md"), "# repo\n").unwrap();
@@ -169,7 +169,7 @@ async fn team() -> Team {
 
 async fn user(root: &Path, origin: &Path, name: &str) -> User {
     let dir = root.join(name.to_lowercase());
-    sh(root, &["clone", "-q", origin.to_str().unwrap(), dir.to_str().unwrap()]);
+    sh(root, &["clone", "-q", "-c", "core.autocrlf=false", origin.to_str().unwrap(), dir.to_str().unwrap()]);
     config(&dir, name);
     let k = Gitnetix::open(&root.join(format!("home-{}", name.to_lowercase()))).unwrap();
     let added = rpc::call(&k, "projects.add", json!({ "paths": [dir.to_string_lossy()] })).await.unwrap();

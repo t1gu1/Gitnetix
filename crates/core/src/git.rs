@@ -3557,6 +3557,7 @@ mod tests {
             assert!(ok, "git {args:?}");
         };
         sh(&["init", "-q", "-b", "main"]);
+        sh(&["config", "core.autocrlf", "false"]);
         std::fs::write(tmp.path().join("cfg.json"), "old\n").unwrap();
         sh(&["add", "cfg.json"]);
         sh(&["commit", "-qm", "cfg"]);
@@ -3587,6 +3588,7 @@ mod tests {
             assert!(ok, "git {args:?}");
         };
         sh(&["init", "-q", "-b", "main"]);
+        sh(&["config", "core.autocrlf", "false"]);
         std::fs::write(tmp.path().join("a.txt"), "1\n").unwrap();
         sh(&["add", "a.txt"]);
         sh(&["commit", "-qm", "a"]);

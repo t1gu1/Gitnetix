@@ -214,7 +214,13 @@ mod tests {
         put(h.join("skills/bare/SKILL.md"), "no frontmatter");
         put(h.join("commands/git/review.md"), "# Review the diff\n\nsteps");
         put(h.join("commands/_notes.md"), "for authors");
-        put(h.join("plugins/installed_plugins.json"), &format!(r#"{{"version":2,"plugins":{{"cave@m":[{{"scope":"user","installPath":"{0}"}}],"off@m":[{{"scope":"user","installPath":"{0}"}}],"elsewhere@m":[{{"scope":"project","projectPath":"/nope","installPath":"{0}"}}]}}}}"#, home.path().join("plug").display()));
+        let plug = home.path().join("plug");
+        let plugins = serde_json::json!({ "version": 2, "plugins": {
+            "cave@m": [{ "scope": "user", "installPath": plug }],
+            "off@m": [{ "scope": "user", "installPath": plug }],
+            "elsewhere@m": [{ "scope": "project", "projectPath": "/nope", "installPath": plug }],
+        } });
+        put(h.join("plugins/installed_plugins.json"), &plugins.to_string());
         put(h.join("settings.json"), r#"{"enabledPlugins":{"cave@m":true,"off@m":true,"elsewhere@m":true}}"#);
         put(p.join(".claude/settings.json"), r#"{"enabledPlugins":{"off@m":false}}"#);
         put(home.path().join("plug/skills/cave/SKILL.md"), "---\nname: cave\ndescription: \"Talk short\"\n---\n");

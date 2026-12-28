@@ -5637,9 +5637,10 @@ impl Gitnetix {
             }
             ("lines" | "whole", Take::AsIs) => {
                 not_a_link(&file)?;
-                // As it would be staged: an encoding can hide the markers of what is in the folder.
+                // As it is, and as it would be staged: a filter such as Git LFS hides markers from the second, an encoding from
+                // the first.
                 let clean = git.clean_sha(path, true).await?.ok_or_else(unfit)?;
-                if conflicts::marked(&conflicts::lines(&git.object(&clean).await?), &sides) {
+                if conflicts::marked(&lines, &sides) || conflicts::marked(&conflicts::lines(&git.object(&clean).await?), &sides) {
                     return Err(Error::Invalid(msg!("Conflict markers are still in {path}", path)));
                 }
                 git.add(path).await?;
@@ -12045,6 +12046,7 @@ mod tests {
     #[tokio::test]
     async fn a_project_taken_from_another_profile_keeps_its_agent_pick() {
         use crate::store::UserProfile;
+        let _turn = crate::secrets::test_turn();
         let dir = tempfile::tempdir().unwrap();
         let k = Gitnetix::open(dir.path()).unwrap();
         let repo = dir.path().join("repo");
@@ -12052,7 +12054,8 @@ mod tests {
         let git = |args: &[&str]| assert!(std::process::Command::new("git").args(args).current_dir(&repo).status().unwrap().success());
         git(&["init", "-q"]);
         git(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init"]);
-        let path = std::fs::canonicalize(&repo).unwrap().to_string_lossy().into_owned();
+        // As adding it saves it: git writes `C:/…` on Windows.
+        let path = Git::new(&repo).toplevel().await.unwrap().to_string_lossy().into_owned();
         let pick = Route { provider: Some("copilot".into()), model: Some("gpt-5".into()), ..Default::default() };
         k.store
             .write(|c| {
@@ -12063,6 +12066,7 @@ mod tests {
         let other = k.create_profile(UserProfile { name: "Work".into(), ..Default::default() }, None, None).unwrap();
         k.switch_profile(&other.id).unwrap();
         let added = k.add_projects(vec![path], false).await.unwrap();
+        crate::secrets::use_profile(crate::store::FIRST_PROFILE);
         assert_eq!(added[0].agent, pick);
     }
 
@@ -12141,6 +12145,7 @@ mod tests {
     #[tokio::test]
     async fn one_tracker_failing_leaves_the_others_tickets() {
         use crate::{providers::fake, store::Connection};
+        let _turn = crate::secrets::test_turn();
         let issue = |key: &str| serde_json::json!({ "key": key, "fields": { "summary": key, "assignee": { "accountId": "me" } } });
         let (site, _rx) = fake::serve(move |line, _| match line {
             "GET /rest/api/3/myself" => (200, serde_json::json!({ "accountId": "me" })),
@@ -12174,7 +12179,8 @@ mod tests {
         assert_eq!(v["errors"][0]["conn"], "t3");
         // Nothing came at all: the error itself, not an empty list.
         set(vec![conn("t3", &down)]);
-        assert!(list().await.unwrap_err().to_string().contains("503"));
+        let why = list().await.unwrap_err().to_string();
+        assert!(why.contains("503"), "{why}");
     }
 
     #[tokio::test]

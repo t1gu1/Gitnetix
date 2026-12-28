@@ -66,5 +66,6 @@ jobs:
         with:
           key: windows
 
+      # Every failure at once: these run on no developer's machine, and one failing crate hid the others for weeks.
       - name: Run tests
-        run: cargo test --workspace
+        run: cargo test --workspace --no-fail-fast
