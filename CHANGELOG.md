@@ -14,6 +14,8 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+## [0.52.3] - 2026-12-28
+
 ### Added (App)
 
 - On a phone or tablet, the Shell has a paste button at its top right. Where the page can't read the clipboard, it opens a box to touch and hold, and what you paste there goes to the terminal.
