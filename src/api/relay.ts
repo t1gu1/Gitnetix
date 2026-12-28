@@ -44,6 +44,8 @@ const STEP = 15_000;
 /** A text ping this often; a socket silent past `SILENT` counts as dead (a network that went away). */
 const PING = 10_000;
 const SILENT = 25_000;
+/** How long the relay has to answer once the page is back on screen (`Client.wake`). */
+const AWAKE = 3_000;
 
 const error = (code: string, message: string): RelayError => ({ code, message });
 const lost = () => error("unreachable", t("The connection to your computer was lost. Try again"));
@@ -94,6 +96,11 @@ let signing: { api: string; access?: string } | null = (() => {
   }
 })();
 let client: Client | null = null;
+
+// A phone's browser drops the socket of a page behind the lock screen or another app, often without a word: calls then
+// waited up to 25 s on a dead one.
+globalThis.document?.addEventListener("visibilitychange", () => document.visibilityState === "visible" && client?.wake());
+globalThis.window?.addEventListener?.("online", () => client?.wake());
 
 function setSigning(s: typeof signing) {
   signing = s;
@@ -341,6 +348,14 @@ class Client {
     });
   }
 
+  /** Back on screen or on a network: a connection lost meanwhile is made again now, not after `revive`'s wait. */
+  async wake() {
+    const c = this.conn;
+    if (!c) return;
+    if (!(await c.alive())) c.end(lost());
+    if (this.reviving) await this.ready().catch(() => {});
+  }
+
   private ready(): Promise<Conn> {
     if (this.closed) return Promise.reject(unpaired());
     if (this.conn && !this.conn.dead) return Promise.resolve(this.conn);
@@ -403,6 +418,15 @@ class Conn {
       if (Date.now() - this.heard > SILENT) this.end(lost());
       else ws.send("ping");
     }, PING);
+  }
+
+  /** Whether the relay still answers on this socket. */
+  async alive() {
+    if (this.dead) return false;
+    const asked = Date.now();
+    this.ws.send("ping");
+    while (this.heard <= asked && Date.now() - asked < AWAKE) await new Promise((r) => setTimeout(r, 100));
+    return this.heard > asked;
   }
 
   /** Seals one message and queues its pieces, in order, each once the computer has room for it. */

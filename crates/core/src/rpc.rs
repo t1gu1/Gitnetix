@@ -142,7 +142,7 @@ pub const METHODS: &[(&str, &str, &str)] = &[
     ("agents.wait", "Wait for an agent to finish its run or ask you something, `timeout` seconds at most (default 600, up to 3600; call again while `working`): its status, its last reply, what it asks (answered in the app) and the usage limit it waits on", "id, timeout?"),
     ("agents.start", "Start an agent on a branch (or main checkout)", "projectId, branch?, request, ticket?, provider?, model?, effort?, permission?, ultracode?, files?"),
     ("agents.message", "Send a follow-up message to an agent, queued until its turn ends while it works (at once when its turn is over and only background work goes on); files: [{ name, data (base64) | path }]", "id, text, files?"),
-    ("agents.file", "A file sent to an agent, base64 (only from its attachments folder)", "id, path"),
+    ("agents.file", "A file sent to an agent, base64 (only from its attachments folder); with `at`, its `len` bytes from there (4 MiB at most) as { size (of the whole file), data }", "id, path, at?, len?"),
     ("agents.unqueue", "Take a message waiting for the agent's run to end off its queue, when it is still `text` at `index`; returns it", "id, index, text"),
     ("agents.sendNow", "Stop the agent's run and send its queued messages now (Claude Code only: other CLIs can't resume)", "id"),
     ("agents.retry", "Run the agent's last prompt again, after its run failed", "id"),
@@ -480,7 +480,7 @@ pub type Update = Box<dyn Fn(bool) -> futures_util::future::BoxFuture<'static, s
 pub static UPDATE: std::sync::OnceLock<Update> = std::sync::OnceLock::new();
 
 /// Reads polled all the time: logged only when they fail.
-const QUIET: &[&str] = &[".info", ".linkedLines", ".get", ".list", ".overview", ".files", ".diff", ".blobs", ".commits", ".counts", ".catalog", ".statuses", ".versions", ".projects", ".refs", ".range", ".preview", ".clear", ".authors", "analytics.day", "analytics.sprints", "analytics.weekly", "shell.write", "shell.resize", "shell.scripts", "ui.setView", "agents.wait", "agents.attach", "agents.detach", "app.takeOpen", "app.newer", "usage.track", "usage.stats", "github.signInPoll", "azure.signInPoll", "account.status", "account.computers", "account.signInPoll", "account.sync", "account.enterprise", "account.invitations", "account.live", "account.audit", "account.enterpriseAudit", "account.backups", "team.activity", "phones.status", "phones.pair", "gitlab.signInPoll", "github.repos", "gitlab.repos", "bitbucket.repos", "gitea.repos"];
+const QUIET: &[&str] = &[".info", ".linkedLines", ".get", ".list", ".overview", ".files", ".diff", ".blobs", ".commits", ".counts", ".catalog", ".statuses", ".versions", ".projects", ".refs", ".range", ".preview", ".clear", ".authors", "analytics.day", "analytics.sprints", "analytics.weekly", "shell.write", "shell.resize", "shell.scripts", "ui.setView", "agents.wait", "agents.file", "agents.attach", "agents.detach", "app.takeOpen", "app.newer", "usage.track", "usage.stats", "github.signInPoll", "azure.signInPoll", "account.status", "account.computers", "account.signInPoll", "account.sync", "account.enterprise", "account.invitations", "account.live", "account.audit", "account.enterpriseAudit", "account.backups", "team.activity", "phones.status", "phones.pair", "gitlab.signInPoll", "github.repos", "gitlab.repos", "bitbucket.repos", "gitea.repos"];
 
 /// Actions in flight.
 static BUSY: std::sync::Mutex<usize> = std::sync::Mutex::new(0);
@@ -1157,7 +1157,10 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
             k.agent_message(&s(&p, "id")?, &s(&p, "text")?, &files(&p)?).await?;
             ok()
         }
-        "agents.file" => to(k.agent_file(&s(&p, "id")?, &s(&p, "path")?).await?),
+        "agents.file" => match p.get("at").and_then(Value::as_u64) {
+            Some(at) => to(k.agent_file_piece(&s(&p, "id")?, &s(&p, "path")?, at, u(&p, "len")?).await?),
+            None => to(k.agent_file(&s(&p, "id")?, &s(&p, "path")?).await?),
+        },
         "agents.unqueue" => to(k.agents.unqueue(&s(&p, "id")?, u(&p, "index")? as usize, &s(&p, "text")?)?),
         "agents.sendNow" => {
             k.agents.send_now(&s(&p, "id")?)?;

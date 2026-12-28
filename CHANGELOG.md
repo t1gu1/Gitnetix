@@ -14,6 +14,15 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Changed (App)
+
+- On a phone, an agent's video plays while it loads, instead of after the whole file came. Pictures and sounds come in pieces, so opening one no longer holds up the rest of the app. This needs the new version on your computer too.
+- A phone back from its lock screen or another app reaches your computer again in about 3 seconds, instead of up to 28.
+
+### Fixed (App)
+
+- On a phone, a video over about 35 MB never loaded, and cut the connection to your computer each time it was tried. An answer too big for a phone now fails on its own, with a message.
+
 ## [0.52.3] - 2026-12-28
 
 ### Added (App)

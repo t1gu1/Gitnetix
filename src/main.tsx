@@ -9,7 +9,9 @@ import "@fontsource/jetbrains-mono/500.css";
 import "@fontsource/jetbrains-mono/600.css";
 import "./styles/app.css";
 
+import { serveStreams } from "./api/agentFile";
 import { queryClient } from "./api/hooks";
+import { isPhoneApp } from "./api/transport";
 import { App } from "./App";
 import { Crash } from "./components/Crash";
 import { applyTheme, DEFAULT_THEME, resolveTheme } from "./lib/themes";
@@ -25,6 +27,8 @@ if (/Linux/.test(navigator.userAgent) && /AppleWebKit/.test(navigator.userAgent)
 // Usage statistics: which buttons get clicked, by their labels without the user's data, and the errors met (lib/usage.ts).
 trackClicks();
 trackErrors();
+
+if (isPhoneApp) serveStreams();
 
 // The default theme until the saved one is read: the loading and pairing screens show it.
 applyTheme(resolveTheme(DEFAULT_THEME, "dark"));

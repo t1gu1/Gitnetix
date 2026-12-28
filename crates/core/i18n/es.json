@@ -525,5 +525,6 @@
   "Cherry-picking {short} conflicts in {files}.{why}": "Hacer cherry-pick de {short} genera conflictos en {files}.{why}",
   " AI could not resolve {errors}.": " La IA no pudo resolver {errors}.",
   "Undoing would overwrite untracked files: {files}. Move them away first, then undo.": "Deshacer sobrescribiría archivos sin seguimiento: {files}. Muévelos primero a otro sitio y luego deshaz.",
-  "Nothing was reset: git can't set your uncommitted changes aside. Discard them first if you don't need them. {why}": "No se hizo ningún reset: git no puede apartar tus cambios sin commit. Descártalos antes si no los necesitas. {why}"
+  "Nothing was reset: git can't set your uncommitted changes aside. Discard them first if you don't need them. {why}": "No se hizo ningún reset: git no puede apartar tus cambios sin commit. Descártalos antes si no los necesitas. {why}",
+  "This is too big to send to a phone": "Es demasiado grande para enviarlo a un teléfono"
 }

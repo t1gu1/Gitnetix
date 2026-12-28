@@ -85,13 +85,16 @@ struct Open {
 impl Open {
     /// Seals one message for this phone and queues its pieces, in order. False once the phone or the socket left.
     fn send(&self, v: &Value) -> bool {
-        let Ok(bytes) = serde_json::to_vec(v) else { return false };
+        serde_json::to_vec(v).is_ok_and(|bytes| self.send_bytes(&bytes))
+    }
+
+    fn send_bytes(&self, bytes: &[u8]) -> bool {
         // Held until every piece is queued, so a call's answer and an event never mix their pieces.
         let mut ch = self.channel.lock().unwrap();
         if self.closed.load(Ordering::SeqCst) {
             return false;
         }
-        match ch.seal(&bytes) {
+        match ch.seal(bytes) {
             Ok(pieces) => pieces.iter().all(|p| out(relay::frame(&self.id, relay::DATA, p))),
             Err(_) => false,
         }
@@ -287,13 +290,27 @@ fn piece(k: &Arc<Gitnetix>, from: Id, data: &[u8]) -> std::result::Result<Option
     }
     let k = k.clone();
     tokio::spawn(async move {
-        let reply = match rpc::call(&k, &req.method, req.params).await {
-            Ok(v) => json!({ "id": req.id, "result": v }),
-            Err(e) => json!({ "id": req.id, "error": rpc::error_body(&k, &e) }),
-        };
-        open.send(&reply);
+        let out = rpc::call(&k, &req.method, req.params).await;
+        open.send_bytes(&answer(&k, req.id, out));
     });
     Ok(ack)
+}
+
+/// What the phone gets for its call `id`. On an answer over `LARGEST` it would end its channel, and every other call with
+/// it: that call alone fails instead.
+fn answer(k: &Gitnetix, id: u64, out: Result<Value>) -> Vec<u8> {
+    let bytes = |out: Result<Value>| {
+        let v = match out {
+            Ok(v) => json!({ "id": id, "result": v }),
+            Err(e) => json!({ "id": id, "error": rpc::error_body(k, &e) }),
+        };
+        v.to_string().into_bytes()
+    };
+    let whole = bytes(out);
+    if whole.len() <= relay::LARGEST {
+        return whole;
+    }
+    bytes(Err(Error::Invalid(msg!("This is too big to send to a phone"))))
 }
 
 /// The engine's events go to the phone as they happen, like the companion API's event stream.
@@ -614,6 +631,16 @@ mod tests {
         assert!(fresh(&msg, now + INBOX_FOR - 1));
         assert!(!fresh(&msg, now + INBOX_FOR + 1), "over a week old");
         assert!(!fresh(&json!({ "at": now }), now), "no id to tell a copy by");
+    }
+
+    #[test]
+    fn an_answer_too_big_for_a_phone_fails_that_call_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let k = Gitnetix::open(dir.path()).unwrap();
+        let read = |out| serde_json::from_slice::<Value>(&answer(&k, 7, out)).unwrap();
+        assert_eq!(read(Ok(json!("a picture"))), json!({ "id": 7, "result": "a picture" }));
+        let v = read(Ok(json!("A".repeat(relay::LARGEST))));
+        assert_eq!((&v["id"], v["error"]["message"].as_str().map(|m| m.contains("too big"))), (&json!(7), Some(true)), "{}", v["error"]);
     }
 
     /// A phone through the whole handshake and one call, frames passed by hand where the relay would.

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
+import { streamUrl } from "../api/agentFile";
 import { useAgentFile } from "../api/hooks";
 import { isTauri } from "../api/transport";
 import { t } from "../i18n";
@@ -22,7 +23,9 @@ export function VideoPlayer({ session, path }: { session: string; path: string }
   const name = path.split(/[\\/]/).pop() ?? path;
   // Asked first, as in AudioPlayer: WebKitGTK without the GStreamer plugins for the format crashes its web process on a <video>.
   const playable = useMemo(() => document.createElement("video").canPlayType(MIME[ext(path)]) !== "", [path]);
-  const file = useAgentFile(session, path, playable);
+  // On the phone page it plays while it loads. Whole, as everywhere else, when that fails (an older engine, no service worker).
+  const [stream, setStream] = useState(() => streamUrl(session, path));
+  const file = useAgentFile(session, path, playable && !stream);
   const [url, setUrl] = useState<string>();
   const [failed, setFailed] = useState(false);
   const [full, setFull] = useState(false);
@@ -79,7 +82,9 @@ export function VideoPlayer({ session, path }: { session: string; path: string }
   return (
     // Dropping `popover` takes it out of the top layer.
     <span ref={box} className="ag-video" role="group" aria-label={name} popover={full ? "manual" : undefined}>
-      {url ? (
+      {stream ? (
+        <video key="stream" src={stream} controls playsInline preload="metadata" aria-label={name} onError={() => setStream(undefined)} />
+      ) : url ? (
         // Loaded only on the first play, as in AudioPlayer: the AppImage's GStreamer holds a play back as long as the file sat loaded.
         <video src={url} controls preload="none" aria-label={name} onError={() => setFailed(true)} />
       ) : (

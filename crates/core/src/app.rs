@@ -1253,6 +1253,28 @@ async fn attachment(cwd: &Path, path: &str) -> Result<String> {
     Ok(base64::engine::general_purpose::STANDARD.encode(std::fs::read(attachment_path(cwd, path).await?)?))
 }
 
+/// Part of a file, base64, and the size of the whole.
+#[derive(Debug, Serialize)]
+pub struct FilePiece {
+    pub size: u64,
+    pub data: String,
+}
+
+/// The most bytes one `attachment_piece` reads.
+const PIECE_MAX: u64 = 4 << 20;
+
+/// Up to `len` bytes of `attachment_path` from byte `at`: none past its end.
+async fn attachment_piece(cwd: &Path, path: &str, at: u64, len: u64) -> Result<FilePiece> {
+    use base64::Engine as _;
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(attachment_path(cwd, path).await?)?;
+    let size = file.metadata()?.len();
+    let mut out = Vec::new();
+    file.seek(SeekFrom::Start(at.min(size)))?;
+    file.take(len.min(PIECE_MAX)).read_to_end(&mut out)?;
+    Ok(FilePiece { size, data: base64::engine::general_purpose::STANDARD.encode(out) })
+}
+
 /// How long an agent start waits for the branch's ticket.
 const TICKET_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
@@ -8813,6 +8835,11 @@ impl Gitnetix {
         attachment(Path::new(&self.agents.get(id)?.cwd), path).await
     }
 
+    /// Part of that file. A phone gets a big one in pieces, so its other calls go between them, and plays a video from the first ones.
+    pub async fn agent_file_piece(&self, id: &str, path: &str, at: u64, len: u64) -> Result<FilePiece> {
+        attachment_piece(Path::new(&self.agents.get(id)?.cwd), path, at, len).await
+    }
+
     /// Where `agent_file` reads from, for the desktop window to copy or save it.
     pub async fn agent_file_path(&self, id: &str, path: &str) -> Result<PathBuf> {
         attachment_path(Path::new(&self.agents.get(id)?.cwd), path).await
@@ -12354,6 +12381,13 @@ mod tests {
         std::fs::create_dir_all(shot.parent().unwrap()).unwrap();
         std::fs::write(&shot, "hi").unwrap();
         assert_eq!(attachment(tmp.path(), shot.to_str().unwrap()).await.unwrap(), "aGk=");
+        // In pieces too: from the middle, cut at the end, and nothing past it.
+        std::fs::write(&shot, "hello").unwrap();
+        for (at, len, want) in [(0, 2, "aGU="), (3, 100, "bG8="), (5, 2, ""), (9, 2, "")] {
+            let p = attachment_piece(tmp.path(), shot.to_str().unwrap(), at, len).await.unwrap();
+            assert_eq!((p.size, p.data.as_str()), (5, want), "{len} bytes from {at}");
+        }
+        assert!(attachment_piece(tmp.path(), tmp.path().join(".git/HEAD").to_str().unwrap(), 0, 2).await.is_err());
         let inside = format!("{}/.git/{ATTACH_DIR}/../config", tmp.path().display());
         assert!(attachment(tmp.path(), &inside).await.is_err());
         assert!(attachment(tmp.path(), tmp.path().join(".git/HEAD").to_str().unwrap()).await.is_err());

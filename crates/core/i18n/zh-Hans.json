@@ -522,5 +522,6 @@
   "Cherry-picking {short} conflicts in {files}.{why}": "拣选 {short} 时，{files} 中有冲突。{why}",
   " AI could not resolve {errors}.": "AI 无法解决 {errors}。",
   "Undoing would overwrite untracked files: {files}. Move them away first, then undo.": "撤销会覆盖未跟踪的文件：{files}。请先将它们移走，再撤销。",
-  "Nothing was reset: git can't set your uncommitted changes aside. Discard them first if you don't need them. {why}": "未进行重置：git 无法把你未提交的更改存放起来。如果不需要这些更改，请先放弃它们。{why}"
+  "Nothing was reset: git can't set your uncommitted changes aside. Discard them first if you don't need them. {why}": "未进行重置：git 无法把你未提交的更改存放起来。如果不需要这些更改，请先放弃它们。{why}",
+  "This is too big to send to a phone": "内容太大，无法发送到手机"
 }

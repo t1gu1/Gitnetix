@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { QueryClient, replaceEqualDeep, useMutation, useMutationState, useQueries, useQuery, useQueryClient, type MutateOptions } from "@tanstack/react-query";
 
+import { agentFile } from "./agentFile";
 import { base64, command, isLocal, localImage, rpc, RpcError, subscribe } from "./transport";
 import type {
   AgentSession,
@@ -587,11 +588,13 @@ export const useFileHistory = (projectId?: string, branch?: string, path?: strin
   });
 
 /** A file sent to agent `id`, base64 (image previews in its log); saved once, it never changes. On the desktop, a picture
- * a sound or a video its replies show from outside its attachments folder (a subagent's in /tmp), which the engine won't serve, reads from disk. */
+ * a sound or a video its replies show from outside its attachments folder (a subagent's in /tmp), which the engine won't serve, reads from disk.
+ * Elsewhere it comes in pieces, and stops when nothing shows it any more. */
 export const useAgentFile = (id?: string, path?: string, enabled = true) =>
   useQuery({
     queryKey: ["agentFile", id, path],
-    queryFn: () => rpc<string>("agents.file", { id, path }).catch(async (e) => (isLocal && /^([A-Za-z]:)?[\\/]/.test(path!) ? base64(await localImage(path!)) : Promise.reject(e))),
+    queryFn: ({ signal }) =>
+      isLocal ? rpc<string>("agents.file", { id, path }).catch(async (e) => (/^([A-Za-z]:)?[\\/]/.test(path!) ? base64(await localImage(path!)) : Promise.reject(e))) : agentFile(id!, path!, signal),
     enabled: enabled && !!id && !!path,
     staleTime: Infinity,
   });

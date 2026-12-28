@@ -34,8 +34,8 @@ const MAX: usize = 65535;
 const TAG: usize = 16;
 /// Message bytes in one Noise message. The byte before them says whether more follow.
 const CHUNK: usize = MAX - TAG - 1;
-/// A message being put back together stops at the companion API's own body limit.
-const LARGEST: usize = 48 << 20;
+/// A message being put back together stops at the companion API's own body limit. A bigger one ends the channel.
+pub const LARGEST: usize = 48 << 20;
 
 /// Each end pings the relay this often, and a socket silent for `SILENT` counts as dead. After a network change (Wi-Fi to
 /// mobile data, a laptop waking up) the old socket stays open for minutes with nothing coming through.

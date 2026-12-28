@@ -522,5 +522,6 @@
   "Cherry-picking {short} conflicts in {files}.{why}": "{short} をチェリーピックすると、{files} で競合が発生します。{why}",
   " AI could not resolve {errors}.": "AI は {errors} を解決できませんでした。",
   "Undoing would overwrite untracked files: {files}. Move them away first, then undo.": "元に戻すと、追跡されていないファイルが上書きされます：{files}。先に別の場所へ移動してから、もう一度お試しください。",
-  "Nothing was reset: git can't set your uncommitted changes aside. Discard them first if you don't need them. {why}": "リセットは行われませんでした。git が未コミットの変更を退避できません。不要な変更であれば、先に破棄してください。{why}"
+  "Nothing was reset: git can't set your uncommitted changes aside. Discard them first if you don't need them. {why}": "リセットは行われませんでした。git が未コミットの変更を退避できません。不要な変更であれば、先に破棄してください。{why}",
+  "This is too big to send to a phone": "大きすぎるため、スマートフォンに送信できません"
 }
