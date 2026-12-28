@@ -14,6 +14,8 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+## [0.52.5] - 2026-12-28
+
 ### Fixed (App)
 
 - The check for leftover conflict markers is now stricter on files that go through a Git filter.
