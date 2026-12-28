@@ -14,6 +14,8 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+## [0.52.4] - 2026-12-28
+
 ### Changed (App)
 
 - On a phone, an agent's video plays while it loads, instead of after the whole file came. Pictures and sounds come in pieces, so opening one no longer holds up the rest of the app. This needs the new version on your computer too.
