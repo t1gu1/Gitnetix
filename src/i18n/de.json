@@ -2701,6 +2701,8 @@
   "Hide {name}": "{name} ausblenden",
   "Hide in this project": "In diesem Projekt ausblenden",
   "Find in terminal": "Im Terminal suchen",
+  "No text to paste": "Kein Text zum Einfügen",
+  "Touch and hold here to paste": "Zum Einfügen hier gedrückt halten",
   "{n} hidden": {
     "one": "{n} ausgeblendet",
     "other": "{n} ausgeblendet"

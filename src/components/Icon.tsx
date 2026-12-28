@@ -36,6 +36,7 @@ const PATHS: Record<string, { d: string[]; fill?: boolean; circles?: [number, nu
   history: { d: ["M2 8a6 6 0 1 0 6-6 6.5 6.5 0 0 0-4.5 1.83L2 5.33", "M2 2v3.33h3.33", "M8 4.67V8l2.67 1.33"] },
   swap: { d: ["M3 5.5h10M10.5 3L13 5.5 10.5 8M13 10.5H3M5.5 8L3 10.5 5.5 13"] },
   copy: { d: ["M5.5 5.5h7v8h-7z", "M3.5 10.5v-8h7"] },
+  paste: { d: ["M5.5 3.5h-2V14h9V3.5h-2", "M5.5 2h5v3h-5z"] },
   edit: { d: ["M11 2.5l2.5 2.5L6 12.5H3.5V10z"] },
   check: { d: ["M3 8.5l3 3 7-7"] },
   external: { d: ["M9 3h4v4M13 3L7 9M11 9.5V13H3V5h3.5"] },

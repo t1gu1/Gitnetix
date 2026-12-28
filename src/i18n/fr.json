@@ -2701,6 +2701,8 @@
   "Hide {name}": "Masquer {name}",
   "Hide in this project": "Masquer dans ce projet",
   "Find in terminal": "Rechercher dans le terminal",
+  "No text to paste": "Aucun texte à coller",
+  "Touch and hold here to paste": "Maintenez le doigt ici pour coller",
   "{n} hidden": {
     "one": "{n} masquée",
     "other": "{n} masquées"

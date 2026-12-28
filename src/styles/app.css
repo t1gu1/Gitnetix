@@ -6192,7 +6192,7 @@ button.picker-act {
   position: absolute;
   top: 6px;
   right: 18px;
-  /* Over the commands button, which it overlaps. */
+  /* Over the terminal's buttons, which it overlaps. */
   z-index: 13;
   padding: 4px;
   border: 1px solid var(--line);
@@ -6200,13 +6200,21 @@ button.picker-act {
   background: var(--panel);
   box-shadow: var(--shadow);
 }
-.shell-scripts {
+.shell-tools {
+  display: flex;
   position: absolute;
   top: 5px;
   /* Over the top of xterm's 14px scrollbar, which only shows while scrolling or hovered. */
   right: 5px;
   /* Above xterm's visible scrollbar (z-index 11). */
   z-index: 12;
+}
+/* A tap leaves its button hovered: no background stays over the terminal's text. */
+@media (hover: none) {
+  .shell-tools > .btn:hover:not(:disabled) {
+    background: transparent;
+    color: var(--muted);
+  }
 }
 .shell-find .input,
 .diff-find .input {

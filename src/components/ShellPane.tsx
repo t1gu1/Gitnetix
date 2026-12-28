@@ -11,11 +11,12 @@ import { isLocal, openExternal, rpc, subscribe } from "../api/transport";
 import type { GitnetixEvent, Scripts, ShellSnapshot } from "../api/types";
 import { t, tn } from "../i18n";
 import { useStored } from "../lib/stored";
-import { writeClipboard } from "../lib/toast";
+import { toast, writeClipboard } from "../lib/toast";
 import { ansi, resolveTheme } from "../lib/themes";
+import { coarse } from "../lib/touch";
 import { ContextMenu } from "./ContextMenu";
 import { Icon } from "./Icon";
-import { FindBar } from "./ui";
+import { FindBar, Modal } from "./ui";
 
 const MAC = /Mac|iPhone|iPad/.test(navigator.userAgent);
 // WebKitGTK without its DMA-BUF renderer (main.rs turns it off) copies each WebGL frame back through the CPU: typing lags.
@@ -61,6 +62,7 @@ export default function ShellPane({ projectId, path, tab }: { projectId: string;
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<{ i: number; n: number }>();
   const [menu, setMenu] = useState<{ x: number; y: number }>();
+  const [pasting, setPasting] = useState(false);
   const scripts = useQuery({ queryKey: ["shellScripts", projectId, path], queryFn: () => rpc<Scripts[]>("shell.scripts", { projectId, path }), enabled: !!path });
   const pkgs = scripts.data ?? [];
   // Titles of the command sections hidden in this project, whatever the checkout.
@@ -76,6 +78,14 @@ export default function ShellPane({ projectId, path, tab }: { projectId: string;
     // After the menu hands focus back to whatever had it.
     requestAnimationFrame(() => term.focus());
   };
+  const paste = (text: string) => {
+    setPasting(false);
+    if (!text) return toast(t("No text to paste"), "info");
+    termRef.current?.paste(text);
+    requestAnimationFrame(() => termRef.current?.focus());
+  };
+  // A phone offers Paste over a text field only, and xterm's is off screen. Over plain http, or when refused, the page can't read the clipboard: a box takes the paste.
+  const askPaste = () => (navigator.clipboard?.readText ? navigator.clipboard.readText().then(paste, () => setPasting(true)) : setPasting(true));
   useEffect(() => {
     const el = host.current;
     if (!el || !path) return;
@@ -228,22 +238,29 @@ export default function ShellPane({ projectId, path, tab }: { projectId: string;
   return (
     <div className="shell-pane">
       <div ref={host} style={{ height: "100%" }} />
-      {pkgs.length > 0 && (
-        <button
-          type="button"
-          className="btn btn-sm btn-icon shell-scripts"
-          aria-haspopup="menu"
-          aria-label={t("Project commands")}
-          data-tip={t("Project commands")}
-          onClick={(e) => {
-            const r = e.currentTarget.getBoundingClientRect();
-            setMenu({ x: r.left, y: r.bottom + 2 });
-            scripts.refetch();
-          }}
-        >
-          <Icon name="play" size={12} />
-        </button>
-      )}
+      <div className="shell-tools">
+        {coarse && (
+          <button type="button" className="btn btn-sm btn-icon" aria-label={t("Paste in a terminal")} data-tip={t("Paste in a terminal")} onClick={askPaste}>
+            <Icon name="paste" size={14} />
+          </button>
+        )}
+        {pkgs.length > 0 && (
+          <button
+            type="button"
+            className="btn btn-sm btn-icon"
+            aria-haspopup="menu"
+            aria-label={t("Project commands")}
+            data-tip={t("Project commands")}
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              setMenu({ x: r.left, y: r.bottom + 2 });
+              scripts.refetch();
+            }}
+          >
+            <Icon name="play" size={12} />
+          </button>
+        )}
+      </div>
       {menu && (
         <ContextMenu
           {...menu}
@@ -289,6 +306,26 @@ export default function ShellPane({ projectId, path, tab }: { projectId: string;
         />
       )}
       {finding && <FindBar className="shell-find" label={t("Find in terminal")} query={query} onQuery={setQuery} hits={hits} onStep={(back) => find(back)} onClose={closeFind} />}
+      {pasting && (
+        <Modal title={t("Paste in a terminal")} onClose={() => setPasting(false)}>
+          <input
+            className="input"
+            style={{ width: "100%" }}
+            autoFocus
+            data-no-mic
+            aria-label={t("Paste in a terminal")}
+            placeholder={t("Touch and hold here to paste")}
+            value=""
+            onPaste={(e) => {
+              // Taken here: the box would drop the line breaks.
+              e.preventDefault();
+              paste(e.clipboardData.getData("text"));
+            }}
+            // A keyboard's own clipboard button types the text, with no paste event.
+            onChange={(e) => paste(e.target.value)}
+          />
+        </Modal>
+      )}
     </div>
   );
 }

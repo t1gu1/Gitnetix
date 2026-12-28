@@ -2272,6 +2272,8 @@
     "other": "{n} ocultos"
   },
   "Find in terminal": "Buscar en el terminal",
+  "No text to paste": "No hay texto que pegar",
+  "Touch and hold here to paste": "Mantén pulsado aquí para pegar",
   "Its sign-in expired, so Gitnetix could not run it": "Su sesión caducó, así que Gitnetix no pudo ejecutarlo",
   "Later": "Más tarde",
   "A terminal opened and started the sign-in. Finish it in your browser, then run the action again.": "Se abrió un terminal con el inicio de sesión. Termínalo en tu navegador y vuelve a ejecutar la acción.",

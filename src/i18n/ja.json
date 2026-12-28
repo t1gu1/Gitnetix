@@ -2540,6 +2540,8 @@
   "Hide {name}": "{name} を非表示",
   "Hide in this project": "このプロジェクトで非表示",
   "Find in terminal": "ターミナル内を検索",
+  "No text to paste": "貼り付けるテキストがありません",
+  "Touch and hold here to paste": "ここを長押しして貼り付け",
   "{n} hidden": {
     "other": "非表示 {n} 件"
   },

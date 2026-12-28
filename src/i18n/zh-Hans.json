@@ -2540,6 +2540,8 @@
   "Hide {name}": "隐藏 {name}",
   "Hide in this project": "在此项目中隐藏",
   "Find in terminal": "在终端中查找",
+  "No text to paste": "没有可粘贴的文本",
+  "Touch and hold here to paste": "长按此处粘贴",
   "{n} hidden": {
     "other": "已隐藏 {n} 个"
   },
