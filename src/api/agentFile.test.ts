@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 
 globalThis.location ??= new URL("http://localhost/") as unknown as Location;
 const { saveRemote } = await import("./transport");
-const { agentBlob, agentFile, PIECE } = await import("./agentFile");
+const { agentBlob, agentFile, diskUrl, PIECE } = await import("./agentFile");
 
 const real = globalThis.fetch;
 afterAll(() => {
@@ -58,6 +58,13 @@ test("a preview closed halfway stops asking", async () => {
   await Bun.sleep(20);
   expect(asked.length).toBeLessThan(50);
   expect(asked.length - n).toBeLessThanOrEqual(1);
+});
+
+test("the Linux app's player reads an attachments folder's videos from disk", () => {
+  expect(diskUrl("/r/.git/gitnetix-attachments/shared/a.mp4")).toBe("splitfile:///r/.git/gitnetix-attachments/shared/a.mp4");
+  expect(diskUrl("/my repo?/.git/gitnetix-attachments/été #1 100%.mp4")).toBe("splitfile:///my%20repo%3F/.git/gitnetix-attachments/%C3%A9t%C3%A9%20%231%20100%25.mp4");
+  // Elsewhere on disk, or a name its source would read as a pattern: loaded whole.
+  for (const p of ["/tmp/a.mp4", "shared/a.mp4", "/r/.git/gitnetix-attachments/a*.mp4", "/r/.git/gitnetix-attachments/a?.mp4"]) expect(diskUrl(p)).toBeUndefined();
 });
 
 test("the player gets the ranges it asks for, read a piece at a time", async () => {

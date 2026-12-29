@@ -1,7 +1,7 @@
 // Files agents were sent or share, read from the computer in pieces: whole in one answer, a big one held up every other
 // call on the phone's connection, and past 48 MB it broke the connection (crates/relay, LARGEST).
 
-import { rpc, type RpcError } from "./transport";
+import { isLocal, rpc, type RpcError } from "./transport";
 
 /** Bytes asked for at a time. A multiple of 3, so the pieces' base64 joins into the file's. */
 export const PIECE = 384 << 10;
@@ -35,10 +35,18 @@ export const agentFile = async (id: string, path: string, signal?: AbortSignal) 
 /** The whole file, to save. */
 export const agentBlob = async (id: string, path: string) => new Blob((await pieces(id, path)).map(bytes));
 
-/** Where the player streams video `path` of agent `id` from, once the service worker (public/sw.js) runs this page. The
- * fragment makes iOS show the first frame before the first play. */
-export const streamUrl = (id: string, path: string) =>
-  globalThis.navigator?.serviceWorker?.controller ? `/agent-file?${new URLSearchParams({ id, path })}#t=0.001` : undefined;
+/** Video `path` of an attachments folder, read from disk by the Linux app's player: GStreamer's splitfile source, which
+ * src-tauri/src/lib.rs allows. WebKit refuses a data: URL over 64 MiB (a 50 MB video), and the AppImage's GStreamer 1.20
+ * shows broken frames or freezes after a seek in a blob: or http: one. None with * or ? in the name: that source reads them as a pattern. */
+export const diskUrl = (path: string) =>
+  /^\/(.*\/)?gitnetix-attachments\/[^*?]+$/.test(path) ? `splitfile://${path.split("/").map(encodeURIComponent).join("/")}` : undefined;
+
+/** Where the player streams video `path` of agent `id` from: the disk in the Linux app, or on the phone page the service
+ * worker (public/sw.js), once it runs. The fragment makes iOS show the first frame before the first play. */
+export const streamUrl = (id: string, path: string) => {
+  if (isLocal) return "gtk" in document.documentElement.dataset ? diskUrl(path) : undefined;
+  return globalThis.navigator?.serviceWorker?.controller ? `/agent-file?${new URLSearchParams({ id, path })}#t=0.001` : undefined;
+};
 
 /** Starts the service worker, and reads from the computer the parts of a video it asks this page for: only the page holds the encrypted channel. */
 export function serveStreams() {

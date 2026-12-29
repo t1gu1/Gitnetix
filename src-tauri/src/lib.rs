@@ -501,6 +501,9 @@ mod desktop {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Lets the page's player read an agent's video from disk (src/api/agentFile.ts, diskUrl). Before any thread starts: WebKit's processes inherit it.
+    #[cfg(target_os = "linux")]
+    std::env::set_var("WEBKIT_GST_ALLOWED_URI_PROTOCOLS", "splitfile");
     // Before anything async: Tauri runs its tasks there, kept until the app quits. The phone app keeps Tauri's own.
     #[cfg(desktop)]
     let rt = gitnetix_core::runtime().expect("async runtime");

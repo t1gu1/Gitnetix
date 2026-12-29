@@ -18,6 +18,10 @@ the in-app update prompt.
 
 - Ctrl+Z and Ctrl+Shift+Z (⌘Z and ⌘⇧Z on macOS) undo and redo in the agent's message box. A message you were writing comes back after the up arrow put a past one in its place, and so does one you just sent. Each branch keeps its own steps until you quit the app.
 
+### Fixed (App)
+
+- On Linux, an agent's video over about 50 MB showed "Can't play". The player now reads videos from disk, whatever their size, so they also start faster.
+
 ## [0.52.5] - 2026-12-28
 
 ### Fixed (App)

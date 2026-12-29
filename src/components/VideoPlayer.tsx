@@ -23,7 +23,7 @@ export function VideoPlayer({ session, path }: { session: string; path: string }
   const name = path.split(/[\\/]/).pop() ?? path;
   // Asked first, as in AudioPlayer: WebKitGTK without the GStreamer plugins for the format crashes its web process on a <video>.
   const playable = useMemo(() => document.createElement("video").canPlayType(MIME[ext(path)]) !== "", [path]);
-  // On the phone page it plays while it loads. Whole, as everywhere else, when that fails (an older engine, no service worker).
+  // On the phone page it plays while it loads, and the Linux app reads it from disk. Whole, as everywhere else, when that fails (an older engine, no service worker).
   const [stream, setStream] = useState(() => streamUrl(session, path));
   const file = useAgentFile(session, path, playable && !stream);
   const [url, setUrl] = useState<string>();
@@ -31,7 +31,7 @@ export function VideoPlayer({ session, path }: { session: string; path: string }
   const [full, setFull] = useState(false);
   const box = useRef<HTMLSpanElement>(null);
   // The Linux app turns WebKit's full screen off, as it aborts the app, and the player's button with it (src-tauri/src/lib.rs).
-  const ownFull = isTauri && "gtk" in document.documentElement.dataset;
+  const linuxApp = isTauri && "gtk" in document.documentElement.dataset;
 
   // Full screen: the player over everything (the top layer, the same <video>, still playing) and the window full screen,
   // unless it already was. Escape leaves both.
@@ -60,7 +60,7 @@ export function VideoPlayer({ session, path }: { session: string; path: string }
   useEffect(() => {
     if (!file.data) return;
     // WebKitGTK 2.50 with the AppImage's GStreamer 1.20 reads a blob: video's first seconds back wrong after a seek there: grey
-    // frames until the next keyframe. A data: URL it reads once, in order, and seeks right. The CSP's media-src allows data:
+    // frames until the next keyframe. A data: URL it reads once, in order, and seeks right, up to 64 MiB. The CSP's media-src allows data:
     // for it (src-tauri/tauri.conf.json): without it the release build refuses the video and shows "Can't play".
     if ("gtk" in document.documentElement.dataset) return setUrl(`data:${MIME[ext(path)]};base64,${file.data}`);
     const u = URL.createObjectURL(new Blob([Uint8Array.from(atob(file.data), (c) => c.charCodeAt(0))], { type: MIME[ext(path)] }));
@@ -83,7 +83,8 @@ export function VideoPlayer({ session, path }: { session: string; path: string }
     // Dropping `popover` takes it out of the top layer.
     <span ref={box} className="ag-video" role="group" aria-label={name} popover={full ? "manual" : undefined}>
       {stream ? (
-        <video key="stream" src={stream} controls playsInline preload="metadata" aria-label={name} onError={() => setStream(undefined)} />
+        // "none" in the Linux app: see below.
+        <video key="stream" src={stream} controls playsInline preload={linuxApp ? "none" : "metadata"} aria-label={name} onError={() => setStream(undefined)} />
       ) : url ? (
         // Loaded only on the first play, as in AudioPlayer: the AppImage's GStreamer holds a play back as long as the file sat loaded.
         <video src={url} controls preload="none" aria-label={name} onError={() => setFailed(true)} />
@@ -93,7 +94,7 @@ export function VideoPlayer({ session, path }: { session: string; path: string }
       <span className="ag-video-bar">
         <span className="ellipsis">{name}</span>
         <SaveFile session={session} path={path} url={url} />
-        {ownFull && url && (
+        {linuxApp && (stream || url) && (
           <button type="button" className="btn btn-ghost btn-icon btn-sm" aria-label={full ? t("Exit full screen") : t("Full screen {name}", { name })} data-tip={full ? undefined : t("Full screen")} onClick={() => setFull(!full)}>
             <Icon name={full ? "minimize" : "maximize"} />
           </button>
