@@ -10,7 +10,7 @@ import { askFields, askReply, blocks, engineText, errText, folds, lastOwn, lastR
 import { Mic } from "../lib/dictation";
 import { bytes, clock } from "../lib/format";
 import { copyToClipboard, toast } from "../lib/toast";
-import { composing } from "../lib/keys";
+import { composing, undoKey } from "../lib/keys";
 import { coarse, enterSends } from "../lib/touch";
 import { FileLink, FileRoot } from "./Adf";
 import { AudioPlayer, isAudio } from "./AudioPlayer";
@@ -2255,8 +2255,9 @@ export function RequestField({ value, onChange, files, onFiles, onSubmit, projec
  * Enter sends, Shift+Enter or Ctrl+Enter starts a new line; on a touch screen Enter starts a new line (`enterSends`). Files come from the clip, a paste, or a drop anywhere on the panel it sits in.
  * `picks` (options picked in the log) go first in the message, the text after them adds to it.
  * `onStop` (while the agent works) swaps Send for Stop until something is typed, which then queues for the run's end; Up/Down on the first or last line walk your past messages in `log`.
+ * `onUndo` takes the text a step back, or forward with `redo`, and answers where the caret goes (`undo` of its draft).
  * `onDone` adds Done beside Send (a worktree session's close options); `doneReady` turns it green: the agent is done, a good time to merge. */
-export function AgentInput({ id, label, value, onChange, files, onFiles, picks, onPicks, onSend, onStop, onDone, doneReady, log = [], placeholder, disabled, pending, picker, projectId, provider }: { id: string; label: string; value: string; onChange: (v: string) => void; files: Attachment[]; onFiles: (f: Attachment[]) => void; picks: Choice[]; onPicks: (c: Choice[]) => void; onSend: (files: Upload[], text: string) => void; onStop?: () => void; onDone?: () => void; doneReady?: boolean; log?: LogLine[]; placeholder: string; disabled: boolean; pending: boolean; picker?: ReactNode; projectId?: string; provider?: string }) {
+export function AgentInput({ id, label, value, onChange, onUndo, files, onFiles, picks, onPicks, onSend, onStop, onDone, doneReady, log = [], placeholder, disabled, pending, picker, projectId, provider }: { id: string; label: string; value: string; onChange: (v: string) => void; onUndo: (redo: boolean) => number | undefined; files: Attachment[]; onFiles: (f: Attachment[]) => void; picks: Choice[]; onPicks: (c: Choice[]) => void; onSend: (files: Upload[], text: string) => void; onStop?: () => void; onDone?: () => void; doneReady?: boolean; log?: LogLine[]; placeholder: string; disabled: boolean; pending: boolean; picker?: ReactNode; projectId?: string; provider?: string }) {
   // Position in the history, and the unsent text it replaced.
   const [at, setAt] = useState<number | null>(null);
   const draft = useRef("");
@@ -2308,6 +2309,16 @@ export function AgentInput({ id, label, value, onChange, files, onFiles, picks, 
   const keys = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (skills.keyDown(e)) return;
     const el = e.currentTarget;
+    const way = !composing(e) && undoKey(e.nativeEvent);
+    if (way) {
+      // Never the browser's own history: it mixes texts up once React sets one, and the Linux app's web view has no key for it.
+      e.preventDefault();
+      const pos = onUndo(way === "redo");
+      if (pos === undefined) return;
+      setAt(null);
+      requestAnimationFrame(() => el.setSelectionRange(pos, pos));
+      return;
+    }
     // Shift+Enter is the textarea's own new line.
     if (enterSends(e) && !composing(e)) {
       e.preventDefault();

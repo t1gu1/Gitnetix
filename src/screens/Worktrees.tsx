@@ -424,7 +424,7 @@ function Detail({ r, menu, onMenuClose, onSelect }: { r: Row; menu?: { x: number
   const configure = useAction("agents.configure", { invalidate: inv });
   const start = useAction("agents.start", { invalidate: inv });
   const reserved = useReservedStart(r.projectId);
-  const { text, setText, files, setFiles } = useDraft(`${r.projectId}:${r.branch}`);
+  const { text, setText, undo, files, setFiles } = useDraft(`${r.projectId}:${r.branch}`);
   const [picks, setPicks] = useState<Choice[]>([]);
   const actions = useBranchActions(r.projectId, () => {});
   const aiResolves = useAiResolves(r.projectId);
@@ -570,6 +570,7 @@ function Detail({ r, menu, onMenuClose, onSelect }: { r: Row; menu?: { x: number
               provider={a?.ai?.provider ?? pick.provider}
               value={text}
               onChange={setText}
+              onUndo={undo}
               files={files}
               onFiles={setFiles}
               picks={picks}

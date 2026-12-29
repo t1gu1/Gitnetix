@@ -59,6 +59,30 @@ function save(k: string, v: unknown) {
     });
 }
 
+/** The texts Ctrl+Z goes back to and Ctrl+Shift+Z forward to, for this run only. `typed`: the last change added (1) or removed (-1)
+ * one letter, at time `at`; 0 for any other change. */
+const steps = new Map<string, { past: string[]; future: string[]; typed: number; at: number }>();
+
+/** What going from `from` to `to` adds and removes, and where that ends in `to`. */
+function change(from: string, to: string) {
+  const short = Math.min(from.length, to.length);
+  let start = 0;
+  while (start < short && from[start] === to[start]) start++;
+  let tail = 0;
+  while (tail < short - start && from[from.length - 1 - tail] === to[to.length - 1 - tail]) tail++;
+  return { added: to.length - start - tail, removed: from.length - start - tail, end: to.length - tail };
+}
+
+/** Keeps `was` as a step before `text` takes its place. Letters typed, or erased, less than half a second apart are one step. */
+function remember(key: string, was: string, text: string) {
+  if (was === text) return;
+  const { past, typed: before, at } = steps.get(key) ?? { past: [], typed: 0, at: 0 };
+  const { added, removed } = change(was, text);
+  const typed = added + removed === 1 ? added - removed : 0;
+  const same = typed !== 0 && typed === before && Date.now() - at < 500;
+  steps.set(key, { past: same ? past : [...past, was].slice(-100), future: [], typed, at: Date.now() });
+}
+
 /** The draft under `key` right now, read outside a render (work ending after its dialog closed). */
 export const draftOf = (key: string): Draft | undefined => mem.get(key);
 
@@ -66,8 +90,9 @@ export const draftOf = (key: string): Draft | undefined => mem.get(key);
  * started from. */
 export function draftBox<F extends object = never>(key: string) {
   const now = () => mem.get(key) ?? EMPTY;
-  const update = (next: Partial<Omit<Draft, "edits">>) => {
+  const update = (next: Partial<Omit<Draft, "edits">>, undoing = false) => {
     const was = now();
+    if (next.text !== undefined && !undoing) remember(key, was.text, next.text);
     mem.set(key, { ...was, ...next, edits: was.edits + ("text" in next ? 1 : 0) });
     for (const p of Object.keys(next) as (keyof typeof PART)[]) if (next[p] !== was[p]) save(`${PART[p]} ${key}`, next[p]);
     changed();
@@ -76,6 +101,18 @@ export function draftBox<F extends object = never>(key: string) {
     setText: (t: string | ((was: string) => string)) => update({ text: typeof t === "function" ? t(now().text) : t }),
     setFiles: (files: Attachment[]) => update({ files }),
     setForm: (form: F | undefined | ((was: F | undefined) => F | undefined)) => update({ form: typeof form === "function" ? form(now().form as F | undefined) : form }),
+    /** Takes the text one step back, or forward again with `redo`, whoever changed it: typing, a past message, a send.
+     * Answers where the caret goes, or nothing when no step is left. */
+    undo: (redo = false) => {
+      const s = steps.get(key);
+      const text = (redo ? s?.future : s?.past)?.pop();
+      if (!s || text === undefined) return;
+      const was = now().text;
+      (redo ? s.past : s.future).push(was);
+      s.typed = 0;
+      update({ text }, true);
+      return change(was, text).end;
+    },
     /** Takes out what was sent, `text` with its form and `files` files, but not what was typed or attached meanwhile. */
     sent: (text: string, files = 0) => update({ ...(now().text.trim() === text.trim() && { text: "", form: undefined }), ...(now().files.length === files && { files: [] }) }),
     /** What puts in a text that takes a while to write, unless the box was typed in, sent or cancelled meanwhile. */

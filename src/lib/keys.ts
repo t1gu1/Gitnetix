@@ -99,6 +99,13 @@ export function comboOf(e: KeyboardEvent) {
   return combo([e.ctrlKey, e.altKey, e.shiftKey, e.metaKey], /^[a-z]$/i.test(e.key) ? `Key${e.key.toUpperCase()}` : e.code);
 }
 
+/** Which way this key moves in a text's history: Ctrl+Z back, Ctrl+Shift+Z or Ctrl+Y forward; ⌘Z and ⌘⇧Z on macOS. */
+export function undoKey(e: KeyboardEvent) {
+  const c = comboOf(e);
+  if (c === mod("KeyZ")) return "undo";
+  if (c === (MAC ? "Shift+Meta+KeyZ" : "Ctrl+Shift+KeyZ") || (!MAC && c === "Ctrl+KeyY")) return "redo";
+}
+
 const NAMES: Record<string, string> = {
   ArrowLeft: "←",
   ArrowRight: "→",

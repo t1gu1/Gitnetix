@@ -3309,7 +3309,7 @@ function Terminal({ pid, branch, cwd, worktree, away, open, setOpen, onCloseWork
   // Done beside Send turns green once the agent is done, asking nothing: a good time to merge.
   const doneReady = !!cur?.worktree && shownStatus(cur, curBranch) === "done";
   usePrepareCommit(pid, cur?.branch, doneReady);
-  const { text, setText, files, setFiles } = useDraft(`${pid}:${branch ?? ""}`);
+  const { text, setText, undo, files, setFiles } = useDraft(`${pid}:${branch ?? ""}`);
   const [picks, setPicks] = useState<Choice[]>([]);
   const [pick, setPick] = useAgentPick(pid);
   // Starting on a branch makes its worktree and may move the main checkout off it.
@@ -3476,6 +3476,7 @@ function Terminal({ pid, branch, cwd, worktree, away, open, setOpen, onCloseWork
               provider={cur?.ai?.provider ?? pick.provider}
               value={text}
               onChange={setText}
+              onUndo={undo}
               files={files}
               onFiles={setFiles}
               picks={picks}
