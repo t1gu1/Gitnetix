@@ -14,21 +14,17 @@ the in-app update prompt.
 
 ## [Unreleased]
 
-### Added (App)
-
-- Sounds and videos named in a chat now play in the chat log and the turn diff, in the desktop app and on paired phones.
-- An image among the changed files opens full screen when you click or tap it, and you can zoom into it: pinch or double tap on a phone, scroll or double click on a computer. Side by side, ←/→ or a swipe goes from Before to After. Swipe, Onion skin and Difference have a button that opens the comparison full screen.
-- The message box has undo and redo with Ctrl+Z and Ctrl+Shift+Z, or ⌘Z and ⌘⇧Z on macOS. It covers typing, recalled past messages and sends, and keeps each branch's history until you quit the app.
-
 ## [0.53.0] - 2026-12-29
 
 ### Added (App)
 
-- Ctrl+Z and Ctrl+Shift+Z (⌘Z and ⌘⇧Z on macOS) undo and redo in the agent's message box. A message you were writing comes back after the up arrow put a past one in its place, and so does one you just sent. Each branch keeps its own steps until you quit the app.
+- Sounds and videos named in a chat now play in the chat log and the turn diff, in the desktop app and on paired phones.
+- An image among the changed files opens full screen when you click or tap it, and you can zoom into it by pinching or double tapping on a phone, or scrolling or double clicking on a computer. In Side by side, the left and right arrow keys or a swipe go from Before to After. Swipe, Onion skin and Difference have a button that opens the comparison full screen.
+- Ctrl+Z and Ctrl+Shift+Z (⌘Z and ⌘⇧Z on macOS) undo and redo in the message box, including typing, recalled past messages and sends. A message you were writing comes back after the up arrow put a past one in its place, and so does one you just sent. Each branch keeps its own history until you quit the app.
 
 ### Fixed (App)
 
-- On Linux, an agent's video over about 50 MB showed "Can't play". The player now reads videos from disk, whatever their size, so they also start faster.
+- On Linux, a video over about 50 MB showed "Can't play". The player now reads videos from disk, whatever their size, so they also start faster.
 
 ## [0.52.5] - 2026-12-28
 
