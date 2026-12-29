@@ -14,6 +14,8 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+## [0.53.0] - 2026-12-29
+
 ### Added (App)
 
 - Ctrl+Z and Ctrl+Shift+Z (⌘Z and ⌘⇧Z on macOS) undo and redo in the agent's message box. A message you were writing comes back after the up arrow put a past one in its place, and so does one you just sent. Each branch keeps its own steps until you quit the app.
