@@ -1,0 +1,40 @@
+name: Retry without a runner
+
+# GitHub is short of arm64 Macs: it cancels a job that no machine took within 15 minutes, before its first step, and the
+# release never gets published (actions/runner-images#15291). This runs such a job again until a machine takes it.
+# GitHub only reads this file from main.
+on:
+  workflow_run:
+    workflows: [Release, Rust cache]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  retry:
+    # 8 attempts of 15 minutes, so about 2 hours without a machine before it gives up.
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 8
+    runs-on: ubuntu-latest
+    steps:
+      - name: Run the jobs that got no machine again
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id }}
+          WORKFLOW: ${{ github.event.workflow_run.workflow_id }}
+        run: |
+          # An older release published late would replace the newer one as the latest, and in the updater feed.
+          newest=$(gh run list --workflow "$WORKFLOW" --limit 1 --json databaseId -q '.[0].databaseId')
+          if [ "$newest" != "$RUN" ]; then
+            echo "::notice::Run ${newest} is newer, not retrying."
+            exit 0
+          fi
+          # A job that ran and failed needs a fix, not another try.
+          no_runner=$(gh api "repos/$GH_REPO/actions/runs/$RUN/jobs?per_page=100" --jq \
+            '[.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")] | all(.conclusion == "cancelled" and (.runner_name // "") == "")')
+          if [ "$no_runner" != "true" ]; then
+            echo "::notice::A job failed on its own, not retrying."
+            exit 0
+          fi
+          gh run rerun "$RUN" --failed
