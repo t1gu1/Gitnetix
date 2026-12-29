@@ -1,10 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
-import { type KeyboardEvent, type MouseEvent, createContext, useContext, useState } from "react";
+import { createContext, useContext, useState } from "react";
 import { copyAgentFile, copyImage, downloadAgentFile, downloadDataUrl, isLocal, revealAgentFile, revealPath } from "../api/transport";
 import { t } from "../i18n";
 import { copyToClipboard, toast } from "../lib/toast";
 import type { MenuItem } from "./ContextMenu";
-import { Zoom } from "./Zoom";
+import { Zoom, zoomable } from "./Zoom";
 
 /** Where pictures that need a sign-in load from: the screen's Git host or tracker, through the app. `key` tells apart
  * two screens' pictures of the same name (Jira attachments go by name). */
@@ -34,22 +34,12 @@ export function Picture({ src, alt, ...rest }: { src: string; alt?: string; [att
     retry: false,
   });
   if (!(viaApp && q.data) && (viaApp || !direct || source?.hidden)) return <>{alt || null}</>;
-  const open = (e: MouseEvent<HTMLImageElement> | KeyboardEvent<HTMLImageElement>) => {
-    // Not also a click on what holds the text.
-    e.stopPropagation();
-    const img = e.currentTarget;
+  const open = (img: HTMLImageElement) => {
     // The text's other pictures, as they show now (one loaded through the app is a data: URL).
     const pics = [...(img.closest(".md")?.querySelectorAll<HTMLImageElement>("img.zoomable") ?? [])];
     setZoom(pics.includes(img) ? { pics, at: pics.indexOf(img) } : { pics: [img], at: 0 });
   };
-  const zoomable = !linked && {
-    className: "zoomable",
-    role: "button",
-    tabIndex: 0,
-    "aria-label": alt ? t("Zoom into {name}", { name: alt }) : t("Zoom into the picture"),
-    onClick: open,
-    onKeyDown: (e: KeyboardEvent<HTMLImageElement>) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), open(e)),
-  };
+  const button = !linked && zoomable(alt, open);
   const shown = zoom && zoom.pics[zoom.at];
   // Its right-click menu loads it as Download does.
   const loader = (el: HTMLImageElement | null) => {
@@ -57,7 +47,7 @@ export function Picture({ src, alt, ...rest }: { src: string; alt?: string; [att
   };
   return (
     <>
-      {viaApp ? <img {...rest} {...zoomable} ref={loader} data-src={src} alt={alt} src={q.data} /> : <img {...rest} {...zoomable} ref={loader} data-src={src} alt={alt} src={src} referrerPolicy="no-referrer" onError={() => setFailed(true)} />}
+      {viaApp ? <img {...rest} {...button} ref={loader} data-src={src} alt={alt} src={q.data} /> : <img {...rest} {...button} ref={loader} data-src={src} alt={alt} src={src} referrerPolicy="no-referrer" onError={() => setFailed(true)} />}
       {shown && (
         <Zoom
           name={shown.alt || t("Picture")}

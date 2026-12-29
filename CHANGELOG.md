@@ -14,6 +14,10 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Added (App)
+
+- An image among the changed files opens full screen when you click or tap it, and you can zoom into it: pinch or double tap on a phone, scroll or double click on a computer. Side by side, ←/→ or a swipe goes from Before to After. Swipe, Onion skin and Difference have a button that opens the comparison full screen.
+
 ## [0.53.0] - 2026-12-29
 
 ### Added (App)

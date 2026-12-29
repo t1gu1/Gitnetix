@@ -1,7 +1,24 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { t } from "../i18n";
 import { Icon } from "./Icon";
+
+/** Makes an image, called `name`, a button that calls `open` with itself, to show it in a `Zoom`. */
+export const zoomable = (name: string | undefined, open: (img: HTMLImageElement) => void) => {
+  const go = (e: MouseEvent<HTMLImageElement> | KeyboardEvent<HTMLImageElement>) => {
+    // Not also a click on what holds the image.
+    e.stopPropagation();
+    open(e.currentTarget);
+  };
+  return {
+    className: "zoomable",
+    role: "button",
+    tabIndex: 0,
+    "aria-label": name ? t("Zoom into {name}", { name }) : t("Zoom into the picture"),
+    onClick: go,
+    onKeyDown: (e: KeyboardEvent<HTMLImageElement>) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), go(e)),
+  };
+};
 
 type Pt = { x: number; y: number };
 /** Where pointers `p` are together: their middle, and how far apart the first two are (0 for one). */
@@ -9,8 +26,8 @@ const spread = (p: Pt[]) => ({ x: p.reduce((a, q) => a + q.x, 0) / p.length, y: 
 
 /** `children` (an image) over the whole screen, zoomed up to 8× by a pinch, the wheel, a double tap or click and + / -, and dragged around once zoomed; 0 fits it again. Escape, the close button or a tap beside it closes it.
  * ←/→, and a one-finger swipe when not zoomed, call `onStep(1)` (→, to the left: next) or `onStep(-1)`; it stays up, the new image fitted.
- * `onDownload`: a Download button beside the close one. */
-export function Zoom({ name, onClose, onStep, onDownload, children }: { name: string; onClose: () => void; onStep?: (d: number) => void; onDownload?: () => void; children: ReactNode }) {
+ * `onDownload`: a Download button beside the close one. `tag`: which image this is, in the corner. */
+export function Zoom({ name, tag, onClose, onStep, onDownload, children }: { name: string; tag?: string; onClose: () => void; onStep?: (d: number) => void; onDownload?: () => void; children: ReactNode }) {
   const stage = useRef<HTMLDivElement>(null);
   const pic = useRef<HTMLDivElement>(null);
   const [v, setV] = useState({ s: 1, x: 0, y: 0 });
@@ -51,9 +68,10 @@ export function Zoom({ name, onClose, onStep, onDownload, children }: { name: st
       if (e.key === "Escape") {
         e.stopPropagation();
         latest.current.onClose();
-      } else if (latest.current.onStep && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+      } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+        // Even with nothing to step to: the files under it must not step either.
         e.stopPropagation();
-        step(e.key === "ArrowLeft" ? -1 : 1);
+        if (latest.current.onStep) step(e.key === "ArrowLeft" ? -1 : 1);
       } else if (e.key === "+" || e.key === "=") go(mid, mid, 1.5);
       else if (e.key === "-") go(mid, mid, 1 / 1.5);
       else if (e.key === "0") go(mid, mid, 0);
@@ -127,6 +145,7 @@ export function Zoom({ name, onClose, onStep, onDownload, children }: { name: st
           {children}
         </div>
       </div>
+      {tag && <span className="img-tag">{tag}</span>}
       {onDownload && (
         <button type="button" className="ag-zoom-close ag-zoom-download" aria-label={t("Download {name}", { name })} data-tip={t("Download")} onClick={onDownload}>
           <Icon name="download" />

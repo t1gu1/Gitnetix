@@ -7878,8 +7878,8 @@ button.picker-act {
   background: none;
   cursor: zoom-in;
 }
-/* A picture in a pull request, ticket, comment or README: a click opens it full screen. */
-.md img.zoomable {
+/* A picture in a pull request, ticket, comment or README, or a changed image: a click opens it full screen. */
+img.zoomable {
   cursor: zoom-in;
 }
 /* The gallery's image over the whole screen, to zoom into: the page neither scrolls nor zooms under a pinch there. */
@@ -7940,6 +7940,18 @@ button.picker-act {
   width: 40px;
   height: 40px;
   transform: none;
+}
+/* A changed image there: a border would grow with it. */
+.ag-zoom .img-stage {
+  border: 0;
+  border-radius: 0;
+  cursor: inherit;
+}
+/* Which image shows, across from the close button. */
+.ag-zoom > .img-tag {
+  top: calc(env(safe-area-inset-top) + 12px);
+  left: calc(env(safe-area-inset-left) + 12px);
+  font-size: 13px;
 }
 /* Left of the close button. */
 .ag-zoom-download {
