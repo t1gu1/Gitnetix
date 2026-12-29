@@ -599,6 +599,17 @@ export const useAgentFile = (id?: string, path?: string, enabled = true) =>
     staleTime: Infinity,
   });
 
+/** Where the players read sound or video `path` of agent `id`'s checkout from: a copy in its attachments folder, of the file
+ * between snapshots `from` and `to` as in `useAgentDiff`, else as it is now. Asked again each time it opens. */
+export const useAgentMedia = (id: string, path: string, from?: string, to?: string) =>
+  useQuery({
+    queryKey: ["agentMedia", id, path, from, to],
+    queryFn: () => rpc<string>("agents.media", { id, path, from, to }),
+    retry: false,
+    staleTime: Infinity,
+    gcTime: 0,
+  });
+
 /** File `path` as a turn of agent `id` changed it: between snapshots `from` and `to` of its checkout, from a files line of its log;
  * `full` keeps the whole file as context. */
 export const useAgentDiff = (id: string, from: string, to: string, path: string, enabled = true, full = false) =>

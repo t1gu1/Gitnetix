@@ -148,6 +148,7 @@ pub const METHODS: &[(&str, &str, &str)] = &[
     ("agents.retry", "Run the agent's last prompt again, after its run failed", "id"),
     ("agents.continue", "Continue an agent a usage limit stopped, now instead of when the limit resets (credits added, another agent picked); stop cancels its wait", "id"),
     ("agents.diff", "Diff of one file a turn of the agent changed, between the snapshots its log's files line names; `full` keeps the whole file", "id, from, to, path, full?"),
+    ("agents.media", "Copies a sound or video of the agent's checkout to its attachments folder and returns the copy's path, for agents.file: with `from` and `to` as that turn left it (same snapshots as agents.diff), else as it is on disk", "id, path, from?, to?"),
     ("agents.blobs", "Old and new contents of one file a turn of the agent changed, base64 (image previews); same snapshots as agents.diff", "id, from, to, path"),
     ("agents.pause", "Pause an agent", "id"),
     ("agents.resume", "Resume an agent", "id"),
@@ -480,7 +481,7 @@ pub type Update = Box<dyn Fn(bool) -> futures_util::future::BoxFuture<'static, s
 pub static UPDATE: std::sync::OnceLock<Update> = std::sync::OnceLock::new();
 
 /// Reads polled all the time: logged only when they fail.
-const QUIET: &[&str] = &[".info", ".linkedLines", ".get", ".list", ".overview", ".files", ".diff", ".blobs", ".commits", ".counts", ".catalog", ".statuses", ".versions", ".projects", ".refs", ".range", ".preview", ".clear", ".authors", "analytics.day", "analytics.sprints", "analytics.weekly", "shell.write", "shell.resize", "shell.scripts", "ui.setView", "agents.wait", "agents.file", "agents.attach", "agents.detach", "app.takeOpen", "app.newer", "usage.track", "usage.stats", "github.signInPoll", "azure.signInPoll", "account.status", "account.computers", "account.signInPoll", "account.sync", "account.enterprise", "account.invitations", "account.live", "account.audit", "account.enterpriseAudit", "account.backups", "team.activity", "phones.status", "phones.pair", "gitlab.signInPoll", "github.repos", "gitlab.repos", "bitbucket.repos", "gitea.repos"];
+const QUIET: &[&str] = &[".info", ".linkedLines", ".get", ".list", ".overview", ".files", ".diff", ".blobs", ".commits", ".counts", ".catalog", ".statuses", ".versions", ".projects", ".refs", ".range", ".preview", ".clear", ".authors", "analytics.day", "analytics.sprints", "analytics.weekly", "shell.write", "shell.resize", "shell.scripts", "ui.setView", "agents.wait", "agents.file", "agents.media", "agents.attach", "agents.detach", "app.takeOpen", "app.newer", "usage.track", "usage.stats", "github.signInPoll", "azure.signInPoll", "account.status", "account.computers", "account.signInPoll", "account.sync", "account.enterprise", "account.invitations", "account.live", "account.audit", "account.enterpriseAudit", "account.backups", "team.activity", "phones.status", "phones.pair", "gitlab.signInPoll", "github.repos", "gitlab.repos", "bitbucket.repos", "gitea.repos"];
 
 /// Actions in flight.
 static BUSY: std::sync::Mutex<usize> = std::sync::Mutex::new(0);
@@ -1177,6 +1178,10 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
             ok()
         }
         "agents.diff" => to(k.agent_diff(&s(&p, "id")?, &s(&p, "from")?, &s(&p, "to")?, &s(&p, "path")?, b(&p, "full")).await?),
+        "agents.media" => {
+            let (from, to_) = (os(&p, "from"), os(&p, "to"));
+            to(k.agent_media(&s(&p, "id")?, &s(&p, "path")?, from.as_deref().zip(to_.as_deref())).await?)
+        }
         "agents.blobs" => to(k.agent_blobs(&s(&p, "id")?, &s(&p, "from")?, &s(&p, "to")?, &s(&p, "path")?).await?),
         "agents.pause" => {
             k.agents.pause(&s(&p, "id")?)?;

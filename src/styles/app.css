@@ -7781,6 +7781,13 @@ button.picker-act {
 .ag-video-bar > .ellipsis {
   flex: 1;
 }
+/* Alone in a modal: as wide as it, the video as tall as the screen allows. */
+.modal-body > :is(.ag-audio, .ag-video) {
+  width: 100%;
+}
+.modal-body > .ag-video video {
+  max-height: 65vh;
+}
 /* Full screen on Linux (VideoPlayer): over the whole window, the video as large as it fits. */
 .ag-video:popover-open {
   width: auto;

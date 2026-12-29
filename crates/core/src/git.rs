@@ -1915,6 +1915,17 @@ impl Git {
         Ok(out.status.success().then_some(out.stdout))
     }
 
+    /// Writes `path` as commit or tree `rev` has it to file `to`, through its filters as a checkout does: a Git LFS file comes whole, not as its pointer.
+    pub async fn export(&self, rev: &str, path: &str, to: &Path) -> Result<()> {
+        let spec = format!("{rev}:{path}");
+        let args = ["cat-file", "--filters", &spec];
+        let mut cmd = self.command(&args);
+        // git-lfs may only be on the PATH of the user's terminal.
+        crate::shell::with_login_path(cmd.as_std_mut());
+        let out = cmd.stdout(std::fs::File::create(to)?).stderr(std::process::Stdio::piped()).spawn()?.wait_with_output().await?;
+        Self::stdout_or_err(&args, out).map(|_| ())
+    }
+
     /// Both versions of a file, base64.
     pub async fn blobs(&self, old: Side<'_>, new: Side<'_>, path: &str) -> Result<Blobs> {
         use base64::Engine;

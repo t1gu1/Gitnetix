@@ -1275,6 +1275,68 @@ async fn attachment_piece(cwd: &Path, path: &str, at: u64, len: u64) -> Result<F
     Ok(FilePiece { size, data: base64::engine::general_purpose::STANDARD.encode(out) })
 }
 
+/// The sounds and videos the app plays: the ones AudioPlayer.tsx and VideoPlayer.tsx know.
+pub const PLAYED: [&str; 12] = ["wav", "mp3", "ogg", "oga", "opus", "flac", "m4a", "aac", "mp4", "m4v", "mov", "webm"];
+
+/// A copy of sound or video `path` of the checkout at `cwd`, in its attachments folder, the only one the players read. With a
+/// `turn`'s snapshots (from, to), as that turn left it, or found it when it deleted it; else as it is on disk now.
+async fn played_copy(cwd: &Path, path: &str, turn: Option<(&str, &str)>) -> Result<PathBuf> {
+    let git = Git::new(cwd);
+    let gone = || Error::NotFound(path.into());
+    // What names this version of the file, the file, and the snapshot that has it.
+    let (key, file, rev) = match turn {
+        Some((from, to)) => {
+            let mut rev = check_sha(to)?;
+            let mut sha = git.try_run(&["rev-parse", "--verify", "--quiet", &format!("{rev}:{path}")]).await?;
+            if !sha.0 {
+                rev = check_sha(from)?;
+                sha = git.try_run(&["rev-parse", "--verify", "--quiet", &format!("{rev}:{path}")]).await?;
+            }
+            if !sha.0 {
+                return Err(gone());
+            }
+            (sha.1.trim().to_string(), PathBuf::from(path), rev)
+        }
+        None => {
+            // Canonical on both sides, as in `attachment_path`: "..", symlinks and other absolute paths cannot step out.
+            let file = cwd.join(path).canonicalize().map_err(|_| gone())?;
+            if !file.starts_with(cwd.canonicalize()?) {
+                return Err(gone());
+            }
+            let m = file.metadata()?;
+            let at = m.modified()?.duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
+            (format!("{:x}-{at:x}", m.len()), file, "")
+        }
+    };
+    // After links are followed: a paired phone reads the copy, so nothing but a sound or a video gets one.
+    let ext = file.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
+    if !PLAYED.contains(&ext.as_str()) {
+        return Err(gone());
+    }
+    let root = attach_root(cwd).await?.join("played");
+    let dir = root.join(key);
+    let copy = dir.join(Path::new(path).file_name().ok_or_else(gone)?);
+    if !copy.is_file() {
+        // Each is as big as its video: the ones made over a day ago go.
+        for old in std::fs::read_dir(&root).into_iter().flatten().flatten() {
+            let age = old.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+            if age.is_some_and(|a| a.as_secs() > 24 * 3600) {
+                let _ = std::fs::remove_dir_all(old.path());
+            }
+        }
+        std::fs::create_dir_all(&dir)?;
+        // Under another name until it is whole: a second click must not play half of it.
+        let part = dir.join(new_id());
+        if turn.is_some() {
+            git.export(rev, path, &part).await?;
+        } else {
+            tokio::fs::copy(&file, &part).await?;
+        }
+        tokio::fs::rename(&part, &copy).await?;
+    }
+    Ok(copy)
+}
+
 /// How long an agent start waits for the branch's ticket.
 const TICKET_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
@@ -8831,6 +8893,11 @@ impl Gitnetix {
         Git::new(cwd).blobs(Side::Rev(check_sha(from)?), Side::Rev(check_sha(to)?), path).await
     }
 
+    /// Where the players read sound or video `path` of agent `id`'s checkout from (`played_copy`).
+    pub async fn agent_media(&self, id: &str, path: &str, turn: Option<(&str, &str)>) -> Result<PathBuf> {
+        played_copy(Path::new(&self.agents.get(id)?.cwd), path, turn).await
+    }
+
     /// A file sent to agent `id`, base64, as its log lists it.
     pub async fn agent_file(&self, id: &str, path: &str) -> Result<String> {
         attachment(Path::new(&self.agents.get(id)?.cwd), path).await
@@ -12397,6 +12464,55 @@ mod tests {
         let inside = format!("{}/.git/{ATTACH_DIR}/../config", tmp.path().display());
         assert!(attachment(tmp.path(), &inside).await.is_err());
         assert!(attachment(tmp.path(), tmp.path().join(".git/HEAD").to_str().unwrap()).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn sounds_and_videos_of_the_checkout_are_copied_to_be_played() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cwd = tmp.path().join("app");
+        std::fs::create_dir(&cwd).unwrap();
+        let git = Git::new(cwd.to_str().unwrap());
+        git.run(&["init", "-q"]).await.unwrap();
+        // The snapshots a turn's "files" line names: trees.
+        let snap = || async {
+            git.run(&["add", "-A"]).await.unwrap();
+            git.run(&["write-tree"]).await.unwrap().trim().to_string()
+        };
+        let read = |p: &Path| std::fs::read(p).unwrap();
+        std::fs::create_dir(cwd.join("promo")).unwrap();
+        std::fs::write(cwd.join("promo/a.mp4"), b"one\0").unwrap();
+        std::fs::write(cwd.join("notes.txt"), "secret").unwrap();
+        let one = snap().await;
+        std::fs::write(cwd.join("promo/a.mp4"), b"two\0\r\n").unwrap();
+        let two = snap().await;
+        std::fs::remove_file(cwd.join("promo/a.mp4")).unwrap();
+        let none = snap().await;
+        // As the turn left it, byte for byte, where the players may read; as it found it once deleted.
+        let copy = played_copy(&cwd, "promo/a.mp4", Some((&one, &two))).await.unwrap();
+        assert!(copy.ends_with("a.mp4") && read(&copy) == b"two\0\r\n");
+        assert_eq!(attachment_path(&cwd, copy.to_str().unwrap()).await.unwrap(), copy.canonicalize().unwrap());
+        assert_eq!(read(&played_copy(&cwd, "promo/a.mp4", Some((&two, &none))).await.unwrap()), b"two\0\r\n");
+        assert!(played_copy(&cwd, "promo/a.mp4", Some((&none, &none))).await.is_err());
+        // Without a turn, the file on disk, ignored ones too: made again, it is another copy, and the one over a day old goes.
+        assert!(played_copy(&cwd, "promo/a.mp4", None).await.is_err());
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(25 * 3600);
+        std::fs::File::open(copy.parent().unwrap()).unwrap().set_modified(old).unwrap();
+        std::fs::write(cwd.join("b.WAV"), "sound").unwrap();
+        let first = played_copy(&cwd, "b.WAV", None).await.unwrap();
+        assert_eq!(played_copy(&cwd, cwd.join("b.WAV").to_str().unwrap(), None).await.unwrap(), first);
+        std::fs::write(cwd.join("b.WAV"), "sound 2").unwrap();
+        assert_eq!((read(&first), read(&played_copy(&cwd, "b.WAV", None).await.unwrap())), (b"sound".to_vec(), b"sound 2".to_vec()));
+        assert!(!copy.exists());
+        // Nothing else of the checkout, nor anything outside it.
+        std::fs::write(tmp.path().join("out.mp4"), "x").unwrap();
+        for (path, turn) in [("notes.txt", None), ("notes.txt", Some((one.as_str(), two.as_str()))), ("../out.mp4", None), (tmp.path().join("out.mp4").to_str().unwrap(), None)] {
+            assert!(played_copy(&cwd, path, turn).await.is_err(), "{path}");
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(cwd.join("notes.txt"), cwd.join("c.mp4")).unwrap();
+            assert!(played_copy(&cwd, "c.mp4", None).await.is_err());
+        }
     }
 
     #[tokio::test]

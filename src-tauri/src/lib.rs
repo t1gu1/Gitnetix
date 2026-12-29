@@ -173,10 +173,9 @@ mod desktop {
     pub async fn local_image(path: String) -> Result<tauri::ipc::Response, String> {
         let p = std::path::Path::new(&path);
         let ext = p.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
-        // Sounds and videos: the ones AudioPlayer.tsx and VideoPlayer.tsx play.
-        let known = ["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "ico", "wav", "mp3", "ogg", "oga", "opus", "flac", "m4a", "aac", "mp4", "m4v", "mov", "webm"];
+        let known = ["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "ico"].contains(&ext.as_str()) || gitnetix_core::app::PLAYED.contains(&ext.as_str());
         // The message box's upload cap (AgentLog.tsx): a bigger file is never sent.
-        if !known.contains(&ext.as_str()) || p.metadata().map_err(|e| e.to_string())?.len() > 25 << 20 {
+        if !known || p.metadata().map_err(|e| e.to_string())?.len() > 25 << 20 {
             return Err("Not an image, a sound or a video to preview".into());
         }
         std::fs::read(p).map(tauri::ipc::Response::new).map_err(|e| e.to_string())

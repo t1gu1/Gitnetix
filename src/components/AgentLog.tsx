@@ -2,7 +2,7 @@ import { type ClipboardEvent, type CSSProperties, type KeyboardEvent, type React
 import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { useAction, useAgentBlobs, useAgentDiff, useAgentFile, useAiCatalog, useConfig, useSkills } from "../api/hooks";
+import { useAction, useAgentBlobs, useAgentDiff, useAgentFile, useAgentMedia, useAiCatalog, useConfig, useSkills } from "../api/hooks";
 import { base64, captureArtifact, clipboardFiles, copyAgentFile, copyImage, downloadAgentFile, downloadDataUrl, isLocal, localHead, localImage, onPathDrop, openArtifact, openExternal, revealPath, rpc } from "../api/transport";
 import type { AgentAsk, AgentLimit, AgentSession, AgentTask, Blobs, Hunk, LogLine, PromptCache, Skill, TaskOutput } from "../api/types";
 import { locale, num, t, tn, tx, useLang } from "../i18n";
@@ -248,8 +248,19 @@ function Changes({ b, session, pid }: { b: Extract<Block, { kind: "files" }>; se
   );
 }
 
+const plays = (path: string) => isAudio(path) || isVideo(path);
+
+/** Sound or video `path` of agent `session`'s checkout in the player of its replies: as the turn between snapshots `from` and `to` left it, else as it is now. */
+function Played({ session, path, from, to }: { session: string; path: string; from?: string; to?: string }) {
+  const copy = useAgentMedia(session, path, from, to);
+  if (copy.isPending) return <div className="ag-diff"><span className="spinner" /></div>;
+  // No copy of one outside the checkout (a subagent's in /tmp): the player reads it itself, or says it can't.
+  const at = copy.data ?? path;
+  return isAudio(path) ? <AudioPlayer key={at} session={session} path={at} /> : <VideoPlayer key={at} session={session} path={at} />;
+}
+
 /** File `at` of turn `b`'s changes, as that turn changed it; an image (SVG too, with a Code view) shows as its preview, a
- *  Markdown file of project `pid` has a Preview too. The arrows and ←/→ `onStep` through its files, round. */
+ *  sound or a video in its player, a Markdown file of project `pid` has a Preview too. The arrows and ←/→ `onStep` through its files, round. */
 function TurnDiff({ session, pid, b, at, onStep, onClose }: { session: string; pid?: string; b: Extract<Block, { kind: "files" }>; at: number; onStep: (i: number) => void; onClose: () => void }) {
   const [path, added] = b.files[at];
   const n = b.files.length;
@@ -257,19 +268,20 @@ function TurnDiff({ session, pid, b, at, onStep, onClose }: { session: string; p
   const svg = /\.svg$/i.test(path);
   const [svgCode, setSvgCode] = useState(false);
   const image = isImage(path) && (added === null || (svg && !svgCode));
+  const media = plays(path);
   const markdown = !!pid && MARKDOWN.test(path);
   // Kept while stepping, so the next Markdown file opens on Preview too, and the next file in the same diff mode.
   const [preview, setPreview] = useState(false);
   const [diffMode, setDiffMode] = useState<DiffMode>("unified");
-  const diff = useAgentDiff(session, b.from, b.to, path, !image, diffMode === "full");
+  const diff = useAgentDiff(session, b.from, b.to, path, !image && !media, diffMode === "full");
   const blobs = useAgentBlobs(session, b.from, b.to, path, image || svg || (markdown && preview));
   const text = markdown && preview && blobs.data ? decodeText(blobs.data.new ?? blobs.data.old) : undefined;
   const [imageMode, setImageMode] = useImageMode();
   const [anyway, setAnyway] = useState(false);
   const step = (d: number) => onStep((at + d + n) % n);
   useArrows(n, step);
-  // A lone picture has nothing to switch.
-  const modes = (!image || svg || comparable(blobs.data)) && (
+  // A lone picture has nothing to switch, nor has a sound or a video.
+  const modes = !media && (!image || svg || comparable(blobs.data)) && (
     <FileModes path={path} blobs={blobs.data} image={image} unchanged={false} {...{ imageMode, setImageMode, diffMode, setDiffMode, preview, setPreview, setSvgCode }} />
   );
   // A picture the Markdown links to, from the same snapshot as the file.
@@ -303,7 +315,9 @@ function TurnDiff({ session, pid, b, at, onStep, onClose }: { session: string; p
         </>
       )}
     >
-      {markdown && preview ? (
+      {media ? (
+        <Played key={path} session={session} path={path} from={b.from} to={b.to} />
+      ) : markdown && preview ? (
         typeof text === "string" ? (
           <MarkdownDoc pid={pid!} id={`turn:${JSON.stringify([session, b.to, path])}`} text={text} load={load} hunks={diff.data} />
         ) : (
@@ -1065,7 +1079,7 @@ const NO_FOLDS: ReadonlySet<number> = new Set();
  * `limit`: the usage limit its last run stopped at, shown under the log until it continues; `onCancelLimit` stops it instead.
  * `asks`: actions its run waits on you to allow, each as a card at the end of the log. `tasks`: what its run has going in
  * the background, shown while it works. `cwd`: the folder it works in, which the files its replies name are in; `onOpenFile` opens one of them (its path from `cwd`), false when no file list has it.
- * Another image or Markdown file they name shows here, as project `projectId`'s (desktop only).
+ * A sound or a video they name plays here, and another image or Markdown file shows here, as project `projectId`'s (desktop only).
  */
 export function AgentLog({ lines, empty, picks, onPicks, actions, thinking, working, provider, session, queued = [], onEditQueued, canSendNow, limit, onCancelLimit, asks = [], tasks = [], signIns, cwd, onOpenFile, projectId, cache }: { lines: LogLine[]; empty?: ReactNode; picks: Choice[]; onPicks: (c: Choice[]) => void; actions?: ReactNode; thinking?: boolean; working?: boolean; provider?: string; session?: string; queued?: string[]; onEditQueued?: (text: string) => void; canSendNow?: boolean; limit?: AgentLimit | null; onCancelLimit?: () => void; asks?: AgentAsk[]; tasks?: AgentTask[]; signIns?: string[]; cwd?: string; onOpenFile?: (path: string) => Promise<boolean>; projectId?: string; cache?: PromptCache | null }) {
   const me = useMe();
@@ -1117,7 +1131,17 @@ export function AgentLog({ lines, empty, picks, onPicks, actions, thinking, work
   const [viewing, setViewing] = useState<string>();
   // The subagent or command open in its own view.
   const [viewed, setViewed] = useState<Viewed>();
-  const fileRoot = useMemo(() => (cwd ? { root: cwd, open: canOpen ? (p: string) => opener.current!(p) : undefined, view: projectId ? setViewing : undefined } : null), [cwd, canOpen, projectId]);
+  const canPlay = !!session && !!projectId;
+  const fileRoot = useMemo(() => {
+    if (!cwd) return null;
+    const open = async (p: string) => {
+      // A diff has nothing to show of a sound or a video: it plays here, listed or not.
+      if (!canPlay || !plays(p)) return opener.current!(p);
+      setViewing(`${cwd}/${p}`);
+      return true;
+    };
+    return { root: cwd, open: canOpen ? open : undefined, view: projectId ? setViewing : undefined };
+  }, [cwd, canOpen, canPlay, projectId]);
   // A usage limit holds it: its card shows under the log.
   const held = !!limit && !!session && !working;
   // Picks for questions no longer asked (answered, another session) leave the prompt box.
@@ -1518,8 +1542,8 @@ export function useArrows(n: number, step: (d: number) => void) {
   useEffect(() => {
     if (n < 2) return;
     const k = (e: globalThis.KeyboardEvent) => {
-      // A focused slider (an image's swipe) takes its own arrows.
-      if (e.target instanceof HTMLInputElement) return;
+      // A focused slider (an image's swipe, a sound's position) or video takes its own arrows.
+      if (e.defaultPrevented || e.target instanceof HTMLInputElement || e.target instanceof HTMLVideoElement) return;
       if (e.key === "ArrowLeft") latest.current(-1);
       else if (e.key === "ArrowRight") latest.current(1);
     };
@@ -1631,16 +1655,15 @@ export async function peek(file: Attachment): Promise<Peeked> {
   }
 }
 
-/** A file on this computer that agent `session`'s reply or step names and no file list has, at absolute `path`: an image, which
- *  opens full screen to zoom into, a sound or a video in a player, a Markdown file rendered, its pictures read next to it, or another text file's text (desktop only). */
+/** A file that agent `session`'s reply or step names, at absolute `path`: a sound or a video in a player. On the desktop also one
+ *  no file list has: an image, which opens full screen to zoom into, a Markdown file rendered, its pictures read next to it, or another text file's text. */
 function LocalFile({ pid, session, path, onClose }: { pid: string; session: string; path: string; onClose: () => void }) {
   const name = nameOf(path);
-  const sound = isAudio(path);
-  const video = isVideo(path);
+  const media = plays(path);
   const [p, setP] = useState<Peeked>();
   const [full, setFull] = useState(false);
   useEffect(() => {
-    if (sound || video) return;
+    if (media) return;
     let live = true;
     let url = "";
     peek(path).then(
@@ -1675,16 +1698,14 @@ function LocalFile({ pid, session, path, onClose }: { pid: string; session: stri
       title={name}
       sub={p && "cut" in p && p.cut && t("First {size} shown", { size: bytes(TEXT_CAP) })}
       onClose={onClose}
-      actions={
+      actions={isLocal &&
         <button type="button" className="btn btn-ghost btn-icon" aria-label={t("Open in file explorer")} data-tip={t("Open in file explorer")} onClick={() => revealPath(path).catch((e) => toast(String(e), "error"))}>
           <Icon name="folder" />
         </button>
       }
     >
-      {sound ? (
-        <AudioPlayer session={session} path={path} />
-      ) : video ? (
-        <VideoPlayer session={session} path={path} />
+      {media ? (
+        <Played key={path} session={session} path={path} />
       ) : !p ? (
         <div className="ag-shot"><span className="spinner" /></div>
       ) : src ? (
