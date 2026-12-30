@@ -268,6 +268,8 @@ pub struct StashInfo {
     pub date: String,
     /// Holds untracked files too.
     pub untracked: bool,
+    /// Git made it by itself (`--autostash` of a rebase or a merge), and kept it as the changes did not go back cleanly.
+    pub auto: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1616,14 +1618,16 @@ impl Git {
 
     /// Every stash of the repository (shared by all its worktrees), newest first.
     pub async fn stashes(&self) -> Result<Vec<StashInfo>> {
-        let out = self.run(&["stash", "list", "--format=%H%x1f%cI%x1f%P%x1f%gs%x1e"]).await?;
+        let out = self.run(&["stash", "list", "--format=%H%x1f%cI%x1f%P%x1f%s%x1f%gs%x1e"]).await?;
         Ok(out
             .split('\x1e')
             .filter_map(|rec| {
-                let f: Vec<&str> = rec.trim_start_matches('\n').splitn(4, '\x1f').collect();
-                (f.len() == 4).then(|| {
-                    let (branch, message) = parse_stash_subject(f[3]);
-                    StashInfo { sha: f[0].into(), date: f[1].into(), untracked: f[2].split(' ').count() == 3, branch, message }
+                let f: Vec<&str> = rec.trim_start_matches('\n').splitn(5, '\x1f').collect();
+                (f.len() == 5).then(|| {
+                    let (branch, message) = parse_stash_subject(f[4]);
+                    // Git lists its own as "autostash" alone: only the commit's subject names the branch.
+                    let branch = branch.or_else(|| parse_stash_subject(f[3]).0);
+                    StashInfo { sha: f[0].into(), date: f[1].into(), untracked: f[2].split(' ').count() == 3, branch, message, auto: f[4] == "autostash" }
                 })
             })
             .collect())
@@ -2909,11 +2913,9 @@ fn uncommitted_blame(text: &str) -> Blame {
 /// Branch and message of a stash subject: "On <branch>: <message>" when given a message,
 /// "WIP on <branch>: <sha> <subject>" otherwise; the branch reads "(no branch)" when detached.
 pub fn parse_stash_subject(s: &str) -> (Option<String>, String) {
-    let (wip, rest) = match s.strip_prefix("WIP on ") {
-        Some(r) => (true, r),
-        None => (false, s.strip_prefix("On ").unwrap_or(s)),
-    };
-    let Some((branch, msg)) = rest.split_once(": ") else {
+    let wip = s.starts_with("WIP on ");
+    let rest = s.strip_prefix("WIP on ").or_else(|| s.strip_prefix("On "));
+    let Some((branch, msg)) = rest.and_then(|r| r.split_once(": ")) else {
         return (None, s.to_string());
     };
     // Without a message git describes HEAD: drop its abbreviated SHA.
@@ -3958,6 +3960,8 @@ mod tests {
         assert_eq!(parse_stash_subject("WIP on main: 1a2b3c4 fix: the thing"), (Some("main".into()), "fix: the thing".into()));
         assert_eq!(parse_stash_subject("On (no branch): saved"), (None, "saved".into()));
         assert_eq!(parse_stash_subject("odd"), (None, "odd".into()));
+        // A commit's subject, on no branch: `git stash store` lists any commit.
+        assert_eq!(parse_stash_subject("fix(app): crash"), (None, "fix(app): crash".into()));
     }
 
     #[test]

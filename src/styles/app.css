@@ -15414,7 +15414,7 @@ label.sheet-row {
 [data-theme="light"] .commit-list > .commit-row[aria-pressed="true"] {
   background: color-mix(in srgb, var(--raised), var(--warn-fg) 9%);
 }
-/* A stash: the row's button beside its actions (same split as a branch), sharing one hover and selection background. */
+/* A stash: the row's button beside its actions (same split as a branch), sharing one hover background. */
 .stash-row {
   display: flex;
   align-items: stretch;
@@ -15423,9 +15423,6 @@ label.sheet-row {
 }
 .stash-row:hover {
   background: var(--raised);
-}
-.stash-row:has(> .commit-row[aria-pressed="true"]) {
-  background: var(--sel);
 }
 .stash-row > .commit-row {
   flex: 1 1 auto;
@@ -15437,8 +15434,7 @@ label.sheet-row {
   margin: 0;
 }
 .stash-row:hover > .tree-acts,
-.stash-row:focus-within > .tree-acts,
-.stash-row:has(> .commit-row[aria-pressed="true"]) > .tree-acts {
+.stash-row:focus-within > .tree-acts {
   opacity: 1;
   pointer-events: auto;
 }

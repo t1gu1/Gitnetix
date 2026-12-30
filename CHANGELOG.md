@@ -17,6 +17,12 @@ the in-app update prompt.
 ### Changed (App)
 
 - "Default model" and "Default effort" now say what they run, such as "Default model (Sonnet 5.5)" and "Default effort (Medium)", in the agent settings and in AI setup. "Default AI" there names its AI, model and effort, such as "Default AI (Claude · Sonnet 5.5 · medium)", and a template's "Use AI setup default" names the model. When AI setup leaves the choice to the CLI, Claude Code and Codex tell Gitnetix theirs. Copilot and Antigravity don't, so theirs stay without a name.
+- Opening a stash now shows it in place of the list, with its files using the full height. Back, Esc or a swipe returns to the list, where you left it.
+
+### Fixed (App)
+
+- An "autostash" now names the branch it comes from instead of "detached HEAD". Opened, it says why git kept it, and a stash whose branch is gone says so too.
+- In French, German and Spanish, an open stash's Apply and Drop buttons no longer run off the edge.
 
 ## [0.53.0] - 2026-12-29
 

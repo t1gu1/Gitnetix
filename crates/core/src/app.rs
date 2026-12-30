@@ -12595,7 +12595,7 @@ mod tests {
         let mut p = Project::default();
         renamed(&mut p, "a", "b").unwrap();
         renamed(&mut p, "b", "c").unwrap();
-        let stash = |b: &str| StashInfo { sha: String::new(), branch: Some(b.into()), message: String::new(), date: String::new(), untracked: false };
+        let stash = |b: &str| StashInfo { sha: String::new(), branch: Some(b.into()), message: String::new(), date: String::new(), untracked: false, auto: false };
         let mut s = vec![stash("a"), stash("b")];
         relabel_stashes(&p, &mut s, |_| false);
         assert_eq!(s.iter().map(|s| s.branch.as_deref().unwrap()).collect::<Vec<_>>(), ["c", "c"]);

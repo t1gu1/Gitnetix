@@ -125,6 +125,9 @@ async fn ai_resolves_conflicts_and_the_operation_goes_through() {
     assert_eq!(readme(), "resolved 6\n");
     assert!(git_out(&repo, &["diff", "--name-only", "--diff-filter=U"]).is_empty());
     assert!(git_out(&repo, &["stash", "list"]).contains("autostash"));
+    // Git lists it as "autostash" alone: the app still says which branch it comes from, and that git made it.
+    let kept = &call(&k, "stashes.list", json!({ "projectId": pid })).await[0];
+    assert_eq!((&kept["branch"], &kept["message"], &kept["auto"]), (&json!("feat/s"), &json!("autostash"), &json!(true)), "{kept}");
 
     // Markers already staged (a stash conflict `git add -A` took): the commit has AI resolve them, then goes through.
     std::fs::write(repo.join("README.md"), "<<<<<<< Updated upstream\nresolved 6\n=======\n# again\n>>>>>>> Stashed changes\n").unwrap();

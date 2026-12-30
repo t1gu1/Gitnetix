@@ -217,7 +217,8 @@ export function Workspace() {
       isDefault: b === o?.defaultBranch,
       extra: shippedRel?.tagName ? tagItems(shippedRel.tagName, shippedRel.checkedOut) : undefined,
       showStashes: v.stashes ? () => openStashes(b) : undefined,
-      latestStash: o?.stashes.find((s) => s.branch === b),
+      // Not one git made for a rebase or a merge: its changes went back into the branch's files already, with conflicts.
+      latestStash: o?.stashes.find((s) => s.branch === b && !s.auto),
       // Work branches can be re-targeted to any release or trunk.
       moveTo:
         v.role === "branch" && v.exists && !b.startsWith("release/")
@@ -320,6 +321,8 @@ export function Workspace() {
     setStashesOf(null);
     setStash(undefined);
   };
+  /** Out of the stash open in their list, else out of the list. */
+  const backFromStashes = () => (stash ? setStash(undefined) : closeStashes());
   /** `want`: the commit to pick in it once listed. */
   const openFileLog = (path: string, want?: string) => {
     if (path !== fileLog) setLogPick(undefined);
@@ -472,7 +475,7 @@ export function Workspace() {
     if (moved) setFile(fileKey(moved));
   }, [picked, file, mode, list]);
   const logOpen = fileLog !== null;
-  // The focus view's keys, outside a field, the terminal, a dialog or a menu: [ and ] move through the files, S switches split and unified. Escape closes the file's history or the stashes, else goes back to the map (unless it is letting go of
+  // The focus view's keys, outside a field, the terminal, a dialog or a menu: [ and ] move through the files, S switches split and unified. Escape closes the file's history, the stash open or the stashes, else goes back to the map (unless it is letting go of
   // selected lines or closing a find); captured, so the lists' own Escape doesn't run too.
   const keys = useRef({ file: (_: 1 | -1) => {}, split: () => {}, back: () => {} });
   keys.current = {
@@ -481,7 +484,7 @@ export function Workspace() {
       if (f) setFile(fileKey(f));
     },
     split: () => setDiffMode(diffMode === "split" ? "unified" : "split"),
-    back: () => (logOpen ? closeFileLog() : stashesOf !== null ? closeStashes() : closeFocus()),
+    back: () => (logOpen ? closeFileLog() : stashesOf !== null ? backFromStashes() : closeFocus()),
   };
   useEffect(() => {
     if (!focused) return;
@@ -674,7 +677,7 @@ export function Workspace() {
           {...(focused
             ? swipeProps((dir) => {
                 // Back from the timeline: out of a file's history or the stashes, else back to the map.
-                if (dir < 0 && pane === PANES[0]) return logOpen ? closeFileLog() : stashesOf !== null ? closeStashes() : closeFocus();
+                if (dir < 0 && pane === PANES[0]) return logOpen ? closeFileLog() : stashesOf !== null ? backFromStashes() : closeFocus();
                 const next = PANES[PANES.indexOf(pane) + dir];
                 if (next) setPane(next);
               })
@@ -872,9 +875,10 @@ export function Workspace() {
                           selected={stash?.sha}
                           // Back onto its own branch when that is checked out, else onto the main checkout's.
                           targetOf={(s) => (s.branch && byName.get(s.branch)?.checkedOut ? s.branch : (o.currentBranch ?? undefined))}
+                          exists={(b) => byName.has(b)}
                           onPick={setStash}
                           onShowAll={() => openStashes()}
-                          onBack={closeStashes}
+                          onBack={backFromStashes}
                         />
                         {stash && filesEl}
                       </>

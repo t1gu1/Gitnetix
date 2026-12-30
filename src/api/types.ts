@@ -538,6 +538,8 @@ export interface Stash {
   date: string;
   /** Holds untracked files too. */
   untracked: boolean;
+  /** Git made it by itself (`--autostash` of a rebase or a merge), and kept it as the changes did not go back cleanly. */
+  auto: boolean;
 }
 
 export type SubmoduleState = "uninitialized" | "clean" | "moved" | "conflict" | "missing";

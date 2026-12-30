@@ -14,8 +14,8 @@ import { clashToast } from "./RebaseRun";
 
 /**
  * Stashes, in place of the focus view's timeline: one branch's, or every one. Picking a
- * stash shows its files; it can then be popped, applied or dropped. Every stash's
- * list can be cleaned up: drop the picked ones at once.
+ * stash opens it in place of the list, over its files; it can then be popped, applied or
+ * dropped. Every stash's list can be cleaned up: drop the picked ones at once.
  */
 export function StashList({
   active,
@@ -25,6 +25,7 @@ export function StashList({
   total,
   selected,
   targetOf,
+  exists,
   onPick,
   onShowAll,
   onBack,
@@ -41,8 +42,11 @@ export function StashList({
   selected?: string;
   /** Checked-out branch a stash goes back onto (its own when checked out); undefined = none. */
   targetOf: (s: Stash) => string | undefined;
+  /** Whether a branch is still there, here or on origin. */
+  exists: (branch: string) => boolean;
   onPick: (s?: Stash) => void;
   onShowAll: () => void;
+  /** Out of the picked stash, else out of the list. */
   onBack: () => void;
 }) {
   const [menu, setMenu] = useState<{ x: number; y: number; alignRight: boolean; s: Stash } | null>(null);
@@ -95,7 +99,7 @@ export function StashList({
     setMenu({ x: fromKey ? r.left : e.clientX, y: fromKey ? r.bottom + 2 : e.clientY, alignRight: false, s });
   };
 
-  // Escape goes back to the branches, unless it is closing something else or typing.
+  // Escape goes back, unless it is closing something else or typing.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || (e.target as HTMLElement).closest("input, textarea")) return;
@@ -108,16 +112,28 @@ export function StashList({
 
   const onto = current && targetOf(current);
   const applying = apply.isPending ? apply.variables?.sha : undefined;
+  const meta = (s: Stash, named: boolean) => (
+    <span className="commit-meta">
+      {named && <span className="mono ellipsis" title={s.branch ?? undefined}>{s.branch ?? t("detached HEAD")}</span>}
+      {s.untracked && <span title={t("Holds untracked files too")} style={{ whiteSpace: "nowrap" }}>{t("+ untracked")}</span>}
+      <span title={stamp(s.date)} style={{ whiteSpace: "nowrap" }}>{ago(s.date)}</span>
+    </span>
+  );
   return (
-    <section aria-label={branch ? t("Stashes of {branch}", { branch }) : t("Stashes")} className="ws-releases" data-pane data-active={active}>
+    <section aria-label={branch ? t("Stashes of {branch}", { branch }) : t("Stashes")} className="ws-releases" style={current && { flex: "0 0 auto" }} data-pane data-active={active}>
       <div className="pane-head">
         <span className="row" style={{ gap: 6, minWidth: 0 }}>
-          <button className="btn btn-sm btn-icon pane-back" aria-label={t("Back to the timeline")} data-tip={t("Back to the timeline (Esc)")} onClick={onBack}>
+          <button
+            className="btn btn-sm btn-icon pane-back"
+            aria-label={current ? t("Back to the stashes") : t("Back to the timeline")}
+            data-tip={current ? t("Back to the stashes (Esc)") : t("Back to the timeline (Esc)")}
+            onClick={onBack}
+          >
             <Icon name="back" size={13} />
           </button>
-          {branch ? <span className="mono ellipsis" style={{ fontSize: 12.5 }}>{branch}</span> : <span className="label">{t("Stashes")}</span>}
+          {current ? <span className="label">{t("noun|Stash")}</span> : branch ? <span className="mono ellipsis" style={{ fontSize: 12.5 }}>{branch}</span> : <span className="label">{t("Stashes")}</span>}
         </span>
-        {branch && total > stashes.length ? (
+        {current ? null : branch && total > stashes.length ? (
           <button className="btn btn-ghost btn-sm" data-tip={t("Every stash of the project")} onClick={onShowAll}>
             {tn(total, "stashes|All {n}", "stashes|All {n}")}
           </button>
@@ -132,20 +148,17 @@ export function StashList({
           </span>
         )}
       </div>
-      <div className="scroll commits" style={{ flex: "1 1 auto" }}>
+      {/* Hidden, not gone, under an open stash: back finds it where it was scrolled. */}
+      <div className="scroll commits" style={{ flex: "1 1 auto", display: current && "none" }}>
         {stashes.map((s) => {
           const to = targetOf(s);
           const pop = to ? t("Pop onto {branch}, then drop the stash", { branch: to }) : t("Check out a branch to pop it onto");
           const more = t("More actions for stash {sha}", { sha: s.sha.slice(0, 7) });
           return (
             <div key={s.sha} className="stash-row" onContextMenu={(e) => openMenu(s, e)}>
-              <button className="commit-row" aria-pressed={s.sha === selected} onClick={() => onPick(s)}>
+              <button className="commit-row" onClick={() => onPick(s)}>
                 <span className="commit-subject">{s.message}</span>
-                <span className="commit-meta">
-                  {!branch && <span className="mono ellipsis">{s.branch ?? t("detached HEAD")}</span>}
-                  {s.untracked && <span title={t("Holds untracked files too")}>{t("+ untracked")}</span>}
-                  <span title={stamp(s.date)} style={{ whiteSpace: "nowrap" }}>{ago(s.date)}</span>
-                </span>
+                {meta(s, !branch)}
               </button>
               {/* Same split as a branch: the suggested action, then drop over "…". */}
               <span className="tree-acts">
@@ -169,8 +182,23 @@ export function StashList({
         {stashes.length === 0 && <Empty>{branch ? tx("No stashes made on {branch}.", { branch: <span className="mono">{branch}</span> }) : t("No stashes.")}</Empty>}
       </div>
       {current && (
-        <div className="col" style={{ gap: 6, padding: 12, borderTop: "1px solid var(--line)" }}>
-          <div className="row" style={{ gap: 6 }}>
+        <div className="col" style={{ gap: 12, padding: "14px 16px", borderBottom: "1px solid var(--line)" }}>
+          <div className="col" style={{ gap: 3 }}>
+            <span className="commit-subject">{current.message}</span>
+            {meta(current, true)}
+          </div>
+          {current.auto && (
+            <span className="hint">{t("Git set these changes aside for a rebase or a merge, and kept this copy because they didn't go back cleanly. Drop it once your branch has them.")}</span>
+          )}
+          {current.branch && !exists(current.branch) ? (
+            <span className="hint">{tx("Made on {branch}, which no longer exists.", { branch: <span className="mono">{current.branch}</span> })}</span>
+          ) : onto && current.branch && onto !== current.branch && (
+            <span className="hint">
+              {tx("Made on {branch}, which isn't checked out.", { branch: <span className="mono">{current.branch}</span> })}
+            </span>
+          )}
+          {/* French, German and Spanish name both steps of a pop: too long for one line with the others. */}
+          <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
             <button
               className="btn btn-primary btn-md grow"
               disabled={!onto || apply.isPending}
@@ -187,11 +215,6 @@ export function StashList({
               <Icon name="trash" size={13} />
             </button>
           </div>
-          {onto && current.branch && onto !== current.branch && (
-            <span className="hint">
-              {tx("Made on {branch}, which isn't checked out.", { branch: <span className="mono">{current.branch}</span> })}
-            </span>
-          )}
         </div>
       )}
       {menu && <ContextMenu x={menu.x} y={menu.y} alignRight={menu.alignRight} label={t("Actions for stash {sha}", { sha: menu.s.sha.slice(0, 7) })} items={items(menu.s)} onClose={() => setMenu(null)} />}
