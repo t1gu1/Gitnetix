@@ -796,6 +796,21 @@ export const useTemplates = () =>
       }>("templates.list"),
   });
 
+/**
+ * The project's templates for `kind`, and the one AI uses, picked as the engine does (`template` in app.rs): the project's
+ * own pick, else the default (`usual`), an enterprise's before the user's.
+ */
+export function useProjectTemplates(kind: string, pid: string) {
+  const { genTemplate } = useProjectPrefs(pid);
+  const all = useTemplates().data;
+  const fits = (l: Template[]) => l.filter((x) => x.kind === kind && (x.scope === "all" || x.scope === pid));
+  const first = (l: Template[]) => l.find((x) => x.isDefault) ?? l[0];
+  const team = fits((all?.team ?? []).filter((x) => x.projectIds.includes(pid)).flatMap((x) => x.templates));
+  const own = fits(all?.templates ?? []).filter((x) => !team.some((s) => s.id === x.id));
+  const usual = first(team) ?? first(own);
+  return { team, own, usual, template: [...team, ...own].find((x) => x.id === genTemplate[kind]) ?? usual };
+}
+
 /** A pull request read that failed on the network gets one more try; a missing or unsupported provider fails at once. */
 const retryNetwork = (n: number, e: Error) => n < 1 && e instanceof RpcError && e.code === "http";
 

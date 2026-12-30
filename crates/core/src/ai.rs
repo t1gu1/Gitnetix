@@ -19,13 +19,17 @@ use crate::events::Event;
 use crate::secrets;
 use crate::store::{AiConfig, ConnectMethod, ProviderConf, Route};
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelInfo {
     pub id: String,
     pub label: String,
     /// Effort levels the model takes, lowest first. Empty: it takes none.
     pub efforts: Vec<String>,
+    /// The CLI runs this one when no model is passed. False for all when the CLI doesn't say (Copilot, Antigravity).
+    pub is_default: bool,
+    /// The effort the CLI runs it at when none is passed. Empty when the CLI doesn't say.
+    pub default_effort: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -50,7 +54,7 @@ pub struct ProviderInfo {
 const LEVELS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 
 fn m(id: &str, label: &str) -> ModelInfo {
-    ModelInfo { id: id.into(), label: label.into(), efforts: LEVELS.map(String::from).to_vec() }
+    ModelInfo { id: id.into(), label: label.into(), efforts: LEVELS.map(String::from).to_vec(), ..Default::default() }
 }
 
 pub fn catalog() -> Vec<ProviderInfo> {
@@ -254,9 +258,14 @@ pub async fn warm(provider: &str) {
 
 /// Claude Code's SDK `initialize` request lists the models the signed-in account can pick. No prompt is sent.
 async fn claude_models() -> Result<Vec<ModelInfo>> {
-    let ask = json!({ "type": "control_request", "request_id": "1", "request": { "subtype": "initialize" } });
-    let args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--setting-sources", ""];
-    parse_claude_models(&ask_cli("claude", &args, &[ask]).await?)
+    let ask = |id: &str, subtype: &str| json!({ "type": "control_request", "request_id": id, "request": { "subtype": subtype } });
+    let args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--setting-sources"];
+    let (list, own) = ([ask("1", "initialize")], [ask("0", "initialize"), ask("1", "get_settings")]);
+    // The user's settings can pick another model than the account's default; their hooks don't run for a question.
+    // shortcut: a project's own .claude/settings.json isn't read; pass the project here if one that picks a model shows a wrong default.
+    let (list_args, own_args) = ([&args[..], &[""]].concat(), [&args[..], &["user", "--settings", r#"{"disableAllHooks":true}"#]].concat());
+    let (list, own) = tokio::join!(ask_cli("claude", &list_args, &list), ask_cli("claude", &own_args, &own));
+    parse_claude_models(&list?, &own.unwrap_or_default())
 }
 
 /// `copilot --headless --stdio` is the JSON-RPC server Copilot's SDK talks to.
@@ -267,12 +276,16 @@ async fn copilot_models() -> Result<Vec<ModelInfo>> {
 
 /// `codex app-server` is the JSON-RPC server Codex's IDE extension talks to. It wants `initialize` first.
 async fn codex_models() -> Result<Vec<ModelInfo>> {
-    let msgs = [
-        json!({ "id": 0, "method": "initialize", "params": { "clientInfo": { "name": "gitnetix", "version": env!("CARGO_PKG_VERSION") } } }),
-        json!({ "method": "initialized" }),
-        json!({ "id": 1, "method": "model/list", "params": { "limit": 200 } }),
-    ];
-    parse_codex_models(&ask_cli("codex", &["app-server"], &msgs).await?)
+    let ask = |method: &str, params: Value| {
+        [
+            json!({ "id": 0, "method": "initialize", "params": { "clientInfo": { "name": "gitnetix", "version": env!("CARGO_PKG_VERSION") } } }),
+            json!({ "method": "initialized" }),
+            json!({ "id": 1, "method": method, "params": params }),
+        ]
+    };
+    let (list, own) = (ask("model/list", json!({ "limit": 200 })), ask("config/read", json!({ "includeLayers": false })));
+    let (list, own) = tokio::join!(ask_cli("codex", &["app-server"], &list), ask_cli("codex", &["app-server"], &own));
+    parse_codex_models(&list?, &own.unwrap_or_default())
 }
 
 /// `agy models` prints one `id<TAB>label` line per model.
@@ -492,7 +505,8 @@ fn strs(v: &Value) -> Vec<String> {
 }
 
 /// `initialize`'s reply: aliases (`opus`, `fable`) become the model they run, `default` is dropped as a repeat.
-fn parse_claude_models(msg: &Value) -> Result<Vec<ModelInfo>> {
+/// `own` is `get_settings`'s: the model and effort a run without `--model` and `--effort` gets. An older CLI has no such request.
+fn parse_claude_models(msg: &Value, own: &Value) -> Result<Vec<ModelInfo>> {
     let res = &msg["response"];
     if res["subtype"] == "error" {
         let e = res["error"].as_str().unwrap_or("initialize failed");
@@ -507,7 +521,12 @@ fn parse_claude_models(msg: &Value) -> Result<Vec<ModelInfo>> {
         }
         let name = m["displayName"].as_str().unwrap_or(id);
         let label = if name.starts_with("Claude") || name == id { name.to_string() } else { format!("Claude {name}") };
-        list.push(ModelInfo { id: id.into(), label, efforts: strs(&m["supportedEffortLevels"]) });
+        list.push(ModelInfo { id: id.into(), label, efforts: strs(&m["supportedEffortLevels"]), ..Default::default() });
+    }
+    let applied = &own["response"]["response"]["applied"];
+    if let Some(m) = list.iter_mut().find(|m| applied["model"] == m.id.as_str()) {
+        m.is_default = true;
+        m.default_effort = applied["effort"].as_str().unwrap_or_default().into();
     }
     Ok(list)
 }
@@ -519,20 +538,24 @@ fn parse_copilot_models(msg: &Value) -> Result<Vec<ModelInfo>> {
     Ok(list
         .filter_map(|m| {
             let id = m["id"].as_str()?;
-            Some(ModelInfo { id: id.into(), label: m["name"].as_str().unwrap_or(id).into(), efforts: strs(&m["supportedReasoningEfforts"]) })
+            Some(ModelInfo { id: id.into(), label: m["name"].as_str().unwrap_or(id).into(), efforts: strs(&m["supportedReasoningEfforts"]), ..Default::default() })
         })
         .collect())
 }
 
-/// `model/list`'s reply, without the models Codex hides from its own picker.
-fn parse_codex_models(msg: &Value) -> Result<Vec<ModelInfo>> {
+/// `model/list`'s reply, without the models Codex hides from its own picker. `own` is `config/read`'s: the model and effort
+/// of the user's `config.toml` go before Codex's defaults. Without that reply, no default is claimed.
+fn parse_codex_models(msg: &Value, own: &Value) -> Result<Vec<ModelInfo>> {
     rpc_error("codex", msg)?;
+    let own = &own["result"]["config"];
     let list = msg["result"]["data"].as_array().into_iter().flatten().filter(|m| m["hidden"] != true);
     Ok(list
         .filter_map(|m| {
             let id = m["model"].as_str().or(m["id"].as_str())?;
             let efforts = m["supportedReasoningEfforts"].as_array().into_iter().flatten().filter_map(|e| e["reasoningEffort"].as_str().map(String::from)).collect();
-            Some(ModelInfo { id: id.into(), label: m["displayName"].as_str().unwrap_or(id).into(), efforts })
+            let is_default = own.is_object() && own["model"].as_str().map_or(m["isDefault"] == true, |x| x == id);
+            let default_effort = own["model_reasoning_effort"].as_str().or(m["defaultReasoningEffort"].as_str()).filter(|_| own.is_object()).unwrap_or_default().into();
+            Some(ModelInfo { id: id.into(), label: m["displayName"].as_str().unwrap_or(id).into(), efforts, is_default, default_effort })
         })
         .collect())
 }
@@ -542,7 +565,7 @@ fn parse_ollama_models(out: &str) -> Vec<ModelInfo> {
     out.lines()
         .skip(1)
         .filter_map(|l| l.split_whitespace().next())
-        .map(|id| ModelInfo { id: id.into(), label: id.into(), efforts: vec![] })
+        .map(|id| ModelInfo { id: id.into(), label: id.into(), efforts: vec![], ..Default::default() })
         .collect()
 }
 
@@ -557,14 +580,14 @@ fn parse_agy_models(out: &str) -> Vec<ModelInfo> {
     let mut list: Vec<ModelInfo> = Vec::new();
     for (id, label) in &rows {
         let Some((base, lv)) = level(id).filter(|(base, _)| rows.iter().filter(|(i, _)| level(i).is_some_and(|(b, _)| b == *base)).count() > 1) else {
-            list.push(ModelInfo { id: id.to_string(), label: label.to_string(), efforts: vec![] });
+            list.push(ModelInfo { id: id.to_string(), label: label.to_string(), efforts: vec![], ..Default::default() });
             continue;
         };
         if let Some(m) = list.iter_mut().find(|m| m.id == base) {
             m.efforts.push(lv.into());
         } else {
             let name = label.rsplit_once(" (").map_or(*label, |(n, _)| n);
-            list.push(ModelInfo { id: base.into(), label: name.into(), efforts: vec![lv.into()] });
+            list.push(ModelInfo { id: base.into(), label: name.into(), efforts: vec![lv.into()], ..Default::default() });
         }
     }
     for m in &mut list {
@@ -970,7 +993,13 @@ mod tests {
             { "value": "fable", "resolvedModel": "claude-fable-5-2", "displayName": "Fable 5.2", "supportedEffortLevels": ["low", "high"] },
             { "value": "claude-haiku-4-5-20251001", "resolvedModel": "claude-haiku-4-5-20251001", "displayName": "Haiku 4.5" },
         ] } } });
-        let list = parse_claude_models(&msg).unwrap();
+        let own = json!({ "type": "control_response", "response": { "subtype": "success", "request_id": "1", "response": { "applied": { "model": "claude-fable-5-2", "effort": "high" } } } });
+        let list = parse_claude_models(&msg, &own).unwrap();
+        // The model the user's settings pick, not the account's `default`.
+        assert_eq!(list.iter().filter(|m| m.is_default).map(|m| (m.id.as_str(), m.default_effort.as_str())).collect::<Vec<_>>(), [("claude-fable-5-2", "high")]);
+        // An older CLI answers `get_settings` with an error: no default is claimed.
+        let old = json!({ "type": "control_response", "response": { "subtype": "error", "request_id": "1", "error": "Unsupported control request" } });
+        assert!(!parse_claude_models(&msg, &old).unwrap().iter().any(|m| m.is_default));
         let got: Vec<_> = list.iter().map(|m| (m.id.as_str(), m.label.as_str(), m.efforts.join(","))).collect();
         assert_eq!(got, [
             ("claude-opus-5-5", "Claude Opus 5.5", "low,max".to_string()),
@@ -978,7 +1007,7 @@ mod tests {
             ("claude-haiku-4-5-20251001", "Claude Haiku 4.5", String::new()),
         ]);
         let err = json!({ "type": "control_response", "response": { "subtype": "error", "request_id": "1", "error": "boom" } });
-        assert!(parse_claude_models(&err).is_err());
+        assert!(parse_claude_models(&err, &Value::Null).is_err());
     }
 
     #[test]
@@ -1046,7 +1075,7 @@ mod tests {
         // A provider whose list is unknown gets the model as typed.
         let mistral = Route { provider: Some("mistral".into()), ..Default::default() };
         assert_eq!(resolve_route(&cfg, mistral, Some("claude-haiku-5-5")).unwrap().model, "claude-haiku-5-5");
-        let list = ["claude-haiku-5.5", "claude-sonnet-5.5"].map(|id| ModelInfo { id: id.into(), label: id.into(), efforts: vec![] }).to_vec();
+        let list = ["claude-haiku-5.5", "claude-sonnet-5.5"].map(|id| ModelInfo { id: id.into(), label: id.into(), efforts: vec![], ..Default::default() }).to_vec();
         LISTED.lock().unwrap().insert("copilot".into(), (Instant::now(), list));
         assert_eq!(resolve(&cfg, "release", Some("claude-haiku-5-5")).unwrap().model, "claude-haiku-5.5");
         // A model Copilot lacks: the route's, then the provider's.
@@ -1063,9 +1092,9 @@ mod tests {
         assert_eq!(claude, AiConfig::default().routing);
         // Copilot names them with a dot, and its Haiku takes no effort.
         let copilot = [
-            ModelInfo { id: "claude-haiku-5.5".into(), label: "Claude Haiku 5.5".into(), efforts: vec![] },
-            ModelInfo { id: "claude-opus-5.5".into(), label: "Claude Opus 5.5".into(), efforts: vec!["medium".into(), "xhigh".into()] },
-            ModelInfo { id: "gpt-5.6-sol".into(), label: "GPT-5.6 Sol".into(), efforts: vec!["xhigh".into()] },
+            ModelInfo { id: "claude-haiku-5.5".into(), label: "Claude Haiku 5.5".into(), efforts: vec![], ..Default::default() },
+            ModelInfo { id: "claude-opus-5.5".into(), label: "Claude Opus 5.5".into(), efforts: vec!["medium".into(), "xhigh".into()], ..Default::default() },
+            ModelInfo { id: "gpt-5.6-sol".into(), label: "GPT-5.6 Sol".into(), efforts: vec!["xhigh".into()], ..Default::default() },
         ];
         let r = recommended("copilot", &copilot);
         let commit = Route { provider: Some("copilot".into()), model: Some("claude-haiku-5.5".into()), ..Default::default() };
@@ -1111,11 +1140,16 @@ mod tests {
             { "id": "gpt-5.5", "model": "gpt-5.5", "displayName": "GPT-5.5", "hidden": false, "isDefault": false, "defaultReasoningEffort": "medium", "supportedReasoningEfforts": [] },
             { "id": "internal", "model": "internal", "displayName": "Internal", "hidden": true, "isDefault": false, "defaultReasoningEffort": "medium", "supportedReasoningEfforts": [] },
         ] } });
-        let list = parse_codex_models(&msg).unwrap();
+        let list = parse_codex_models(&msg, &Value::Null).unwrap();
         assert_eq!(list.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["gpt-6.1-sol", "gpt-5.5"]);
         assert_eq!(list[0].label, "GPT-6.1-Sol");
         assert_eq!(list[0].efforts, ["low", "ultra"]);
-        assert!(parse_codex_models(&json!({ "id": 1, "error": { "code": -32600, "message": "Not initialized" } })).is_err());
+        assert!(parse_codex_models(&json!({ "id": 1, "error": { "code": -32600, "message": "Not initialized" } }), &Value::Null).is_err());
+        let defaults = |own: Value| parse_codex_models(&msg, &own).unwrap().into_iter().map(|m| (m.is_default, m.default_effort)).collect::<Vec<_>>();
+        // Codex's own defaults, the ones of `config.toml` over them, and none claimed when it can't be read.
+        assert_eq!(defaults(json!({ "id": 1, "result": { "config": { "model": null, "model_reasoning_effort": null } } })), [(true, "low".into()), (false, "medium".into())]);
+        assert_eq!(defaults(json!({ "id": 1, "result": { "config": { "model": "gpt-5.5", "model_reasoning_effort": "high" } } })), [(false, "high".into()), (true, "high".into())]);
+        assert_eq!(defaults(Value::Null), [(false, String::new()), (false, String::new())]);
     }
 
     #[test]

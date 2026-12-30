@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 
-import { useAction, useAiModels, useConfig, useTemplates } from "../api/hooks";
+import { useAction, useAiCatalog, useAiModels, useConfig, useTemplates } from "../api/hooks";
 import type { GenLangs, Template } from "../api/types";
-import { MenuChoice } from "../components/AgentPicker";
+import { defaultModel, MenuChoice } from "../components/AgentPicker";
 import { Icon } from "../components/Icon";
 import { PageTools, SheetBox, SheetKey, SheetRow, SheetSwitch } from "../components/Sheet";
 import { Busy, Confirm, LANGS, Loading, RELEASE_LANGS, Seg } from "../components/ui";
@@ -120,6 +120,12 @@ function TemplateEditor({ id, open, back }: { id: string; open: (id: string, tit
   const tpl = q.data?.templates.find((t) => t.id === id);
   const claudeModels = useAiModels("claude").data;
   const [draft, setDraft] = useState<Template | null>(tpl ? structuredClone(tpl) : null);
+  // The model AI setup gives the template's task: the changelog ones run as release notes.
+  const ai = useAiCatalog().data;
+  const route = ai?.routing[draft?.kind.startsWith("changelog") ? "release" : draft?.kind ?? ""];
+  const prov = ai?.providers.find((p) => p.info.id === (route?.provider ?? ai.defaultProvider));
+  const provModels = useAiModels(prov?.info.id).data ?? prov?.info.models ?? [];
+  const usual = route?.model || defaultModel(prov, provModels);
   const [picked, setPicked] = useState("");
   const [preview, setPreview] = useState<{ output: string; source: string } | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -211,13 +217,13 @@ function TemplateEditor({ id, open, back }: { id: string; open: (id: string, tit
               </SheetRow>
             )}
             {!isGlobal && (
-              <SheetRow label={t("Model")} tip={t("Overrides the model from task routing in AI setup")}>
+              <SheetRow label={t("Model")} tip={t("Overrides the model from task routing in AI setup")} className="sheet-wrap">
                 <MenuChoice
                   className="sheet-val"
                   alignRight
                   label={t("Model")}
                   value={draft.model ?? ""}
-                  options={[{ value: "", label: t("Use AI setup default") }, ...(claudeModels ?? []).map((m) => ({ value: m.id, label: m.label }))]}
+                  options={[{ value: "", label: usual ? t("Use AI setup default ({model})", { model: provModels.find((m) => m.id === usual)?.label ?? usual }) : t("Use AI setup default") }, ...(claudeModels ?? []).map((m) => ({ value: m.id, label: m.label }))]}
                   onChange={(v) => setDraft({ ...draft, model: v || null })}
                 />
               </SheetRow>

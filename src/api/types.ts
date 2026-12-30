@@ -908,6 +908,10 @@ export interface ModelInfo {
   label: string;
   /** Effort levels the model takes, lowest first. Empty: it takes none. */
   efforts: string[];
+  /** The CLI runs this one when no model is passed. False for all when the CLI doesn't say. */
+  isDefault: boolean;
+  /** The effort the CLI runs it at when none is passed. Empty when the CLI doesn't say. */
+  defaultEffort: string;
 }
 
 export interface ProviderInfo {

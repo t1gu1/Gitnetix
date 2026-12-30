@@ -2,7 +2,7 @@ import { Fragment, useEffect, useState } from "react";
 
 import { useAction, useAiCatalog, useAiModels } from "../api/hooks";
 import type { AiCatalog, ConnectMethod } from "../api/types";
-import { effortLabel, effortsFor, effortTexts, fitEffort, MenuChoice, permissions, takesPermissions, takesUltracode } from "../components/AgentPicker";
+import { defaultEffort, defaultModel, effortLabel, effortsFor, effortTexts, fitEffort, MenuChoice, permissions, shortModel, takesPermissions, takesUltracode } from "../components/AgentPicker";
 import { Icon } from "../components/Icon";
 import { SheetBox, SheetChoice, SheetKey, SheetLabel, SheetRow, tilde } from "../components/Sheet";
 import { Loading, Seg } from "../components/ui";
@@ -127,6 +127,9 @@ function ModelRows({ cat, id }: { cat: AiCatalog; id: string }) {
   const models = listed.data ?? info.models;
   const efforts = effortsFor(info, models, model);
   const effort = conf?.effort ?? "medium";
+  // None picked here leaves the choice to the CLI.
+  const cliModel = models.find((m) => m.isDefault)?.id ?? "";
+  const cliEffort = models.find((m) => m.id === (model || cliModel))?.defaultEffort;
   const save = (patch: Record<string, unknown>) => saveP.mutate({ id, ...patch });
   // A provider always keeps an effort: a model without the saved one moves to medium, else its lowest.
   const pickModel = (v: string) => {
@@ -136,7 +139,7 @@ function ModelRows({ cat, id }: { cat: AiCatalog; id: string }) {
   };
   return (
     <>
-      <SheetRow label={t("Model")} tip={t("Used when a task has no model of its own")}>
+      <SheetRow label={t("Model")} tip={t("Used when a task has no model of its own")} className="sheet-wrap">
         {models.length > 0 || listed.isLoading ? (
           <MenuChoice
             className="sheet-val"
@@ -144,7 +147,7 @@ function ModelRows({ cat, id }: { cat: AiCatalog; id: string }) {
             label={t("{provider} model", { provider: info.name })}
             value={model}
             // None picked ("") runs the CLI's own default model, which a list read from the CLI may not hold.
-            options={[{ value: "", label: info.models.length ? t("Default model") : t("{provider}'s default", { provider: info.name }) }, ...models.map((m) => ({ value: m.id, label: m.label }))]}
+            options={[{ value: "", label: cliModel ? t("Default model ({model})", { model: shortModel(info, models, cliModel) }) : info.models.length ? t("Default model") : t("{provider}'s default", { provider: info.name }) }, ...models.map((m) => ({ value: m.id, label: m.label }))]}
             onChange={pickModel}
           />
         ) : (
@@ -155,7 +158,7 @@ function ModelRows({ cat, id }: { cat: AiCatalog; id: string }) {
         {efforts.length ? (
           <>
             <Pips steps={efforts.length} at={efforts.indexOf(effort)} />
-            <MenuChoice className="sheet-val" alignRight label={t("{provider} effort", { provider: info.name })} value={effort} options={[...(efforts.includes(effort) ? [] : [{ value: effort, label: t("Default") }]), ...efforts.map((e) => ({ value: e, label: effortLabel(e) }))]} onChange={(v) => save({ effort: v })} />
+            <MenuChoice className="sheet-val" alignRight label={t("{provider} effort", { provider: info.name })} value={effort} options={[...(efforts.includes(effort) ? [] : [{ value: effort, label: cliEffort ? t("Default effort ({effort})", { effort: effortLabel(cliEffort) }) : t("Default") }]), ...efforts.map((e) => ({ value: e, label: effortLabel(e) }))]} onChange={(v) => save({ effort: v })} />
           </>
         ) : (
           <span className="sheet-v none">{info.effort || models.some((m) => m.efforts.length) ? t("Not available for this model") : t("Not available for this provider")}</span>
@@ -313,21 +316,27 @@ function RouteRow({ cat, task, usable, set }: { cat: AiCatalog; task: string; us
   const listed = useAiModels(prov?.info.id);
   const models = listed.data ?? prov?.info.models ?? [];
   // No model of its own: the provider's default model runs, with its efforts.
-  const fits = (m: string) => effortsFor(prov?.info, models, m || prov?.conf?.model || "");
+  const usual = defaultModel(prov, models);
+  const fits = (m: string) => effortsFor(prov?.info, models, m || usual);
   const efforts = fits(r.model ?? "");
-  // "Claude Haiku 5.5" after "Claude" reads "Haiku 5.5".
-  const short = (name: string) => (prov && name.startsWith(`${prov.info.name} `) ? name.slice(prov.info.name.length + 1) : name);
+  const usualEffort = defaultEffort(prov, models, r.model || usual);
   const follows = !r.provider && !r.model && !r.effort;
+  // What Default AI runs this task with. A row on it with a model or effort of its own shows those beside it instead.
+  const defProv = cat.providers.find((p) => p.info.id === cat.defaultProvider);
+  const defModels = useAiModels(defProv?.info.id).data ?? defProv?.info.models ?? [];
+  const defModel = defaultModel(defProv, defModels);
+  const defEffort = fitEffort(effortsFor(defProv?.info, defModels, defModel), r.effort ?? "") || defaultEffort(defProv, defModels, defModel);
+  const defaultAi = [defProv?.info.name, ...(r.provider || follows ? [shortModel(defProv?.info, defModels, defModel), defEffort && effortTexts(defEffort).lower] : [])].filter(Boolean).join(" · ");
   return (
     <>
-      <SheetRow label={names.label} className="ais-route">
+      <SheetRow label={names.label} className="sheet-wrap ais-route">
         <span className="ais-route-v">
           <MenuChoice
             className={`sheet-val${r.provider ? "" : " ais-unset"}`}
             alignRight
             label={names.label}
             value={r.provider ?? ""}
-            options={[{ value: "", label: t("Default AI") }, ...usable.map((p) => ({ value: p.info.id, label: p.info.name }))]}
+            options={[{ value: "", label: defaultAi ? t("Default AI ({provider})", { provider: defaultAi }) : t("Default AI") }, ...usable.map((p) => ({ value: p.info.id, label: p.info.name }))]}
             onChange={(v) => put({ provider: v || null, model: null })}
           />
           {/* A task on Default AI with nothing of its own reads just that; picking an AI brings its model and effort. */}
@@ -337,7 +346,7 @@ function RouteRow({ cat, task, usable, set }: { cat: AiCatalog; task: string; us
               alignRight
               label={names.model}
               value={r.model ?? ""}
-              options={[{ value: "", label: t("default model") }, ...models.map((m) => ({ value: m.id, label: short(m.label) }))]}
+              options={[{ value: "", label: usual ? t("default model ({model})", { model: shortModel(prov?.info, models, usual) }) : t("default model") }, ...models.map((m) => ({ value: m.id, label: shortModel(prov?.info, models, m.id) }))]}
               onChange={(v) => put({ model: v || null, effort: fitEffort(fits(v), r.effort ?? "") || null })}
             />
           ) : (
@@ -349,14 +358,14 @@ function RouteRow({ cat, task, usable, set }: { cat: AiCatalog; task: string; us
               alignRight
               label={names.effort}
               value={r.effort ?? ""}
-              options={[{ value: "", label: t("default effort") }, ...efforts.map((e) => ({ value: e, label: effortTexts(e).lower }))]}
+              options={[{ value: "", label: usualEffort ? t("default effort ({effort})", { effort: effortTexts(usualEffort).lower }) : t("default effort") }, ...efforts.map((e) => ({ value: e, label: effortTexts(e).lower }))]}
               onChange={(v) => put({ effort: v || null })}
             />
           )}
         </span>
       </SheetRow>
       {task === "agent" && takesPermissions(prov?.info.id) && <SheetChoice sub label={t("Permissions")} value={r.permission ?? ""} options={permissions()} onChange={(v) => put({ permission: v || null })} />}
-      {task === "agent" && takesUltracode(prov?.info.id, models, r.model || prov?.conf?.model || "") && (
+      {task === "agent" && takesUltracode(prov?.info.id, models, r.model || usual) && (
         <label className="sheet-row sub">
           <SheetKey label="Ultracode" />
           <input type="checkbox" role="switch" className="switch" aria-label={t("Free-form agent ultracode")} checked={!!r.ultracode} onChange={() => put({ ultracode: !r.ultracode || null })} />

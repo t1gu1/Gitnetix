@@ -3489,7 +3489,7 @@ function Terminal({ pid, branch, cwd, worktree, away, open, setOpen, onCloseWork
               log={cur?.lines}
               disabled={leaving || !!held || !!cur?.terminal}
               pending={start.isPending || reserved.pending || message.isPending}
-              picker={!cur ? <AgentPicker value={pick} onChange={setPick} compact perProject /> : cur.ai && <AgentPicker value={cur.ai} onChange={(p) => configure.mutate({ id: cur.id, ...p })} compact />}
+              picker={!cur ? <AgentPicker value={pick} onChange={setPick} pid={pid} compact perProject /> : cur.ai && <AgentPicker value={cur.ai} onChange={(p) => configure.mutate({ id: cur.id, ...p })} pid={pid} compact />}
               placeholder={cur?.terminal ? terminalHint(cur) : held ? t("{agent} is on this branch…", { agent: held.label }) : cur?.status === "running" && yourTurn(cur.lines) ? t("Reply to the agent… it answers now, its background work goes on") : busy ? t("Agent is working… a message now waits for it to finish") : cur?.limit ? t("Stopped at a usage limit… a message continues the agent now") : cur ? t("Reply to the agent…") : t("Ask the agent anything…")}
             />
           </>

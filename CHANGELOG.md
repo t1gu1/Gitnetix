@@ -14,6 +14,10 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Changed (App)
+
+- "Default model" and "Default effort" now say what they run, such as "Default model (Sonnet 5.5)" and "Default effort (Medium)", in the agent settings and in AI setup. "Default AI" there names its AI, model and effort, such as "Default AI (Claude · Sonnet 5.5 · medium)", and a template's "Use AI setup default" names the model. When AI setup leaves the choice to the CLI, Claude Code and Codex tell Gitnetix theirs. Copilot and Antigravity don't, so theirs stay without a name.
+
 ## [0.53.0] - 2026-12-29
 
 ### Added (App)

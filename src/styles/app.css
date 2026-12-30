@@ -5217,7 +5217,8 @@ button.map-card-key:hover {
   .ctx-cols .ctx-col {
     flex: 0 0 auto;
     min-width: 160px;
-    max-width: 240px;
+    /* "Modelo predeterminado (GPT-6.3-Astra)" whole. */
+    max-width: 280px;
   }
   /* A long menu in two: each half as roomy as a one-column menu. */
   .ctx-two .ctx-col {
@@ -11653,6 +11654,21 @@ label.sheet-row {
 .sheet-row.sub > .sheet-k {
   padding-left: 14px;
 }
+/* A value that can run long ("default model (Sonnet 5.5) default effort (medium)") goes under the row's name, on two lines if need be: neither is cut. */
+.sheet-wrap {
+  flex-wrap: wrap;
+}
+.sheet-wrap > .sheet-k {
+  flex: 1 1 auto;
+}
+.sheet-wrap > :last-child {
+  margin-left: auto;
+}
+.sheet-wrap .ellipsis {
+  white-space: normal;
+  text-wrap: balance;
+  text-align: right;
+}
 .sheet-val {
   flex: 0 1 auto;
   min-width: 0;
@@ -17161,7 +17177,9 @@ label.sheet-row {
   flex: 0 1 auto;
   min-width: 0;
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
 }
 .ais-route-v > .sheet-val:not(:last-child) {
   margin-right: 0;

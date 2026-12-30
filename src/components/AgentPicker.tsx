@@ -1,7 +1,7 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
 
-import { useAiCatalog, useAiModels, useProjectPrefs } from "../api/hooks";
-import type { ModelInfo, ProviderInfo } from "../api/types";
+import { useAiCatalog, useAiModels, useProjectPrefs, useProjectTemplates } from "../api/hooks";
+import type { AiCatalog, ModelInfo, ProviderInfo } from "../api/types";
 import { t } from "../i18n";
 import { ContextMenu, SEARCH_ABOVE, type MenuItem } from "./ContextMenu";
 import { Icon } from "./Icon";
@@ -38,6 +38,27 @@ export const effortsFor = (info: ProviderInfo | undefined, models: ModelInfo[], 
 
 /** The effort to keep after picking another model: the same if that model takes it, else its default (""). */
 export const fitEffort = (efforts: string[], effort: string) => (efforts.includes(effort) ? effort : "");
+
+type Provider = Pick<AiCatalog["providers"][number], "info" | "conf">;
+
+/**
+ * The model "Default model" runs, as the engine picks it (`resolve_route` in ai.rs): the template's when the provider has
+ * it, else the provider's in AI setup, else the CLI's own. "" when the CLI doesn't say which.
+ */
+export const defaultModel = (prov: Provider | undefined, models: ModelInfo[], template?: string | null) => {
+  const same = (id: string) => id.replaceAll(".", "-");
+  return (template && models.find((m) => same(m.id) === same(template))?.id) || prov?.conf?.model || models.find((m) => m.isDefault)?.id || "";
+};
+
+/** The effort "Default effort" runs `model` at: the provider's in AI setup when the model takes it, else the CLI's own. "" when the CLI doesn't say. */
+export const defaultEffort = (prov: Provider | undefined, models: ModelInfo[], model: string) =>
+  fitEffort(effortsFor(prov?.info, models, model), prov?.conf?.effort ?? "") || models.find((m) => m.id === model)?.defaultEffort || "";
+
+/** `model`'s name without its provider's: "Claude Sonnet 5.5" under Claude reads "Sonnet 5.5". */
+export const shortModel = (info: ProviderInfo | undefined, models: ModelInfo[], model: string) => {
+  const label = models.find((m) => m.id === model)?.label ?? model;
+  return info && label.startsWith(`${info.name} `) ? label.slice(info.name.length + 1) : label;
+};
 
 /**
  * How an agent's actions get approved, "" (Bypass) by default: Claude Code's permission modes, which Copilot gets as
@@ -84,9 +105,11 @@ export const useAgentPick = (projectId: string): [AgentPick, (p: AgentPick) => v
  * The agent's provider, model, effort, permissions and ultracode: one button showing the model and an effort meter, opening
  * every setting as a column of one menu. `compact` (a prompt bar) makes it a cell of the bar, else it is a form field.
  * `perProject`: the pick is the project's (`useAgentPick`), not a running session's: it says so.
+ * `pid`: the project the agent runs on, "" while none is chosen; its agent template can set the default model.
  */
-export function AgentPicker({ value: saved, onChange, compact, perProject }: { value: AgentPick; onChange: (p: AgentPick) => void; compact?: boolean; perProject?: boolean }) {
+export function AgentPicker({ value: saved, onChange, pid, compact, perProject }: { value: AgentPick; onChange: (p: AgentPick) => void; pid: string; compact?: boolean; perProject?: boolean }) {
   const cat = useAiCatalog();
+  const { template } = useProjectTemplates("agent", pid);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   // The picks made while the menu is open: the next one builds on them, not on a value still being saved.
   const [picked, setPicked] = useState<AgentPick | null>(null);
@@ -111,13 +134,15 @@ export function AgentPicker({ value: saved, onChange, compact, perProject }: { v
   };
   const provs = clis.map((p) => ({ value: p.info.id, label: p.info.name }));
   const list = listed.data ?? prov?.info.models ?? [];
-  // "Default model" runs the provider's own: its efforts are that model's.
-  const fits = (m: string) => effortsFor(prov?.info, list, m || prov?.conf?.model || "");
-  const models = [{ value: "", label: t("Default model") }, ...list.map((m) => ({ value: m.id, label: m.label }))];
-  const efforts = [{ value: "", label: t("Default effort") }, ...fits(model).map((x) => ({ value: x, label: effortLabel(x) }))];
+  // "Default model" takes the efforts of the model it runs.
+  const usual = defaultModel(prov, list, template?.model);
+  const fits = (m: string) => effortsFor(prov?.info, list, m || usual);
+  const usualEffort = defaultEffort(prov, list, model || usual);
+  const models = [{ value: "", label: usual ? t("Default model ({model})", { model: shortModel(prov?.info, list, usual) }) : t("Default model") }, ...list.map((m) => ({ value: m.id, label: m.label }))];
+  const efforts = [{ value: "", label: usualEffort ? t("Default effort ({effort})", { effort: effortLabel(usualEffort) }) : t("Default effort") }, ...fits(model).map((x) => ({ value: x, label: effortLabel(x) }))];
   const perms = permissions();
   const listsModels = list.length > 0 || listed.isLoading;
-  const canUltra = takesUltracode(provider, list, model || prov?.conf?.model || "");
+  const canUltra = takesUltracode(provider, list, model || usual);
   const ultraOn = canUltra && ultracode;
   const pickModel = (v: string) => set({ model: v, effort: fitEffort(fits(v), effort) });
   const modelField = <input aria-label={t("Agent model")} className="input mono" style={{ width: 120 }} placeholder={t("model id")} value={model} onChange={(e) => set({ model: e.target.value })} />;

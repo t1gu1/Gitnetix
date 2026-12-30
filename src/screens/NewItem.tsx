@@ -372,7 +372,7 @@ export function NewItem({ draft, min, onMinimize, onClose }: { draft: NewItemDra
             />
             <span>{t("Start one right away")}</span>
           </label>
-          {agent && <AgentPicker value={pick} onChange={setPick} perProject={!!pid} />}
+          {agent && <AgentPicker value={pick} onChange={setPick} pid={pid} perProject={!!pid} />}
         </div>
         {agent && <RequestField value={desc} onChange={setDesc} files={files} onFiles={setFiles} onSubmit={() => ready && submit()} projectId={pid} provider={pick.provider} autoFocus={false} />}
       </div>

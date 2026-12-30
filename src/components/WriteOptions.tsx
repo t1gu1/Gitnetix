@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from "react";
 
-import { useAiOn, useProjectPrefs, useTemplates } from "../api/hooks";
-import type { Template } from "../api/types";
+import { useAiOn, useProjectPrefs, useProjectTemplates } from "../api/hooks";
 import { t } from "../i18n";
 import { useNav } from "../lib/nav";
 import { ContextMenu, type Entry } from "./ContextMenu";
@@ -17,17 +16,10 @@ import { WRITE_LANGS } from "./ui";
 export function WriteOptions({ pid, kind, attached, leave }: { pid: string; kind: "commit" | "pr"; attached?: boolean; leave?: () => void }) {
   const nav = useNav();
   const aiOn = useAiOn(kind);
-  const { genLang, genTemplate, setGenLang, setGenTemplate } = useProjectPrefs(pid);
-  const all = useTemplates().data;
+  const { genLang, setGenLang, setGenTemplate } = useProjectPrefs(pid);
+  const { team, own, usual, template } = useProjectTemplates(kind, pid);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   if (!aiOn) return null;
-  // Picked as the engine does (`template` in app.rs): the project's own pick, else the default, an enterprise's before the user's.
-  const fits = (l: Template[]) => l.filter((x) => x.kind === kind && (x.scope === "all" || x.scope === pid));
-  const first = (l: Template[]) => l.find((x) => x.isDefault) ?? l[0];
-  const team = fits((all?.team ?? []).filter((x) => x.projectIds.includes(pid)).flatMap((x) => x.templates));
-  const own = fits(all?.templates ?? []).filter((x) => !team.some((s) => s.id === x.id));
-  const usual = first(team) ?? first(own);
-  const template = [...team, ...own].find((x) => x.id === genTemplate[kind]) ?? usual;
   const picked = genLang[kind];
   const language = WRITE_LANGS.find((l) => l.value === picked)?.label;
   const summary = [template?.name, language].filter(Boolean).join(" · ");
