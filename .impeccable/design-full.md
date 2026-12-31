@@ -670,7 +670,7 @@ Character: one loud condensed voice for the few numbers and versions that matter
 All numbers use `font-variant-numeric: tabular-nums`. Nothing functional is set below 11px.
 
 ### Named Rules
-**The One Loud Voice Rule.** Antonio is used only for screen and page titles, the welcome and first-run setup headings, the next release, headline numerals and the current theme's name on the Appearance page. Shipped versions read in Mono. Never Antonio for body, buttons, labels or branch names.
+**The One Loud Voice Rule.** Antonio is used only for screen and page titles, the welcome and first-run setup headings, the next release, headline numerals, the current theme's name on the Appearance page, and the project's name pressed into the branch map's field. Shipped versions read in Mono. Never Antonio for body, buttons, labels or branch names.
 
 **The Mono Rule.** Mono is for what a machine hands back: paths, SHAs, refs, URLs and code, plus the Count role's tabular numbers and key caps. Plain words are never Mono: menu hints, captions and sentences are Inter, and a hint or sentence that holds a SHA or path wraps only that string in Mono (the menus' Copy SHA hint, the stale-remote box's submodule names).
 

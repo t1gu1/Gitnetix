@@ -5,6 +5,8 @@
   "Language": "Sprache",
   "Theme": "Design",
   "theme|System": "System",
+  "Project name on the map": "Projektname auf der Karte",
+  "Shows the project's name in the background of the branch map": "Zeigt den Projektnamen im Hintergrund der Branch-Karte",
   "Animations": "Animationen",
   "{n} off": {
     "one": "{n} aus",

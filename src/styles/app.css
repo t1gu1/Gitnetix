@@ -2838,6 +2838,20 @@ body.resizing .term {
 .map-size {
   position: relative;
 }
+/* The project's name pressed into the field: one level of 255 darker than it in Black & White, the least a screen
+   shows, and four in its light version, where one can't be seen. */
+.map-engraved {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  font: 600 120px/1 var(--display);
+  fill: rgba(0, 0, 0, 0.06);
+}
+[data-theme="light"] .map-engraved {
+  fill: rgba(0, 0, 0, 0.016);
+}
 .map-layer {
   position: absolute;
   left: 0;

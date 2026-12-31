@@ -5,6 +5,8 @@
   "Language": "Langue",
   "Theme": "Thème",
   "theme|System": "Système",
+  "Project name on the map": "Nom du projet sur la carte",
+  "Shows the project's name in the background of the branch map": "Affiche le nom du projet en arrière-plan de la carte des branches",
   "Animations": "Animations",
   "{n} off": {
     "one": "{n} désactivée",

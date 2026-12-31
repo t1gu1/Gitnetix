@@ -74,6 +74,9 @@ const showFlag = (v: boolean | null) => (v ? "1" : "0");
 /** A boolean kept between sessions. */
 export const useStoredFlag = (key: string) => useStored(key, false, parseFlag, showFlag);
 
+/** Whether the branch map shows the project's name in its background: on until turned off in the settings. */
+export const useMapName = () => useStored("gnx.map.name", true, parseFlag, showFlag);
+
 /** A boolean that stays null until the viewer first sets it. */
 export const useStoredChoice = (key: string) => useStored<boolean | null>(key, null, parseFlag, showFlag);
 

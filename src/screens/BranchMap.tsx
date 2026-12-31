@@ -1,5 +1,5 @@
 import { useIsFetching, useQuery } from "@tanstack/react-query";
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type PointerEvent, type ReactNode, type Ref } from "react";
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type PointerEvent, type ReactNode, type Ref } from "react";
 import { createPortal } from "react-dom";
 
 import { useCleanupLeft } from "../lib/cleanups";
@@ -19,7 +19,7 @@ import { useNav } from "../lib/nav";
 import { openPrOf, prTone, prToneLabel, type PrTone } from "../lib/prStatus";
 import { lockTip, showRun, useRebasing } from "../lib/rebaseRuns";
 import { fold, openSearch, rank, wordsOf } from "../lib/search";
-import { useStored, useStoredChoice } from "../lib/stored";
+import { useMapName, useStored, useStoredChoice } from "../lib/stored";
 import { teamLine, type TeamLine } from "../lib/team";
 import { copyToClipboard } from "../lib/toast";
 import type { BranchActions, BranchTarget } from "./BranchMenu";
@@ -633,6 +633,36 @@ function marked(name: string, q: string, at: boolean): ReactNode {
   return <>{name.slice(0, i)}<mark className={at ? "map-hit at" : "map-hit"}>{name.slice(i, i + q.length)}</mark>{name.slice(i + q.length)}</>;
 }
 
+/** The project's name repeated all over the field, barely pressed into it: a reminder of which project this is. It moves and zooms
+ *  with the map, whose top left corner is at (`x`, `y`). One pattern, so a big map costs no more than a small one. */
+function MapName({ name, x, y, zoom }: { name: string; x: number; y: number; zoom: number }) {
+  const id = useId();
+  const svg = useRef<SVGSVGElement>(null);
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    let on = true;
+    const { font } = getComputedStyle(svg.current!);
+    // Measured once its font is there, else the fallback's width spaces the names wrong.
+    document.fonts.load(font, name).catch(() => {}).then(() => {
+      const c = document.createElement("canvas").getContext("2d")!;
+      c.font = font;
+      if (on) setWidth(c.measureText(name).width);
+    });
+    return () => void (on = false);
+  }, [name]);
+  const step = width + 110;
+  // Every other row is half a step off, so its name is drawn on both sides of the pattern's edge.
+  const spots = [[0, 150], [-step / 2, 350], [step / 2, 350]];
+  return (
+    <svg ref={svg} className="map-engraved" aria-hidden>
+      <pattern id={id} width={step} height={400} patternUnits="userSpaceOnUse" patternTransform={`translate(${x} ${y}) scale(${zoom})`}>
+        {width > 0 && spots.map(([tx, ty]) => <text key={tx} x={tx} y={ty}>{name}</text>)}
+      </pattern>
+      <rect width="100%" height="100%" fill={`url(#${id})`} />
+    </svg>
+  );
+}
+
 /** "Updating…" while the overview is read again (after an action, a fetch, a change in git), with how far a rebuild is.
  *  Its own component: a rebuild reports every ten branches, and each report redrew the whole map. */
 function MapUpdating({ pid }: { pid: string }) {
@@ -729,6 +759,7 @@ export function BranchMap({
   const keys = useKeys();
   const { label, v: tagV } = useTagV(pid);
   const [prefs, setPrefs] = useMapPrefs();
+  const [mapName] = useMapName();
   const me = useMe();
   const mates = useTeamActivity(pid).data;
   const teamOf = (b: BranchView) => teamLine(b, mates, me.email);
@@ -1401,6 +1432,7 @@ export function BranchMap({
             className="map-size"
             style={{ width: pad.x + W * zoom + Math.max(pad.x, CARD_ROOM + 16, 2 * pad.x - W * zoom), height: pad.y + H * zoom + Math.max(pad.y, 2 * pad.y - H * zoom) }}
           >
+            {mapName && <MapName name={o.project.name} x={pad.x} y={pad.y} zoom={zoom} />}
             <div className="map-layer" style={{ left: pad.x, top: pad.y, width: W, height: H, transform: zoom === 1 ? undefined : `scale(${zoom})` }}>
               {cols.map((c, d) => (
                 <span key={d} className="map-col" style={{ left: d === 0 ? TRUNK_X - 6 : colX(d) }}>{c}</span>

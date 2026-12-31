@@ -17,6 +17,7 @@ import { composing, DEFAULTS, SHORTCUTS, useKeys } from "../lib/keys";
 import { animates, useAnimations } from "../lib/motion";
 import { useNav } from "../lib/nav";
 import { THEMES } from "../lib/themes";
+import { useMapName } from "../lib/stored";
 import { useNotify } from "../lib/useNews";
 import { toast } from "../lib/toast";
 import { trackScreen } from "../lib/usage";
@@ -535,6 +536,7 @@ function AppSettings({ cfg, open }: { cfg?: Config; open: (id: string) => void }
   const changedKeys = SHORTCUTS.filter((s) => keys[s.id] !== DEFAULTS[s.id]).length;
   const { off } = useAnimations();
   const notifyOff = Object.values(useNotify()[0]).filter((v) => !v).length;
+  const [mapName, setMapName] = useMapName();
   const [term, setTerm] = useTermDefault();
   const i = cfg?.integrations;
   const s = cfg?.server;
@@ -550,6 +552,7 @@ function AppSettings({ cfg, open }: { cfg?: Config; open: (id: string) => void }
           <SheetLabel>{t("Look & feel")}</SheetLabel>
           <SheetChoice label={t("Language")} value={lang === "pseudo" ? lang : (cfg?.ui.language ?? "en")} options={UI_LANGS} onChange={(v) => pick(v, (language) => setUi.mutate({ language }))} />
           <SheetLink label={t("Theme")} value={THEMES.find((th) => th.id === nav.themePref)?.name ?? t("theme|System")} onClick={() => open("appearance")} />
+          <SheetSwitch label={t("Project name on the map")} tip={t("Shows the project's name in the background of the branch map")} on={mapName} flip={() => setMapName(!mapName)} />
           <SheetLink label={t("Animations")} value={off.length ? tn(off.length, "{n} off", "{n} off") : t("All on")} onClick={() => open("animations")} />
           <SheetLink label={t("Notifications")} tip={t("Red dots, system notifications and update prompts")} value={notifyOff ? tn(notifyOff, "{n} off", "{n} off") : t("All on")} onClick={() => open("notifications")} />
           <SheetLabel>{t("Work")}</SheetLabel>
