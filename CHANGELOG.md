@@ -14,6 +14,10 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Fixed (App)
+
+- The branch map's background now fades evenly from top to bottom. On Linux, it no longer turns lighter again about two thirds of the way down.
+
 ## [0.54.1] - 2026-12-31
 
 ### Changed (App)

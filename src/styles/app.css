@@ -2819,7 +2819,7 @@ body.resizing .term {
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  background: linear-gradient(180deg, var(--ground), var(--bg) 70%);
+  background: linear-gradient(180deg, var(--ground), var(--bg));
   /* Dragged around with the mouse: nothing gets selected on the way. */
   -webkit-user-select: none;
   user-select: none;
@@ -2829,7 +2829,8 @@ body.resizing .term {
 }
 /* WebKitGTK doesn't dither gradients: one this dark shows as some twenty flat bands. There the field is --ground over --bg
    through a mask of the same fade with noise in it, which blends each band into the next. Behind the canvas, not on it: a
-   mask on the scroller would fade the map too. */
+   mask on the scroller would fade the map too. The fade runs the full height: its faint end rounds to one level under
+   --bg, which shows as a seam if plain --bg follows it. */
 [data-gtk] .map-view {
   background: var(--bg);
 }
@@ -2838,7 +2839,7 @@ body.resizing .term {
   position: absolute;
   inset: 0;
   background: var(--ground);
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='128' height='100%25'%3E%3ClinearGradient id='g' x2='0' y2='1'%3E%3Cstop/%3E%3Cstop offset='1' stop-opacity='0'/%3E%3C/linearGradient%3E%3Cfilter id='n' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' stitchTiles='stitch'/%3E%3CfeComposite in='SourceGraphic' operator='arithmetic' k2='1' k3='.3' k4='-.15'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' fill='url(%23g)' filter='url(%23n)'/%3E%3C/svg%3E") 0 0 / 128px 70% repeat-x;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='128' height='100%25'%3E%3ClinearGradient id='g' x2='0' y2='1'%3E%3Cstop/%3E%3Cstop offset='1' stop-opacity='0'/%3E%3C/linearGradient%3E%3Cfilter id='n' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' stitchTiles='stitch'/%3E%3CfeComposite in='SourceGraphic' operator='arithmetic' k2='1' k3='.3' k4='-.15'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' fill='url(%23g)' filter='url(%23n)'/%3E%3C/svg%3E") 0 0 / 128px 100% repeat-x;
 }
 [data-gtk] .map-canvas {
   background: none;
