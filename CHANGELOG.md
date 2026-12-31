@@ -14,6 +14,10 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Fixed (App)
+
+- After a branch is rebased, changes that came from its base branch are no longer listed as the branch's own work.
+
 ## [0.54.2] - 2026-12-31
 
 ### Fixed (App)
