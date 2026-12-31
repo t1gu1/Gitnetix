@@ -7561,13 +7561,41 @@ button.picker-act {
 .term-done[data-ready]:hover:not(:disabled) {
   background: color-mix(in srgb, var(--add-fg) 22%, transparent);
 }
-/* The model picker in the box: a compact outlined control. */
-.term-tools .picker-act {
+/* The model picker in the box: a compact outlined control; Auto-rebase beside it, the same. */
+.term-tools :is(.picker-act, .map-toggle) {
   height: 30px;
   padding: 0 8px;
   border: 1px solid var(--line2);
   border-radius: var(--r);
   font-size: 12px;
+}
+/* Auto-rebase, a check toggle. In a narrow box and on phones it is a square like the other tools, its icon outlined in the text
+   colour while on, and the tools sit closer: Stop or Send stays on their line at the panel's default width. */
+.term-tools > .term-rebase {
+  gap: 6px;
+}
+.term-rebase > svg {
+  display: none;
+}
+@container term-input (max-width: 640px) {
+  .term-tools {
+    column-gap: 6px;
+  }
+  .term-tools > .term-rebase {
+    justify-content: center;
+    width: 30px;
+    padding: 0;
+  }
+  .term-rebase > svg {
+    display: block;
+  }
+  .term-rebase > span {
+    display: none;
+  }
+  .term-rebase[aria-pressed="true"] {
+    border-color: var(--fg);
+    background: var(--sel);
+  }
 }
 .term-input textarea {
   min-width: 0;
@@ -8103,8 +8131,11 @@ img.zoomable {
     display: none;
   }
   /* The desktop's layout at the 36px touch height: attach, dictate and the model at the left, Done and Send (icons only) at the right. */
-  .term-tools .picker-act {
+  .term-tools :is(.picker-act, .map-toggle) {
     height: 36px;
+  }
+  .term-rebase {
+    min-width: 36px;
   }
   .term-acts .btn {
     width: 36px;

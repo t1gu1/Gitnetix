@@ -132,6 +132,20 @@ pub const CHOICE_FORMAT: &str = "How to ask the user something. This rule comes 
 /// done; work to land keeps a clear name and waits for the user's merge.
 pub const SUBAGENT_WORKTREES: &str = "Other branches. You already work in your own worktree, on your branch. When part of the task needs a checkout of its own (a test or an experiment that must not touch your files, or a piece of work the user should review apart), start a subagent with isolation \"worktree\" for it rather than running git worktree add or switching your branch, unless the user asks for that: its worktree starts from your branch, and the app shows it under you with its work. Start the description of a subagent whose work is only a test or an experiment with \"Test:\". Your subagents are numbered in the order you start them, 1 for the first of the conversation. When one in its own worktree is done: if it was a test or an experiment, delete its worktree and its branch once you have what you need from it (git worktree remove --force <path>, then git branch -D <branch>), or, to show it to the user, rename its branch subagent-<number>-test/<short name>. If its changes are meant to land, rename its branch subagent-<number>/<short name of what it holds> with git branch -m and leave it unmerged: say in your reply that it waits for the user, who merges it from the app.";
 
+/// Sent with every agent run of a project whose agents keep their branches up to date (`Project::auto_rebase`), like
+/// [`CHOICE_FORMAT`]: `base` is what the red count on the branch's line on the map counts from. No count or date in it: the
+/// same words each run keep the prompt cache.
+pub fn auto_rebase(base: &str) -> String {
+    // A branch name can hold characters a shell reads (`#12-fix`, `a;b`).
+    let arg = if base.chars().all(|c| c.is_alphanumeric() || "/._-".contains(c)) { base.to_string() } else { format!("'{}'", base.replace('\'', r"'\''")) };
+    format!("Keep your branch up to date with {base}: the user turned this on for the project. From time to time (when you start, between two steps of a long task, and before you end your turn), run `git rev-list --count HEAD..{arg}`: it counts the commits {base} has that your branch lacks. When it is not 0 and the moment is good (no edit half done, no subagent or command of yours at work on these files), run `git rebase --autostash {arg}` and resolve every conflict yourself, keeping what both sides meant: `git add` each file, then `git -c core.editor=true rebase --continue`, until the rebase is done. Changes you had not committed can conflict when git puts them back: resolve those too, and leave the stash entry git keeps. After conflicts, check that the project still builds. Ask the user only when the two sides can't both stand, after `git rebase --abort`. Never push for this: when the branch was on origin already, say that it now needs a force push. When you rebased, say so in one line of your reply, with the files you resolved, and ask again any question of your previous reply that still waits for an answer. When there was nothing to do, don't mention it.")
+}
+
+/// What an agent whose branch is behind `base` reads as your message when you turn [`auto_rebase`] on.
+pub fn update_now(base: &str) -> String {
+    format!("When it is a good moment, rebase this branch onto {base} if it is behind, and resolve the conflicts.")
+}
+
 /// Appended to agent prompts so the images an agent shows (screenshots…) preview in the log, and the audio and video it
 /// makes play there; the log reads them from `dir` only.
 pub fn share_media(dir: &str) -> String {

@@ -114,6 +114,8 @@ pub struct Project {
     pub dialogs: DialogPrefs,
     /// The agent last picked for this project. Empty = the profile's agent routing.
     pub agent: Route,
+    /// Its agents keep their branches up to date by themselves (`templates::auto_rebase`), as ticked in the chat.
+    pub auto_rebase: bool,
     /// Paths from the checkout root (ignored files git leaves out) copied from the main checkout into each new worktree.
     pub worktree_files: Vec<String>,
     /// Paths linked, not copied: the worktree reads and writes the main checkout's.

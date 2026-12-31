@@ -2,7 +2,7 @@ import { type ClipboardEvent, type CSSProperties, type KeyboardEvent, type React
 import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { useAction, useAgentBlobs, useAgentDiff, useAgentFile, useAgentMedia, useAiCatalog, useConfig, useSkills } from "../api/hooks";
+import { useAction, useAgentBlobs, useAgentDiff, useAgentFile, useAgentMedia, useAiCatalog, useConfig, useProjectPrefs, useSkills } from "../api/hooks";
 import { base64, captureArtifact, clipboardFiles, copyAgentFile, copyImage, downloadAgentFile, downloadDataUrl, isLocal, localHead, localImage, onPathDrop, openArtifact, openExternal, revealPath, rpc } from "../api/transport";
 import type { AgentAsk, AgentLimit, AgentSession, AgentTask, Blobs, Hunk, LogLine, PromptCache, Skill, TaskOutput } from "../api/types";
 import { locale, num, t, tn, tx, useLang } from "../i18n";
@@ -2269,6 +2269,26 @@ export function RequestField({ value, onChange, files, onFiles, onSubmit, projec
         </div>
       )}
     </div>
+  );
+}
+
+/** Whether the agents of project `pid` keep their branches rebased by themselves: a checkbox in the prompt box, after the model
+ * (its icon alone in a narrow one). `session`: the agent of this chat, asked at once when it waits for you and its branch is behind. */
+export function AutoRebase({ pid, session }: { pid: string; session?: string }) {
+  const { autoRebase, setAutoRebase } = useProjectPrefs(pid);
+  return (
+    <button
+      type="button"
+      className="map-toggle term-rebase"
+      aria-label={t("Auto-rebase")}
+      aria-pressed={autoRebase}
+      data-tip={t("Auto-rebase: the agent checks now and then whether its branch is behind, rebases it when the moment is right and resolves the conflicts · kept for this project")}
+      onClick={() => setAutoRebase(!autoRebase, session)}
+    >
+      <Icon name="branch" size={14} />
+      <span className="map-box" aria-hidden><Icon name="check" size={10} stroke={2.4} /></span>
+      <span className="term-label">{t("Auto-rebase")}</span>
+    </button>
   );
 }
 

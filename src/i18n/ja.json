@@ -2398,6 +2398,8 @@
   "Attach files or images": "ファイルや画像を添付",
   "The agent is done: a good time to merge": "エージェントの作業が完了しました。マージに適したタイミングです",
   "Close this worktree session: continue on its branch or merge it": "このワークツリーのセッションを閉じます。ブランチで続行するか、マージします",
+  "Auto-rebase": "自動リベース",
+  "Auto-rebase: the agent checks now and then whether its branch is behind, rebases it when the moment is right and resolves the conflicts · kept for this project": "自動リベース：エージェントがブランチの遅れをときどき確認し、適切なタイミングでリベースして競合を解決します · このプロジェクトで保持",
   "Queue the message": "メッセージを後で送信",
   "Queue · sends when the agent finishes": "後で送信 · エージェントの作業が終わると送信されます",
   "Send · Shift+Enter for a new line": "送信 · Shift+Enter で改行",

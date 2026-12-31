@@ -8740,6 +8740,7 @@ impl Gitnetix {
         if !hooks::settle(cwd).await {
             notes.push(LogLine::new("dim", "  ⚠ The hooks were still running after 30 seconds: started without waiting for them"));
         }
+        let rebase_onto = self.rebase_target(&p, cwd, &branch).await;
         self.agents.start(StartArgs {
             project_id: project_id.into(),
             branch,
@@ -8750,7 +8751,50 @@ impl Gitnetix {
             ai: r,
             notes,
             study: None,
+            rebase_onto,
         })
+    }
+
+    /// What an agent in checkout `cwd`, started on `branch`, keeps its branch rebased onto: what the map's red count on it
+    /// counts from. None when project `p` doesn't ask for it (`auto_rebase`), and for a branch others share.
+    async fn rebase_target(&self, p: &Project, cwd: &Path, branch: &str) -> Option<String> {
+        if !p.auto_rebase {
+            return None;
+        }
+        // The one checked out there now, which the agent may have renamed. Mid-rebase there is none.
+        let branch = Git::new(cwd).current_branch().await.ok().flatten().unwrap_or_else(|| branch.into());
+        let git = self.git(p);
+        let default = git.default_branch().await.ok()?;
+        // HEAD: a ticket study's checkout.
+        if branch == "HEAD" || !work_branch(p, &default, &branch) {
+            return None;
+        }
+        Some(git.rev_of(&self.base_of(p, &branch, &default).await).await)
+    }
+
+    /// Has the next run of agent `s` follow its project's `auto_rebase`, and its branch's base, as they are now.
+    async fn follow_base(&self, s: &AgentSession) -> Option<String> {
+        let p = self.store.project(&s.project_id).ok()?;
+        let onto = self.rebase_target(&p, Path::new(&s.cwd), &s.branch).await;
+        self.agents.set_rebase_onto(&s.id, onto.clone());
+        onto
+    }
+
+    /// The project's `auto_rebase` was just set. An agent reads that rule when a run starts: with it on, the ones at work and
+    /// `asked`, the one whose chat it was set in, once it waits for you, are told now when their branch is behind.
+    pub async fn auto_rebase_set(&self, project_id: &str, asked: Option<&str>) {
+        let live = |s: &AgentSession| matches!(s.status, AgentStatus::Running | AgentStatus::Paused | AgentStatus::Waiting) && s.terminal.is_none();
+        for s in self.agents.list().into_iter().filter(|s| s.project_id == project_id && live(s)) {
+            let Some(onto) = self.follow_base(&s).await else { continue };
+            // One held by a usage limit would continue now, on a message.
+            let told = if s.status == AgentStatus::Waiting { asked == Some(s.id.as_str()) && s.limit.is_none() } else { true };
+            if !told || !Git::new(&s.cwd).count(&format!("HEAD..{onto}")).await.is_ok_and(|n| n > 0) {
+                continue;
+            }
+            if let Err(e) = self.agent_message(&s.id, &templates::update_now(&onto), &[]).await {
+                crate::log::error(format!("Could not ask the agent on {} to rebase it onto {onto}: {e}", s.branch));
+            }
+        }
     }
 
     /// The prompt section for the branch's ticket ("" without one), with log lines saying what
@@ -8854,6 +8898,7 @@ impl Gitnetix {
 
     pub async fn agent_message(&self, id: &str, text: &str, files: &[Attachment]) -> Result<()> {
         let s = self.agents.get(id)?;
+        self.follow_base(&s).await;
         let r = match s.ai {
             Some(r) => r,
             None => self.route("agent", None)?,
@@ -8864,8 +8909,10 @@ impl Gitnetix {
     }
 
     /// Run agent `id`'s last prompt again, after it failed.
-    pub fn agent_retry(&self, id: &str) -> Result<()> {
-        let r = match self.agents.get(id)?.ai {
+    pub async fn agent_retry(&self, id: &str) -> Result<()> {
+        let s = self.agents.get(id)?;
+        self.follow_base(&s).await;
+        let r = match s.ai {
             Some(r) => r,
             None => self.route("agent", None)?,
         };
@@ -8873,8 +8920,10 @@ impl Gitnetix {
     }
 
     /// Continue agent `id` after the usage limit it stopped at, without waiting for the reset.
-    pub fn agent_continue(&self, id: &str) -> Result<()> {
-        let r = match self.agents.get(id)?.ai {
+    pub async fn agent_continue(&self, id: &str) -> Result<()> {
+        let s = self.agents.get(id)?;
+        self.follow_base(&s).await;
+        let r = match s.ai {
             Some(r) => r,
             None => self.route("agent", None)?,
         };
@@ -9812,7 +9861,7 @@ impl Gitnetix {
             );
             let notes = checkouts.iter().map(|(c, name)| LogLine::new("dim", format!("  ↳ Checked out {name} in {}", c.path))).collect();
             let study = TicketStudy { template: t.id.clone(), checkouts: checkouts.iter().map(|(c, _)| c.clone()).collect(), ..to };
-            self.agents.start(StartArgs { project_id: project_id.into(), branch: "HEAD".into(), cwd: cwd.clone(), worktree: true, request: request.trim().into(), prompt, ai: r, notes, study: Some(study) })
+            self.agents.start(StartArgs { project_id: project_id.into(), branch: "HEAD".into(), cwd: cwd.clone(), worktree: true, request: request.trim().into(), prompt, ai: r, notes, study: Some(study), rebase_onto: None })
         }
         .await;
         if started.is_err() {

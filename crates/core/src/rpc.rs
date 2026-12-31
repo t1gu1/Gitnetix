@@ -48,7 +48,7 @@ pub const METHODS: &[(&str, &str, &str)] = &[
     ("projects.setLinked", "Link a project to other projects, both ways, and unlink it from the rest: an agent started in one knows where the others are and reads them when its work needs it", "projectId, linked: string[]"),
     ("projects.setDescription", "What a project holds, in one line: the agents of the projects linked to it read it to know when its code matters", "projectId, description"),
     ("projects.describe", "AI-written line saying what a project holds, from its top-level files, README and manifests (not saved)", "projectId"),
-    ("projects.setPrefs", "Remembered merge, commit and dialog options for a project, and what AI writes its texts with", "projectId, genLang?: {commit?, pr?, ticket?, release?} (as projects.setGenLang), genTemplate?: {commit?, pr?} (the id of the template used in this project; empty = the default one), merge?: {squash?, squashMessage?: branch|ai, rebase?, deleteBranch?, push?, resolveConflicts?}, commit?: {autoPush?}, dialogs?: {finish?: continue|merge, finishSwitch?, newWorktree?, newAgent?, shipPush?, shipChangelog?, deleteOrigin?, cleanupOrigin?, prMedia? (pictures and HTML in pull requests and tickets)}, worktreeFiles?: string[] (paths copied from the main checkout into new worktrees), worktreeLinks?: string[] (paths linked instead), branchTypes?: {list?: [{id, pinned?}] (the new branch dialogs' types in order, the first 12 shown; release = the new release dialog, always kept), oneRow? (6 shown), tagV?: bool|null (release tags start with v; null follows the project's existing tags)}, prRepo?: {origin, to}|null (a GitHub fork's pull requests go to `to`, owner/repo, while origin is `origin`), agent?: {provider?, model?, effort?, permission?, ultracode?} (the agent last picked here; empty = the profile's agent routing), hooks?: {[moment]: {commands: string[], keepGoing?, off?}} (terminal commands run at each moment: branchCreated, branchSwitched, branchMerged, branchDeleted, worktreeCreated, worktreeRemoved, releaseCreated, releasePublished; replaces them all)"),
+    ("projects.setPrefs", "Remembered merge, commit and dialog options for a project, and what AI writes its texts with", "projectId, genLang?: {commit?, pr?, ticket?, release?} (as projects.setGenLang), genTemplate?: {commit?, pr?} (the id of the template used in this project; empty = the default one), merge?: {squash?, squashMessage?: branch|ai, rebase?, deleteBranch?, push?, resolveConflicts?}, commit?: {autoPush?}, dialogs?: {finish?: continue|merge, finishSwitch?, newWorktree?, newAgent?, shipPush?, shipChangelog?, deleteOrigin?, cleanupOrigin?, prMedia? (pictures and HTML in pull requests and tickets)}, worktreeFiles?: string[] (paths copied from the main checkout into new worktrees), worktreeLinks?: string[] (paths linked instead), branchTypes?: {list?: [{id, pinned?}] (the new branch dialogs' types in order, the first 12 shown; release = the new release dialog, always kept), oneRow? (6 shown), tagV?: bool|null (release tags start with v; null follows the project's existing tags)}, prRepo?: {origin, to}|null (a GitHub fork's pull requests go to `to`, owner/repo, while origin is `origin`), agent?: {provider?, model?, effort?, permission?, ultracode?} (the agent last picked here; empty = the profile's agent routing), autoRebase?: bool (its agents rebase their branch onto its base by themselves when it falls behind, resolving the conflicts; turned on, the ones at work and `agentId`, the one it was turned on from, are asked now), agentId?, hooks?: {[moment]: {commands: string[], keepGoing?, off?}} (terminal commands run at each moment: branchCreated, branchSwitched, branchMerged, branchDeleted, worktreeCreated, worktreeRemoved, releaseCreated, releasePublished; replaces them all)"),
     ("hooks.runs", "Each hook's last run in a project since the app started, by moment: {at, branch, ok, steps: [{command, output, code}]}", "projectId"),
     ("workspace.overview", "Releases, their branches and repo state; `quick` skips history checks when nothing is cached", "projectId, quick?"),
     ("workspace.files", "Changed files of a branch, or of one commit when `commit` is given", "projectId, branch, mode: branch|wip|project, commit?"),
@@ -866,11 +866,17 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
                 if let Some(a) = p.get("agent") {
                     pr.agent = serde_json::from_value(a.clone())?;
                 }
+                if let Some(on) = p.get("autoRebase") {
+                    pr.auto_rebase = serde_json::from_value(on.clone())?;
+                }
                 if let Some(h) = p.get("hooks") {
                     pr.hooks = serde_json::from_value(h.clone())?;
                 }
                 Ok(())
             })?;
+            if p.get("autoRebase").is_some() {
+                k.auto_rebase_set(&s(&p, "projectId")?, os(&p, "agentId").as_deref()).await;
+            }
             ok()
         }
         "worktrees.setFiles" => {
@@ -1170,11 +1176,11 @@ async fn dispatch(k: &Gitnetix, method: &str, p: Value) -> Result<Value> {
             ok()
         }
         "agents.retry" => {
-            k.agent_retry(&s(&p, "id")?)?;
+            k.agent_retry(&s(&p, "id")?).await?;
             ok()
         }
         "agents.continue" => {
-            k.agent_continue(&s(&p, "id")?)?;
+            k.agent_continue(&s(&p, "id")?).await?;
             ok()
         }
         "agents.diff" => to(k.agent_diff(&s(&p, "id")?, &s(&p, "from")?, &s(&p, "to")?, &s(&p, "path")?, b(&p, "full")).await?),

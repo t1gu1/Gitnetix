@@ -107,6 +107,10 @@ pub struct AgentSession {
     /// it is open (`attach_terminal`). `resume_id` picks it up in that CLI.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terminal: Option<String>,
+    /// What it keeps its branch rebased onto by itself (`Project::auto_rebase`): each of its runs starts with that rule.
+    /// None with the option off, and on a branch others share.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rebase_onto: Option<String>,
 }
 
 /// What the API keeps of a conversation in its prompt cache: a message sent before `at` + `ttl` reads `tokens` back
@@ -514,6 +518,18 @@ async fn turn_files(cwd: &Path, from: &str) -> Option<LogLine> {
     Some(LogLine::new("files", json!({ "from": from, "to": to, "files": &files[..files.len() - more], "more": more }).to_string()))
 }
 
+/// Where a turn's changes count from: its snapshot `from`, or, when its branch moved up on `onto` during the turn, that
+/// snapshot as it would be there: what came from `onto` past commit `fork`, where the branch left it, is not the turn's work.
+/// A conflict on the way shows as what the turn made of it. `from` when git can't tell (2.45 or later can).
+// shortcut: a branch merged into `onto` during its own turn shows only what came after the merge; read HEAD's reflog if that bites.
+async fn turn_start(cwd: &Path, from: String, onto: &str, fork: &str) -> String {
+    let git = Git::new(cwd);
+    let Some(now) = git.merge_base("HEAD", onto).await.ok().filter(|n| n != fork) else { return from };
+    // On conflicts it fails, the tree with their markers printed all the same.
+    let out = git.try_run(&["merge-tree", "--write-tree", "--no-messages", &format!("--merge-base={fork}"), &now, &from]).await;
+    out.ok().and_then(|(_, out, _)| out.lines().next().map(String::from)).unwrap_or(from)
+}
+
 /// The sessions saved in `file`; none when it is missing or unreadable.
 fn saved(file: &std::path::Path) -> Vec<AgentSession> {
     std::fs::read_to_string(file).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
@@ -596,6 +612,7 @@ pub struct StartArgs {
     /// Shown under the request line, e.g. what was added to the context.
     pub notes: Vec<LogLine>,
     pub study: Option<TicketStudy>,
+    pub rebase_onto: Option<String>,
 }
 
 impl AgentManager {
@@ -867,6 +884,7 @@ impl AgentManager {
 sign_ins: Vec::new(),
             cache: None,
             terminal: None,
+            rebase_onto: args.rebase_onto,
         };
         self.inner.lock().unwrap().sessions.insert(id.clone(), session.clone());
         self.spawn_or_fail(&id, &args.cwd, &args.ai, &args.prompt, None)?;
@@ -908,6 +926,25 @@ sign_ins: Vec::new(),
         }
         self.persist();
         self.get(id)
+    }
+
+    /// What session `id` keeps its branch rebased onto from its next run on (`AgentSession::rebase_onto`).
+    pub fn set_rebase_onto(&self, id: &str, onto: Option<String>) {
+        let _turn = self.turn.lock().unwrap();
+        {
+            let mut g = self.inner.lock().unwrap();
+            let Some(s) = g.sessions.get_mut(id).filter(|s| s.rebase_onto != onto) else { return };
+            // Off, or onto another branch now: the update still queued goes.
+            if let Some(old) = std::mem::replace(&mut s.rebase_onto, onto) {
+                let said = crate::templates::update_now(&old);
+                s.queued.retain(|q| *q != said);
+            }
+            // The rule is in the system prompt: the next message writes the conversation to the cache again, however soon it goes.
+            if let Some(c) = &mut s.cache {
+                c.at = 0;
+            }
+        }
+        self.asks_changed(id);
     }
 
     /// Send a follow-up message. A CLI that `resumes` goes on in the same conversation;
@@ -1313,7 +1350,9 @@ sign_ins: Vec::new(),
         // How to ask, on every run so a follow-up, a compacted conversation or a fresh CLI run keeps it: Claude Code takes it
         // as system prompt, above templates, skills and CLAUDE.md; the other CLIs have no such flag and get it after the prompt.
         let said = prompt;
-        let with_format = format!("{prompt}\n\n{}", crate::templates::CHOICE_FORMAT);
+        let onto = self.inner.lock().unwrap().sessions.get(id).and_then(|s| s.rebase_onto.clone());
+        let keep = onto.as_deref().map(|b| format!("\n\n{}", crate::templates::auto_rebase(b))).unwrap_or_default();
+        let with_format = format!("{prompt}\n\n{}{keep}", crate::templates::CHOICE_FORMAT);
         let prompt = if structured { said } else { with_format.as_str() };
         let copilot = r.provider == "copilot";
         let acp = copilot_acp(r);
@@ -1328,7 +1367,7 @@ sign_ins: Vec::new(),
         match r.provider.as_str() {
             "claude" => {
                 cmd.args(["-p", "--output-format", "stream-json", "--verbose"]);
-                cmd.arg("--append-system-prompt").arg(format!("{}\n\n{}", crate::templates::CHOICE_FORMAT, crate::templates::SUBAGENT_WORKTREES));
+                cmd.arg("--append-system-prompt").arg(format!("{}\n\n{}{keep}", crate::templates::CHOICE_FORMAT, crate::templates::SUBAGENT_WORKTREES));
                 // It stays in the checkout it was started in, the one the app diffs, shows and merges: another branch is a
                 // subagent's own worktree, which the app shows under it.
                 cmd.args(["--disallowedTools", "EnterWorktree,ExitWorktree"]);
@@ -1473,6 +1512,10 @@ sign_ins: Vec::new(),
             // Before the prompt goes in, so the agent has changed nothing yet. The CLI is starting meanwhile (seconds for
             // Claude Code), so this rarely delays it; one given its prompt as an argument takes that long to edit anything.
             let base = snapshot(&cwd).await;
+            let fork = match &onto {
+                Some(o) => Git::new(&cwd).merge_base("HEAD", o).await.ok(),
+                None => None,
+            };
             if let Some(mut w) = stdin {
                 let input = match (open, &answers) {
                     (Some(open), _) => open,
@@ -1560,6 +1603,10 @@ sign_ins: Vec::new(),
             let outcome = out_task.await.ok().flatten();
             let _ = err_task.await;
             // The process is gone and all it printed is in: what the turn changed, its last edits included.
+            let base = match (base, &onto, &fork) {
+                (Some(b), Some(o), Some(f)) => Some(turn_start(&cwd, b, o, f).await),
+                (b, ..) => b,
+            };
             let files = match &base {
                 Some(b) => turn_files(&cwd, b).await,
                 None => None,
@@ -2733,6 +2780,7 @@ impl AgentManager {
                 sign_ins: Vec::new(),
                 cache: None,
                 terminal: Some(t.cli.clone()),
+                rebase_onto: None,
             });
             if resume.is_some() {
                 s.resume_id = resume;
@@ -2910,7 +2958,7 @@ mod tests {
         let s = AgentSession {
             id: "a".into(), project_id: "p".into(), branch: "b".into(), cwd: ".".into(), worktree: false,
             status: AgentStatus::Waiting, request: "r".into(), agent_label: String::new(), lines: vec![],
-started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cli("claude")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None, terminal: None,
+started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cli("claude")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None, terminal: None, rebase_onto: None,
         };
         m.inner.lock().unwrap().sessions.insert("a".into(), s);
 
@@ -2934,7 +2982,7 @@ started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cl
         let s = |id: &str, status, rid: Option<&str>, provider| AgentSession {
             id: id.into(), project_id: "p".into(), branch: "b".into(), cwd: "/gone".into(), worktree: false,
             status, request: "r".into(), agent_label: String::new(), lines: vec![],
-started_at: now(), updated_at: now(), resume_id: rid.map(Into::into), ai: Some(cli(provider)), queued: vec!["q".into()], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None, terminal: None,
+started_at: now(), updated_at: now(), resume_id: rid.map(Into::into), ai: Some(cli(provider)), queued: vec!["q".into()], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None, terminal: None, rebase_onto: None,
         };
         let saved = vec![
             s("run", AgentStatus::Running, Some("rid"), "claude"),
@@ -2966,7 +3014,7 @@ started_at: now(), updated_at: now(), resume_id: rid.map(Into::into), ai: Some(c
         let s = |id: &str, pid| AgentSession {
             id: id.into(), project_id: "p".into(), branch: "b".into(), cwd: cwd.clone(), worktree: false,
             status: AgentStatus::Running, request: "r".into(), agent_label: String::new(), lines: vec![],
-started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cli("claude")), queued: vec!["q".into()], pid: Some(pid), last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None, terminal: None,
+started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cli("claude")), queued: vec!["q".into()], pid: Some(pid), last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None, terminal: None, rebase_onto: None,
         };
         let saved = vec![s("live", std::process::id()), s("killed", u32::MAX)];
         std::fs::write(dir.path().join("agents.json"), serde_json::to_string(&saved).unwrap()).unwrap();
@@ -2987,7 +3035,7 @@ started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cl
         let s = AgentSession {
             id: "a".into(), project_id: "p".into(), branch: "b".into(), cwd: ".".into(), worktree: false,
             status: AgentStatus::Running, request: "r".into(), agent_label: String::new(), lines: vec![],
-started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(r.clone()), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None, terminal: None,
+started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(r.clone()), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None, terminal: None, rebase_onto: None,
         };
         m.inner.lock().unwrap().sessions.insert("a".into(), s);
         let running = || m.inner.lock().unwrap().sessions.get_mut("a").unwrap().status = AgentStatus::Running;
@@ -3024,7 +3072,7 @@ started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(r.
         let s = AgentSession {
             id: "a".into(), project_id: "p".into(), branch: "b".into(), cwd: ".".into(), worktree: false,
             status: AgentStatus::Running, request: "r".into(), agent_label: String::new(), lines: vec![],
-started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cli("claude")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None, terminal: None,
+started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cli("claude")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None, terminal: None, rebase_onto: None,
         };
         // No such CLI for "q": a follow-up started by mistake fails instead of running anything.
         let q = AgentSession { id: "q".into(), ai: Some(cli("none")), queued: vec!["later".into()], ..s.clone() };
@@ -3047,7 +3095,7 @@ started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cl
         let s = AgentSession {
             id: id.into(), project_id: "p".into(), branch: "b".into(), cwd: ".".into(), worktree: false,
             status: AgentStatus::Running, request: "r".into(), agent_label: String::new(), lines: vec![],
-started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cli("claude")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None, terminal: None,
+started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cli("claude")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None, terminal: None, rebase_onto: None,
         };
         m.inner.lock().unwrap().sessions.insert(id.into(), s);
     }
@@ -3388,7 +3436,7 @@ started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cl
         let s = |id: &str, status| AgentSession {
             id: id.into(), project_id: "p".into(), branch: "b".into(), cwd: "/gone".into(), worktree: false,
             status, request: "r".into(), agent_label: String::new(), lines: vec![],
-started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cli("claude")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![task("w", "workflow", "Review")], study: None, sign_ins: vec![], cache: None, terminal: None,
+started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cli("claude")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![task("w", "workflow", "Review")], study: None, sign_ins: vec![], cache: None, terminal: None, rebase_onto: None,
         };
         std::fs::write(dir.path().join("agents.json"), serde_json::to_string(&[s("run", AgentStatus::Running), s("done", AgentStatus::Waiting)]).unwrap()).unwrap();
         let m = AgentManager::new(broadcast::channel(8).0, dir.path());
@@ -3405,7 +3453,7 @@ started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cl
         let s = AgentSession {
             id: "a".into(), project_id: "p".into(), branch: "b".into(), cwd: ".".into(), worktree: false,
             status: AgentStatus::Running, request: "r".into(), agent_label: String::new(), lines: vec![],
-started_at: now(), updated_at: now(), resume_id: None, ai: Some(cli("claude")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None, terminal: None,
+started_at: now(), updated_at: now(), resume_id: None, ai: Some(cli("claude")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None, terminal: None, rebase_onto: None,
         };
         m.inner.lock().unwrap().sessions.insert("a".into(), s);
         let saved = || std::fs::read_to_string(dir.path().join("agents.json")).unwrap_or_default();
@@ -3579,7 +3627,7 @@ started_at: now(), updated_at: now(), resume_id: None, ai: Some(cli("claude")), 
         let s = |id: &str| AgentSession {
             id: id.into(), project_id: "p".into(), branch: "b".into(), cwd: ".".into(), worktree: false,
             status: AgentStatus::Waiting, request: "r".into(), agent_label: String::new(), lines: vec![],
-started_at: now(), updated_at: "2000-01-01T00:00:00+00:00".into(), resume_id: None, ai: None, queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None, terminal: None,
+started_at: now(), updated_at: "2000-01-01T00:00:00+00:00".into(), resume_id: None, ai: None, queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None, terminal: None, rebase_onto: None,
         };
         std::fs::write(dir.path().join("agents.json"), serde_json::to_string(&[s("shared")]).unwrap()).unwrap();
         // The installed app and a dev build, both opened before either started a session.
@@ -3683,6 +3731,39 @@ started_at: now(), updated_at: "2000-01-01T00:00:00+00:00".into(), resume_id: No
         assert_eq!((blobs.old, blobs.new.as_deref()), (None, Some("eAo=")));
     }
 
+    #[tokio::test]
+    async fn a_turn_that_rebased_its_branch_lists_its_own_changes_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path();
+        let git = |args: &[&str]| std::process::Command::new("git").args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.editor=true"]).args(args).current_dir(repo).output().unwrap().status.success();
+        let commit = |files: &[(&str, &str)]| {
+            for (path, body) in files {
+                std::fs::write(repo.join(path), body).unwrap();
+            }
+            assert!(git(&["add", "."]) && git(&["commit", "-qm", "c"]));
+        };
+        assert!(git(&["init", "-q", "-b", "main"]));
+        commit(&[("both.txt", "one\ntwo\nthree\n")]);
+        assert!(git(&["switch", "-qc", "feat"]));
+        commit(&[("both.txt", "one\nours\nthree\n")]);
+        assert!(git(&["switch", "-q", "main"]));
+        commit(&[("both.txt", "one\ntheirs\nthree\n"), ("news.txt", "from main\n")]);
+        assert!(git(&["switch", "-q", "feat"]));
+
+        let from = snapshot(repo).await.unwrap();
+        let fork = Git::new(repo).merge_base("HEAD", "main").await.unwrap();
+        std::fs::write(repo.join("mine.txt"), "x\n").unwrap();
+        assert_eq!(turn_start(repo, from.clone(), "main", &fork).await, from, "still where it was");
+        assert!(!git(&["rebase", "--autostash", "main"]), "stops on both.txt");
+        std::fs::write(repo.join("both.txt"), "one\nours, theirs\nthree\n").unwrap();
+        assert!(git(&["add", "both.txt"]) && git(&["rebase", "--continue"]));
+
+        // Not news.txt, which came from main. The conflict it resolved is its work.
+        let start = turn_start(repo, from, "main", &fork).await;
+        let v: Value = serde_json::from_str(&turn_files(repo, &start).await.unwrap().text).unwrap();
+        assert_eq!(v["files"].as_array().unwrap().iter().map(|f| &f[0]).collect::<Vec<_>>(), ["both.txt", "mine.txt"]);
+    }
+
     #[test]
     fn a_queued_message_comes_off_only_while_still_queued() {
         let dir = tempfile::tempdir().unwrap();
@@ -3690,7 +3771,7 @@ started_at: now(), updated_at: "2000-01-01T00:00:00+00:00".into(), resume_id: No
         let s = AgentSession {
             id: "a".into(), project_id: "p".into(), branch: "b".into(), cwd: ".".into(), worktree: false,
             status: AgentStatus::Running, request: "r".into(), agent_label: String::new(), lines: vec![],
-started_at: now(), updated_at: now(), resume_id: None, ai: Some(cli("claude")), queued: vec!["one".into(), "two".into()], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None, terminal: None,
+started_at: now(), updated_at: now(), resume_id: None, ai: Some(cli("claude")), queued: vec!["one".into(), "two".into()], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None, terminal: None, rebase_onto: None,
         };
         m.inner.lock().unwrap().sessions.insert("a".into(), s);
         // Another Gitnetix runs it (no run here): its queue is that one's to change.
@@ -3710,7 +3791,7 @@ started_at: now(), updated_at: now(), resume_id: None, ai: Some(cli("claude")), 
         let s = AgentSession {
             id: "a".into(), project_id: "p".into(), branch: "b".into(), cwd: ".".into(), worktree: false,
             status: AgentStatus::Running, request: "r".into(), agent_label: String::new(), lines: vec![],
-started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cli("none")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None, terminal: None,
+started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cli("none")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None, terminal: None, rebase_onto: None,
         };
         m.inner.lock().unwrap().sessions.insert("a".into(), s);
         m.inner.lock().unwrap().kills.insert("a".into(), (3, oneshot::channel().0));
@@ -3736,7 +3817,7 @@ started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cl
         let s = AgentSession {
             id: "a".into(), project_id: "p".into(), branch: "b".into(), cwd: ".".into(), worktree: false,
             status: AgentStatus::Running, request: "r".into(), agent_label: String::new(), lines: vec![],
-started_at: now(), updated_at: now(), resume_id: None, ai: Some(cli("claude")), queued: vec!["now".into()], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None, terminal: None,
+started_at: now(), updated_at: now(), resume_id: None, ai: Some(cli("claude")), queued: vec!["now".into()], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None, terminal: None, rebase_onto: None,
         };
         m.inner.lock().unwrap().sessions.insert("a".into(), s);
         let (kill, mut killed) = oneshot::channel();
@@ -3778,7 +3859,7 @@ started_at: now(), updated_at: now(), resume_id: None, ai: Some(cli("claude")), 
         let s = AgentSession {
             id: "a".into(), project_id: "p".into(), branch: "b".into(), cwd: ".".into(), worktree: false,
             status: AgentStatus::Running, request: "r".into(), agent_label: String::new(), lines: vec![],
-started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cli("claude")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None, terminal: None,
+started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cli("claude")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None, terminal: None, rebase_onto: None,
         };
         m.inner.lock().unwrap().sessions.insert("a".into(), s);
         m.inner.lock().unwrap().kills.insert("a".into(), (7, oneshot::channel().0));
@@ -4013,7 +4094,7 @@ started_at: now(), updated_at: now(), resume_id: Some("rid".into()), ai: Some(cl
         let s = AgentSession {
             id: "a".into(), project_id: "p".into(), branch: "b".into(), cwd: ".".into(), worktree: false,
             status: AgentStatus::Failed, request: "r".into(), agent_label: String::new(), lines: vec![],
-started_at: now(), updated_at: now(), resume_id: None, ai: Some(cli("none")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None, terminal: None,
+started_at: now(), updated_at: now(), resume_id: None, ai: Some(cli("none")), queued: vec![], pid: None, last_prompt: None, limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None, terminal: None, rebase_onto: None,
         };
         m.inner.lock().unwrap().sessions.insert("a".into(), s);
         // A session from before saved prompts: nothing to ask again.
@@ -4046,7 +4127,7 @@ started_at: now(), updated_at: now(), resume_id: None, ai: Some(cli("none")), qu
             id: id.into(), project_id: "p".into(), branch: "b".into(), cwd: ".".into(), worktree: false,
             status: AgentStatus::Running, request: "the task".into(), agent_label: String::new(), lines: vec![],
             started_at: now(), updated_at: now(), resume_id: None, ai: Some(r.clone()), queued: vec![], pid: None,
-last_prompt: Some("the full task".into()), limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None, terminal: None,
+last_prompt: Some("the full task".into()), limit: None, asks: vec![], tasks: vec![], study: None, sign_ins: vec![], cache: None, terminal: None, rebase_onto: None,
         }
     }
 

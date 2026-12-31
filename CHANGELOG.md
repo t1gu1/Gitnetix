@@ -20,6 +20,10 @@ the in-app update prompt.
 
 - The branch map's background now fades evenly from top to bottom. On Linux, it no longer turns lighter again about two thirds of the way down.
 
+### Added (App)
+
+- "Auto-rebase", next to the model under an agent's message box, has your agents keep their branches up to date. Each agent checks now and then whether its branch is behind, rebases it when the moment is right and resolves the conflicts. Tick it any time, even while the agent works. It is kept for the project and counts for all its agents. They don't force push: the agent tells you when the branch needs it. In a narrow panel it shows as a branch icon.
+
 ## [0.54.1] - 2026-12-31
 
 ### Changed (App)

@@ -2543,6 +2543,8 @@
   "Attach files or images": "Dateien oder Bilder anhängen",
   "The agent is done: a good time to merge": "Der Agent ist fertig: ein guter Zeitpunkt zum Mergen",
   "Close this worktree session: continue on its branch or merge it": "Diese Worktree-Sitzung schließen: auf ihrem Branch weiterarbeiten oder ihn mergen",
+  "Auto-rebase": "Auto-Rebase",
+  "Auto-rebase: the agent checks now and then whether its branch is behind, rebases it when the moment is right and resolves the conflicts · kept for this project": "Auto-Rebase: Der Agent prüft ab und zu, ob sein Branch hinterher ist, führt im passenden Moment einen Rebase durch und löst die Konflikte · für dieses Projekt gespeichert",
   "Queue the message": "Nachricht einreihen",
   "Queue · sends when the agent finishes": "Einreihen · wird gesendet, wenn der Agent fertig ist",
   "Send · Shift+Enter for a new line": "Senden · Umschalt+Eingabe für eine neue Zeile",

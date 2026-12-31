@@ -2398,6 +2398,8 @@
   "Attach files or images": "附加文件或图片",
   "The agent is done: a good time to merge": "智能体已完成：正是合并的好时机",
   "Close this worktree session: continue on its branch or merge it": "关闭此工作树会话：在其分支上继续，或将其合并",
+  "Auto-rebase": "自动变基",
+  "Auto-rebase: the agent checks now and then whether its branch is behind, rebases it when the moment is right and resolves the conflicts · kept for this project": "自动变基：智能体会不时检查其分支是否落后，在合适的时机变基并解决冲突 · 为此项目保留",
   "Queue the message": "将消息加入队列",
   "Queue · sends when the agent finishes": "排队 · 智能体完成时发送",
   "Send · Shift+Enter for a new line": "发送 · 按 Shift+Enter 换行",

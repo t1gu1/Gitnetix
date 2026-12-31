@@ -275,7 +275,7 @@ const DIALOG_DEFAULTS: DialogPrefs = { finish: "merge", finishSwitch: true, newW
 
 const TYPES_DEFAULTS: BranchTypes = { list: DEFAULT_TYPES.map((id) => ({ id, pinned: false })), oneRow: false, tagV: null };
 
-type PrefsPatch = { genLang?: GenLangs; genTemplate?: Record<string, string>; merge?: Partial<MergePrefs>; commit?: Partial<CommitPrefs>; dialogs?: Partial<DialogPrefs>; worktreeFiles?: string[]; worktreeLinks?: string[]; branchTypes?: Partial<BranchTypes>; agent?: Route; hooks?: Record<string, Hook> };
+type PrefsPatch = { genLang?: GenLangs; genTemplate?: Record<string, string>; merge?: Partial<MergePrefs>; commit?: Partial<CommitPrefs>; dialogs?: Partial<DialogPrefs>; worktreeFiles?: string[]; worktreeLinks?: string[]; branchTypes?: Partial<BranchTypes>; agent?: Route; autoRebase?: boolean; agentId?: string; hooks?: Record<string, Hook> };
 
 /** A project's remembered merge, commit and dialog options, agent, worktree files and links, and what AI writes its texts with.
  *  Changes show at once, then save. */
@@ -293,7 +293,7 @@ export function useProjectPrefs(projectId?: string) {
           ...c,
           projects: c.projects.map((p) =>
             p.id === projectId
-              ? { ...p, genLang: { ...p.genLang, ...patch.genLang }, genTemplate: { ...p.genTemplate, ...patch.genTemplate }, merge: { ...MERGE_DEFAULTS, ...p.merge, ...patch.merge }, commit: { ...COMMIT_DEFAULTS, ...p.commit, ...patch.commit }, dialogs: { ...DIALOG_DEFAULTS, ...p.dialogs, ...patch.dialogs }, worktreeFiles: patch.worktreeFiles ?? p.worktreeFiles, worktreeLinks: patch.worktreeLinks ?? p.worktreeLinks, branchTypes: { ...TYPES_DEFAULTS, ...p.branchTypes, ...patch.branchTypes }, agent: patch.agent ?? p.agent, hooks: patch.hooks ?? p.hooks }
+              ? { ...p, genLang: { ...p.genLang, ...patch.genLang }, genTemplate: { ...p.genTemplate, ...patch.genTemplate }, merge: { ...MERGE_DEFAULTS, ...p.merge, ...patch.merge }, commit: { ...COMMIT_DEFAULTS, ...p.commit, ...patch.commit }, dialogs: { ...DIALOG_DEFAULTS, ...p.dialogs, ...patch.dialogs }, worktreeFiles: patch.worktreeFiles ?? p.worktreeFiles, worktreeLinks: patch.worktreeLinks ?? p.worktreeLinks, branchTypes: { ...TYPES_DEFAULTS, ...p.branchTypes, ...patch.branchTypes }, agent: patch.agent ?? p.agent, autoRebase: patch.autoRebase ?? p.autoRebase, hooks: patch.hooks ?? p.hooks }
               : p,
           ),
         },
@@ -313,6 +313,7 @@ export function useProjectPrefs(projectId?: string) {
     worktreeLinks: project?.worktreeLinks ?? [],
     branchTypes: { ...TYPES_DEFAULTS, ...project?.branchTypes },
     agent: project?.agent ?? {},
+    autoRebase: !!project?.autoRebase,
     hooks: project?.hooks ?? {},
     setGenLang: (genLang: GenLangs, done?: () => void) => save.mutate({ genLang }, { onSuccess: done }),
     setGenTemplate: (genTemplate: Record<string, string>) => save.mutate({ genTemplate }),
@@ -323,6 +324,8 @@ export function useProjectPrefs(projectId?: string) {
     setWorktreeLinks: (worktreeLinks: string[]) => save.mutate({ worktreeLinks }),
     setBranchTypes: (branchTypes: Partial<BranchTypes>) => save.mutate({ branchTypes }),
     setAgent: (agent: Route) => save.mutate({ agent }),
+    /** `agentId`: the agent whose chat it is ticked in, asked at once when it waits for you. */
+    setAutoRebase: (autoRebase: boolean, agentId?: string) => save.mutate({ autoRebase, agentId }),
     setHooks: (hooks: Record<string, Hook>) => save.mutate({ hooks }),
   };
 }

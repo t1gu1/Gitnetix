@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import { useAction, useAgents, useFiles, useOverview, usePendingBranches, useProjectPrefs, useProjects, useWorktrees } from "../api/hooks";
 import { rpc } from "../api/transport";
 import type { AgentSession, RebaseResult, WorktreeView } from "../api/types";
-import { AgentInput, AgentLog, RequestField, SubagentView, uploads, type Choice, type Upload } from "../components/AgentLog";
+import { AgentInput, AgentLog, AutoRebase, RequestField, SubagentView, uploads, type Choice, type Upload } from "../components/AgentLog";
 import { claudeWorktree, limitLabel, shownStatus, STATUS_SHOWN, subagents, subName, subState, tasksLabel, terminalHint, worktreeTask, yourTurn, type ShownStatus } from "../lib/agentLog";
 import { draftOf, useDraft } from "../lib/drafts";
 import { AgentPicker, MenuChoice, useAgentPick } from "../components/AgentPicker";
@@ -583,7 +583,13 @@ function Detail({ r, menu, onMenuClose, onSelect }: { r: Row; menu?: { x: number
               log={a?.lines}
               disabled={(!a && !r.wt) || term}
               pending={msg.isPending || start.isPending || reserved.pending}
-              picker={a?.ai ? <AgentPicker value={a.ai} onChange={(p) => configure.mutate({ id: a.id, ...p })} pid={r.projectId} compact /> : !a && r.wt && <AgentPicker value={pick} onChange={setPick} pid={r.projectId} compact perProject />}
+              picker={
+                <>
+                  {a?.ai ? <AgentPicker value={a.ai} onChange={(p) => configure.mutate({ id: a.id, ...p })} pid={r.projectId} compact /> : !a && r.wt && <AgentPicker value={pick} onChange={setPick} pid={r.projectId} compact perProject />}
+                  {/* A ticket study has no branch of its own. */}
+                  {(a || r.wt) && !study && !term && <AutoRebase pid={r.projectId} session={a?.id} />}
+                </>
+              }
               placeholder={term ? terminalHint(a!) : a?.status === "running" && yourTurn(a.lines) ? t("Reply to the agent… it answers now, its background work goes on") : busy ? t("Agent is working… a message now waits for it to finish") : a?.limit ? t("Stopped at a usage limit… a message continues the agent now") : study ? t("Message the agent on ticket study…") : a ? t("Message the agent on {branch}…", { branch: nameOf(r) }) : t("Start a session: describe what the agent should do…")}
             />
           </>
