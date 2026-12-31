@@ -2864,10 +2864,14 @@ body.resizing .term {
   height: 100%;
   pointer-events: none;
   font: 600 120px/1 var(--display);
-  fill: rgba(255, 255, 255, 0.004);
+  fill: rgba(255, 255, 255, 0.007);
+  /* On every other pixel only: half as visible, where less ink would round to none. The mask rounds the ink down, so 0.004
+     shows nothing through it and 0.007 shows one level. */
+  mask: repeating-conic-gradient(#000 0 25%, transparent 0 50%) 0 0 / 2px 2px;
 }
 [data-theme="light"] .map-engraved {
   fill: rgba(0, 0, 0, 0.016);
+  mask: none;
 }
 .map-layer {
   position: absolute;

@@ -14,6 +14,10 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Changed (App)
+
+- In dark themes, the project's name in the branch map's background is fainter.
+
 ### Fixed (App)
 
 - In dark themes, the project's name in the branch map's background no longer makes the background gradient look uneven.
