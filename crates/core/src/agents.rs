@@ -1297,7 +1297,7 @@ sign_ins: Vec::new(),
     fn spawn(&self, id: &str, cwd: &std::path::Path, r: &Resolved, prompt: &str, resume: Option<&str>) -> Result<()> {
         let (bin, path) = ai::cli_path(&r.provider)?;
         let effort = ai::cli_effort(r);
-        let mut cmd = Command::new(path);
+        let mut cmd = Command::from(crate::shell::own_unit(path, &crate::shell::AGENT_MEMORY));
         // As in a terminal: the repo's hooks (a failing Copilot preToolUse hook denies the tool) and the agent's commands need it.
         crate::shell::below_app(crate::shell::with_login_path(crate::shell::without_appimage(cmd.as_std_mut())));
         // The run leads its own process group, so Stop, Pause and quit reach the builds and tests the CLI started.

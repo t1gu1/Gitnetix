@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use base64::Engine as _;
 use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
@@ -104,6 +104,37 @@ pub fn without_appimage(cmd: &mut std::process::Command) -> &mut std::process::C
     cmd
 }
 
+/// Gives the command after it a systemd unit of its own, then becomes that command: same pid, input, output and exit code.
+/// The description replaces the command line, prompt included, that systemd would write to the journal.
+const SCOPE: [&str; 9] = ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--expand-environment=no", "--description=Gitnetix command", "--property=OOMPolicy=continue", "--"];
+
+/// The most memory an agent and all it starts may hold, in shares of this computer's RAM. Past it the kernel kills the
+/// biggest of them, and the agent reads "exit 137" instead of the whole desktop running out.
+pub const AGENT_MEMORY: [&str; 2] = ["--property=MemoryMax=75%", "--property=MemorySwapMax=25%"];
+
+/// [`SCOPE`] where it works, else nothing.
+/// shortcut: systemd before 254 lacks `--expand-environment`, so commands stay in the app's unit there; drop that flag for
+/// those versions if their users report the app closing.
+fn scope() -> &'static [&'static str] {
+    static WORKS: OnceLock<bool> = OnceLock::new();
+    let works = *WORKS.get_or_init(|| {
+        let mut cmd = std::process::Command::new(SCOPE[0]);
+        cmd.args(&SCOPE[1..]).arg("true").stdin(std::process::Stdio::null());
+        cfg!(target_os = "linux") && without_appimage(&mut cmd).output().is_ok_and(|o| o.status.success())
+    });
+    if works { &SCOPE } else { &[] }
+}
+
+/// `program` in a systemd unit of its own on Linux, with `limits` on it. The desktop runs Gitnetix as one unit, and systemd
+/// stops a whole unit when the kernel kills one of its processes for lack of memory: a runaway script of one agent closed
+/// the app and every other agent.
+pub fn own_unit(program: impl AsRef<std::ffi::OsStr>, limits: &[&str]) -> std::process::Command {
+    let Some((run, args)) = scope().split_first() else { return std::process::Command::new(program) };
+    let mut cmd = std::process::Command::new(run);
+    cmd.args(limits).args(args).arg(program);
+    cmd
+}
+
 /// Runs `cmd`, and all it starts (an agent's builds and tests), below the app's CPU priority: a build on every core
 /// otherwise stretches each UI frame about 4 times.
 pub fn below_app(cmd: &mut std::process::Command) -> &mut std::process::Command {
@@ -186,6 +217,11 @@ impl Shells {
         let mut cmd = CommandBuilder::new_default_prog();
         // An inherited $SHELL goes stale after `chsh` until re-login; without it the passwd entry decides.
         cmd.env_remove("SHELL");
+        // Its own unit, as in `own_unit`. Only for shells known to take `-l`: the unit's command can't be named `-zsh`.
+        let shell = cmd.get_shell();
+        if !scope().is_empty() && ["bash", "zsh", "fish", "sh", "dash", "ksh"].iter().any(|s| shell.ends_with(&format!("/{s}"))) {
+            cmd.get_argv_mut().extend(scope().iter().copied().chain([shell.as_str(), "-l"]).map(Into::into));
+        }
         for (k, v) in appimage_env().into_iter().flatten() {
             match v {
                 Some(v) => cmd.env(k, v),
@@ -303,6 +339,22 @@ mod tests {
         };
         let ours = nice(&mut std::process::Command::new("sh"));
         assert_eq!(nice(below_app(&mut std::process::Command::new("sh"))), (ours + 10).min(19));
+    }
+
+    /// `tail` keeps the whole input, one endless line: 300 MB under a 64 MB cap.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_command_out_of_memory_dies_without_what_started_it() {
+        // No systemd session here (a container, some CI): commands start as before.
+        if scope().is_empty() {
+            return;
+        }
+        let out = own_unit("sh", &["--property=MemoryMax=64M", "--property=MemorySwapMax=0"])
+            .args(["-c", "head -c 300M /dev/zero | tail >/dev/null; echo \"$? $1\"; exit 7", "sh", "${HOME} $$"])
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "137 ${HOME} $$\n", "tail is killed, its shell goes on, and `$` in a prompt stays as typed");
+        assert_eq!(out.status.code(), Some(7));
     }
 
     #[test]

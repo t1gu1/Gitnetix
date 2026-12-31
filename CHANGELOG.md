@@ -25,6 +25,7 @@ the in-app update prompt.
 
 ### Fixed (App)
 
+- On Linux, a command that uses up the computer's memory no longer closes Gitnetix and stops every agent. Each agent, terminal and hook now runs in its own systemd unit, so only that command is killed, and the agent that ran it sees it fail and goes on. An agent and all it starts can use at most 75% of the RAM, plus a quarter of the RAM's size in swap. This needs systemd 254 or newer.
 - An "autostash" now names the branch it comes from instead of "detached HEAD". Opened, it says why git kept it, and a stash whose branch is gone says so too.
 - In French, German and Spanish, an open stash's Apply and Drop buttons no longer run off the edge.
 

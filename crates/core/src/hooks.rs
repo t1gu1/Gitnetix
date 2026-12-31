@@ -215,7 +215,7 @@ fn shell(line: &str) -> tokio::process::Command {
     {
         let mut b = portable_pty::CommandBuilder::new_default_prog();
         b.env_remove("SHELL");
-        let mut cmd = tokio::process::Command::new(b.get_shell());
+        let mut cmd = tokio::process::Command::from(crate::shell::own_unit(b.get_shell(), &[]));
         cmd.args(["-c", line]);
         cmd
     }
