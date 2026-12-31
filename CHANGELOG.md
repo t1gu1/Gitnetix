@@ -14,6 +14,8 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+## [0.54.1] - 2026-12-31
+
 ### Changed (App)
 
 - In dark themes, the project's name in the branch map's background is fainter.
