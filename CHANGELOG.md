@@ -14,6 +14,8 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+## [0.54.0] - 2026-12-30
+
 ### Added (App)
 
 - The branch map shows the project's name in its background, repeated and barely darker than it, as a reminder of which project you are on. It moves and zooms with the map. "Project name on the map", in the app settings, turns it off.
