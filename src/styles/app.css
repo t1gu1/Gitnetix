@@ -2827,6 +2827,22 @@ body.resizing .term {
   -webkit-touch-callout: none;
   cursor: grab;
 }
+/* WebKitGTK doesn't dither gradients: one this dark shows as some twenty flat bands. There the field is --ground over --bg
+   through a mask of the same fade with noise in it, which blends each band into the next. Behind the canvas, not on it: a
+   mask on the scroller would fade the map too. */
+[data-gtk] .map-view {
+  background: var(--bg);
+}
+[data-gtk] .map-view::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--ground);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='128' height='100%25'%3E%3ClinearGradient id='g' x2='0' y2='1'%3E%3Cstop/%3E%3Cstop offset='1' stop-opacity='0'/%3E%3C/linearGradient%3E%3Cfilter id='n' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' stitchTiles='stitch'/%3E%3CfeComposite in='SourceGraphic' operator='arithmetic' k2='1' k3='.3' k4='-.15'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' fill='url(%23g)' filter='url(%23n)'/%3E%3C/svg%3E") 0 0 / 128px 70% repeat-x;
+}
+[data-gtk] .map-canvas {
+  background: none;
+}
 .map-canvas[data-panning],
 .map-canvas[data-panning] * {
   cursor: grabbing;
@@ -2838,8 +2854,9 @@ body.resizing .term {
 .map-size {
   position: relative;
 }
-/* The project's name pressed into the field: one level of 255 darker than it in Black & White, the least a screen
-   shows, and four in its light version, where one can't be seen. */
+/* The project's name, one level of 255 lighter than the field, the least a screen shows, and about four darker in light
+   themes, where one can't be seen. Black on a dark field rounds to one level in some of the gradient's bands and two in
+   others, which makes the gradient look rough. */
 .map-engraved {
   position: absolute;
   inset: 0;
@@ -2847,7 +2864,7 @@ body.resizing .term {
   height: 100%;
   pointer-events: none;
   font: 600 120px/1 var(--display);
-  fill: rgba(0, 0, 0, 0.06);
+  fill: rgba(255, 255, 255, 0.004);
 }
 [data-theme="light"] .map-engraved {
   fill: rgba(0, 0, 0, 0.016);

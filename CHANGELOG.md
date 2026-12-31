@@ -14,6 +14,11 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Fixed (App)
+
+- In dark themes, the project's name in the branch map's background no longer makes the background gradient look uneven.
+- On Linux, the branch map's background gradient is smooth instead of showing horizontal bands.
+
 ## [0.54.0] - 2026-12-30
 
 ### Added (App)
