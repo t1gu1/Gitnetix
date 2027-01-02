@@ -352,12 +352,9 @@ export function onPathDrop(handler: (paths: string[], at: Point) => void, onHove
       .onDragDropEvent((e) => {
         const p = e.payload;
         const at = p.type === "leave" ? undefined : { x: p.position.x / devicePixelRatio, y: p.position.y / devicePixelRatio };
-        if (p.type === "over" || p.type === "enter") onHover?.(true, at);
-        else if (p.type === "leave") onHover?.(false);
-        else if (p.type === "drop") {
-          onHover?.(false);
-          handler(p.paths, at!);
-        }
+        // Not on "enter": on Linux it waits for the files' names, and when they left before those came, no "leave" follows it.
+        onHover?.(p.type === "over", at);
+        if (p.type === "drop") handler(p.paths, at!);
       })
       .then((u) => {
         if (cancelled) u();

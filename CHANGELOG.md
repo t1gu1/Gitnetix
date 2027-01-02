@@ -14,6 +14,10 @@ the in-app update prompt.
 
 ## [Unreleased]
 
+### Fixed (App)
+
+- On Linux, dragging a file across Gitnetix to drop it in another app no longer leaves the panel stuck on "Drop to attach".
+
 ## [0.55.0] - 2026-12-31
 
 ### Fixed (App)
